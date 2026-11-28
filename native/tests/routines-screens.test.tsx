@@ -131,9 +131,9 @@ describe('add item, on hand', () => {
 });
 
 describe('unit converter', () => {
-  it('converts what was typed and says it is not a recommendation', async () => {
+  it('converts what was typed and says it is not a dose recommendation or medical advice', async () => {
     await render(<Converter />, { wrapper });
-    expect(screen.getByText('This converts units only. It is not a recommendation.')).toBeTruthy();
+    expect(screen.getByText('This converts units only. It is not a dose recommendation or medical advice.')).toBeTruthy();
     expect(screen.getByText('1 mcg = 0.001 mg')).toBeTruthy();
     expect(screen.getByText('250 mcg ÷ 1,000 = 0.25 mg')).toBeTruthy();
     expect(screen.getByText('Copy result')).toBeTruthy();
@@ -178,5 +178,22 @@ describe('routines tab', () => {
     expect(screen.getByTestId('routines-tab')).toBeTruthy();
     for (const tab of ['Supplements', 'Peptides', 'Medications']) expect(screen.getAllByText(tab).length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByTestId('routines-disclaimer')).toBeTruthy();
+  });
+
+  it('ends the Peptides and Medications sections on the not-medical-advice note', async () => {
+    jest.mocked(useAuth).mockReturnValue({ repository: memoryRepository(), demo: true } as unknown as ReturnType<typeof useAuth>);
+    const Routines = require('../src/app/(tabs)/routines').default as () => React.ReactElement;
+    const { routinesTab } = require('../src/features/routines/nav') as typeof import('../src/features/routines/nav');
+    try {
+      for (const tab of ['peptides', 'medications'] as const) {
+        await act(async () => { routinesTab.set(tab); });
+        const view = await render(<Routines />, { wrapper });
+        expect(screen.getByText(/It is not medical advice or a medical device, and it never suggests a dose\./)).toBeTruthy();
+        view.unmount();
+      }
+    } finally {
+      await act(async () => { routinesTab.set('routines'); });
+    }
   });
 });
