@@ -30,7 +30,7 @@ While Send crash reports is on, which it is by default, crash details and basic 
 
 ## Usage analytics
 
-Only if you turn on Share usage analytics. A short list of feature-use events, such as which tab you opened or that a workout was saved, is sent to PostHog with your account ID. They don't include health values, food text, notes, photos or email. You can turn this off at any time.
+Only if you turn on Share usage analytics. A short list of feature-use events, such as which tab you opened or that a workout was saved, is sent to PostHog with your account ID and an ID for this device. They don't include health values, food text, notes, photos or email. You can turn this off at any time.
 
 ## Who handles your data
 
