@@ -18,7 +18,7 @@ On iPhone, and only if you allow it. Insight Wellness reads your steps, active c
 
 ## Oura
 
-Only if you connect your ring. With your permission, Insight Wellness reads your daily sleep, readiness, activity, heart rate, heart rate variability, temperature and workouts from Oura. The sign-in tokens are kept on our server, where the app itself can't read them, so the server can fetch your data, and your daily Oura data is stored with your account.
+Only if you connect your ring. With your permission, Insight Wellness reads your daily sleep, readiness, activity, heart rate, heart rate variability and temperature from Oura. The sign-in tokens are kept on our server, where the app itself can't read them, so the server can fetch your data, and your daily Oura data is stored with your account.
 
 ## Barcode lookups
 

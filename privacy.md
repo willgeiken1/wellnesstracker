@@ -1,8 +1,10 @@
-# Insight Privacy Policy
+# Insight Web App Privacy Policy
 
-_Last updated: November 19, 2026_
+_Last updated: November 28, 2026_
 
-Insight is a personal fitness app built and run by an individual developer as a hobby project, shared with a small group of friends and family. This page explains, in plain language, what information Insight handles, where it goes, and the choices you have.
+> This page covers the Insight web app, the earlier version you open in a browser. For the Insight Wellness iPhone and Android app, read the [Insight Wellness Privacy Policy](insight-daily-privacy).
+
+The Insight web app is built and run by one developer and shared with a small group of people. This page explains, in plain language, what information Insight handles, where it goes, and the choices you have.
 
 ## What Insight collects
 
