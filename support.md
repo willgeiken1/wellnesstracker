@@ -1,8 +1,10 @@
-# Insight Support
+# Insight Web App Support
 
-_Last updated: October 6, 2026_
+_Last updated: November 28, 2026_
 
-Insight is a personal fitness app built and run by an individual developer as a hobby project. If something isn't working, or you have a question about your data, email **insight.wellnessos@gmail.com**. It's a one-person project, so replies can take a few days.
+> This page covers the Insight web app, the earlier version you open in a browser. For the Insight Wellness iPhone and Android app, read [Insight Wellness Support](insight-daily-support).
+
+The Insight web app is built and run by one developer. If something isn't working, or you have a question about your data, email **insight.wellnessos@gmail.com**. It's a one-person project, so replies can take a few days.
 
 ## Delete your account
 

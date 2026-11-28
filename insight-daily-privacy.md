@@ -18,7 +18,7 @@ On iPhone, and only if you allow it. Insight Wellness reads your steps, active c
 
 ## Oura
 
-Only if you connect your ring. With your permission, Insight Wellness reads your daily sleep, readiness, activity, heart rate, heart rate variability, temperature and workouts from Oura. The sign-in tokens are kept on our server, where the app itself can't read them, so the server can fetch your data, and your daily Oura data is stored with your account.
+Only if you connect your ring. With your permission, Insight Wellness reads your daily sleep, readiness, activity, heart rate, heart rate variability and temperature from Oura. The sign-in tokens are kept on our server, where the app itself can't read them, so the server can fetch your data, and your daily Oura data is stored with your account.
 
 ## Barcode lookups
 
@@ -30,7 +30,7 @@ While Send crash reports is on, which it is by default, crash details and basic 
 
 ## Usage analytics
 
-Only if you turn on Share usage analytics. A short list of feature-use events, such as which tab you opened or that a workout was saved, is sent to PostHog with your account ID. They don't include health values, food text, notes, photos or email. You can turn this off at any time.
+Only if you turn on Share usage analytics. A short list of feature-use events, such as which tab you opened or that a workout was saved, is sent to PostHog with your account ID and an ID for this device. They don't include health values, food text, notes, photos or email. You can turn this off at any time.
 
 ## Who handles your data
 

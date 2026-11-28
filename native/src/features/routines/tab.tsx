@@ -4,7 +4,7 @@ import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useIsFocused } from 'expo-router';
-import { Button, Card, EmptyState, Icon, IconButton, KitText, List, ListRow, PageHeader, StackGapContext, Tappable, mix, useKit, useSelectionHaptic, type IconName } from '@/components/kit';
+import { Button, Card, EmptyState, Icon, IconButton, KitText, List, ListFooter, ListRow, PageHeader, StackGapContext, Tappable, mix, useKit, useSelectionHaptic, type IconName } from '@/components/kit';
 import { capitals } from '@/components/kit-style';
 import type { Repository } from '@/data/repository';
 import { pageEndSpace } from '@/features/shell/geometry';
@@ -71,6 +71,8 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
             : tab === 'medications' ? <Medications s={s} n={n} />
               : <Other s={s} n={n} />}
     </View>
+    {/* Peptides, medications and the converter sit here, so every section ends on the same plain note (App Store 1.4.1). Hidden while tiles are being arranged. */}
+    {editing ? null : <View testID="routines-disclaimer" style={{ marginTop: 20 }}><ListFooter>{t('routinesDisclaimer')}</ListFooter></View>}
   </Animated.ScrollView>;
 }
 
