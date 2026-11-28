@@ -186,11 +186,10 @@ describe('routines tab', () => {
     const Routines = require('../src/app/(tabs)/routines').default as () => React.ReactElement;
     const { routinesTab } = require('../src/features/routines/nav') as typeof import('../src/features/routines/nav');
     try {
+      await render(<Routines />, { wrapper });
       for (const tab of ['peptides', 'medications'] as const) {
         await act(async () => { routinesTab.set(tab); });
-        const view = await render(<Routines />, { wrapper });
         expect(screen.getByText(/It is not medical advice or a medical device, and it never suggests a dose\./)).toBeTruthy();
-        view.unmount();
       }
     } finally {
       await act(async () => { routinesTab.set('routines'); });
