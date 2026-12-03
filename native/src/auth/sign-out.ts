@@ -15,17 +15,28 @@ export interface OwnerDatabase { forOwner(owner: string): Repository }
 export function erases(marker: SignOutMarker): boolean { return marker.erase!==false; }
 /* Owners whose copy is owed an erase (a deleted account, the demo's sample data), noted in the device's own space in
  * SQLite before the marker is written. It lives apart from the marker, so a marker that later can't be read still leaves
- * the erase it carried: the escape below finishes these before it signs out. */
+ * the erase it carried, and every launch finishes what is noted here (a kill can land before the marker is written). */
 const OWED='eraseOwed';
-function owed(device: Repository): string[] { const list=device.localGet<unknown>(OWED);return Array.isArray(list)?list.filter((owner):owner is string=>typeof owner==='string'):[]; }
-export function noteEraseOwed(device: Repository, owner: string) { const list=owed(device);if(!list.includes(owner))device.localSave(OWED,[...list,owner]); }
-export function clearEraseOwed(device: Repository, owner: string) { const list=owed(device);if(list.includes(owner))device.localSave(OWED,list.filter(entry=>entry!==owner)); }
-/** Erases every owner noted as owed an erase, then clears each note. A failure throws before that owner's note goes. */
-export function finishOwedErases(database: OwnerDatabase) {
+/* Accounts whose deletion was sent to the server and not yet answered, noted before the request goes out. If the app is
+ * killed before the reply, the next launch asks the sign-in service once that account's session is back: gone means the
+ * erase is owed; still there means the note goes and nothing is erased; no answer keeps the note for the next launch. */
+const DELETING='deletionPending';
+function listed(device: Repository, key: string): string[] { const list=device.localGet<unknown>(key);return Array.isArray(list)?list.filter((owner):owner is string=>typeof owner==='string'):[]; }
+function add(device: Repository, key: string, owner: string) { const list=listed(device,key);if(!list.includes(owner))device.localSave(key,[...list,owner]); }
+function drop(device: Repository, key: string, owner: string) { const list=listed(device,key);if(list.includes(owner))device.localSave(key,list.filter(entry=>entry!==owner)); }
+export function noteEraseOwed(device: Repository, owner: string) { add(device,OWED,owner); }
+export function clearEraseOwed(device: Repository, owner: string) { drop(device,OWED,owner); }
+export function deletionPending(device: Repository): string[] { return listed(device,DELETING); }
+export function noteDeletionPending(device: Repository, owner: string) { add(device,DELETING,owner); }
+export function clearDeletionPending(device: Repository, owner: string) { drop(device,DELETING,owner); }
+/** Erases every owner noted as owed an erase, then clears each note. `afterErase` runs between the two (at launch it
+ * signs that owner's session out), so a kill anywhere repeats the whole step. A failure throws before that owner's note goes. */
+export async function finishOwedErases(database: OwnerDatabase, afterErase?:(owner:string)=>Promise<void>) {
   const device=database.forOwner('device');
-  for(const owner of owed(device)) {
+  for(const owner of listed(device,OWED)) {
     const repo=database.forOwner(owner);
     eraseOwnerFiles(repo);repo.wipe();resetHomeWidgetStores(owner);
+    await afterErase?.(owner);
     clearEraseOwed(device,owner);
   }
 }
@@ -77,7 +88,7 @@ export class UnreadableSignOutMarker extends Error {
  * owner, as after any sign-out. An erase that was owed (an account deleted, the demo left) is finished first, since the
  * unreadable marker may have been carrying it. No checkpoints: a retained marker repeats every step safely. */
 export async function escapeSignOut(database: OwnerDatabase, storage: SignOutStorage, clearSession:()=>Promise<void>) {
-  finishOwedErases(database);
+  await finishOwedErases(database);
   await clearSession();
   await storage.remove();
 }

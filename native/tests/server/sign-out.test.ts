@@ -4,7 +4,7 @@ import { routineTables, syncedTables } from '../../src/data/rows';
 import { routineFixtureRows } from '../../fixtures/routines';
 import { Repository } from '../../src/data/repository';
 import { OWNER_A, OWNER_B, DEVICE_A, syntheticRow } from '../../fixtures/sync';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, finishOwedErases, noteDeletionPending, clearDeletionPending, deletionPending, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
 
 // A small file system for the photo files kept outside the database: addresses of files that exist.
 // A file in mockStuck can't be deleted, nor can a folder holding one.
@@ -270,4 +270,46 @@ test.each([false,true])('the escape finishes an erase owed to a deleted account,
    expect(clear).toHaveBeenCalledTimes(1);expect(marker).toBe(false);
   }
  } finally {local.sqlite.close();}
+});
+/* Cole on Dec 3: a kill between the server confirming a deletion and the sign-out marker left the account's copy on the
+   phone. The erase is now noted the moment the server confirms, and every launch finishes it, signing that account's session
+   out between the erase and forgetting the note, so a kill at any point repeats the whole step on the next launch. */
+test('every launch finishes an owed erase with real SQLite, keeps other accounts, and repeats after a kill part way',async()=>{
+ const path=`/tmp/insight-owed-${process.pid}.db`;
+ const first=await localDatabase(path);
+ const repoFor=(db:typeof first.db)=>(owner:string)=>new Repository(db,owner,DEVICE_A,()=>syntheticRow().id);
+ for(const owner of [OWNER_A,OWNER_B])repoFor(first.db)(owner).putLocal({...syntheticRow(),owner_id:owner});
+ repoFor(first.db)(OWNER_B).localSave('profilePhoto','file:///docs/profile-photo/b.jpg');mockFiles.add('file:///docs/profile-photo/b.jpg');
+ noteEraseOwed(repoFor(first.db)('device'),OWNER_B);
+ // The app is killed while signing the session out, after the erase: the note stays.
+ await expect(finishOwedErases({forOwner:repoFor(first.db)},async()=>{throw new Error('synthetic kill');})).rejects.toThrow();
+ expect(repoFor(first.db)(OWNER_B).list('sessions',true)).toEqual([]);
+ first.sqlite.close();
+ const next=await localDatabase(path);
+ try {
+  const after=jest.fn(async()=>{});
+  expect(repoFor(next.db)('device').localGet('eraseOwed')).toEqual([OWNER_B]);
+  await finishOwedErases({forOwner:repoFor(next.db)},after);
+  expect(after).toHaveBeenCalledWith(OWNER_B);expect(after).toHaveBeenCalledTimes(1);
+  expect(repoFor(next.db)('device').localGet('eraseOwed')).toEqual([]);
+  expect(repoFor(next.db)(OWNER_B).list('sessions',true)).toEqual([]);expect(repoFor(next.db)(OWNER_B).localGet('profilePhoto')).toBeUndefined();
+  expect(mockFiles.has('file:///docs/profile-photo/b.jpg')).toBe(false);
+  // The other account on this phone keeps everything, unsynced changes included.
+  expect(repoFor(next.db)(OWNER_A).list('sessions')).toHaveLength(1);expect(repoFor(next.db)(OWNER_A).unsyncedCount()).toBeGreaterThan(0);
+  // A launch with nothing owed erases nothing.
+  await finishOwedErases({forOwner:repoFor(next.db)},after);expect(after).toHaveBeenCalledTimes(1);
+ } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
+});
+test('a deletion sent to the server is noted per account and survives a restart with real SQLite',async()=>{
+ const path=`/tmp/insight-deleting-${process.pid}.db`;
+ const first=await localDatabase(path);
+ const device=new Repository(first.db,'device',DEVICE_A,()=>syntheticRow().id);
+ noteDeletionPending(device,OWNER_A);noteDeletionPending(device,OWNER_A);noteDeletionPending(device,OWNER_B);
+ first.sqlite.close();
+ const next=await localDatabase(path);
+ try {
+  const again=new Repository(next.db,'device',DEVICE_A,()=>syntheticRow().id);
+  expect(deletionPending(again)).toEqual([OWNER_A,OWNER_B]);
+  clearDeletionPending(again,OWNER_A);expect(deletionPending(again)).toEqual([OWNER_B]);
+ } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
 });
