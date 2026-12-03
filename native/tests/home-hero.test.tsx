@@ -1,7 +1,7 @@
 import { heroLayout } from '../src/features/home/hero/layout';
 import { CHANGE, ENT, GLINT, HeroMotion, SWEEP } from '../src/features/home/hero/motion';
 import { swipeDrag, swipeLean, swipeTarget } from '../src/features/home/hero/day-swipe';
-import { layerFor, pagerFade, restStrip, slideLean } from '../src/features/home/hero/day-pager';
+import { layerFor, pagerFade, pagerTo, restStrip, slideLean, type Pager } from '../src/features/home/hero/day-pager';
 import { heroView, type HeroDayIn, type HeroInput } from '../src/features/home/hero/model';
 import { HERO_DEFAULT_GOALS, heroInput, lastWeek, trainingMinutes } from '../src/features/home/hero/data';
 import { MAP_DEFAULTS, readMapPrefs } from '../src/features/home/hero/prefs';
@@ -230,6 +230,17 @@ describe('the Aurora clock', () => {
     expect(layerFor(n, -0.2, 0, 4, 0.8).layers[0]).toEqual({ v: 0, day: 4, was: 5 });
     // a place out of view is simply replaced
     expect(layerFor(s, -1, 0, 5).layers[0]).toEqual({ v: 0, day: 5 });
+  });
+  test('taps faster than the strip can follow never leave it crossing an empty place', () => {
+    // On day 6, tap 5, 4 and 3 while the strip has only reached -0.1: 4 and then 3 take the place one beyond (-1), each
+    // cross-fading from the day before, instead of the strip running on to -3 through places it has let go.
+    const p = { vc: { value: -0.1 }, strip: { value: restStrip(6) }, off: { value: 0 }, swap: { value: 1 } } as unknown as Pager;
+    pagerTo(p, -1, 5); pagerTo(p, -1, 4);
+    expect(p.strip.value).toEqual({ vsel: -1, day: 4, layers: [{ v: 0, day: 6 }, { v: -1, day: 4, was: 5 }] });
+    pagerTo(p, -1, 3);
+    expect(p.strip.value).toEqual({ vsel: -1, day: 3, layers: [{ v: 0, day: 6 }, { v: -1, day: 3, was: 4 }] });
+    // every point from where the strip stands to where it is going is in view of some day
+    for (let x = -0.1; x >= -1; x -= 0.05) expect(Math.max(...p.strip.value.layers.map(l => pagerFade(l.v - x)))).toBeGreaterThan(0.2);
   });
   test('without motion a new day swaps at once', () => {
     const m = new HeroMotion(393, { reduceMotion: true });

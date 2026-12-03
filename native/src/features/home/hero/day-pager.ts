@@ -105,11 +105,22 @@ export function pagerDrag(p: Pager, ex: number, side: number) {
   if (day >= 0 && day <= 6) { const n = layerFor(s, at, s.vsel + dir, day, p.swap.value); if (n !== s) { swapIn(p, s, n); p.strip.value = n; } }
 }
 
-/** The strip moves one place toward `dir` and `day` takes it. */
+/**
+ * The strip moves one place toward `dir` and `day` takes it. Taps that come faster than the strip can follow would leave it more
+ * than a place and a half to travel, through places whose days have been let go, and the curtains would fade out on the way;
+ * then the day takes the place one beyond where the strip stands instead, and places past it are let go, so the strip never
+ * has more than a place and a half to go and every place it crosses still holds a day.
+ */
 export function pagerTo(p: Pager, dir: number, day: number) {
   'worklet';
-  const s = p.strip.value, v = s.vsel + dir, n = layerFor(s, p.vc.value, v, day, p.swap.value);
-  swapIn(p, s, n);
+  const s = p.strip.value, at = p.vc.value;
+  let v = s.vsel + dir, from = s;
+  if (Math.abs(v - at) > 1.5) {
+    v = Math.round(at) + dir;
+    from = { vsel: s.vsel, day: s.day, layers: s.layers.filter(l => (l.v - v) * dir <= 0) };
+  }
+  const n = layerFor(from, at, v, day, p.swap.value);
+  swapIn(p, from, n);
   p.strip.value = { vsel: v, day, layers: n.layers };
 }
 
