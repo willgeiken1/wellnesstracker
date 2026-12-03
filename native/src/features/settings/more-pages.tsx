@@ -84,7 +84,7 @@ export function DeleteAccountPage() {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [failure, setFailure] = useState<'deleteAccountUncertain' | 'deleteAccountFailed' | 'signOutFailed' | null>(null);
+  const [failure, setFailure] = useState<'deleteAccountUncertain' | 'deleteAccountFailed' | 'deleteAccountUnfinished' | null>(null);
   const going = useRef(false);
   const can = !!auth.deleteAccount && !!auth.session;
   const ok = typed.trim().toUpperCase() === 'DELETE';

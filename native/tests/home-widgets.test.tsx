@@ -329,12 +329,12 @@ describe('useHomeWidgets', () => {
 });
 
 describe('shared store per owner (B3)', () => {
-  it('starts fresh when the same owner signs out and back in (R4-1)', async () => {
+  it('starts fresh when the same owner comes back after its data was erased, as when the account is deleted (R4-1)', async () => {
     const owner = 'owner-resign';
     const before = ownedBy(owner);
     const old = await renderHook(() => useHomeWidgets(before));
     await act(async () => { old.result.current.remove('bodyMap'); old.result.current.connectService('oura'); });
-    const marker = { owner, startedAt: 1, phase: 'pending' as const };
+    const marker = { owner, startedAt: 1, phase: 'pending' as const, erase: true };
     const storage = { read: async () => null, write: async () => {}, remove: async () => {} };
     const wiped = Object.assign(before, { wipe: () => { before.localSave(HOME_WIDGETS_KEY, undefined); } });
     await completeSignOut(marker, wiped as never, storage, async () => {});
@@ -348,6 +348,19 @@ describe('shared store per owner (B3)', () => {
     expect(loadHomeWidgets(before).layout).toContain('bodyMap'); // old repository is never written again
     const second = { owner, localGet: after.localGet, localSave: after.localSave };
     expect(homeWidgetStoreFor(second)).toBe(homeWidgetStoreFor(after));
+  });
+  it('keeps the Home layout through a plain sign-out, so it is the same on signing back in', async () => {
+    const owner = 'owner-keeps';
+    const before = ownedBy(owner);
+    const old = await renderHook(() => useHomeWidgets(before));
+    await act(async () => { old.result.current.remove('bodyMap'); });
+    const marker = { owner, startedAt: 1, phase: 'pending' as const };
+    const storage = { read: async () => null, write: async () => {}, remove: async () => {} };
+    const wipe = jest.fn();
+    await completeSignOut(marker, Object.assign(before, { wipe }) as never, storage, async () => {});
+    expect(wipe).not.toHaveBeenCalled();
+    const back = await renderHook(() => useHomeWidgets(before));
+    expect(back.result.current.layout).not.toContain('bodyMap');
   });
   it('reuses one store per owner and repository, and a new one for another owner', () => {
     const a = ownedBy('owner-a');

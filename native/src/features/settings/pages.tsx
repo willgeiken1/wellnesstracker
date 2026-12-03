@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { signOutError } from './auth-errors';
-import { signOutUnsynced, t } from '@/i18n/en';
+import { t } from '@/i18n/en';
 import { Image, Linking, Platform, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, type IconName } from '@/components/kit';
@@ -253,22 +253,13 @@ export function AccountPage() {
   const relay = /privaterelay\.appleid\.com$/i.test(who.email);
   const [error, setError] = useState<'signOutFailed' | 'signOutNotStarted' | null>(null);
   const busy = useRef(false);
-  const leave = async (discard: boolean) => {
-    if (busy.current) return; busy.current = true;
-    try { await (discard ? auth.signOut(true) : auth.signOut()); showToast(st('settingsSignedOut')); }
-    catch (cause) { setError(signOutError(cause)); }
-    finally { busy.current = false; }
-  };
-  /* Sync first; when changes would be lost, say how many and ask again (the sign-out rules in auth/screens). */
+  /* Sync first, then sign out. Nothing is erased: what has not synced stays queued on this iPhone under this account
+     and goes up the next time it signs in, so there is no second question about losing changes. */
   const signOut = async () => {
     if (busy.current) return; busy.current = true; setError(null);
-    let count = 0;
-    try { await auth.prepareSignOut?.(); count = auth.repository?.unsyncedCount() ?? sync.pending; }
-    catch (cause) { busy.current = false; setError(signOutError(cause)); return; }
-    busy.current = false;
-    if (count === 0) { void leave(false); return; }
-    actionSheet({ title: t('signOutConfirm'), message: `${t('signOutBody')} ${signOutUnsynced(count)}`, cancel: t('signOutWait'),
-      acts: [{ label: t('signOutAnyway'), destructive: true, onPress: () => { void leave(true); } }] });
+    try { await auth.prepareSignOut?.(); await auth.signOut(); showToast(st('settingsSignedOut')); }
+    catch (cause) { setError(signOutError(cause)); }
+    finally { busy.current = false; }
   };
   return <SetPage back={st('settings')} title={st('settingsAccountTitle')} testID="settings-account">
     <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: 4 }}>

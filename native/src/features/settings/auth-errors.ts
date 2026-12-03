@@ -7,9 +7,9 @@ export function signOutError(cause: unknown): 'signOutFailed' | 'signOutNotStart
   return cause instanceof Error && cause.message === DEPARTURE ? 'signOutFailed' : 'signOutNotStarted';
 }
 /** What a failed account deletion says. Anything unclear reads as uncertain, which erases nothing and asks to try again. */
-export function deletionError(cause: unknown): 'deleteAccountUncertain' | 'deleteAccountFailed' | 'signOutFailed' {
+export function deletionError(cause: unknown): 'deleteAccountUncertain' | 'deleteAccountFailed' | 'deleteAccountUnfinished' {
   if (!(cause instanceof Error)) return 'deleteAccountUncertain';
-  if (cause.message === DEPARTURE) return 'signOutFailed';
+  if (cause.message === DEPARTURE) return 'deleteAccountUnfinished';
   if (cause.message === DELETION && !parentSaysDeletion(cause)) return 'deleteAccountFailed';
   return 'deleteAccountUncertain';
 }

@@ -105,12 +105,12 @@ test('the Routines store the tab and tiles share is dropped when the account cha
   await waitFor(()=>expect(observed.repository).toBe(b));
   expect(activeRoutinesStore()).toBeNull();
   await act(async()=>{setActiveRoutinesStore(held,b);});
-  // Gone before this account's rows are erased, not only once the next account is shown.
-  const wipe=jest.mocked(b.wipe).getMockImplementation()!;let atWipe:unknown='not wiped';
-  jest.mocked(b.wipe).mockImplementation(()=>{atWipe=activeRoutinesStore();wipe();});
+  // Gone before the session is cleared, not only once the next account is shown. The Routines themselves stay on the phone.
+  let atClear:unknown='not cleared';
+  jest.mocked(clearLocalSession).mockImplementation(async()=>{atClear=activeRoutinesStore();});
   await act(async()=>{await observed.signOut();});
   await waitFor(()=>expect(observed.repository).toBe(guest));
-  expect(b.wipe).toHaveBeenCalledTimes(1);expect(atWipe).toBeNull();expect(activeRoutinesStore()).toBeNull();
+  expect(b.wipe).not.toHaveBeenCalled();expect(atClear).toBeNull();expect(activeRoutinesStore()).toBeNull();
   await view.unmount();
 });
 test('unset config enters isolated demo without a transport and can leave demo', async () => {
@@ -126,7 +126,7 @@ test('unset config enters isolated demo without a transport and can leave demo',
   await waitFor(() => expect(observed.repository).toBe(guest));
   expect(observed.demo).toBe(false); expect(demo.wipe).toHaveBeenCalledTimes(1); await view.unmount();
 });
-test.each(['returned error','rejected network'])('sign-out %s still wipes locally and gates access with local scope', async failure => {
+test.each(['returned error','rejected network'])('sign-out %s still clears the session and gates access with local scope, erasing nothing', async failure => {
   const a=fixtureRepo(OWNER_A), b=fixtureRepo(OWNER_B), guest=fixtureRepo('guest');
   jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:owner===OWNER_B?b:guest});
   const fixture=clientFixture();const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
@@ -135,22 +135,29 @@ test.each(['returned error','rejected network'])('sign-out %s still wipes locall
   else fixture.auth.signOut.mockRejectedValueOnce(new Error('private fixture'));
   await act(async()=>{await observed.signOut();});
   await waitFor(()=>expect(observed.repository).toBe(guest));
-  expect(a.wipe).toHaveBeenCalledTimes(1);expect(observed.session).toBeNull();
+  expect(a.wipe).not.toHaveBeenCalled();expect(observed.session).toBeNull();
   expect(fixture.auth.signOut).toHaveBeenCalledWith({scope:'local'});
   expect(require('../src/auth/client').clearLocalSession).toHaveBeenCalled();
   await act(async()=>{fixture.emit(session(OWNER_B));});
   await waitFor(()=>expect(observed.repository).toBe(b));expect(observed.pending).toBe(0);
   expect(b.wipe).not.toHaveBeenCalled();await view.unmount();
 });
-test('sign-out attempts sync and refuses to discard unsynced rows without warning acknowledgment',async()=>{
- const a=fixtureRepo(OWNER_A);mockPush.mockRejectedValue(new Error('offline fixture'));
- jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:fixtureRepo(owner)});
+test('sign-out attempts sync, then signs out with unsynced rows still queued; the same account gets them back and pushes them',async()=>{
+ const a=fixtureRepo(OWNER_A),guest=fixtureRepo('guest');mockPush.mockRejectedValue(new Error('offline fixture'));
+ jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:owner==='guest'?guest:fixtureRepo(owner)});
  const fixture=clientFixture(),view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
  await waitFor(()=>expect(observed.repository).toBe(a));
- await act(async()=>{await expect(observed.signOut()).rejects.toThrow('Unsynced changes require confirmation.');});
- expect(mockPush).toHaveBeenCalled();expect(a.wipe).not.toHaveBeenCalled();expect(fixture.auth.signOut).not.toHaveBeenCalled();
- await act(async()=>{await observed.signOut(true);});
- expect(a.wipe).toHaveBeenCalledTimes(1);await view.unmount();
+ const queued=a.unsyncedCount();expect(queued).toBeGreaterThan(0);
+ await act(async()=>{await observed.signOut();});
+ await waitFor(()=>expect(observed.repository).toBe(guest));
+ expect(mockPush).toHaveBeenCalled();expect(a.wipe).not.toHaveBeenCalled();expect(fixture.auth.signOut).toHaveBeenCalledWith({scope:'local'});
+ expect(a.unsyncedCount()).toBe(queued);
+ // Signing back in as the same account: the same rows, and the queued changes go up.
+ mockPush.mockReset();mockPush.mockResolvedValue(undefined);
+ await act(async()=>{fixture.emit(session(OWNER_A));});
+ await waitFor(()=>expect(observed.repository).toBe(a));
+ await waitFor(()=>expect(mockPush).toHaveBeenCalled());
+ await view.unmount();
 });
 test('a newer auth event wins over delayed session restoration', async () => {
   const fixture = clientFixture(), restored = deferred<{data:{session:Session|null};error:null}>();
@@ -187,7 +194,7 @@ test('late sign-out completion cannot clear a newer account event',async()=>{
  await view.unmount();
 });
 
-test('provider independently awaits a fresh sync before wiping and signing out',async()=>{
+test('provider independently awaits a fresh sync before signing out, and erases nothing',async()=>{
  const a=fixtureRepo(OWNER_A),fixture=clientFixture();
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:fixtureRepo(owner)});
  const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
@@ -196,7 +203,7 @@ test('provider independently awaits a fresh sync before wiping and signing out',
  const flight=deferred<void>();sync.mockReturnValueOnce(flight.promise);
  let leaving!:Promise<void>;await act(async()=>{leaving=observed.signOut();});
  expect(sync).toHaveBeenCalledTimes(1);expect(a.wipe).not.toHaveBeenCalled();expect(fixture.auth.signOut).not.toHaveBeenCalled();
- await act(async()=>{flight.resolve();await leaving;});expect(a.wipe).toHaveBeenCalledTimes(1);
+ await act(async()=>{flight.resolve();await leaving;});expect(fixture.auth.signOut).toHaveBeenCalledWith({scope:'local'});expect(a.wipe).not.toHaveBeenCalled();
  sync.mockRestore();await view.unmount();
 });
 test('newer session before pre-sync completes prevents old sign-out from invoking auth signOut',async()=>{
@@ -221,7 +228,7 @@ test('newer session during auth signOut prevents old completion from erasing Sec
  expect(clearLocalSession).not.toHaveBeenCalled();expect(observed.session?.user.id).toBe(OWNER_B);await view.unmount();
 });
 
-test('provider sync timeout reaches the unsynced guard instead of hanging sign-out',async()=>{
+test('provider sync timeout lets sign-out finish with the unsynced change still queued instead of hanging',async()=>{
  const a=fixtureRepo(OWNER_A),fixture=clientFixture();mockPush.mockRejectedValue(new Error('offline fixture'));
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:fixtureRepo(owner)});
  const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
@@ -233,15 +240,15 @@ test('provider sync timeout reaches the unsynced guard instead of hanging sign-o
   const leaving=observed.signOut().catch(cause=>{error=cause;}).finally(()=>{finished=true;});
   await act(async()=>{jest.advanceTimersByTime(9999);});expect(finished).toBe(false);expect(a.wipe).not.toHaveBeenCalled();
   await act(async()=>{jest.advanceTimersByTime(1);await leaving;});
-  expect(error).toEqual(new Error('Unsynced changes require confirmation.'));
-  expect(fixture.auth.signOut).not.toHaveBeenCalled();
+  expect(error).toBeUndefined();expect(fixture.auth.signOut).toHaveBeenCalledWith({scope:'local'});
+  expect(a.wipe).not.toHaveBeenCalled();expect(a.unsyncedCount()).toBe(1);
  } finally {sync.mockRestore();await view.unmount();jest.useRealTimers();}
 });
 
-test.each(['pending','wiped','session-cleared'] as const)('boot recovers %s departure before restoring session or starting sync',async phase=>{
+test.each(['pending','wiped','session-cleared'] as const)('boot recovers %s erasing departure before restoring session or starting sync',async phase=>{
  const a=fixtureRepo(OWNER_A),guest=fixtureRepo('guest'),fixture=clientFixture();
  if(phase!=='pending')a.wipe();
- let marker:Awaited<ReturnType<typeof signOutStorage.read>>={owner:OWNER_A,startedAt:1234,phase};
+ let marker:Awaited<ReturnType<typeof signOutStorage.read>>={owner:OWNER_A,startedAt:1234,phase,erase:true};
  jest.mocked(signOutStorage.read).mockImplementation(async()=>marker);
  jest.mocked(signOutStorage.write).mockImplementation(async value=>{marker=value;});
  jest.mocked(signOutStorage.remove).mockImplementation(async()=>{marker=null;});
@@ -249,7 +256,7 @@ test.each(['pending','wiped','session-cleared'] as const)('boot recovers %s depa
  const clear=deferred<void>();jest.mocked(clearLocalSession).mockReturnValue(clear.promise);
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:guest});
  const view=await render(<AuthProvider client={fixture.client}><RecoveryProbe/></AuthProvider>);
- expect(view.queryByRole('button',{name:'Erase all local data and sign out'})).toBeNull();
+ expect(view.queryByText(/couldn’t check how an earlier sign-out ended/)).toBeNull();
  if(phase!=='session-cleared') {
   await waitFor(()=>expect(clearLocalSession).toHaveBeenCalled());
   expect(observed.ready).toBe(false);expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(fixture.auth.onAuthStateChange).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
@@ -268,7 +275,7 @@ test('marker read failure blocks even production client creation and demo entry'
  expect(getAuthClient).not.toHaveBeenCalled();expect(observed.ready).toBe(false);
  await act(async()=>{observed.lookAround();});expect(observed.demo).toBe(false);expect(mockPush).not.toHaveBeenCalled();await view.unmount();
 });
-test.each([false,true])('normal sign-out writes its durable marker before wiping (demo=%s)',async demo=>{
+test.each([false,true])('normal sign-out writes its durable marker first; only leaving the demo wipes (demo=%s)',async demo=>{
  const owner=demo?'demo':OWNER_A,repo=fixtureRepo(owner),fixture=clientFixture();
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:id=>id===owner?repo:fixtureRepo(id)});
  const view=await render(<AuthProvider client={demo?null:fixture.client}><Probe/></AuthProvider>);
@@ -280,7 +287,7 @@ test.each([false,true])('normal sign-out writes its durable marker before wiping
  jest.spyOn(repo,'wipe').mockImplementation(()=>{order.push('wipe');});
  jest.mocked(clearLocalSession).mockImplementation(async()=>{order.push('session');});
  await act(async()=>{await observed.signOut();});
- expect(order).toEqual(['pending','wipe','wiped','session','session-cleared','remove']);
+ expect(order).toEqual(demo?['pending','wipe','wiped','session','session-cleared','remove']:['pending','wiped','session','session-cleared','remove']);
  if(demo)expect(clearLocalSession).toHaveBeenCalledWith();else expect(clearLocalSession).toHaveBeenCalledWith(true);
  expect(observed.session).toBeNull();expect(observed.demo).toBe(false);await view.unmount();
 });
@@ -321,7 +328,7 @@ test('pending departure blocks old auth events, manual sync and foreground auto-
  await act(async()=>{clear.resolve();await leaving;});expect(observed.session).toBeNull();await view.unmount();
 });
 test('failed recovery wipe keeps the marker and blocks auth restoration',async()=>{
- const fixture=clientFixture(),a=fixtureRepo(OWNER_A),marker={owner:OWNER_A,startedAt:1234,phase:'pending' as const};
+ const fixture=clientFixture(),a=fixtureRepo(OWNER_A),marker={owner:OWNER_A,startedAt:1234,phase:'pending' as const,erase:true};
  jest.mocked(signOutStorage.read).mockResolvedValue(marker);jest.spyOn(a,'wipe').mockImplementation(()=>{throw new Error('synthetic locked database');});
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:()=>a});
  const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
@@ -341,7 +348,7 @@ test('failed durable marker write prevents wipe and keeps auth/sync gated with a
  expect(fixture.auth.signOut).not.toHaveBeenCalled();await view.unmount();
 });
 
-test.each(['wipe','marker','session','remove'])('failed %s departure releases its retry gate without enabling sync; second sign-out succeeds',async failure=>{
+test.each(['marker','session','remove'])('failed %s departure releases its retry gate without enabling sync; second sign-out succeeds',async failure=>{
  const fixture=clientFixture(),a=fixtureRepo(OWNER_A);let marker:Awaited<ReturnType<typeof signOutStorage.read>>=null;
  jest.mocked(signOutStorage.read).mockImplementation(async()=>marker);
  jest.mocked(signOutStorage.write).mockImplementation(async next=>{marker=next;});
@@ -350,7 +357,6 @@ test.each(['wipe','marker','session','remove'])('failed %s departure releases it
  const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
  await waitFor(()=>expect(a.ack).toHaveBeenCalled());
  fixture.auth.signOut.mockImplementation(async()=>{fixture.emit(null);return {error:null};});
- if(failure==='wipe')jest.spyOn(a,'wipe').mockImplementationOnce(()=>{throw new Error('synthetic failure');});
  if(failure==='marker')jest.mocked(signOutStorage.write).mockRejectedValueOnce(new Error('synthetic'));
  if(failure==='session')jest.mocked(clearLocalSession).mockRejectedValueOnce(new Error('synthetic'));
  if(failure==='remove')jest.mocked(signOutStorage.remove).mockRejectedValueOnce(new Error('synthetic'));
@@ -358,12 +364,12 @@ test.each(['wipe','marker','session','remove'])('failed %s departure releases it
  const pushes=mockPush.mock.calls.length,lockedSession=observed.session;
  await act(async()=>{expect(await observed.signIn('fixture@example.test','synthetic')).toBe('authUnavailable');fixture.emit(session(OWNER_B));fixture.emit(null);await observed.syncNow();});
  expect(fixture.auth.signInWithPassword).not.toHaveBeenCalled();expect(observed.session).toBe(lockedSession);expect(observed.recovery).toBe('departure');expect(observed.bootExportOwner?.()).toBeNull();expect(mockPush).toHaveBeenCalledTimes(pushes);expect(observed.ready).toBe(false);
- await act(async()=>{await observed.signOut(true);});
- expect(marker).toBeNull();expect(observed.session).toBeNull();expect(observed.ready).toBe(true);await view.unmount();
+ await act(async()=>{await observed.signOut();});
+ expect(marker).toBeNull();expect(observed.session).toBeNull();expect(observed.ready).toBe(true);expect(a.wipe).not.toHaveBeenCalled();await view.unmount();
 });
 
 function RecoveryProbe(){return <ThemeProvider><Probe/><LocalDataRecovery/></ThemeProvider>;}
-test.each(['corrupt','unreadable'])('%s marker offers confirmed escape and lands signed out',async kind=>{
+test.each(['corrupt','unreadable'])('%s marker offers a sign-out that erases nothing and lands signed out',async kind=>{
  const fixture=clientFixture(null),order:string[]=[];
  let marker=true,storedSession=true;
  const realStorage=(jest.requireActual('../src/auth/sign-out-storage') as typeof import('../src/auth/sign-out-storage')).signOutStorage;
@@ -377,21 +383,22 @@ test.each(['corrupt','unreadable'])('%s marker offers confirmed escape and lands
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
  const view=await render(<AuthProvider client={fixture.client}><RecoveryProbe/></AuthProvider>);
  if(kind==='unreadable'){for(let i=0;i<2;i++){await waitFor(()=>expect(view.getByRole('button',{name:'Try again'})).toBeTruthy());await fireEvent.press(view.getByRole('button',{name:'Try again'}));}}
- await waitFor(()=>expect(view.getByRole('button',{name:'Erase all local data and sign out'})).toBeTruthy());
+ await waitFor(()=>expect(view.getByRole('button',{name:'Sign out'})).toBeTruthy());
  expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
- await fireEvent.press(view.getByRole('button',{name:'Erase all local data and sign out'}));
- expect(wipeAll).not.toHaveBeenCalled();expect(alert.mock.calls[0][1]).toContain('all accounts');expect(alert.mock.calls[0][1]).toContain('Synced data stays in your account');
- await act(async()=>{alert.mock.calls[0][2]![1].onPress?.();});
+ expect(view.getByText(/Nothing on this phone is erased/)).toBeTruthy();
+ await fireEvent.press(view.getByRole('button',{name:'Sign out'}));
+ // Nothing to erase, so no second question.
+ expect(alert).not.toHaveBeenCalled();
  await waitFor(()=>expect(observed.ready).toBe(true));
- expect(order).toEqual(['wipe','session','remove']);expect(clearLocalSession).toHaveBeenCalledWith(true);
+ expect(wipeAll).not.toHaveBeenCalled();expect(order).toEqual(['session','remove']);expect(clearLocalSession).toHaveBeenCalledWith(true);
  expect(marker).toBe(false);expect(storedSession).toBe(false);expect(observed.session).toBeNull();expect(observed.demo).toBe(false);expect(mockPush).not.toHaveBeenCalled();
- expect(view.queryByRole('button',{name:'Erase all local data and sign out'})).toBeNull();alert.mockRestore();await view.unmount();
+ expect(view.queryByRole('button',{name:'Sign out'})).toBeNull();alert.mockRestore();await view.unmount();
 });
 
-test.each(['wipe','session','remove'])('escape %s failure keeps marker, stays locked and allows retry',async failure=>{
+test.each(['session','remove'])('escape %s failure keeps marker, stays locked and allows retry',async failure=>{
  const fixture=clientFixture();let marker=true,storedSession=true;
  jest.mocked(signOutStorage.read).mockRejectedValue(new CorruptSignOutMarker());
- const wipeAll=jest.fn();if(failure==='wipe')wipeAll.mockImplementationOnce(()=>{throw new Error('synthetic');});
+ const wipeAll=jest.fn();
  jest.mocked(openLocalDatabase).mockResolvedValue({forOwner:fixtureRepo,wipeAll});
  jest.mocked(clearLocalSession).mockImplementation(async()=>{storedSession=false;});
  if(failure==='session')jest.mocked(clearLocalSession).mockRejectedValueOnce(new Error('synthetic'));
@@ -403,18 +410,18 @@ test.each(['wipe','session','remove'])('escape %s failure keeps marker, stays lo
  expect(marker).toBe(true);expect(observed.ready).toBe(false);expect(observed.session).toBeNull();
  expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(fixture.auth.onAuthStateChange).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
  expect(view.getByText('Recovery did not finish. The app is still locked. Try again.')).toBeTruthy();
- if(failure==='wipe'){expect(storedSession).toBe(true);expect(clearLocalSession).not.toHaveBeenCalled();}
+ expect(wipeAll).not.toHaveBeenCalled();
  if(failure!=='remove')expect(signOutStorage.remove).not.toHaveBeenCalled();
  await view.unmount();
  view=await render(<AuthProvider client={fixture.client}><RecoveryProbe/></AuthProvider>);
- await waitFor(()=>expect(view.getByRole('button',{name:'Erase all local data and sign out'})).toBeTruthy());
+ await waitFor(()=>expect(view.getByRole('button',{name:'Sign out'})).toBeTruthy());
  expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
  fixture.auth.getSession.mockResolvedValue({data:{session:null},error:null});
  await act(async()=>{await observed.recoverLocalData!();});expect(marker).toBe(false);
  await waitFor(()=>expect(observed.ready).toBe(true));expect(observed.session).toBeNull();await view.unmount();
 });
 
-test('screen and provider share one pre-sync: warning and confirmed departure fit a single 10s cap',async()=>{
+test('screen and provider share one pre-sync: sign-out finishes within a single 10s cap and erases nothing',async()=>{
  const fixture=clientFixture(),a=fixtureRepo(OWNER_A);mockPush.mockRejectedValue(new Error('synthetic offline'));
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?a:fixtureRepo(owner)});
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
@@ -424,11 +431,10 @@ test('screen and provider share one pre-sync: warning and confirmed departure fi
  jest.useFakeTimers();const started=Date.now();
  try {
   await fireEvent.press(view.getByRole('button',{name:'Sign out'}));
-  await act(async()=>{jest.advanceTimersByTime(9999);});expect(alert).not.toHaveBeenCalled();
-  await act(async()=>{jest.advanceTimersByTime(1);});expect(view.getByRole('button',{name:'Sign out anyway'})).toBeTruthy();
-  expect(Date.now()-started).toBeLessThanOrEqual(10000);
-  await fireEvent.press(view.getByRole('button',{name:'Sign out anyway'}));
-  expect(a.wipe).toHaveBeenCalledTimes(1);expect(observed.session).toBeNull();
+  await act(async()=>{jest.advanceTimersByTime(9999);});expect(alert).not.toHaveBeenCalled();expect(fixture.auth.signOut).not.toHaveBeenCalled();
+  await act(async()=>{jest.advanceTimersByTime(1);});
+  await waitFor(()=>expect(observed.session).toBeNull());
+  expect(alert).not.toHaveBeenCalled();expect(a.wipe).not.toHaveBeenCalled();expect(a.unsyncedCount()).toBe(1);
   expect(sync).toHaveBeenCalledTimes(1);expect(Date.now()-started).toBeLessThanOrEqual(10000);
  } finally {sync.mockRestore();alert.mockRestore();await view.unmount();jest.useRealTimers();}
 });
@@ -444,11 +450,11 @@ test.each([OWNER_A,'demo'])('boot recovery clears %s session with the exact stri
 });
 test('transient read failure offers only retry; successful reread resumes normal owner recovery',async()=>{
  const fixture=clientFixture(null),repo=fixtureRepo(OWNER_A);
- jest.mocked(signOutStorage.read).mockRejectedValueOnce(new Error('synthetic')).mockResolvedValue({owner:OWNER_A,startedAt:1234,phase:'pending'});
+ jest.mocked(signOutStorage.read).mockRejectedValueOnce(new Error('synthetic')).mockResolvedValue({owner:OWNER_A,startedAt:1234,phase:'pending',erase:true});
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>owner===OWNER_A?repo:fixtureRepo(owner)});
  const view=await render(<AuthProvider client={fixture.client}><RecoveryProbe/></AuthProvider>);
  await waitFor(()=>expect(view.getByRole('button',{name:'Try again'})).toBeTruthy());
- expect(view.queryByRole('button',{name:'Erase all local data and sign out'})).toBeNull();
+ expect(view.queryByRole('button',{name:'Sign out'})).toBeNull();
  expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
  await fireEvent.press(view.getByRole('button',{name:'Try again'}));
  await waitFor(()=>expect(observed.ready).toBe(true));
@@ -462,29 +468,15 @@ test.each([false,true])('three consecutive read failures offer escape; reread re
  for(let failures=1;failures<=3;failures++){
   await waitFor(()=>expect(signOutStorage.read).toHaveBeenCalledTimes(failures));
   expect(observed.ready).toBe(false);expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
-  if(failures<3){expect(view.queryByRole('button',{name:'Erase all local data and sign out'})).toBeNull();await fireEvent.press(view.getByRole('button',{name:'Try again'}));}
+  if(failures<3){expect(view.queryByRole('button',{name:'Sign out'})).toBeNull();await fireEvent.press(view.getByRole('button',{name:'Try again'}));}
  }
- await waitFor(()=>expect(view.getByRole('button',{name:'Erase all local data and sign out'})).toBeTruthy());
- jest.mocked(signOutStorage.read).mockResolvedValue(wipeFails?{owner:OWNER_A,startedAt:1234,phase:'pending'}:null);fixture.auth.getSession.mockResolvedValue({data:{session:null},error:null});
+ await waitFor(()=>expect(view.getByRole('button',{name:'Sign out'})).toBeTruthy());
+ jest.mocked(signOutStorage.read).mockResolvedValue(wipeFails?{owner:OWNER_A,startedAt:1234,phase:'pending',erase:true}:null);fixture.auth.getSession.mockResolvedValue({data:{session:null},error:null});
  if(wipeFails){const repo=fixtureRepo(OWNER_A);jest.spyOn(repo,'wipe').mockImplementation(()=>{throw new Error('synthetic');});jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:()=>repo});}
  await fireEvent.press(view.getByRole('button',{name:'Try again'}));
- if(wipeFails){await waitFor(()=>expect(observed.recovery).toBe('boot-error'));expect(observed.ready).toBe(false);expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(view.queryByRole('button',{name:'Erase all local data and sign out'})).toBeNull();}
+ if(wipeFails){await waitFor(()=>expect(observed.recovery).toBe('boot-error'));expect(observed.ready).toBe(false);expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(view.queryByRole('button',{name:'Sign out'})).toBeNull();}
  else await waitFor(()=>expect(observed.ready).toBe(true));
  expect(clearLocalSession).not.toHaveBeenCalled();await view.unmount();
-});
-test.each([false,true])('escape warning counts all-owner pending changes, gracefully handles count failure=%s',async fail=>{
- jest.mocked(signOutStorage.read).mockRejectedValue(new CorruptSignOutMarker());
- const countAllUnsynced=jest.fn(()=>{if(fail)throw new Error('synthetic');return 7;});
- jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:fixtureRepo,countAllUnsynced});
- const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
- const view=await render(<AuthProvider client={null}><RecoveryProbe/></AuthProvider>);
- await waitFor(()=>expect(observed.recovery).toBe('corrupt-marker'));
- await fireEvent.press(view.getByRole('button',{name:'Erase all local data and sign out'}));
- await waitFor(()=>expect(alert).toHaveBeenCalled());
- expect(countAllUnsynced).toHaveBeenCalledTimes(1);
- expect(alert.mock.calls[0][1]).toContain(fail?'Unsynced changes on this phone will be lost.':'7 unsynced changes will be lost');
- if(fail)expect(alert.mock.calls[0][1]).not.toMatch(/\d/);
- alert.mockRestore();await view.unmount();
 });
 
 test.each([1,2])('provider safely ignores erase-all after only %s consecutive marker read failures without relying on the UI',async failures=>{
@@ -543,7 +535,7 @@ test('a different boot error resets consecutive marker read failures before esca
 
 test.each(['migration','locked database','database open','recovery wipe','session clear'])('boot %s fault shows calm recovery; Retry starts over after fault clears',async failure=>{
  const repo=fixtureRepo(OWNER_A),wipeAll=jest.fn();
- let marker:Awaited<ReturnType<typeof signOutStorage.read>>=failure==='recovery wipe'?{owner:OWNER_A,startedAt:1,phase:'pending'}:failure==='session clear'?{owner:OWNER_A,startedAt:1,phase:'wiped'}:null;
+ let marker:Awaited<ReturnType<typeof signOutStorage.read>>=failure==='recovery wipe'?{owner:OWNER_A,startedAt:1,phase:'pending',erase:true}:failure==='session clear'?{owner:OWNER_A,startedAt:1,phase:'wiped'}:null;
  jest.mocked(signOutStorage.read).mockImplementation(async()=>marker);
  jest.mocked(signOutStorage.write).mockImplementation(async next=>{marker=next;});
  jest.mocked(signOutStorage.remove).mockImplementation(async()=>{marker=null;});
@@ -582,7 +574,7 @@ test.each(['migration','locked database','database open','recovery wipe','sessio
 test('Retry after a database failure cannot silently resume a pending wipe',async()=>{
  const repo=fixtureRepo(OWNER_A),wipeAll=jest.fn();
  jest.mocked(openLocalDatabase).mockReset();jest.mocked(openLocalDatabase).mockRejectedValueOnce(new Error('synthetic migration failure')).mockResolvedValue({wipeAll,forOwner:()=>repo});
- jest.mocked(signOutStorage.read).mockResolvedValue({owner:OWNER_A,startedAt:1,phase:'pending'});
+ jest.mocked(signOutStorage.read).mockResolvedValue({owner:OWNER_A,startedAt:1,phase:'pending',erase:true});
  const view=await render(<AuthProvider client={null}><RecoveryProbe/></AuthProvider>);
  await waitFor(()=>expect(observed.recovery).toBe('boot-error'));
  expect(observed.bootExportOwner?.()).toBeNull();
@@ -594,6 +586,19 @@ test('Retry after a database failure cannot silently resume a pending wipe',asyn
  expect(signOutStorage.remove).not.toHaveBeenCalled();expect(observed.ready).toBe(false);await view.unmount();
 });
 
+test('Retry after a database failure finishes a plain sign-out without asking, since it erases nothing',async()=>{
+ const repo=fixtureRepo(OWNER_A),wipeAll=jest.fn();let marker:Awaited<ReturnType<typeof signOutStorage.read>>={owner:OWNER_A,startedAt:1,phase:'pending'};
+ jest.mocked(signOutStorage.read).mockImplementation(async()=>marker);
+ jest.mocked(signOutStorage.write).mockImplementation(async next=>{marker=next;});
+ jest.mocked(signOutStorage.remove).mockImplementation(async()=>{marker=null;});
+ jest.mocked(openLocalDatabase).mockReset();jest.mocked(openLocalDatabase).mockRejectedValueOnce(new Error('synthetic migration failure')).mockResolvedValue({wipeAll,forOwner:()=>repo});
+ const view=await render(<AuthProvider client={null}><RecoveryProbe/></AuthProvider>);
+ await waitFor(()=>expect(observed.recovery).toBe('boot-error'));
+ await fireEvent.press(view.getByRole('button',{name:'Retry'}));
+ await waitFor(()=>expect(observed.ready).toBe(true));
+ expect(observed.bootRetryNeedsConfirmation).toBe(false);expect(repo.wipe).not.toHaveBeenCalled();expect(wipeAll).not.toHaveBeenCalled();expect(marker).toBeNull();
+ await view.unmount();
+});
 // OPEN 9: a DB boot fault must not require restoring credentials to scope a backup.
 test('boot-error exports the stored owner with a non-null restorable client and no DB access',async()=>{
  storedItems.set(ownerKey,OWNER_A);
@@ -617,7 +622,7 @@ test.each(['pending','wiped','session-cleared','unreadable','corrupt'])('stored 
  await waitFor(()=>expect(observed.recovery).toBe('boot-error'));
  expect(observed.bootExportOwner?.()).toBeNull();await view.unmount();
 });
-test('session restore and real sign-in store only the id outside the database; sign-out clears it before wipe',async()=>{
+test('session restore and real sign-in store only the id outside the database; sign-out clears it before the session',async()=>{
  const repos=new Map<string,Repository>();
  jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:owner=>{
   if(!repos.has(owner))repos.set(owner,Object.assign(fixtureRepo(owner),{localSave:jest.fn(),putLocal:jest.fn()}));return repos.get(owner)!;
@@ -629,8 +634,9 @@ test('session restore and real sign-in store only the id outside the database; s
  expect(jest.mocked(SecureStore.setItemAsync).mock.calls.map(call=>call.slice(0,2))).toEqual([[ownerKey,OWNER_A],[ownerKey,OWNER_B]]);
  for(const repo of repos.values()){expect(repo.localSave).not.toHaveBeenCalled();expect(repo.putLocal).not.toHaveBeenCalled();}
  const b=repos.get(OWNER_B)!;
- jest.mocked(b.wipe).mockImplementation(()=>{expect(storedItems.has(ownerKey)).toBe(false);});
+ jest.mocked(clearLocalSession).mockImplementation(async()=>{expect(storedItems.has(ownerKey)).toBe(false);});
  await act(async()=>{await observed.signOut();});
+ expect(clearLocalSession).toHaveBeenCalled();expect(b.wipe).not.toHaveBeenCalled();
  expect(storedItems.has(ownerKey)).toBe(false);expect(observed.bootExportOwner?.()).toBeNull();
  await view.unmount();
 });
@@ -874,15 +880,14 @@ test('switching sync off cancels a push already scheduled for an edit', async ()
   expect(mockPush).not.toHaveBeenCalled(); expect(mockPull).toHaveBeenCalledTimes(pulls); expect(observed.pending).toBe(1);
   await view.unmount();
 }, 15_000);
-test('sign-out with sync off uploads nothing and keeps the unsynced-changes warning', async () => {
+test('sign-out with sync off uploads nothing and keeps the unsynced change queued on the phone', async () => {
   const { repo: a, edit } = syncSwitchRepo(OWNER_A);
   jest.mocked(openLocalDatabase).mockResolvedValue({ wipeAll: jest.fn(), forOwner: owner => owner === OWNER_A ? a : fixtureRepo(owner) });
   const fixture = clientFixture(), view = await render(<AuthProvider client={fixture.client}><Probe /></AuthProvider>);
   await waitFor(() => expect(observed.initialPullComplete).toBe(true));
   await act(async () => { setSync(a, false); edit(); });
-  await act(async () => { await observed.prepareSignOut?.(); await expect(observed.signOut()).rejects.toThrow('Unsynced changes require confirmation.'); });
-  expect(mockPush).not.toHaveBeenCalled(); expect(a.wipe).not.toHaveBeenCalled(); expect(fixture.auth.signOut).not.toHaveBeenCalled();
-  await act(async () => { await observed.signOut(true); });
-  expect(mockPush).not.toHaveBeenCalled(); expect(a.wipe).toHaveBeenCalledTimes(1);
+  await act(async () => { await observed.prepareSignOut?.(); await observed.signOut(); });
+  expect(mockPush).not.toHaveBeenCalled(); expect(a.wipe).not.toHaveBeenCalled(); expect(fixture.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  expect(a.unsyncedCount()).toBe(1);
   await view.unmount();
 });

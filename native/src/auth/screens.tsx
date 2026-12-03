@@ -7,14 +7,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ageOn, onboardingProgress } from '../features/onboarding/model';
 import { PreferenceFields } from '../features/onboarding/fields';
 import { useDevicePreferences } from '../features/onboarding/device-preferences';
-import { TextInput, Alert, Modal, View } from 'react-native';
+import { TextInput, Modal, View } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '../components/screen';
 import { ThemedText } from '../components/themed-text';
 import { Button, touchTarget } from '../components/button';
 import { Badge } from '../components/badge';
 import { useTheme } from '../design/theme-provider';
-import { signOutUnsynced, t, type MessageKey } from '../i18n/en';
+import { t, type MessageKey } from '../i18n/en';
 import { useAuth } from './provider';
 import { useSyncState } from '@/core/sync-state';
 import { syncBeforeSignOut } from './sign-out-sync';
@@ -75,26 +75,17 @@ export function AuthForm({create=false,dob,progress,onCreated,embedded=false,bef
   return embedded?content:<Screen topInset title={t(create?'createAccount':'signIn')}>{content}</Screen>;
 }
 export function Account() {
-  const {colors}=useTheme();
-  const [lossCount,setLossCount]=useState<number|null>(null);
   const auth=useAuth(),sync=useSyncState();const [error,setError]=useState<'signOutFailed'|'signOutNotStarted'|null>(null),[busy,setBusy]=useState(false);
   const submitting=useRef(false);
   const [deleting,setDeleting]=useState(false);
-  const leave=async(discardUnsynced=false)=>{
-    if(submitting.current)return;
-    submitting.current=true;setBusy(true);
-    try { if(discardUnsynced)await auth.signOut(true);else await auth.signOut(); }
-    catch(cause) {setError(cause instanceof DepartureFailure?'signOutFailed':'signOutNotStarted');}
-    finally {submitting.current=false;setBusy(false);setLossCount(null);}
-  };
+  // Sync first, then sign out. Nothing is erased, so there is nothing to warn about: changes that have not synced stay
+  // on this phone under this account and go up when it signs in again.
   const signOut=async()=>{
     if(submitting.current)return;
     submitting.current=true;setBusy(true);setError(null);
     try {
       await (auth.prepareSignOut?auth.prepareSignOut():syncBeforeSignOut(auth.syncNow));
-      const count=auth.repository?.unsyncedCount()??sync.pending;
-      if(count===0) {await auth.signOut();return;}
-      setLossCount(count);
+      await auth.signOut();
     } catch(cause) {setError(cause instanceof DepartureFailure?'signOutFailed':'signOutNotStarted');}
     finally {submitting.current=false;setBusy(false);}
   };
@@ -116,17 +107,6 @@ export function Account() {
       {auth.deleteAccount&&<Button testID="account-delete" label={t('deleteAccount')} variant="secondary" disabled={busy} onPress={()=>{setError(null);setDeleting(true);}}/>}
     </>}
     {error&&<ThemedText muted accessibilityRole="alert">{t(error)}</ThemedText>}
-    <Modal transparent visible={lossCount!==null} animationType="none" onRequestClose={()=>{if(!submitting.current)setLossCount(null);}}>
-      {lossCount!==null&&<View style={{flex:1,justifyContent:'flex-end',backgroundColor:colors.scrim}}>
-        <View accessibilityViewIsModal onAccessibilityEscape={()=>{if(!submitting.current)setLossCount(null);}}
-          style={{backgroundColor:colors.surface,padding:24,paddingBottom:40,gap:16,borderTopLeftRadius:24,borderTopRightRadius:24}}>
-          <ThemedText accessibilityRole="header">{t('signOutConfirm')}</ThemedText>
-          <ThemedText>{t('signOutBody')} {signOutUnsynced(lossCount)}</ThemedText>
-          <Button label={t('signOutWait')} disabled={busy} variant="secondary" onPress={()=>setLossCount(null)}/>
-          <Button label={t('signOutAnyway')} disabled={busy} busy={busy} variant="destructive" onPress={()=>{void leave(true);}}/>
-        </View>
-      </View>}
-    </Modal>
     {deleting&&<DeleteAccountSheet onClose={()=>setDeleting(false)}/>}
   </Screen>;
 }
@@ -134,7 +114,7 @@ export function Account() {
 function DeleteAccountSheet({onClose}:{onClose:()=>void}) {
   const auth=useAuth(),{colors}=useTheme();
   const [typed,setTyped]=useState(''),[busy,setBusy]=useState(false),[saving,setSaving]=useState(false);
-  const [status,setStatus]=useState<'deleteAccountBackupDone'|'deleteAccountBackupFailed'|'deleteAccountFailed'|'deleteAccountUncertain'|'signOutFailed'|null>(null);
+  const [status,setStatus]=useState<'deleteAccountBackupDone'|'deleteAccountBackupFailed'|'deleteAccountFailed'|'deleteAccountUncertain'|'deleteAccountUnfinished'|null>(null);
   const submitting=useRef(false);
   const close=()=>{if(!submitting.current)onClose();};
   const backup=()=>{
@@ -147,7 +127,7 @@ function DeleteAccountSheet({onClose}:{onClose:()=>void}) {
     if(submitting.current||typed.trim()!=='DELETE'||!auth.deleteAccount)return;
     submitting.current=true;setBusy(true);setStatus(null);
     try {await auth.deleteAccount();submitting.current=false;onClose();}
-    catch(cause) {setStatus(cause instanceof AccountDeletionUncertain?'deleteAccountUncertain':cause instanceof AccountDeletionFailed?'deleteAccountFailed':cause instanceof DepartureFailure?'signOutFailed':'deleteAccountUncertain');}
+    catch(cause) {setStatus(cause instanceof AccountDeletionUncertain?'deleteAccountUncertain':cause instanceof AccountDeletionFailed?'deleteAccountFailed':cause instanceof DepartureFailure?'deleteAccountUnfinished':'deleteAccountUncertain');}
     finally {submitting.current=false;setBusy(false);}
   };
   const input={color:colors.text,backgroundColor:colors['surface-2'],borderRadius:8,minHeight:touchTarget,padding:12,fontSize:16};
@@ -175,21 +155,16 @@ export function LocalDataRecovery() {
   if(auth.recovery==='boot-error')return <BootRecovery/>;
   const run=async()=>{
     if(submitting.current)return;submitting.current=true;setBusy(true);setError(false);
-    try {if(auth.recovery==='corrupt-marker'||auth.recovery==='unreadable-marker')await auth.recoverLocalData?.();else await auth.signOut(true);}
+    try {if(auth.recovery==='corrupt-marker'||auth.recovery==='unreadable-marker')await auth.recoverLocalData?.();else await auth.signOut();}
     catch {setError(true);}finally{submitting.current=false;setBusy(false);}
   };
   const escape=auth.recovery==='corrupt-marker'||auth.recovery==='unreadable-marker';
   return <Screen title={t('localRecovery')}>
-    <ThemedText>{t(escape?'eraseAllBody':auth.recovery==='read-error'?'markerReadFailed':'signOutFailed')}</ThemedText>
+    <ThemedText>{t(escape?'recoverySignOutBody':auth.recovery==='read-error'?'markerReadFailed':'signOutFailed')}</ThemedText>
     {(auth.recovery==='read-error'||auth.recovery==='unreadable-marker')&&<Button label={t('tryAgain')} onPress={()=>auth.retryMarkerRead?.()}/>}
     {auth.recovery!=='read-error'&&<>
-    <Button label={t(escape?'eraseAllLocal':'retrySignOut')} variant="destructive" busy={busy} disabled={busy} onPress={()=>{
-      if(escape){void (async()=>{
-        let count:number|undefined;try{count=await auth.countRecoveryUnsynced?.();}catch{ /* Warning still required when count is unavailable. */ }
-        Alert.alert(t('eraseAllLocal'),count===0?t('eraseAllBody'):`${t('eraseAllBody')} ${count===undefined?t('eraseAllUnsynced'):signOutUnsynced(count)}`,[{text:t('cancel'),style:'cancel'},{text:t('eraseAllLocal'),style:'destructive',onPress:()=>{void run();}}]);
-      })();}
-      else void run();
-    }}/></>}
+    {/* Signing out from here erases nothing, so it needs no second question. */}
+    <Button label={t(escape?'recoverySignOut':'retrySignOut')} busy={busy} disabled={busy} onPress={()=>{void run();}}/></>}
     {(error||auth.recoveryFailed)&&<ThemedText accessibilityRole="alert">{t('recoveryFailed')}</ThemedText>}
   </Screen>;
 }
