@@ -19,11 +19,9 @@ export function useOuraRecovery(focused = true, injected?: OuraSource | null, co
     // An answer that says the same as the last keeps its object, so Home and Progress do not redraw for it.
     const keep = (value: OuraRecovery | null) => setRead(prev => prev && prev.source === source && same(prev.value, value) === prev.value ? prev : { source, value });
     const load = () => {
-      const mine = ++latest, current = () => live && mine === latest, now = new Date(), days = lastDays(now, count);
-      when.mark([source, days.join()]);
-      readOuraRecovery(source, days, now, () => { if (live) load(); })
-        .then(value => { if (current()) keep(value); })
-        .catch(() => { if (current()) keep(null); });
+      const mine = ++latest, current = () => live && mine === latest, now = new Date(), days = lastDays(now, count), started = when.begin();
+      const land = (value: OuraRecovery | null) => { if (!current()) return; keep(value); when.mark([source, days.join()], started); };
+      readOuraRecovery(source, days, now, () => { if (live) load(); }).then(land).catch(() => land(null));
     };
     const cancel = when.arrive([source, lastDays(new Date(), count).join()], load);
     const sub = AppState.addEventListener('change', state => { if (state === 'active') load(); });

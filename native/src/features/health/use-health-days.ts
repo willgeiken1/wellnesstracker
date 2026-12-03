@@ -26,8 +26,7 @@ export function useHealthDays(focused = true, injected?: HealthSource | null, co
     // Only the newest read may land: a slow earlier one must not overwrite it.
     let latest = 0, live = true;
     const load = () => {
-      const mine = ++latest, current = () => live && mine === latest, now = new Date(), days = lastDays(now, count), key = days.join();
-      when.mark([source, ring, key]);
+      const mine = ++latest, current = () => live && mine === latest, now = new Date(), days = lastDays(now, count), key = days.join(), started = when.begin();
       // The other source's last answer stays until its new one lands, unless it is for a different run of days.
       const land = (part: 'apple' | 'worn', value: HealthDays | null) => { if (current()) setRead(prev => {
         const base = prev && prev.source === source && prev.ring === ring && prev.days === key ? prev : { source, ring, days: key };
@@ -35,8 +34,11 @@ export function useHealthDays(focused = true, injected?: HealthSource | null, co
         return base === prev && kept === prev[part] ? prev : { ...base, [part]: kept };
       }); };
       // Each source stands alone: one failing or being off never hides the other.
-      readHealthDays(source, days, now).catch(() => null).then(value => land('apple', value));
-      readOuraDays(ring, days, now, () => { if (live) load(); }).catch(() => null).then(value => land('worn', value));
+      // Fresh only once both have landed: a read cut short by leaving is read again on the next return.
+      void Promise.all([
+        readHealthDays(source, days, now).catch(() => null).then(value => land('apple', value)),
+        readOuraDays(ring, days, now, () => { if (live) load(); }).catch(() => null).then(value => land('worn', value)),
+      ]).then(() => { if (current()) when.mark([source, ring, key], started); });
     };
     const cancel = when.arrive([source, ring, lastDays(new Date(), count).join()], load);
     const sub = AppState.addEventListener('change', state => { if (state === 'active') load(); });

@@ -4,6 +4,7 @@ import { addHealthTiles } from '../home/tiles';
 import { appleHealth } from './apple';
 import type { HealthAccess, HealthSource } from './source';
 import { refreshWeights } from './weights';
+import { healthChanged } from './focus-read';
 
 export type AppleHealthState = { access: HealthAccess; busy: boolean; added: number | null; failed: boolean; connect: () => void };
 
@@ -34,6 +35,7 @@ export function useAppleHealth(repo: Repository | null | undefined, injected?: H
     setBusy(true); setFailed(false);
     (async () => {
       await source.request();
+      healthChanged();
       const live = () => current.current === repo;
       const now = await source.access();
       if (!live()) return;

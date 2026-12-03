@@ -22,13 +22,13 @@ export function useRecovery(focused = true, injected?: HealthSource | null, coun
     // An answer that says the same as the last keeps its object, so Home and Progress do not redraw for it.
     const keep = (value: RecoveryRead) => setRead(prev => prev && prev.source === source && same(prev.value, value) === prev.value ? prev : { source, value });
     const load = () => {
-      const mine = ++latest, current = () => live && mine === latest, now = new Date(), days = lastDays(now, count);
-      when.mark([source, days.join()]);
+      const mine = ++latest, current = () => live && mine === latest, now = new Date(), days = lastDays(now, count), started = when.begin();
+      const land = (value: RecoveryRead) => { if (!current()) return; keep(value); when.mark([source, days.join()], started); };
       (async () => {
         const access = await source.access();
         const recovery = access === 'asked' ? await readRecovery(source, days, now) : null;
-        if (current()) keep({ access, recovery });
-      })().catch(() => { if (current()) keep({ access: 'asked', recovery: null }); });
+        land({ access, recovery });
+      })().catch(() => land({ access: 'asked', recovery: null }));
     };
     const cancel = when.arrive([source, lastDays(new Date(), count).join()], load);
     const sub = AppState.addEventListener('change', state => { if (state === 'active') load(); });

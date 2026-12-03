@@ -68,9 +68,12 @@ function useHealthDetail(focused: boolean, refresh: unknown): HealthDetailIn | n
     if (!source || !focused) return;
     let latest = 0, live = true;
     const load = () => {
-      const mine = ++latest, now = new Date(), days = windowDays(now);
-      when.mark([source, refresh, days.join()]);
-      readHealthDetail(source, days, now).catch(() => null).then(value => { if (live && mine === latest) setDetail(prev => same(prev, value)); });
+      const mine = ++latest, now = new Date(), days = windowDays(now), started = when.begin();
+      readHealthDetail(source, days, now).catch(() => null).then(value => {
+        if (!live || mine !== latest) return;
+        setDetail(prev => same(prev, value));
+        when.mark([source, refresh, days.join()], started);
+      });
     };
     const cancel = when.arrive([source, refresh, windowDays(new Date()).join()], load);
     const sub = AppState.addEventListener('change', state => { if (state === 'active') load(); });

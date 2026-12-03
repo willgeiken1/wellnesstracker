@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react-native';
 import { AppState, Text } from 'react-native';
 import type { HealthSource } from '../src/features/health/source';
+import { healthChanged } from '../src/features/health/focus-read';
 import { useHealthDays } from '../src/features/health/use-health-days';
 
 // Made-up values only.
@@ -65,6 +66,30 @@ test('it reads again when the screen comes back to the front after a minute, onc
     await settle();
     expect(steps).toHaveBeenCalledTimes(2);
   } finally { jest.useRealTimers(); }
+});
+
+test('a read cut short by leaving, or a connection changed meanwhile, reads again at once on return', async () => {
+  const answers: ((n: number) => void)[] = [];
+  const steps = jest.fn(() => new Promise<number>(resolve => { answers.push(resolve); }));
+  const source: HealthSource = { ...base, steps };
+  const view = await render(<Probe source={source} focused />);
+  await settle();
+  expect(steps).toHaveBeenCalledTimes(1);
+  // Left before Apple Health answered: that answer is dropped, so coming back reads again.
+  await view.rerender(<Probe source={source} focused={false} />);
+  await act(async () => { answers[0](1000); });
+  await view.rerender(<Probe source={source} focused />);
+  await settle();
+  expect(steps).toHaveBeenCalledTimes(2);
+  await act(async () => { answers[1](2000); });
+  await settle();
+  expect(screen.getByTestId('steps').props.children).toBe('2000');
+  // A fresh read still gives way when Oura or Apple Health was connected or disconnected meanwhile.
+  await view.rerender(<Probe source={source} focused={false} />);
+  healthChanged();
+  await view.rerender(<Probe source={source} focused />);
+  await settle();
+  expect(steps).toHaveBeenCalledTimes(3);
 });
 
 test('an app left open overnight reads the new day when it comes forward, not the day it was opened on', async () => {

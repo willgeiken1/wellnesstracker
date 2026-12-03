@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { HEALTH_TILES, RING_TILES, addHealthTiles, type TileStorage } from '../home/tiles';
 import { oura } from './oura-client';
 import { OURA_RETURN, syncNow, type OuraSource, type OuraStatus } from './oura';
+import { healthChanged } from './focus-read';
 
 const stateOf = (status: OuraStatus | null): OuraState['state'] => !status ? 'unavailable' : !status.connected ? 'off' : status.expired ? 'expired' : 'on';
 
@@ -34,7 +35,7 @@ export function useOura(storage: TileStorage | null | undefined, injected?: Oura
   const run = (work: (source: OuraSource) => Promise<void>): Promise<boolean> => {
     if (working.current || !source) return Promise.resolve(false);
     working.current = true; setBusy(true); setFailed(false);
-    return work(source).then(() => true, () => { if (live.current) setFailed(true); return false; }).finally(() => { working.current = false; if (live.current) setBusy(false); });
+    return work(source).then(() => true, () => { if (live.current) setFailed(true); return false; }).finally(() => { working.current = false; healthChanged(); if (live.current) setBusy(false); });
   };
   /** Reads the connection again and shows it. The status, or null when nobody is signed in. */
   const check = async (from: OuraSource) => {
