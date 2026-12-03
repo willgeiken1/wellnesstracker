@@ -1,5 +1,6 @@
 import { createTheme } from '../src/design/tokens';
 import { addDay, buildRange, frontAt, liveRange } from '../src/features/home/hero/ridge-range';
+import { swipeDrag, swipeTarget } from '../src/features/home/hero/day-swipe';
 import { ridgeColors, walkPct } from '../src/features/home/hero/ridge-scene';
 
 const K = ridgeColors(createTheme('dark') as unknown as Record<string, string>, 'dark');
@@ -54,5 +55,13 @@ describe('Ridgeline walks along one range', () => {
     expect(walkPct(p, 6)).toBe('63');
     expect(walkPct(p, 6.3)).toBe('63');
     expect(walkPct(p, -0.3)).toBe('50');
+  });
+});
+
+// Regression: the score's animated reaction calls walkPct on the UI thread, and a plain function there throws on device
+// (jest runs it on the JS thread, so only the worklet tag shows it).
+describe('UI-thread helpers', () => {
+  it('walkPct and the swipe helpers the pan calls are worklets', () => {
+    for (const fn of [walkPct, swipeDrag, swipeTarget]) expect((fn as { __workletHash?: number }).__workletHash).toBeDefined();
   });
 });

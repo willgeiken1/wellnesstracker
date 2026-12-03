@@ -206,7 +206,10 @@ export function scoreSvg(pct: string, K: RidgeColors, W: number) {
  * score, so the half of the walk nearer it is blank and the other half shows the logged day's own score.
  */
 export function walkPct(pcts: readonly (number | null)[], cam: number) {
-  const a = clamp(Math.floor(cam), 0, pcts.length - 1), b = clamp(a + 1, 0, pcts.length - 1), fr = c01(cam - a);
+  'worklet';
+  // Runs on the UI thread (the score's animated reaction), so it calls nothing that isn't a worklet.
+  const last = pcts.length - 1, f = Math.floor(cam), a = f < 0 ? 0 : f > last ? last : f, b = a + 1 > last ? last : a + 1;
+  const d = cam - a, fr = d < 0 ? 0 : d > 1 ? 1 : d;
   const A = pcts[a], B = pcts[b], near = fr < 0.5 ? A : B;
   if (near == null) return '';
   if (A == null || B == null) return String(near);
