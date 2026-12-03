@@ -14,7 +14,7 @@ import { useFoodDay } from './selection';
 import { RowLine, useLatest } from './sheet';
 import { MACRO_COLOR, SplitBar, macroPercents } from './ui';
 import { showToast } from '../shell/toast';
-import { useFoodRevision } from './use-food-revision';
+import { fresh, useFoodRevision } from './use-food-revision';
 import { useFoodWeightUnit, weightText, type FoodWeightUnit } from './weight';
 import { capitals } from '@/components/kit-style';
 import { enAmt, enLabel, enNum, enText, useEnergyUnit } from './energy';
@@ -38,10 +38,10 @@ const g = (v: number | null) => v == null ? '–' : `${num(v)} g`;
  * delete), Add food and Save as a meal. An empty meal offers the ways to fill it.
  */
 export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string }) {
-  useFoodRevision(repo);
+  const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
   const { day, today } = useFoodDay();
-  const view = dayView(repo, day, { today }), m = view.meals.find(x => x.id === id) ?? view.meals[0];
+  const view = fresh(() => dayView(repo, day, { today }), revision), m = view.meals.find(x => x.id === id) ?? view.meals[0];
   const [editing, setEditing] = useState(false), [open, setOpen] = useState<string | null>(null);
   const empty = m.empty, isEditing = editing && !empty;
   const header = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, marginBottom: 18 }}>
@@ -63,8 +63,8 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
       action={{ label: t('foodAddFood'), onPress: () => foodRoutes.log(m.id) }} /></Card>
     <View style={{ height: 12 }} />
     <List>
-      <ListRow icon="bookmark" color="food" title={t('foodSavedMeals')} sub={fill(t('foodNSaved'), { n: combos(repo).length })} onPress={() => foodRoutes.saved(m.id)} />
-      <ListRow icon="copy" color="food" title={t('foodCopyYesterday')} sub={`${weekdayName(shiftDay(day, -1))}, ${enAmt(dayView(repo, shiftDay(day, -1), { today }).eaten, u)}`} onPress={foodRoutes.copy} />
+      <ListRow icon="bookmark" color="food" title={t('foodSavedMeals')} sub={fill(t('foodNSaved'), { n: fresh(() => combos(repo), revision).length })} onPress={() => foodRoutes.saved(m.id)} />
+      <ListRow icon="copy" color="food" title={t('foodCopyYesterday')} sub={`${weekdayName(shiftDay(day, -1))}, ${enAmt(fresh(() => dayView(repo, shiftDay(day, -1), { today }), revision).eaten, u)}`} onPress={foodRoutes.copy} />
       <ListRow icon="bolt" color="food" title={t('foodTileQuick')} sub={t('foodJustCalories')} onPress={() => foodRoutes.quick(m.id)} />
     </List>
   </FoodPage>;

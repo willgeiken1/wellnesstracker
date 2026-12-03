@@ -11,7 +11,7 @@ import { meals, saveReusable, type Food } from './model';
 import { useFoodDay } from './selection';
 import { closeSheet, FoodSheet } from './sheet';
 import { Caption, MealSeg, SectionLabel } from './ui';
-import { useFoodRevision } from './use-food-revision';
+import { fresh, useFoodRevision } from './use-food-revision';
 import { showToast } from '../shell/toast';
 import { capitals } from '@/components/kit-style';
 import { enAmt, energyTail, enLabel, enNum, enText, enValue, toKcal, useEnergyUnit } from './energy';
@@ -33,7 +33,7 @@ export const macroKcal = (p: number | null, c: number | null, f: number | null) 
  * the food is also kept in My foods.
  */
 export function QuickSheet({ repo, meal: asked, name: given, mine }: { repo: Repository; meal?: string; name?: string; mine?: boolean }) {
-  useFoodRevision(repo);
+  const revision = useFoodRevision(repo);
   const k = useKit(), u = useEnergyUnit();
   const { day, today } = useFoodDay();
   const inTray = !!currentCart();
@@ -42,7 +42,7 @@ export function QuickSheet({ repo, meal: asked, name: given, mine }: { repo: Rep
   const big = useRef<React.ComponentRef<typeof TextInput>>(null);
   // The big field takes the unit from Settings; it is counted in kcal from here on.
   const typed = parseAmount(kcalText), kcal = typed == null ? null : toKcal(typed, u), p = parseAmount(pt), c = parseAmount(ct), f = parseAmount(ft), mk = macroKcal(p, c, f);
-  const ok = kcal != null && kcal > 0, mn = mealName(repo, meal).toLowerCase();
+  const ok = kcal != null && kcal > 0, mn = fresh(() => mealName(repo, meal), revision).toLowerCase();
   const add = () => {
     if (!ok) return;
     const food = quickFood(name, kcal, p, c, f);

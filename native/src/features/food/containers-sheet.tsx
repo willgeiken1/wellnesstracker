@@ -7,7 +7,7 @@ import { fill } from '../tiles/ui';
 import { closeSheet, FoodSheet, LinkRow, RowLine, useLatest } from './sheet';
 import { Caption, SectionLabel, WaterIcon } from './ui';
 import { showToast } from '../shell/toast';
-import { useFoodRevision } from './use-food-revision';
+import { fresh, useFoodRevision } from './use-food-revision';
 import { FLOZ, QUICK_MAX, QUICK_MIN, WATER_ICONS, quickContainers, readWater, setContainers, setWaterUnit, sizeSpoken, sizeText, type Container, type WaterIconName, type WaterUnit } from './water';
 
 const OZ_PRESETS = [8, 12, 16.9, 20, 24, 32, 40], ML_PRESETS = [250, 330, 500, 750, 1000];
@@ -27,8 +27,8 @@ export function moveContainer(cs: Container[], from: number, to: number) {
  * 2 to 4 are quick add, and a form to add or edit one. Saved on the phone on every change.
  */
 export function ContainersSheet({ repo }: { repo: Repository }) {
-  useFoodRevision(repo);
-  const s = readWater(repo), cs = s.containers, u = s.unit, nq = quickContainers(s).length;
+  const revision = useFoodRevision(repo);
+  const s = fresh(() => readWater(repo), revision), cs = s.containers, u = s.unit, nq = quickContainers(s).length;
   const [edit, setEdit] = useState<string | null>(null);
   if (edit) return <ContainerForm repo={repo} id={edit} onDone={() => setEdit(null)} />;
   const toggle = (c: Container, on: boolean) => {
@@ -97,7 +97,7 @@ function WaterSwitch({ value, onChange, label, disabled }: { value: boolean; onC
 
 function ContainerForm({ repo, id, onDone }: { repo: Repository; id: string; onDone: () => void }) {
   const k = useKit();
-  const s = readWater(repo), cs = s.containers, u = s.unit, ml = u === 'ml', cur = id === 'new' ? null : cs.find(c => c.id === id) ?? null, nq = quickContainers(s).length;
+  const s = fresh(() => readWater(repo), useFoodRevision(repo)), cs = s.containers, u = s.unit, ml = u === 'ml', cur = id === 'new' ? null : cs.find(c => c.id === id) ?? null, nq = quickContainers(s).length;
   const [d, setD] = useState<Draft>(() => cur ? { name: cur.name, oz: cur.oz, icon: cur.icon, quick: cur.quick } : { name: '', oz: null, icon: 'bottle', quick: nq < QUICK_MAX });
   const [sizeText_, setSizeText] = useState(() => d.oz == null ? '' : ml ? String(Math.round(d.oz / FLOZ * 1000)) : String(Math.round(d.oz * 10) / 10));
   const qFull = !d.quick && nq >= QUICK_MAX && !cur?.quick;

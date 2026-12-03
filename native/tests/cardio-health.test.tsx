@@ -7,6 +7,7 @@ import type { Row } from '../src/data/rows';
 import type { HealthAccess, HealthSource, HealthWorkout } from '../src/features/health/source';
 import { memoryRepository } from './workout-repository';
 import { useFocused } from '../src/features/home/use-focused';
+import { healthChanged } from '../src/features/health/focus-read';
 
 jest.mock('../src/features/home/use-focused', () => ({ useFocused: jest.fn(() => true) }));
 
@@ -116,7 +117,8 @@ describe('Cardio screen', () => {
     expect(health.workouts).not.toHaveBeenCalled();
     jest.mocked(useFocused).mockReturnValue(false);
     await view.rerender(<Cardio repository={repository} health={health} />);
-    access = 'asked';
+    // Connecting in Settings marks every screen's last read as out of date (use-apple-health.ts).
+    access = 'asked'; healthChanged();
     jest.mocked(useFocused).mockReturnValue(true);
     await view.rerender(<Cardio repository={repository} health={health} />);
     expect(await screen.findByText('From Apple Health')).toBeTruthy();

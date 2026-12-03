@@ -26,6 +26,7 @@ import { ThemeProvider, useTheme } from '@/design/theme-provider';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { AuthProvider, useAuth } from '../auth/provider';
+import { useSyncPullRevision } from '../core/sync-state';
 import { LocalDataRecovery } from '../auth/screens';
 import { setAndroidCopy, t } from '@/i18n/en';
 import { OnboardingDraftProvider } from '../features/onboarding/screen';
@@ -75,11 +76,11 @@ export function NavigationShell({ access = false, signedIn = false }: {access?: 
 /** Keeps the Lock Screen rest timer in step from launch, so a rest that ended while the app was closed doesn't linger. */
 function RestLiveActivity() { useRestLiveActivity(); return null; }
 function Application() {
-  const auth = useAuth();
+  const auth = useAuth(), pullRevision = useSyncPullRevision();
   useEffect(()=>{
     // Resume an interrupted first setup (including email confirmation on restart).
     if(auth.ready&&auth.session&&auth.repository&&auth.initialPullComplete&&auth.repository.list('profile').length===0)router.replace('/onboarding');
-  },[auth.ready,auth.session,auth.repository,auth.initialPullComplete,auth.syncPullRevision]);
+  },[auth.ready,auth.session,auth.repository,auth.initialPullComplete,pullRevision]);
   return <ThemeProvider key={auth.session?.user.id ?? (auth.demo ? 'demo' : 'guest')} repository={auth.repository}>
     {auth.recovery!=='boot-error' && auth.configError && <ThemedText accessibilityRole="alert">{auth.configError}</ThemedText>}
     <LocalDataRecovery />

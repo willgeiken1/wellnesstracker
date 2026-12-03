@@ -16,7 +16,7 @@ import { FRAMES, GRID_W, bestOrder, fitGrid, layoutTiles, outlineFor, readingOrd
 import { nextSize, optionValues, sizesOf } from './model';
 import { tileRoutes } from './nav';
 import { tileEdit, type TileStorage } from './store';
-import { TileFrame } from './tile-frame';
+import { TileFrame, TileRefreshContext } from './tile-frame';
 import { TileIcon } from './tile-icon';
 import type { LayoutEntry, TileDef, TilePageConfig, TilePageId, TilePos, TileSize } from './types';
 import { EmptyBlock, fill, liftShadow } from './ui';
@@ -45,10 +45,13 @@ export interface TileGridProps {
   scrollRef?: AnimatedRef<Animated.ScrollView>;
   /** Where the Done bar sticks, from the top of the screen. Default: the safe area plus 4 pt. */
   stickyTop?: number;
+  /** Changes when what the tiles' headers say may have changed (the day, the meals logged, the next routine): each tile
+   * works out its header again in place. Used to be a key on the grid, which took every tile down and built it again. */
+  refresh?: string;
 }
 
 /** A page made of tiles: the grid, its edit mode (Done bar, wiggle, remove, resize, drag to reorder), the empty state and the Edit page / Add a tile buttons. */
-export function TileGrid({ page, storage, scrollRef, stickyTop }: TileGridProps) {
+export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: TileGridProps) {
   const { colors, mode, reduceMotion: rm } = useTheme();
   const repo = useTileRepository();
   const haptic = useCallback(() => selectionTick(repo), [repo]);
@@ -218,7 +221,7 @@ export function TileGrid({ page, storage, scrollRef, stickyTop }: TileGridProps)
 
   const label = cfg.label;
   const isHome = cfg.variant === 'home';
-  return <GestureHandlerRootView style={styles.ghr}>
+  return <TileRefreshContext.Provider value={refresh}><GestureHandlerRootView style={styles.ghr}>
     <View ref={rootRef} collapsable={false} onLayout={(e: LayoutChangeEvent) => { setWidth(e.nativeEvent.layout.width); measureRoot(); }}>
       {editing ? <Animated.View style={[styles.barWrap, barStyle]}>
         <TileEditBar colors={colors} mode={mode} hidden={!!customizing} onAdd={() => tileRoutes().tray(page)} onDone={() => tileEdit.set(page, false)} />
@@ -247,7 +250,7 @@ export function TileGrid({ page, storage, scrollRef, stickyTop }: TileGridProps)
       </View>
       {customizing ? <View style={styles.cpad} /> : null}
     </View>
-  </GestureHandlerRootView>;
+  </GestureHandlerRootView></TileRefreshContext.Provider>;
 }
 
 /* ---------- one tile ---------- */

@@ -16,6 +16,7 @@ import { Badge } from '../components/badge';
 import { useTheme } from '../design/theme-provider';
 import { signOutUnsynced, t, type MessageKey } from '../i18n/en';
 import { useAuth } from './provider';
+import { useSyncState } from '@/core/sync-state';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { Card } from '../components/card';
 import { SectionLabel } from '../features/settings/parts';
@@ -76,7 +77,7 @@ export function AuthForm({create=false,dob,progress,onCreated,embedded=false,bef
 export function Account() {
   const {colors}=useTheme();
   const [lossCount,setLossCount]=useState<number|null>(null);
-  const auth=useAuth();const [error,setError]=useState<'signOutFailed'|'signOutNotStarted'|null>(null),[busy,setBusy]=useState(false);
+  const auth=useAuth(),sync=useSyncState();const [error,setError]=useState<'signOutFailed'|'signOutNotStarted'|null>(null),[busy,setBusy]=useState(false);
   const submitting=useRef(false);
   const [deleting,setDeleting]=useState(false);
   const leave=async(discardUnsynced=false)=>{
@@ -91,7 +92,7 @@ export function Account() {
     submitting.current=true;setBusy(true);setError(null);
     try {
       await (auth.prepareSignOut?auth.prepareSignOut():syncBeforeSignOut(auth.syncNow));
-      const count=auth.repository?.unsyncedCount()??auth.pending;
+      const count=auth.repository?.unsyncedCount()??sync.pending;
       if(count===0) {await auth.signOut();return;}
       setLossCount(count);
     } catch(cause) {setError(cause instanceof DepartureFailure?'signOutFailed':'signOutNotStarted');}
@@ -105,11 +106,11 @@ export function Account() {
     {auth.demo?<><Button label={t('createAccount')} disabled={!auth.configured||busy} onPress={()=>router.push('/onboarding')}/><Button label={t('haveAccount')} disabled={!auth.configured||busy} onPress={()=>router.push('/sign-in')}/><Button label={t('leaveDemo')} variant="secondary" disabled={busy} busy={busy} onPress={()=>{void signOut();}}/></>:<>
       <SectionLabel>{t('settingsSync')}</SectionLabel>
       <Card style={accountCard}>
-      <ThemedText accessibilityLiveRegion="polite">{t(syncLineKey({status:auth.syncStatus,pending:auth.pending,conflicts:auth.conflicts}))}</ThemedText>
-      {auth.conflicts>0&&<Badge label={`${auth.conflicts} ${t('syncConflicts')}`}/>}
-      {auth.pending>0&&<Badge label={`${auth.pending} ${t('pending')}`}/>}
+      <ThemedText accessibilityLiveRegion="polite">{t(syncLineKey({status:sync.syncStatus,pending:sync.pending,conflicts:sync.conflicts}))}</ThemedText>
+      {sync.conflicts>0&&<Badge label={`${sync.conflicts} ${t('syncConflicts')}`}/>}
+      {sync.pending>0&&<Badge label={`${sync.pending} ${t('pending')}`}/>}
       <SyncRecovery repository={auth.repository}/>
-      <Button label={t('syncNow')} disabled={auth.syncStatus==='syncing'} onPress={()=>{void auth.syncNow();}}/>
+      <Button label={t('syncNow')} disabled={sync.syncStatus==='syncing'} onPress={()=>{void auth.syncNow();}}/>
       </Card>
       <Button label={t('signOut')} variant="destructive" disabled={busy} busy={busy} onPress={()=>{void signOut();}}/>
       {auth.deleteAccount&&<Button testID="account-delete" label={t('deleteAccount')} variant="secondary" disabled={busy} onPress={()=>{setError(null);setDeleting(true);}}/>}
