@@ -65,8 +65,8 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   const [back, setBack] = useState(false);
   const busy = useRef(false);
   // Where the library was scrolled to (and each shelf sideways), so going back from a preview lands on the same card.
-  const top = useRef(0), shelfX = useRef<Record<string, number>>({});
-  const [backTo, setBackTo] = useState(0);
+  const top = useRef<Record<string, number>>({}), shelfX = useRef<Record<string, number>>({});
+  const [backTo, setBackTo] = useState<Record<string, number>>({});
   const [shelfAt, setShelfAt] = useState<Record<string, number>>({});
   const onPage = useMemo(() => new Set(state.tiles.map(e => e.id)), [state.tiles]);
   const pickOf = (d: TileDef): TrayPick => picks[d.id] ?? trayStart(cfg, state.tiles, d);
@@ -85,13 +85,13 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   const take = (d: TileDef) => {
     if (busy.current) return; busy.current = true;
     const pk = pickOf(d), opts = optsOf(d, pk);
-    close(); setTimeout(() => store.add(d.id, pk.size, pk.style, opts), rm ? 0 : 280);
+    close(); setTimeout(() => { busy.current = false; store.add(d.id, pk.size, pk.style, opts); }, rm ? 0 : 280);
   };
   const openCard = (d: TileDef) => {
     if (busy.current) return;
     // A tile already on the page opens its own editor, as tapping it in edit mode does.
-    if (onPage.has(d.id)) { busy.current = true; close(); setTimeout(() => tileRoutes().customize(page, d.id), rm ? 0 : 280); return; }
-    setBackTo(top.current); setShelfAt({ ...shelfX.current }); setBack(false); setOpen(d.id);
+    if (onPage.has(d.id)) { busy.current = true; close(); setTimeout(() => { busy.current = false; tileRoutes().customize(page, d.id); }, rm ? 0 : 280); return; }
+    setBackTo({ ...top.current }); setShelfAt({ ...shelfX.current }); setBack(false); setOpen(d.id);
   };
   const reset = () => { close(); setTimeout(() => store.reset(true), rm ? 0 : 280); };
 
@@ -117,13 +117,16 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
       {r.map(x => card(x.def, x.group, 'cell'))}{r.length < 2 ? <View style={s.cellGap} /> : null}
     </View>)}</View>;
   };
-  const shelf = (key: string, cards: ReactNode) => <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.shelf} contentContainerStyle={s.shelfIn}
+  const shelf = (key: string, cards: ReactNode, quiet = false) => <ScrollView horizontal
+    accessibilityElementsHidden={quiet} importantForAccessibility={quiet ? 'no-hide-descendants' : 'auto'} showsHorizontalScrollIndicator={false} style={s.shelf} contentContainerStyle={s.shelfIn}
     decelerationRate="fast" contentOffset={{ x: shelfAt[key] ?? 0, y: 0 }} scrollEventThrottle={32}
     onScroll={e => { shelfX.current[key] = e.nativeEvent.contentOffset.x; }}>{cards}</ScrollView>;
 
   const found = q.trim() ? librarySearch(groups, q) : null;
   const allGroup = all != null ? groups.find(g => g.name === all) : undefined;
   const onCount = cfg.tiles.filter(d => onPage.has(d.id)).length;
+  // Each view (the shelves, a See all grid, a search) keeps its own scroll, so Back from a preview lands on the same card.
+  const view = found ? `q:${q.trim().toLowerCase()}` : allGroup ? `all:${allGroup.name}` : 'shelves';
   let content: ReactNode;
   if (found) content = found.length
     ? <><Text style={[s.meta, { color: colors['text-muted'] }]}>{found.length === 1 ? t('tilesLibMatchOne') : fill(t('tilesLibMatches'), { n: found.length })}</Text>{grid(found)}</>
@@ -140,12 +143,13 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
     <Text style={[s.meta, { color: colors['text-muted'] }]}>{fill(t('tilesLibMeta'), { n: cfg.tiles.length, on: onCount, page: cfg.label })}</Text>
     {suggest.length ? <>
       <ShelfHead title={t('tilesLibSuggested')} colors={colors} />
-      {shelf('suggest', suggest.map(x => card(x.def, x.group, 'wide')))}
+      {/* Every suggestion is also on its group's shelf, so VoiceOver reads each tile once, on its shelf. */}
+      {shelf('suggest', suggest.map(x => card(x.def, x.group, 'wide')), true)}
     </> : null}
     {groups.map(g => <View key={g.name || 'all'}>
       <ShelfHead title={g.title || cfg.label} colors={colors} more={g.defs.length > 2 ? {
         label: fill(t('tilesLibSeeAllLabel'), { n: g.defs.length, group: g.title || cfg.label }),
-        onPress: () => { setBackTo(0); setAll(g.name); },
+        onPress: () => setAll(g.name),
       } : undefined} />
       {shelf(`g:${g.name}`, g.defs.map(d => card(d, g, 'narrow')))}
     </View>)}
@@ -161,8 +165,8 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
 
   const list = <ScrollView key={all ?? ''} style={{ backgroundColor: sheetBg(colors, mode) }} contentContainerStyle={[s.pad, { paddingBottom: 40 + bottom }]} stickyHeaderIndices={[0]}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-    contentOffset={{ x: 0, y: all != null || found ? 0 : backTo }} scrollEventThrottle={32}
-    onScroll={e => { if (all == null && !found) top.current = e.nativeEvent.contentOffset.y; }}>
+    contentOffset={{ x: 0, y: backTo[view] ?? 0 }} scrollEventThrottle={32}
+    onScroll={e => { top.current[view] = e.nativeEvent.contentOffset.y; }}>
     <View style={{ backgroundColor: sheetBg(colors, mode) }}>
       <SheetHeader title={home ? t('tilesTrayHomeTitle') : t('tilesTrayTitle')} left={t('tilesDone')} onLeft={close} colors={colors} mode={mode} />
       <View style={s.search}><SearchField placeholder={t('tilesLibSearch')} value={q} onChangeText={setQ} testID="tray-search" /></View>

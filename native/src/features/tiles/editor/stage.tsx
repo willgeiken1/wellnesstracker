@@ -125,7 +125,13 @@ export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, r
   const lim = { w0: FRAMES.S.w * g.k, w1: FRAMES.L.w * g.k, h0: FRAMES.S.h * g.k, h1: FRAMES.L.h * g.k };
   const rz = useSharedValue(0), fw = useSharedValue(0), fh = useSharedValue(0), sw0 = useSharedValue(0), sh0 = useSharedValue(0);
   const want = useSharedValue<string>(pick.size);
-  const toSize = (z: TileSize) => { if (z !== pick.size && sizes.includes(z)) { onSize?.(z); tick(); } };
+  // The latest size and callback, so a drag that goes out and back in one gesture never compares against an old size.
+  const live = useRef({ size: pick.size, sizes, onSize });
+  useEffect(() => { live.current = { size: pick.size, sizes, onSize }; });
+  const toSize = (z: TileSize) => {
+    const L = live.current;
+    if (z !== L.size && L.sizes.includes(z)) { L.size = z; L.onSize?.(z); tick(); }
+  };
   const resizing = (on: boolean) => onResizing?.(on);
   const rzPan = usePanGesture({
     enabled: canResize, minDistance: 2,
@@ -147,7 +153,14 @@ export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, r
       }
       if (z !== want.value) { want.set(z); runOnJS(toSize)(z as TileSize); }
     },
-    onFinalize: () => { 'worklet'; rz.set(rm ? 0 : withTiming(0, { duration: 200 })); runOnJS(resizing)(false); },
+    onFinalize: () => {
+      'worklet';
+      // The outline settles onto the size it snapped to, then fades, so the handle lands on the tile's corner without a jump.
+      const b = boxes.find(x => x.z === want.value);
+      if (b && !rm) { fw.set(withTiming(b.w, { duration: 180 })); fh.set(withTiming(b.h, { duration: 180 })); }
+      rz.set(rm ? 0 : withTiming(0, { duration: 260 }));
+      runOnJS(resizing)(false);
+    },
   });
   const handleStyle = useAnimatedStyle(() => {
     const on = rz.value > 0.5, W = on ? fw.value : tileW.value, H = on ? fh.value : h.value;
