@@ -3,7 +3,7 @@ import { router, useNavigation, type NativeStackNavigationOptions } from 'expo-r
 import { largeSheet, mediumSheet } from '../navigation/presentation';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EmptyState, Icon, type IconName, KitText, SheetHeader, SurfaceContext, Tappable, alpha, useKit } from '@/components/kit';
+import { EmptyState, Icon, type IconName, KitText, PinnedHeader, SheetHeader, SurfaceContext, Tappable, alpha, useKit } from '@/components/kit';
 import { t } from '@/i18n/en';
 import { kcalOf, num } from './day';
 import type { Food } from './model';
@@ -37,9 +37,12 @@ export function FoodSheet({ header, children, footer, testID, bg }: { header: Re
   const k = useKit(), insets = useSafeAreaInsets();
   return <View testID={testID} style={{ flex: 1, backgroundColor: bg ? k.tok(bg) : k.sheetBg }}>
     <SurfaceContext.Provider value="sheet">
-      <View style={{ paddingHorizontal: 16 }}>{header}</View>
-      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: (footer ? 24 : 40) + (footer ? 0 : insets.bottom) }}>{children}</ScrollView>
+      {/* One scroll view with the header pinned inside it, as the kit's Sheet is, so the first row is never under it. */}
+      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets stickyHeaderIndices={[0]}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: (footer ? 24 : 40) + (footer ? 0 : insets.bottom) }}>
+        <PinnedHeader>{header}</PinnedHeader>
+        {children}
+      </ScrollView>
     </SurfaceContext.Provider>
     {footer ? <View style={{ paddingTop: 12, paddingHorizontal: 16, paddingBottom: Math.max(34, insets.bottom), backgroundColor: k.sheetBg,
       borderTopWidth: 1, borderTopColor: k.c.hair, boxShadow: `0 -10px 24px ${alpha(k.c.bg, 0.4)}` }}>{footer}</View> : null}

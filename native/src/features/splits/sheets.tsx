@@ -6,7 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip, Chips } from '@/components/chip';
 import { Icon } from '@/components/icon';
-import { KIT, alpha, font, useKit } from '@/components/kit-style';
+import { alpha, font, useKit } from '@/components/kit-style';
 import { List, ListFooter, ListRow } from '@/components/list-row';
 import { Sheet, SheetHeader } from '@/components/sheet';
 import { Stepper } from '@/components/stepper';
@@ -45,30 +45,30 @@ export function SplitLibrarySheet() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null), [presetsY, setPresetsY] = useState(0);
   if (!split) return <Sheet header={<SheetHeader title={tr('splitChooseASplit')} />}><View /></Sheet>;
   const v = split.view;
-  return <Sheet scroll={false} testID="split-library" header={<SheetHeader title={v ? tr('splitLibraryTitle') : tr('splitChooseASplit')} />}>
-    <ScrollView ref={scroll} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: KIT.gap, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
-      {v ? <>
-        <SheetEyebrow first>{tr('splitYourSplit')}</SheetEyebrow>
-        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 }}>
-          <View style={{ width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.15) }}>
-            <Icon name="sp-split" size={20} color={k.c.training} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <KitText weight={700} size={16} lineHeight={1.2} tracking={-0.01} numberOfLines={1}>{v.def.name}</KitText>
-            <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1} style={{ marginTop: 2 }}>{`${trCount('splitDays', v.days.length)} · ${scheduleLine(v)}`}</KitText>
-          </View>
-          <Button label={tr('splitEdit')} size="sm" variant="quiet" onPress={() => closeAll(reduceMotion, () => trainingNav.plan())} />
-        </Card>
-      </> : null}
-      <SheetEyebrow first={!v}>{tr('splitBuildOwn')}</SheetEyebrow>
-      <List>
-        <ListRow icon="plus" color="training" title={tr('splitStartBlank')} sub={tr('splitStartBlankSub')} onPress={() => trainingNav.splitNew()} testID="split-start-blank" />
-        <ListRow icon="copy" color="training" title={tr('splitFromPreset')} sub={tr('splitFromPresetSub')} onPress={() => scroll.current?.scrollTo({ y: presetsY, animated: !reduceMotion })} />
-      </List>
-      <View onLayout={e => setPresetsY(e.nativeEvent.layout.y)}><SheetEyebrow>{tr('splitPresets')}</SheetEyebrow></View>
-      {SPLIT_PRESETS.map(p => <PresetRow key={p.key} preset={p} store={split.store} current={!!v && v.def.key === p.key} />)}
-      <ListFooter>{tr('splitLibraryFoot')}</ListFooter>
-    </ScrollView>
+  return <Sheet testID="split-library" scrollRef={scroll} showsVerticalScrollIndicator={false}
+    header={<SheetHeader title={v ? tr('splitLibraryTitle') : tr('splitChooseASplit')} />}>
+    {v ? <>
+      <SheetEyebrow first>{tr('splitYourSplit')}</SheetEyebrow>
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 }}>
+        <View style={{ width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.15) }}>
+          <Icon name="sp-split" size={20} color={k.c.training} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <KitText weight={700} size={16} lineHeight={1.2} tracking={-0.01} numberOfLines={1}>{v.def.name}</KitText>
+          <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1} style={{ marginTop: 2 }}>{`${trCount('splitDays', v.days.length)} · ${scheduleLine(v)}`}</KitText>
+        </View>
+        <Button label={tr('splitEdit')} size="sm" variant="quiet" onPress={() => closeAll(reduceMotion, () => trainingNav.plan())} />
+      </Card>
+    </> : null}
+    <SheetEyebrow first={!v}>{tr('splitBuildOwn')}</SheetEyebrow>
+    <List>
+      <ListRow icon="plus" color="training" title={tr('splitStartBlank')} sub={tr('splitStartBlankSub')} onPress={() => trainingNav.splitNew()} testID="split-start-blank" />
+      <ListRow icon="copy" color="training" title={tr('splitFromPreset')} sub={tr('splitFromPresetSub')} onPress={() => scroll.current?.scrollTo({ y: presetsY, animated: !reduceMotion })} />
+    </List>
+    {/* Measured in the body, under the pinned header: scrolled to, it sits just below the header. */}
+    <View onLayout={e => setPresetsY(e.nativeEvent.layout.y)}><SheetEyebrow>{tr('splitPresets')}</SheetEyebrow></View>
+    {SPLIT_PRESETS.map(p => <PresetRow key={p.key} preset={p} store={split.store} current={!!v && v.def.key === p.key} />)}
+    <ListFooter>{tr('splitLibraryFoot')}</ListFooter>
   </Sheet>;
 }
 function PresetRow({ preset, store, current }: { preset: SplitPreset; store: SplitStore; current: boolean }) {
