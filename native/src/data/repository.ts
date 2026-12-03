@@ -49,6 +49,14 @@ function forgetOnWrite(db: ExpoSQLiteDatabase, cache: ReadCache): ExpoSQLiteData
   });
 }
 /** Rows are shared by everyone who reads them; in development, a caller that changes one fails at once. */
+/** The same row in every field: writing one over the other would change nothing a screen or a sync reads. */
+function sameRow(a: Row, b: Row): boolean {
+  if (a.table !== b.table || a.id !== b.id || a.owner_id !== b.owner_id || a.updated_at !== b.updated_at
+    || a.deleted_at !== b.deleted_at || a.device_id !== b.device_id) return false;
+  const keys = new Set([...Object.keys(a.data), ...Object.keys(b.data)]);
+  for (const key of keys) if ((a.data[key] ?? null) !== (b.data[key] ?? null)) return false;
+  return true;
+}
 function shared(row: Row): Row {
   if (typeof __DEV__ === 'undefined' || __DEV__) { Object.freeze(row.data); Object.freeze(row); }
   return row;
@@ -75,6 +83,14 @@ export class Repository {
   /** Monotonic UI snapshot; no persisted or synced state. */
   getRevision = () => this.viewRevision;
   private listeners = new Set<() => void>();
+  /** What only the sync line shows (changes waiting, conflicts) moves without the data changing: a sent save, or a row
+   * coming back down as it already was. Those tell only {@link subscribeSync}, so the screens stay as they are. */
+  private syncListeners = new Set<() => void>();
+  private syncRevision = 0;
+  /** Moves with every change the sync line could show, data included. */
+  getSyncRevision = () => this.syncRevision;
+  /** Rows actually written: what a sync compares to tell a real change from a row that came back unchanged. */
+  private writes = 0;
   /** Owner-scoped logger state. This table is deliberately absent from the wire catalog. */
   private localTable(key:string) {return sql.identifier(key==='milestones'?'workout_milestones':key==='weekly'?'workout_weekly':'workout_local');}
   localGet<T>(key: string): T | undefined {
@@ -120,7 +136,8 @@ export class Repository {
   private reads: ReadCache;
   private db: ExpoSQLiteDatabase;
   private health?: ExpoSQLiteDatabase;
-  private notify() { if (!this.batch.depth) { this.viewRevision++; this.listeners.forEach(listener => listener()); } }
+  private notify() { if (!this.batch.depth) { this.viewRevision++; this.listeners.forEach(listener => listener()); this.notifySync(); } }
+  private notifySync() { if (!this.batch.depth) { this.syncRevision++; this.syncListeners.forEach(listener => listener()); } }
   private outsideAtomic() {
     if (this.batch.depth) {
       this.batch.rollbackOnly = true;
@@ -163,6 +180,8 @@ export class Repository {
     this.batch = batch;
   }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  /** For what shows sync: every data change, and also a change to what is waiting to send or in conflict. */
+  subscribeSync(listener: () => void) { this.syncListeners.add(listener); return () => { this.syncListeners.delete(listener); }; }
   private safe<T>(operation: () => T): T { try { return operation(); } catch { throw new Error('Local data is unavailable.'); } }
   private table(table: Table) { if (!localTables.includes(table)) throw new Error('Unsupported local table.'); return sql.identifier(table); }
   private state(key: string) { return this.db.get<{value:string}>(sql`SELECT value FROM sync_state WHERE owner_id=${this.owner} AND key=${key}`)?.value; }
@@ -178,6 +197,7 @@ export class Repository {
     return markers;
   }
   private write(input: Row) {
+    this.writes++;
     let row = input;
     if (row.table === 'purges') this.reads.purges.clear();
     for (const marker of this.purgeMarkers()) {
@@ -370,6 +390,7 @@ export class Repository {
   }
   ack(items: Pending[], accepted?: Row[]) {
     this.outsideAtomic();
+    const writes = this.writes;
     this.safe(() => this.db.transaction(() => {
       if (accepted && accepted.length !== items.length) throw new Error('Invalid acknowledgment.');
       let correctedClock = false;
@@ -382,7 +403,9 @@ export class Repository {
         // Only replace the exact sent revision. Edits committed during upload survive.
         if (remote && local && revision(local) === item.revision) {
           this.retainLosingVersion(local,remote);
-          this.write(canonicalRow(mergeSyncRow(remote,local,this.syncFlags)));
+          // The server nearly always hands back the row as it was sent: writing it again would change nothing.
+          const merged = canonicalRow(mergeSyncRow(remote,local,this.syncFlags));
+          if (!sameRow(merged,local)) this.write(merged);
           correctedClock ||= remote.updated_at < local.updated_at;
           this.setState('clock',String(Math.max(Number(this.state('clock') ?? 0),remote.updated_at)));
         }
@@ -395,7 +418,8 @@ export class Repository {
         this.setState('clock',String(clock));
       }
     }));
-    if (items.length) this.notify();
+    // Only a row the server changed redraws the screens; the outbox emptying moves the sync line alone.
+    if (this.writes !== writes) this.notify(); else if (items.length) this.notifySync();
   }
   /** Lazy expiry also physically removes stale payloads whenever sync/recovery is used. */
   losingVersions(now = Date.now()): LosingVersion[] {
@@ -499,11 +523,11 @@ export class Repository {
     this.outsideAtomic();
     this.reads.purges.clear();
     const replay = () => this.safe(() => this.state(this.replayKey(table)));
-    const before = page.length ? undefined : replay();
+    const before = replay(), writes = this.writes;
     try { this.applyPageRows(table, page, cursor, complete, after); } finally { this.reads.purges.clear(); }
-    // A foreground sync pulls every table, nearly always empty: only a page that could change what a screen shows
-    // redraws the app.
-    if (page.length || replay() !== before) this.notify();
+    // A foreground sync pulls every table, nearly always empty, and a save comes back down as it was sent: only a page
+    // that wrote a row or finished a replay redraws the app. Anything else on a page (a conflict set aside) moves the sync line.
+    if (this.writes !== writes || replay() !== before) this.notify(); else if (page.length) this.notifySync();
   }
   private applyPageRows(table: Table, page: ServerRow[], cursor: string, complete: boolean, after: string) {
     this.safe(() => this.db.transaction(() => {
