@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { ScrollView, View, type ScrollViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -49,20 +49,37 @@ export function SheetHeader({ title, left, onLeft, right, onRight, rightDisabled
  * A sheet's body (`.sheet > .scroll`): the sheet colour (the surface in dark, the page colour in light), 16 pt sides and
  * room at the end for the home indicator. Lists, cards, chips and fields inside take their sheet colours. Put a
  * SheetHeader first; it stays at the top while the rest scrolls.
+ *
+ * A scrolling sheet is one scroll view with its header pinned inside it, as the tile tray is, never a header above a
+ * scroll view: iOS moves and sizes a form sheet's scroll view as its own, and a header beside it covered the first
+ * option with no way to scroll back to it (Change split hid Your split this way).
  */
-export function Sheet({ header, children, scroll = true, gap = KIT.gap, testID, ...scrollProps }: Omit<ScrollViewProps, 'children'> & {
+export function Sheet({ header, children, scroll = true, gap = KIT.gap, testID, scrollRef, ...scrollProps }: Omit<ScrollViewProps, 'children'> & {
   header?: ReactNode; children: ReactNode; scroll?: boolean; /** Space between blocks (cards stack 12 pt apart). */ gap?: number; testID?: string;
+  /** The scroll view, to scroll to a block. */ scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const k = useKit();
   const insets = useSafeAreaInsets();
   const body = <StackGapContext.Provider value={gap}>{children}</StackGapContext.Provider>;
   return <SurfaceContext.Provider value="sheet">
     <View testID={testID} style={{ flex: 1, backgroundColor: k.sheetBg }}>
-      {header ? <View style={{ paddingHorizontal: 16 }}>{header}</View> : null}
       {scroll
-        ? <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets {...scrollProps}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 + insets.bottom, gap }}>{body}</ScrollView>
-        : <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: 40 + insets.bottom, gap }}>{body}</View>}
+        ? <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets {...scrollProps}
+            stickyHeaderIndices={header ? [0] : undefined} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 + insets.bottom }}>
+            {header ? <PinnedHeader>{header}</PinnedHeader> : null}
+            <View style={{ gap }}>{body}</View>
+          </ScrollView>
+        : <>
+            {header ? <View style={{ paddingHorizontal: 16 }}>{header}</View> : null}
+            <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: 40 + insets.bottom, gap }}>{body}</View>
+          </>}
     </View>
   </SurfaceContext.Provider>;
+}
+
+/** A header pinned at the top of a sheet's scroll view, on the sheet colour from edge to edge, so nothing shows
+ * through the room under its bar as the list passes beneath. */
+export function PinnedHeader({ children, inset = 16 }: { children: ReactNode; /** The scroll view's own side padding. */ inset?: number }) {
+  const k = useKit();
+  return <View style={{ marginHorizontal: -inset, paddingHorizontal: 16, backgroundColor: k.sheetBg, zIndex: 5 }}>{children}</View>;
 }

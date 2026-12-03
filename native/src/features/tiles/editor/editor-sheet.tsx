@@ -116,6 +116,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
   const [headH, setHeadH] = useState(60);
   const [barH, setBarH] = useState(88);
   const [stageBottom, setStageBottom] = useState(400);
+  const [resizing, setResizing] = useState(false);
   const mini = useSharedValue(0);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const miniStyle = useAnimatedStyleSafe(mini);
@@ -216,7 +217,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
   const f = FRAMES[entry.size] ?? FRAMES.M, mk = Math.min(96 / f.h, 210 / f.w);
 
   return <View style={[s.root, { backgroundColor: sheetBg(colors, mode) }]}>
-    <ScrollView ref={scrollRef} style={s.root} contentContainerStyle={[s.pad, { paddingBottom: (add ? barH + 16 : 40) + insets.bottom }]} stickyHeaderIndices={[0]}
+    <ScrollView ref={scrollRef} style={s.root} scrollEnabled={!resizing} contentContainerStyle={[s.pad, { paddingBottom: (add ? barH + 16 : 40) + insets.bottom }]} stickyHeaderIndices={[0]}
       scrollEventThrottle={16} onScroll={e => onScroll(e.nativeEvent.contentOffset.y)}>
       <View onLayout={(e: LayoutChangeEvent) => setHeadH(e.nativeEvent.layout.height)}>
         {add ? <AddHeader onBack={add.onBack} colors={colors} mode={mode} />
@@ -231,23 +232,27 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
           </View>
         </View>
         <TileStage cfg={cfg} def={def} pick={entry} styles={styles} change={change.c} seq={change.seq} colors={colors} mode={mode} rm={rm} tint={tint}
-          onStep={step} onLayoutBottom={y => setStageBottom(y + headH)} />
+          onStep={step} onLayoutBottom={y => setStageBottom(y + headH)} sizes={ok} onSize={setSize} onResizing={on => setResizing(on)} />
+
+        {/* Size sits right under the preview, small and quiet (Will, Dec 3); the tile's corner can also be dragged. */}
+        <View style={s.qsz}>
+          <View style={[s.qrow, { backgroundColor: dark ? rgba(colors.text, 0.05) : colorMix(colors.text, 0.05, colors.bg) }]} accessibilityRole="radiogroup" accessibilityLabel={t('tilesSize')}>
+            {SIZES.map(z => { const can = ok.includes(z), sel = z === entry.size; return <Tappable dim={sel || !can ? 'none' : 'seg'} key={z} disabled={!can}
+              accessibilityRole="radio" accessibilityState={{ selected: sel, disabled: !can }} accessibilityLabel={can ? SIZE_WORD[z] : fill(t('teSizeOff'), { size: SIZE_WORD[z] })}
+              onPress={() => setSize(z)} style={[s.q, sel && { backgroundColor: dark ? colors['surface-2'] : colors.surface, boxShadow: `0 1px 3px rgba(0,0,0,0.18), inset 0 0 0 1px ${rgba(tint, 0.45)}` }, !can && { opacity: 0.35 }]}>
+              <SizeGlyph size={z} small on={sel ? tint : rgba(colors['text-muted'], 0.75)} color={sel ? colors.text : colors['text-muted']} />
+              <Text numberOfLines={1} style={[s.qT, { color: sel ? colors.text : colors['text-muted'] }]}>{SIZE_WORD[z]}</Text>
+            </Tappable>; })}
+          </View>
+          <Text style={[s.qNote, { color: colors['text-muted'] }]}>{ok.length < 3
+            ? fill(t('teComesIn'), { style: styles[idx]?.name || t('teThisStyle'), sizes: words(ok.map(z => SIZE_WORD[z])) })
+            : t('teDragHint')}</Text>
+        </View>
 
         {styles.length > 1 ? <>
           {head(t('tilesStyle'), fill(t('teStyles'), { n: styles.length }))}
           <StyleChips styles={styles} value={entry.style} onPick={k => setStyle(k)} colors={colors} card={card} on={on} tint={tint} rm={rm} />
         </> : null}
-
-        {head(t('tilesSize'))}
-        <View style={s.szs} accessibilityRole="radiogroup" accessibilityLabel={t('tilesSize')}>
-          {SIZES.map(z => { const can = ok.includes(z), sel = z === entry.size; return <Tappable dim={sel || !can ? 'none' : 'fill'} key={z} disabled={!can}
-            accessibilityRole="radio" accessibilityState={{ selected: sel, disabled: !can }} accessibilityLabel={can ? SIZE_WORD[z] : fill(t('teSizeOff'), { size: SIZE_WORD[z] })}
-            onPress={() => setSize(z)} style={[s.sz, card, sel && on, !can && { opacity: 0.38 }]}>
-            <SizeGlyph size={z} on={sel ? tint : rgba(sel ? colors.text : colors['text-muted'], 0.9)} color={sel ? colors.text : colors['text-muted']} />
-            <Text style={[s.szT, { color: sel ? colors.text : colors['text-muted'] }]}>{SIZE_WORD[z]}</Text>
-          </Tappable>; })}
-        </View>
-        {ok.length < 3 ? <Text style={[s.note, { color: colors['text-muted'] }]}>{fill(t('teComesIn'), { style: styles[idx]?.name || t('teThisStyle'), sizes: words(ok.map(z => SIZE_WORD[z])) })}</Text> : null}
 
         {opts.length ? <>
           {head(t('teShows'))}
@@ -451,10 +456,11 @@ const s = StyleSheet.create({
   st: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 15, borderRadius: 999 },
   stT: font(600, 14),
   em: { ...font(700, 10, undefined, 0.06), paddingVertical: 2, paddingHorizontal: 5, borderRadius: 5, overflow: 'hidden' },
-  szs: { flexDirection: 'row', gap: 8 },
-  sz: { flex: 1, alignItems: 'center', gap: 8, paddingTop: 14, paddingHorizontal: 6, paddingBottom: 11, borderRadius: 18 },
-  szT: font(600, 13.5),
-  note: { marginTop: 8, marginHorizontal: 6, ...font(500, 12.5, 1.4) },
+  qsz: { marginTop: 10 },
+  qrow: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 16 },
+  q: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 40, paddingHorizontal: 6, borderRadius: 12 },
+  qT: font(600, 13),
+  qNote: { marginTop: 7, marginHorizontal: 6, textAlign: 'center', ...font(500, 12.5, 1.4) },
   gs: { flexDirection: 'row', alignItems: 'center', gap: 2, borderRadius: 999, padding: 3, flexShrink: 0 },
   gsB: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   gsV: { minWidth: 78, textAlign: 'center', ...font(700, 14.5), fontVariant: ['tabular-nums'] },

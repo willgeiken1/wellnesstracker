@@ -65,18 +65,40 @@ describe('tile grid screens', () => {
     expect(screen.getByText('No tiles on Routines')).toBeTruthy();
   });
 
-  it('the tray lists tiles not on the page and adds one', async () => {
+  it('the library shows every tile on shelves and + adds one without closing', async () => {
     const storage = fakeStorage();
     await wrap(<TileTraySheet page="training" storage={storage} />);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    expect(screen.getByText('2 of 12 tiles are not on Training yet. Add one as it is, or tap it to choose how it looks first.')).toBeTruthy();
+    expect(screen.getByText('12 tiles, 10 on Training. Tap + to add one as it is, or a tile to choose how it looks.')).toBeTruthy();
+    expect(screen.getByLabelText('Search tiles')).toBeTruthy();
+    expect(screen.getByText('Suggested for you')).toBeTruthy();
     expect(screen.getByText('Reset Training tiles')).toBeTruthy();
-    // Each card draws its tile live, at the size it will be added.
-    expect(screen.getByTestId('tray-card-plan')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Add Plan days to Training as it is'));
-    await act(async () => { jest.advanceTimersByTime(600); });
-    expect(routes.close).toHaveBeenCalled();
+    expect(screen.getAllByTestId('tray-card-plan').length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getAllByLabelText('Add Plan days to Training as it is')[0]);
+    expect(routes.close).not.toHaveBeenCalled();
     expect(tileStoreFor(storage, 'training').getState().tiles.some(e => e.id === 'plan')).toBe(true);
+    expect(toasts.some(m => m.includes('Plan days'))).toBe(true);
+    // Every card for it now shows it is on the page.
+    expect(screen.queryByLabelText('Add Plan days to Training as it is')).toBeNull();
+    expect(screen.getAllByLabelText('Plan days. On Training. Opens its editor').length).toBeGreaterThan(0);
+  });
+
+  it('a tile already on the page opens its editor from the library', async () => {
+    await wrap(<TileTraySheet page="food" storage={fakeStorage()} />);
+    await fireEvent.press(screen.getAllByLabelText('Water. On Food. Opens its editor')[0]);
+    expect(routes.close).toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(300); });
+    expect(routes.customize).toHaveBeenCalledWith('food', 'water');
+  });
+
+  it('search finds tiles by name or what they show, and says when nothing matches', async () => {
+    await wrap(<TileTraySheet page="home" storage={fakeStorage()} />);
+    await fireEvent.changeText(screen.getByLabelText('Search tiles'), 'volume');
+    expect(screen.getByText('1 tile matches')).toBeTruthy();
+    expect(screen.getByTestId('tray-card-volume')).toBeTruthy();
+    expect(screen.queryByText('Suggested for you')).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Search tiles'), 'zzqx');
+    expect(screen.getByText('No tile matches \u201czzqx\u201d')).toBeTruthy();
   });
 
   // The tray is a large sheet: on iOS its screen can hand it no height, which left Add a tile blank. It sits in the sheet frame.
@@ -87,19 +109,20 @@ describe('tile grid screens', () => {
     await fireEvent(inner.parent!, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 0 } } });
     expect(StyleSheet.flatten(screen.getByTestId('sheet-frame').props.style).height).toBeGreaterThan(500);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Add Plan days to Training as it is'));
-    await act(async () => { jest.advanceTimersByTime(600); });
+    await fireEvent.press(screen.getAllByLabelText('Add Plan days to Training as it is')[0]);
     expect(tileStoreFor(storage, 'training').getState().tiles.some(e => e.id === 'plan')).toBe(true);
   });
 
-  it('the Home tray has its own copy, filters and footnote', async () => {
+  it('the Home library has a shelf per group, See all and its footnote', async () => {
     await wrap(<TileTraySheet page="home" storage={fakeStorage()} />);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    expect(screen.getByText('14 tiles are not on Home yet. Add one as it is, or tap it to pick its style and size first.')).toBeTruthy();
-    expect(screen.getAllByText('Recovery and sleep').length).toBeGreaterThan(1);
+    expect(screen.getByText('Recovery and sleep')).toBeTruthy();
     expect(screen.getByText('Tiles read Apple Health and Oura where a number comes from them.')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('radio', { name: 'Food' }));
-    expect(screen.queryByText('Insight Score')).toBeNull();
+    await fireEvent.press(screen.getByLabelText(/^See all \d+ Recovery and sleep tiles$/));
+    expect(screen.getByText('All shelves')).toBeTruthy();
+    expect(screen.queryByText('Suggested for you')).toBeNull();
+    await fireEvent.press(screen.getByText('All shelves'));
+    expect(screen.getByText('Suggested for you')).toBeTruthy();
   });
 
   it('the tray without a page says to open the page first', async () => {
