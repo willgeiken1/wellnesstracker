@@ -20,7 +20,7 @@ export { BarChart, LineChart } from './charts';
 export { EmptyState } from './empty-state';
 export { ToastProvider, useToast, dockBottom, type ToastOptions } from './toast';
 export { NavBar, NavButton, PageHeader } from './nav-bar';
-export { Sheet, SheetGrabber, SheetHeader, GRABBER_ROOM } from './sheet';
+export { PinnedHeader, Sheet, SheetGrabber, SheetHeader, GRABBER_ROOM } from './sheet';
 export { Screen } from './screen';
 export { Tappable, PRESSED_FILL_OPACITY, PRESSED_ROW_OPACITY, PRESSED_SEG_OPACITY, PRESSED_TEXT_OPACITY, type Dim } from './tappable';
 export { PressScale } from './press-scale';
