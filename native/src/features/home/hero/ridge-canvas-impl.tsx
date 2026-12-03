@@ -1,7 +1,7 @@
 import { BlendMode, BlurStyle, Canvas, PaintStyle, Picture, Skia, StrokeCap, StrokeJoin, TileMode, createPicture, vec, type SkColor, type SkMaskFilter, type SkPath, type SkPathEffect, type SkShader } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef } from 'react';
 import { useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
-import { addDay, buildRange, liveRange, type DayShape } from './ridge-range';
+import { addDay, buildRange, liveRange, nearestFirst, type DayShape } from './ridge-range';
 import { ridgeGeom, ridgeStops, type RidgeColors } from './ridge-scene';
 
 /**
@@ -83,8 +83,7 @@ export function RidgeCanvas(p: RidgeCanvasProps) {
     const step = () => {
       timer = 0;
       if (dead) return;
-      const s = selRef.current, order = [s - 1, s + 1, s - 2, s + 2, s - 3, s + 3, s - 4, s + 4, s - 5, s - 6, s];
-      const d = order.find(x => x >= 0 && x < days.length && !far[0]?.line[x + 1]);
+      const d = nearestFirst(selRef.current, days.length).find(x => !far[0]?.line[x + 1]);
       if (d === undefined) return;
       add(d);
       geo.value = { ...g, far: far.map(l => ({ ...l, line: l.line.slice(), fill: l.fill.slice() })) };

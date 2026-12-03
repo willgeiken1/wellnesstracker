@@ -1,5 +1,5 @@
 import { createTheme } from '../src/design/tokens';
-import { addDay, buildRange, frontAt, liveRange } from '../src/features/home/hero/ridge-range';
+import { addDay, buildRange, frontAt, liveRange, nearestFirst } from '../src/features/home/hero/ridge-range';
 import { swipeDrag, swipeTarget } from '../src/features/home/hero/day-swipe';
 import { ridgeColors, walkPct } from '../src/features/home/hero/ridge-scene';
 
@@ -63,5 +63,18 @@ describe('Ridgeline walks along one range', () => {
 describe('UI-thread helpers', () => {
   it('walkPct and the swipe helpers the pan calls are worklets', () => {
     for (const fn of [walkPct, swipeDrag, swipeTarget]) expect((fn as { __workletHash?: number }).__workletHash).toBeDefined();
+  });
+});
+
+// Regression: the deferred build order skipped days 5 and 6 when the range was built with day 0 or 1 selected.
+describe('nearestFirst', () => {
+  it('visits every day once, nearest first, from any selected day', () => {
+    for (let s = 0; s < 7; s++) {
+      const o = nearestFirst(s, 7);
+      expect([...o].sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      for (let i = 1; i < o.length; i++) expect(Math.abs(o[i]! - s)).toBeGreaterThanOrEqual(Math.abs(o[i - 1]! - s));
+    }
+    expect(nearestFirst(0, 7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(nearestFirst(3, 7)).toEqual([3, 2, 4, 1, 5, 0, 6]);
   });
 });

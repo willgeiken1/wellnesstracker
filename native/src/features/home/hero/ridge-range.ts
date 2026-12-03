@@ -115,3 +115,9 @@ export function liveRange(W: number, H: number, days: readonly DayShape[], sel: 
   return { front: pathData(frontOutline(a, Math.round((b - a) / STEP) + 1, W, H, vOf)), fx0: a, fx1: b, far: farOut, summits: xs.map(x => frontAt(sel * W + x, W, H, vOf)) };
 }
 export type LiveRange = ReturnType<typeof liveRange>;
+
+/** Every day of the week once, nearest to day s first (the earlier of two equally near days first), so building the rest of the
+ *  range in this order reaches each day whichever day is selected. */
+export function nearestFirst(s: number, n: number): number[] {
+  return Array.from({ length: n }, (_, d) => d).sort((a, b) => Math.abs(a - s) - Math.abs(b - s) || a - b);
+}
