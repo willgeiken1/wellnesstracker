@@ -1,13 +1,16 @@
-import { BlendMode, VertexMode, type SkCanvas, type SkRuntimeEffect, type Skia as SkiaApi } from '@shopify/react-native-skia';
+import { BlendMode, VertexMode, type SkCanvas, type SkPicture, type SkRuntimeEffect, type Skia as SkiaApi } from '@shopify/react-native-skia';
 import { CEN, CH, R, arcAt, fit, limb, place, sphere, toScreen, type ArcPt, type Cam, type V3 } from './camera';
 import { HILLS, c01, field, fieldData, isolines, levelValue, pillarH, type Triple } from './field';
 import { SKY_SKSL, SPRITE_SKSL } from './shaders';
+import { REST_PHASE } from './motion';
 import { hexRgb, tones, type HeroColors } from './tones';
 
 /**
  * The Aurora hero, drawn with Skia: one runtime shader for the globe, sky and limb gauge; the isobar curtains as one mesh of
- * coloured triangles (rebuilt only while something moves); and the lit points of met goals. Everything here is plain state
- * and drawing, so the same code renders on a phone, on the web and in a check with CanvasKit.
+ * coloured triangles; and the lit points of met goals. Each day's curtains are drawn once at rest into a picture (recordDay),
+ * which the canvas moves and fades on the UI thread for a day change (day-pager.ts); only the opening build draws them frame by
+ * frame. The sky and the lit points are worked out here as shader uniforms and drawn by the canvas. Everything here is plain
+ * state and drawing, so the same code renders on a phone, on the web and in a check with CanvasKit.
  */
 export type Sk = typeof SkiaApi;
 /** Gauge arcs in screen order (Training, Sleep, Food), as fractions of the hero's width; SLOT maps each arc to its pillar. */
@@ -19,8 +22,8 @@ const AIR_K: V3 = [0.95, 0.3, 0.1];
 export interface SceneFrame {
   /** Globe surfacing 0..1, rim reveal 0..1, gauge 0..1, field grow 0..1. */
   globe: number; rim: number; gauge: number; grow: number;
-  /** Current curtains' rise (0..2, 1.05 is fully up) and fade; incoming curtains (a day change) rise over them. */
-  curT: number; curFade: number; nextT: number; nextFade: number;
+  /** The opening build's curtains: their rise (0..2, 1.05 is fully up). */
+  curT: number;
   phase: number; yaw: number;
   /** Per pillar (Training, Food, Sleep): arc fill 0..1, met light 0..1, ignition 0..1, rest. Focus dim per screen arc. */
   fill: Triple; lit: Triple; ign: Triple; rest: Triple; dim: Triple;
@@ -38,15 +41,20 @@ interface Curtain {
 const BLACK = Float32Array.of(0, 0, 0, 1);
 const smooth = (a: number, b: number, x: number) => { const t = c01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const outCubic = (x: number) => 1 - Math.pow(1 - c01(x), 3);
+/** A lit point: where its 70 pt box sits and its shader's uniforms. */
+export interface SpriteDraw { x: number; y: number; u: number[] }
+export const SPRITE_BOX = 70;
+/** Built curtains kept for reuse: the week and a few more, so going back to a day never rebuilds its isobars. */
+const KEEP = 10;
 
 export class AuroraScene {
   readonly w: number; readonly h = HERO_H; dpr: number; mode: 'dark' | 'light';
   cam!: Cam; arc: ArcPt[] = []; camD = 3; camTy = 0;
   levels: number; glow: number;
   private sky: SkRuntimeEffect | null; private sprite: SkRuntimeEffect | null;
-  private col: HeroColors; private cur: Curtain | null = null; private next: Curtain | null = null;
+  private col: HeroColors; private cur: Curtain | null = null;
+  private built = new Map<string, Curtain>();
   private seeds: Triple = [1, 1, 1]; private peaks: Triple = [0, 0, 0];
-  private cache: { key: string; verts: unknown } | null = null;
 
   constructor(private Sk: Sk, o: { w: number; dpr: number; mode: 'dark' | 'light'; colors: Record<string, string>; levels?: number; glow?: number }) {
     this.w = o.w; this.dpr = Math.min(3, o.dpr || 1); this.mode = o.mode; this.levels = o.levels ?? 9; this.glow = o.glow ?? 1;
@@ -57,17 +65,41 @@ export class AuroraScene {
   }
   /** True when the device can run the hero's shaders. */
   get ok() { return !!this.sky && !!this.sprite; }
-  setColors(colors: Record<string, string>, mode: 'dark' | 'light') { this.mode = mode; this.col = tones(colors, mode); this.cache = null; }
-  /** New day data: rebuilds the curtains. `incoming` keeps the old ones to cross over (a day change). */
-  setData(values: Triple, incoming: boolean) {
-    const data = fieldData(values), c = this.buildCurtains(data);
-    if (incoming) this.next = c; else { this.cur = c; this.next = null; }
+  /** The sky's and the lit points' shaders, for the canvas to draw with on the UI thread. */
+  get skyEffect() { return this.sky; }
+  get spriteEffect() { return this.sprite; }
+  /** The shown day's data: its curtains (for the opening build), the sky's seeds and the summits' heights. */
+  setData(values: Triple) {
+    const data = fieldData(values);
+    this.cur = this.curtain(values, data);
     this.seeds = [values[0] > 0 ? 0 : 1, values[1] > 0 ? 0 : 1, values[2] > 0 ? 0 : 1];
     this.peaks = [0, 1, 2].map(i => data.pillars[i].value > 0 ? data.pillars[i].value + 0.07 : 0) as unknown as Triple;
-    this.cache = null;
   }
-  /** The incoming curtains become the current ones (a day change finished). */
-  settle() { if (this.next) { this.cur = this.next; this.next = null; this.cache = null; } }
+  /** A day's curtains, built once and kept. */
+  private curtain(values: Triple, data = fieldData(values)) {
+    const key = values.join();
+    let c = this.built.get(key);
+    if (c) { this.built.delete(key); this.built.set(key, c); return c; }
+    c = this.buildCurtains(data);
+    this.built.set(key, c);
+    if (this.built.size > KEEP) this.built.delete(this.built.keys().next().value as string);
+    return c;
+  }
+  /** One day's curtains fully up and still, as a picture in hero points. */
+  recordDay(values: Triple): SkPicture {
+    return this.record(c => this.drawCurtain(c, this.curtain(values), place(this.camD, this.camTy, 0, this.w, this.h), 2, 1, REST_PHASE));
+  }
+  /** The opening build's curtains at one frame. */
+  recordRise(f: SceneFrame): SkPicture | null {
+    const cur = this.cur;
+    if (!cur) return null;
+    return this.record(c => this.drawCurtain(c, cur, place(this.camD, this.camTy, f.yaw, this.w, this.h), f.curT, 1, f.phase));
+  }
+  private record(draw: (c: SkCanvas) => void) {
+    const rec = this.Sk.PictureRecorder(), c = rec.beginRecording(this.Sk.XYWHRect(0, 0, this.w, this.h));
+    draw(c);
+    return rec.finishRecordingAsPicture();
+  }
   /** The limb at a hero x, for text and targets. */
   arcAt(x: number) { return arcAt(this.arc, x); }
 
@@ -95,17 +127,10 @@ export class AuroraScene {
     return { n: ss.length, pos: new Float32Array(pos), up: new Float32Array(up), side: new Float32Array(side), s: new Float32Array(ss), k: new Float32Array(kk), w: new Float32Array(ww), lines };
   }
 
-  /** Draws one frame into the canvas, in hero points. */
-  draw(canvas: SkCanvas, f: SceneFrame) {
-    const Sk = this.Sk;
-    if (!this.sky || !this.sprite) return;
+  /** The sky's shader uniforms at one frame (the globe, the limb gauge and its fills). */
+  skyUniforms(f: SceneFrame): number[] {
     const cam = place(this.camD, this.camTy, f.yaw, this.w, this.h); this.cam = cam;
-    const paint = Sk.Paint();
-    paint.setShader(this.sky.makeShader(this.uniforms(cam, f)));
-    canvas.drawRect(Sk.XYWHRect(0, 0, this.w, this.h), paint);
-    if (this.cur && f.curFade > 0.002) this.drawCurtain(canvas, this.cur, cam, f.curT, f.curFade, f.phase);
-    if (this.next && f.nextFade > 0.002) this.drawCurtain(canvas, this.next, cam, f.nextT, f.nextFade, f.phase);
-    this.drawSprites(canvas, cam, f);
+    return this.uniforms(cam, f);
   }
 
   private uniforms(cam: Cam, f: SceneFrame): number[] {
@@ -236,8 +261,9 @@ export class AuroraScene {
   }
 
   /** Lit points: each met arc's end cap and its hill's summit, with a star flare while they ignite. */
-  private drawSprites(canvas: SkCanvas, cam: Cam, f: SceneFrame) {
-    const Sk = this.Sk, dk = this.mode === 'dark';
+  sprites(f: SceneFrame): SpriteDraw[] {
+    const dk = this.mode === 'dark', out: SpriteDraw[] = [], box = SPRITE_BOX;
+    const cam = place(this.camD, this.camTy, f.yaw, this.w, this.h);
     for (let i = 0; i < 3; i++) {
       if (f.lit[i] < 0.003 && f.ign[i] < 0.003) continue;
       const j = (SLOT as readonly number[]).indexOf(i), rgb = hexRgb(this.col.pillar[i]);
@@ -247,13 +273,10 @@ export class AuroraScene {
       if (cp) at.push({ p: { ...toScreen(cam, cp.P) }, lit: 0, ign: f.ign[i] });
       for (const s of at) {
         if (s.lit < 0.003 && s.ign < 0.003) continue;
-        const box = 70, paint = Sk.Paint();
-        paint.setShader(this.sprite!.makeShader([box, dk ? 1 : 0, this.glow, s.lit, s.ign, ...rgb]));
-        canvas.save(); canvas.translate(s.p.x - box / 2, s.p.y - box / 2);
-        canvas.drawRect(Sk.XYWHRect(0, 0, box, box), paint);
-        canvas.restore();
+        out.push({ x: s.p.x - box / 2, y: s.p.y - box / 2, u: [box, dk ? 1 : 0, this.glow, s.lit, s.ign, ...rgb] });
       }
     }
+    return out;
   }
 }
 export { levelValue, outCubic };
