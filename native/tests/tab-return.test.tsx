@@ -34,8 +34,10 @@ jest.mock('../src/features/health/apple', () => ({ appleHealth: () => mockFake }
 jest.mock('../src/features/health/oura-client', () => ({ oura: () => null }));
 jest.mock('../src/features/shell/toast', () => ({ showToast: jest.fn() }));
 // Each tile's depth is drawn once when the tile is built; counting them counts tiles built.
-const mockBuilt = { n: 0 };
-jest.mock('../src/features/tiles/tile-surface', () => ({ TileSurface: () => { require('react').useEffect(() => { mockBuilt.n++; }, []); return null; } }));
+// Every tile frame and raised button draws a surface: one taken down means a tile was built again. A new one can appear
+// when a tile shows something new (a food's row once it is logged), which is not a rebuild.
+const mockBuilt = { n: 0, gone: 0 };
+jest.mock('../src/features/tiles/tile-surface', () => ({ TileSurface: () => { require('react').useEffect(() => { mockBuilt.n++; return () => { mockBuilt.gone++; }; }, []); return null; } }));
 
 const settle = (ms = 100) => act(async () => { for (let k = 0; k < ms / 10; k++) { await new Promise(r => setTimeout(r, 10)); } });
 const oats = { name: 'Sample oats', energy_kj: 418.4, protein_g: 37, carbs_g: 20, fat_g: 2, fiber_g: null, sugar_g: null, sodium_mg: null, amount_g: null };
@@ -95,7 +97,7 @@ jest.setTimeout(60_000);
 describe.each(Object.keys(pages))('%s tab', name => {
   test('stays built while another tab is open, holds still for saves made there, and comes back with no tile built again and no Health reads', async () => {
     const page = await tabPage(name);
-    const built = page.measure().views, tiles = mockBuilt.n;
+    const built = page.measure().views, tiles = mockBuilt.n, gone = mockBuilt.gone;
     expect(built).toBeGreaterThan(100);
     expect(tiles).toBeGreaterThan(3);
     await page.tab(0);
@@ -111,14 +113,15 @@ describe.each(Object.keys(pages))('%s tab', name => {
     await settle(600);
     const back = page.measure();
     // Nothing is built again: every tile is the one that was there, and the page shows what was saved meanwhile.
-    expect(mockBuilt.n).toBe(tiles);
+    expect(mockBuilt.gone).toBe(gone);
+    expect(mockBuilt.n).toBeGreaterThanOrEqual(tiles);
     expect(back.views).toBeGreaterThanOrEqual(built);
     expect(back.reads).toBe(0);
   });
 });
 
 // Logging a meal used to take Food's whole tile grid down and build it again, only so the headers ("1 of 4 logged") read right.
-test('logging food on the Food tab updates the tile headers in place, without building the tiles again', async () => {
+test('logging food on the Food tab updates the tiles in place, headers and bodies, without building the tiles again', async () => {
   // Early afternoon, so the day food is logged to is today (before 4 AM it still counts toward yesterday).
   jest.useFakeTimers({ now: new Date(2026, 11, 3, 13, 0), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'performance', 'hrtime'] });
   try {
@@ -126,14 +129,18 @@ test('logging food on the Food tab updates the tile headers in place, without bu
   const logged = () => page.view.queryAllByText(/of \d+ logged/).map(n => n.props.children).join();
   // Today's day in the strip says what has been eaten.
   const strip = () => page.view.getByRole('button', { name: /^Today, / }).props.accessibilityLabel as string;
-  const before = logged(), built = mockBuilt.n, stripBefore = strip();
+  const before = logged(), built = mockBuilt.n, gone = mockBuilt.gone, stripBefore = strip();
   expect(stripBefore).toMatch(/Nothing logged/i);
   expect(built).toBeGreaterThan(3);
   page.reset();
   await page.saveElsewhere();
   expect(logged()).not.toBe(before);
   expect(strip()).not.toBe(stripBefore);
-  expect(mockBuilt.n).toBe(built);
+  // The tiles' own bodies read the day again too: what was eaten, the streak and the recent foods.
+  expect(page.view.getByLabelText(/^100 of [\d,]+ kcal eaten/)).toBeTruthy();
+  expect(page.view.getByLabelText(/^1 day in a row with food logged/)).toBeTruthy();
+  expect(page.view.getAllByText('Sample oats').length).toBeGreaterThan(0);
+  expect(mockBuilt.gone).toBe(gone);
   expect(page.measure().reads).toBe(0);
   } finally { jest.useRealTimers(); }
 });
