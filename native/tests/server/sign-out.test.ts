@@ -4,7 +4,7 @@ import { routineTables, syncedTables } from '../../src/data/rows';
 import { routineFixtureRows } from '../../fixtures/routines';
 import { Repository } from '../../src/data/repository';
 import { OWNER_A, OWNER_B, DEVICE_A, syntheticRow } from '../../fixtures/sync';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, finishOwedErases, noteDeletionPending, clearDeletionPending, deletionPending, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, finishOwedErases, noteDeletionPending, clearDeletionPending, pendingDeletion, settleDeletion, DELETION_SETTLES_MS, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
 
 // A small file system for the photo files kept outside the database: addresses of files that exist.
 // A file in mockStuck can't be deleted, nor can a folder holding one.
@@ -300,16 +300,27 @@ test('every launch finishes an owed erase with real SQLite, keeps other accounts
   await finishOwedErases({forOwner:repoFor(next.db)},after);expect(after).toHaveBeenCalledTimes(1);
  } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
 });
-test('a deletion sent to the server is noted per account and survives a restart with real SQLite',async()=>{
+test('a deletion sent to the server is noted per account, survives a restart, and settles only on a sure answer (real SQLite)',async()=>{
  const path=`/tmp/insight-deleting-${process.pid}.db`;
  const first=await localDatabase(path);
  const device=new Repository(first.db,'device',DEVICE_A,()=>syntheticRow().id);
- noteDeletionPending(device,OWNER_A);noteDeletionPending(device,OWNER_A);noteDeletionPending(device,OWNER_B);
+ noteDeletionPending(device,OWNER_A,1000);noteDeletionPending(device,OWNER_A,2000);noteDeletionPending(device,OWNER_B,1000);
  first.sqlite.close();
  const next=await localDatabase(path);
  try {
   const again=new Repository(next.db,'device',DEVICE_A,()=>syntheticRow().id);
-  expect(deletionPending(again)).toEqual([OWNER_A,OWNER_B]);
-  clearDeletionPending(again,OWNER_A);expect(deletionPending(again)).toEqual([OWNER_B]);
+  // A new request starts the wait over.
+  expect(pendingDeletion(again,OWNER_A)).toEqual({owner:OWNER_A,at:2000});expect(pendingDeletion(again,OWNER_B)).toEqual({owner:OWNER_B,at:1000});
+  // Still there while the server may still be deleting, or no answer: kept.
+  expect(settleDeletion(again,OWNER_A,'there',2000+DELETION_SETTLES_MS-1)).toBe('waiting');
+  expect(settleDeletion(again,OWNER_A,'unknown',2000+DELETION_SETTLES_MS*10)).toBe('waiting');
+  expect(pendingDeletion(again,OWNER_A)).toBeDefined();
+  // Still there after the server's longest run: the deletion did not happen, nothing is owed.
+  expect(settleDeletion(again,OWNER_A,'there',2000+DELETION_SETTLES_MS)).toBe('settled');
+  expect(pendingDeletion(again,OWNER_A)).toBeUndefined();expect(again.localGet('eraseOwed')).toBeUndefined();
+  // Gone: the erase is owed, and the note goes.
+  expect(settleDeletion(again,OWNER_B,'gone',1001)).toBe('erase');
+  expect(pendingDeletion(again,OWNER_B)).toBeUndefined();expect(again.localGet('eraseOwed')).toEqual([OWNER_B]);
+  noteDeletionPending(again,OWNER_A);clearDeletionPending(again,OWNER_A);expect(pendingDeletion(again,OWNER_A)).toBeUndefined();
  } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
 });
