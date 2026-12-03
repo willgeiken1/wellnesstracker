@@ -1,24 +1,24 @@
-import { useEffect, useState } from "react";
-import { Animated, Easing } from "react-native";
+import { useEffect } from "react";
+import Animated, { Easing, cancelAnimation, interpolate, useAnimatedProps, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import { Circle, G, Path } from "react-native-svg";
 import type { Intensity, Motion, RingLook } from "@/design/looks";
 import { useSweep } from "./use-sweep";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-/** The drop at the end of a liquid ring. It breathes only when motion is lively. */
+const BREATH = { duration: 900, easing: Easing.inOut(Easing.sin) };
+/** The drop at the end of a liquid ring. It breathes only when motion is lively, on the UI thread: a loop that never ends
+ * would otherwise ask JavaScript for every frame for as long as the ring is on screen. */
 function Drop({ cx, cy, r, color, pulse }: { cx: number; cy: number; r: number; color: string; pulse: number }) {
-  const [beat] = useState(() => new Animated.Value(0));
+  const beat = useSharedValue(0);
   useEffect(() => {
     if (!pulse) return;
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(beat, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: false }),
-      Animated.timing(beat, { toValue: 0, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: false }),
-    ]));
-    loop.start();
-    return () => loop.stop();
+    beat.value = withRepeat(withSequence(withTiming(1, BREATH), withTiming(0, BREATH)), -1);
+    return () => { cancelAnimation(beat); beat.value = 0; };
   }, [beat, pulse]);
+  const small = r * (1 - 0.06 * pulse), large = r * (1 + 0.08 * pulse);
+  const breathing = useAnimatedProps(() => ({ r: interpolate(beat.value, [0, 1], [small, large]) }));
   if (!pulse) return <Circle testID="ring-drop" cx={cx} cy={cy} r={r} fill={color} />;
-  return <AnimatedCircle testID="ring-drop-pulsing" cx={cx} cy={cy} r={beat.interpolate({ inputRange: [0, 1], outputRange: [r * (1 - 0.06 * pulse), r * (1 + 0.08 * pulse)] })} fill={color} />;
+  return <AnimatedCircle testID="ring-drop-pulsing" cx={cx} cy={cy} r={small} animatedProps={breathing} fill={color} />;
 }
 
 const TOP = -Math.PI / 2;

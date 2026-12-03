@@ -24,7 +24,7 @@ test('row and outbox survive restart; accounts and demo cannot see each other', 
 });
 test('committed mutations notify; stale ack cannot erase in-flight edits; parents do not cascade', async () => {
   const {repo,sqlite} = await localDatabase();
-  const notify = jest.fn(); repo.subscribe(notify);
+  const notify = jest.fn(), line = jest.fn(); repo.subscribe(notify); repo.subscribeSync(line);
   const row = syntheticRow(); repo.putLocal(row);
   const snapshot = repo.pending();
   repo.putLocal({...row, updated_at: 101, deleted_at: 101});
@@ -32,7 +32,9 @@ test('committed mutations notify; stale ack cannot erase in-flight edits; parent
   expect(repo.pending()).toHaveLength(1);
   repo.putLocal({...syntheticRow('sets'), data: {entry_id: row.id, reps: 5}, updated_at: 102});
   expect(repo.list('sets')).toHaveLength(1);
-  expect(notify).toHaveBeenCalledTimes(4);
+  // Three saves redraw the screens; the ack changed no row, so it tells only the sync line.
+  expect(notify).toHaveBeenCalledTimes(3);
+  expect(line).toHaveBeenCalledTimes(4);
   sqlite.close();
 });
 test('health provenance stays local; local Oura has no outbox; rollback is atomic', async () => {

@@ -30,13 +30,13 @@ export function CustomizeSheet({ page, height, insetBottom, initial, hintOf, lab
   useEffect(() => {
     if (page) {
       Animated.parallel([
-        reduceMotion ? Animated.timing(slide, { toValue: 0, duration: 0, useNativeDriver: false }) : Animated.spring(slide, { toValue: 0, ...SPRINGS.sheet, mass: 1, useNativeDriver: false }),
-        Animated.timing(shade, { toValue: 1, duration: reduceMotion ? 0 : 220, easing: Easing.linear, useNativeDriver: false }),
+        reduceMotion ? Animated.timing(slide, { toValue: 0, duration: 0, useNativeDriver: true }) : Animated.spring(slide, { toValue: 0, ...SPRINGS.sheet, mass: 1, useNativeDriver: true }),
+        Animated.timing(shade, { toValue: 1, duration: reduceMotion ? 0 : 220, easing: Easing.linear, useNativeDriver: true }),
       ]).start();
     } else if (shownPage) {
       Animated.parallel([
-        Animated.timing(slide, { toValue: height, duration: reduceMotion ? 0 : 260, easing: Easing.bezier(0.3, 0.7, 0.3, 1), useNativeDriver: false }),
-        Animated.timing(shade, { toValue: 0, duration: reduceMotion ? 0 : 220, easing: Easing.linear, useNativeDriver: false }),
+        Animated.timing(slide, { toValue: height, duration: reduceMotion ? 0 : 260, easing: Easing.bezier(0.3, 0.7, 0.3, 1), useNativeDriver: true }),
+        Animated.timing(shade, { toValue: 0, duration: reduceMotion ? 0 : 220, easing: Easing.linear, useNativeDriver: true }),
       ]).start(({ finished }) => { if (finished) setShownPage(null); });
     }
   }, [page, shownPage, slide, shade, height, reduceMotion]);

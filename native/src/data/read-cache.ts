@@ -30,7 +30,7 @@ export function cachedReads<T extends object>(repo: T): T {
 
 /** Calls that only look. Anything else might write, so it empties what {@link liveReads} remembers. */
 const LOOKS = new Set([
-  ...READS, 'getRevision', 'subscribe', 'pending', 'conflicts', 'unsyncedCount', 'hasUnsynced', 'cursor',
+  ...READS, 'getRevision', 'subscribe', 'getSyncRevision', 'subscribeSync', 'pending', 'conflicts', 'unsyncedCount', 'hasUnsynced', 'cursor',
   'syncTables', 'localSnapshot', 'canPromotePreferences',
 ]);
 type Revisioned = { getRevision(): number };

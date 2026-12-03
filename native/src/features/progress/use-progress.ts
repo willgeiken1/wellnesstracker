@@ -12,6 +12,13 @@ import type { ProgressData } from './model';
 import { buildProgress } from './source';
 import { publishProgress, useProgressData } from './store';
 
+/** The minute the local day of `minute` began. */
+function dayStartMinute(minute: number) {
+  const day = new Date(minute * 60_000);
+  day.setHours(0, 0, 0, 0);
+  return Math.floor(day.getTime() / 60_000);
+}
+
 /**
  * Works Progress out while a Progress screen is in front and shares it with the tiles and the other screens. Apple Health
  * and Oura are read only while the screen is in front (never prompting), and not at all in Look around first.
@@ -21,9 +28,12 @@ export function useProgress(): ProgressData {
   const live = focused && !demo && !!store;
   const health = useHealthDays(live, undefined, 30), recovery = useRecovery(live, undefined, 30), ring = useOuraRecovery(live, undefined, 30);
   const [prefs] = useSettingsPrefs(), sleepGoalMin = prefs.goals.sleep, trainGoalMin = prefs.goals.train;
-  const built = useMemo(() => store ? buildProgress({ store, now: new Date(minute * 60_000), demo, health, recovery: recovery.recovery, ring, sleepGoalMin, trainGoalMin }) : null,
+  // Progress counts days: the minute matters only to a workout under way, whose minutes it adds to today. Otherwise it is
+  // worked out again when the day turns, not every minute while the screen is in front.
+  const clock = store?.active() ? minute : dayStartMinute(minute);
+  const built = useMemo(() => store ? buildProgress({ store, now: new Date(clock * 60_000), demo, health, recovery: recovery.recovery, ring, sleepGoalMin, trainGoalMin }) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, minute, demo, health, recovery.recovery, ring, sleepGoalMin, trainGoalMin]);
+    [store, clock, demo, health, recovery.recovery, ring, sleepGoalMin, trainGoalMin]);
   useEffect(() => { if (built) publishProgress(built); }, [built]);
   const shared = useProgressData();
   return built ?? shared;

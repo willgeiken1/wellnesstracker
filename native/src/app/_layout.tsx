@@ -75,14 +75,20 @@ export function NavigationShell({ access = false, signedIn = false }: {access?: 
 }
 /** Keeps the Lock Screen rest timer in step from launch, so a rest that ended while the app was closed doesn't linger. */
 function RestLiveActivity() { useRestLiveActivity(); return null; }
-function Application() {
+/** Resumes an interrupted first setup (including email confirmation on restart) once a pull has come down. Its own small
+ * part: every finished sync counts here, and Application above it would otherwise redraw the whole app each time. */
+function ResumeSetup() {
   const auth = useAuth(), pullRevision = useSyncPullRevision();
   useEffect(()=>{
-    // Resume an interrupted first setup (including email confirmation on restart).
     if(auth.ready&&auth.session&&auth.repository&&auth.initialPullComplete&&auth.repository.list('profile').length===0)router.replace('/onboarding');
   },[auth.ready,auth.session,auth.repository,auth.initialPullComplete,pullRevision]);
+  return null;
+}
+function Application() {
+  const auth = useAuth();
   return <ThemeProvider key={auth.session?.user.id ?? (auth.demo ? 'demo' : 'guest')} repository={auth.repository}>
     {auth.recovery!=='boot-error' && auth.configError && <ThemedText accessibilityRole="alert">{auth.configError}</ThemedText>}
+    <ResumeSetup />
     <LocalDataRecovery />
     <LegacyImportPrompt />
     <SharedImportEntry />
