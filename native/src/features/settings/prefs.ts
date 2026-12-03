@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useAuth } from '@/auth/provider';
+import { useAwayStore } from '@/features/shell/scene-away';
 import { useUnitOverride, withUnits } from './unit-override';
 import { memoryStore, snapshot, withPref, SETTINGS_PREFS_KEY, type PrefsStorage, type SettingsPrefs } from './prefs-model';
 
@@ -17,7 +18,7 @@ function useStorage(): PrefsStorage {
 export function useSettingsPrefs(): [SettingsPrefs, (path: string, value: unknown) => void] {
   const storage = useStorage();
   const subscribe = useCallback((listener: () => void) => storage.subscribe ? storage.subscribe(listener) : () => {}, [storage]);
-  const saved = useSyncExternalStore(subscribe, () => snapshot(storage), () => snapshot(storage));
+  const saved = useAwayStore(subscribe, () => snapshot(storage));
   const own = useUnitOverride();
   const prefs = useMemo(() => withUnits(saved, own), [saved, own]);
   const set = useCallback((path: string, value: unknown) => {

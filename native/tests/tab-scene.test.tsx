@@ -1,7 +1,9 @@
 import { act, render } from '@testing-library/react-native';
+import { useEffect } from 'react';
 import { Text } from 'react-native';
 import { tabArrival } from '../src/components/kit-motion';
 import { FREEZE_AFTER, resetTabScenes, TabScene, type SceneNavigation } from '../src/features/shell/tab-scene';
+import { useAwayStore } from '../src/features/shell/scene-away';
 
 // Record what each move asks Reanimated for, so the test can read the mockup's timings back.
 const mockValues: { value: unknown }[] = ((globalThis as Record<string, unknown>).__tabSceneValues ??= []) as { value: unknown }[];
@@ -132,5 +134,41 @@ test('a tab that has been left stops redrawing once the new one covers it, and c
     await go('a');
     expect(draws).toBe(settled + 1);
     expect(view.getByText('fourth')).toBeTruthy();
+  } finally { jest.useRealTimers(); }
+});
+
+test('Home rests instead: it stays shown under the tab that covers it (so the phone keeps its views), holds its stores still, and catches up when it opens again', async () => {
+  jest.useFakeTimers();
+  try {
+    const { navigation, go } = tabs('a');
+    let value = 1, draws = 0;
+    const listeners = new Set<() => void>();
+    const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+    // Counts the page's commits (its effect runs only when React redraws it).
+    const Page = ({ text }: { text: string }) => { const n = useAwayStore(subscribe, () => value); useEffect(() => { draws++; }); return <Text>{`${text} ${n}`}</Text>; };
+    const page = (text: string) => <TabScene routeKey="a" home navigation={navigation}><Page text={text} /></TabScene>;
+    const view = await render(page('first'));
+    await go('b');
+    await act(async () => { jest.advanceTimersByTime(FREEZE_AFTER); });
+    const settled = draws;
+    // The navigator drawing again for another tab, and a store change made there, leave Home as it was.
+    await view.rerender(page('second'));
+    await act(async () => { value = 2; listeners.forEach(l => l()); });
+    expect(draws).toBe(settled);
+    expect(view.getByText('first 1', { includeHiddenElements: false })).toBeTruthy();
+    await go('a');
+    expect(view.getByText('second 2', { includeHiddenElements: false })).toBeTruthy();
+    expect(draws).toBe(settled + 1);
+  } finally { jest.useRealTimers(); }
+});
+
+test('a page that is not Home is hidden once it stops redrawing', async () => {
+  jest.useFakeTimers();
+  try {
+    const { navigation, go } = tabs('a');
+    const view = await render(<TabScene routeKey="a" navigation={navigation}><Text>page</Text></TabScene>);
+    await go('b');
+    await act(async () => { jest.advanceTimersByTime(FREEZE_AFTER); });
+    expect(view.queryByText('page', { includeHiddenElements: false })).toBeNull();
   } finally { jest.useRealTimers(); }
 });

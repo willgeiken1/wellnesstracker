@@ -1,5 +1,5 @@
 // Shell-only fixtures have no signed-in repository; feature behavior is covered by body-ui.
-jest.mock('../src/auth/provider',()=>({useAuth:()=>({repository:null})}));
+jest.mock('../src/auth/provider',()=>({useAuth:()=>({repository:null}),AuthContext:require('react').createContext(null)}));
 // Home is rendered here outside the route tree, where the router has no focus to report.
 jest.mock('../src/features/home/use-focused',()=>({useFocused:()=>true}));
 jest.mock('../src/features/workout/use-workout',()=>({useWorkout:()=>({store:null,auth:{pending:0,syncStatus:'idle'}}),useWorkoutStore:()=>null}));

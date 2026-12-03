@@ -1,5 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback } from 'react';
 import { useAuth } from '@/auth/provider';
+import { useAwayStore } from './scene-away';
 import { ACTIONS, MAX_ACTIONS, PAGE_KEYS, type PageKey } from './pages';
 
 /** The shell's saved choices, on the phone with the person's other local settings: the tabs hidden from the bar, and each page's
@@ -67,7 +68,7 @@ function snapshot(storage: ShellStorage): ShellPrefs {
 export function useShellPrefs(): [ShellPrefs, (next: ShellPrefs) => void] {
   const storage = useStorage();
   const subscribe = useCallback((listener: () => void) => storage.subscribe ? storage.subscribe(listener) : () => {}, [storage]);
-  const prefs = useSyncExternalStore(subscribe, () => snapshot(storage), () => snapshot(storage));
+  const prefs = useAwayStore(subscribe, () => snapshot(storage));
   const save = useCallback((next: ShellPrefs) => {
     try { storage.localSave(SHELL_PREFS_KEY, next); } catch { /* not kept: the bar stays as last saved */ }
   }, [storage]);

@@ -30,19 +30,41 @@ test('a slow earlier read never overwrites a newer one', async () => {
   spy.mockRestore();
 });
 
-test('it reads again when the screen comes back to the front, and not while it is behind another', async () => {
-  const steps = jest.fn(async () => 4000);
-  const source: HealthSource = { ...base, steps };
-  const view = await render(<Probe source={source} focused={false} />);
-  await settle();
-  expect(steps).not.toHaveBeenCalled();
-  await view.rerender(<Probe source={source} focused />);
-  await settle();
-  expect(steps).toHaveBeenCalledTimes(1);
-  await view.rerender(<Probe source={source} focused={false} />);
-  await view.rerender(<Probe source={source} focused />);
-  await settle();
-  expect(steps).toHaveBeenCalledTimes(2);
+test('it reads again when the screen comes back to the front after a minute, once its tab has opened, and not while it is behind another', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.setSystemTime(new Date(2026, 10, 12, 9, 0));
+    const steps = jest.fn(async () => 4000);
+    const source: HealthSource = { ...base, steps };
+    const view = await render(<Probe source={source} focused={false} />);
+    await settle();
+    expect(steps).not.toHaveBeenCalled();
+    await view.rerender(<Probe source={source} focused />);
+    await settle();
+    expect(steps).toHaveBeenCalledTimes(1);
+    // A quick look at another tab keeps the read it has.
+    await view.rerender(<Probe source={source} focused={false} />);
+    await view.rerender(<Probe source={source} focused />);
+    await settle();
+    expect(steps).toHaveBeenCalledTimes(1);
+    // A minute later it reads again, after the tab's fade rather than during it.
+    jest.setSystemTime(new Date(2026, 10, 12, 9, 1, 1));
+    await view.rerender(<Probe source={source} focused={false} />);
+    await view.rerender(<Probe source={source} focused />);
+    await settle();
+    expect(steps).toHaveBeenCalledTimes(1);
+    await act(async () => { jest.advanceTimersByTime(400); });
+    await settle();
+    expect(steps).toHaveBeenCalledTimes(2);
+    // Leaving again before that wait is over cancels the read.
+    jest.setSystemTime(new Date(2026, 10, 12, 9, 3));
+    await view.rerender(<Probe source={source} focused={false} />);
+    await view.rerender(<Probe source={source} focused />);
+    await view.rerender(<Probe source={source} focused={false} />);
+    await act(async () => { jest.advanceTimersByTime(400); });
+    await settle();
+    expect(steps).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
 });
 
 test('an app left open overnight reads the new day when it comes forward, not the day it was opened on', async () => {
