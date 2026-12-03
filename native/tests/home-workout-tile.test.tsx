@@ -103,9 +103,9 @@ test('a tile the person removes stays removed after a restart, and the tray offe
   expect(ids()).not.toContain('workout');
   expect(trayDefs(tilePage('home'), homeLayout(mockRepository as never)).map(d => d.id)).toContain('workout');
   await wrap(<TileTraySheet page="home" storage={mockRepository as never} />);
-  await fireEvent.press(screen.getByLabelText('Add Workout to Home as it is'));
-  await act(async () => { jest.advanceTimersByTime(900); });
-  expect(routes.close).toHaveBeenCalled();
+  await fireEvent.press(screen.getAllByLabelText('Add Workout to Home as it is')[0]);
+  // + keeps the library open, so the next tile can be added straight away.
+  expect(routes.close).not.toHaveBeenCalled();
   expect(ids()).toContain('workout');
 });
 

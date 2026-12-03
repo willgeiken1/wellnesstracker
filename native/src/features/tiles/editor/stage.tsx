@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSelectionHaptic } from '@/components/selection-haptic';
 import { StyleSheet, Text, View, type AccessibilityActionEvent } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { font } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import type { ThemeColors, ThemeMode } from '@/design/tokens';
@@ -10,7 +11,7 @@ import { t } from '@/i18n/en';
 import { colorMix, rgba } from '../depth';
 import { FRAMES } from '../geometry';
 import { TileFrame } from '../tile-frame';
-import type { LayoutEntry, TileDef, TilePageConfig, TileStyle } from '../types';
+import type { LayoutEntry, TileDef, TilePageConfig, TileSize, TileStyle } from '../types';
 import { fill } from '../ui';
 import { EdGlyph } from './glyphs';
 
@@ -36,6 +37,17 @@ export interface StageProps {
   /** Step to the style before (-1) or after (1). */
   onStep: (dir: 1 | -1) => void;
   onLayoutBottom?: (y: number) => void;
+  /** The sizes this style comes in; with two or more, the tile's corner has a handle that resizes it by dragging. */
+  sizes?: readonly TileSize[];
+  onSize?: (z: TileSize) => void;
+  /** True while the corner is being dragged, so the sheet holds its scroll still. */
+  onResizing?: (on: boolean) => void;
+}
+const ORDER: TileSize[] = ['S', 'M', 'L'];
+/** Past either end the outline gives a little, up to 22 pt. */
+function band(v: number, lo: number, hi: number) {
+  'worklet';
+  return v < lo ? lo - Math.min(22, (lo - v) * 0.25) : v > hi ? hi + Math.min(22, (v - hi) * 0.25) : v;
 }
 
 /**
@@ -43,7 +55,7 @@ export interface StageProps {
  * the half it leaves free. Swipe it (or use the arrows) to change style: the old design slides out and the next slides in
  * from the side you went. A size change grows or shrinks the frame in place; anything else crossfades. Reduce Motion fades.
  */
-export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, rm, tint, onStep, onLayoutBottom }: StageProps) {
+export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, rm, tint, onStep, onLayoutBottom, sizes = [], onSize, onResizing }: StageProps) {
   const [stageW, setStageW] = useState(362);
   const g = stageGeom(pick.size, stageW);
   const i = Math.max(0, styles.findIndex(s => s.key === pick.style)), many = styles.length > 1, name = styles[i]?.name || fill(t('tilesStyleN'), { n: i + 1 });
@@ -102,6 +114,66 @@ export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, r
   useEffect(() => { ghostO.value = rm ? (pick.size === 'S' ? 1 : 0) : withTiming(pick.size === 'S' ? 1 : 0, { duration: 250, easing: Easing.linear }); }, [pick.size, rm, ghostO]);
   const ghost = useAnimatedStyle(() => ({ opacity: ghostO.value }));
 
+  /* Resize by dragging the tile's corner (Will, Dec 3): an outline follows the finger, and the tile snaps to the nearest size
+     this style offers as the finger crosses halfway, with a light tick. The frame springs as it does for the size row. */
+  const tick = useSelectionHaptic();
+  const winLeft = (stageW - ROW_W * g.k) / 2, top = 18;
+  const tileW = useSharedValue(g.f.w * g.k);
+  useEffect(() => { tileW.value = rm ? g.f.w * g.k : withTiming(g.f.w * g.k, GROW); }, [g.f.w, g.k, rm, tileW]);
+  const canResize = sizes.length > 1 && !!onSize;
+  const boxes = ORDER.filter(z => sizes.includes(z)).map(z => ({ z, w: FRAMES[z].w * g.k, h: FRAMES[z].h * g.k }));
+  const lim = { w0: FRAMES.S.w * g.k, w1: FRAMES.L.w * g.k, h0: FRAMES.S.h * g.k, h1: FRAMES.L.h * g.k };
+  const rz = useSharedValue(0), fw = useSharedValue(0), fh = useSharedValue(0), sw0 = useSharedValue(0), sh0 = useSharedValue(0);
+  const want = useSharedValue<string>(pick.size);
+  // The latest size and callback, so a drag that goes out and back in one gesture never compares against an old size.
+  const live = useRef({ size: pick.size, sizes, onSize });
+  useEffect(() => { live.current = { size: pick.size, sizes, onSize }; });
+  const toSize = (z: TileSize) => {
+    const L = live.current;
+    if (z !== L.size && L.sizes.includes(z)) { L.size = z; L.onSize?.(z); tick(); }
+  };
+  const resizing = (on: boolean) => onResizing?.(on);
+  const rzPan = usePanGesture({
+    enabled: canResize, minDistance: 2,
+    onActivate: () => {
+      'worklet';
+      sw0.set(tileW.value); sh0.set(h.value); fw.set(tileW.value); fh.set(h.value); want.set(pick.size);
+      rz.set(rm ? 1 : withTiming(1, { duration: 160 }));
+      runOnJS(resizing)(true);
+    },
+    onUpdate: e => {
+      'worklet';
+      const w2 = band(sw0.value + e.translationX, lim.w0, lim.w1), h2 = band(sh0.value + e.translationY, lim.h0, lim.h1);
+      fw.set(w2); fh.set(h2);
+      let z: string = w2 <= (lim.w0 + lim.w1) / 2 ? 'S' : h2 > (lim.h0 + lim.h1) / 2 ? 'L' : 'M';
+      if (!boxes.some(b => b.z === z)) {
+        let best = boxes[0], d = Infinity;
+        for (const b of boxes) { const dd = Math.abs(b.w - w2) + Math.abs(b.h - h2); if (dd < d) { d = dd; best = b; } }
+        z = best.z;
+      }
+      if (z !== want.value) { want.set(z); runOnJS(toSize)(z as TileSize); }
+    },
+    onFinalize: () => {
+      'worklet';
+      // The outline settles onto the size it snapped to, then fades, so the handle lands on the tile's corner without a jump.
+      const b = boxes.find(x => x.z === want.value);
+      if (b && !rm) { fw.set(withTiming(b.w, { duration: 180 })); fh.set(withTiming(b.h, { duration: 180 })); }
+      rz.set(rm ? 0 : withTiming(0, { duration: 260 }));
+      runOnJS(resizing)(false);
+    },
+  });
+  const handleStyle = useAnimatedStyle(() => {
+    const on = rz.value > 0.5, W = on ? fw.value : tileW.value, H = on ? fh.value : h.value;
+    return { left: winLeft + W - 22, top: top + H - 22, opacity: 0.6 + 0.4 * rz.value };
+  });
+  const dotStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.18 * rz.value }] }));
+  const outlineStyle = useAnimatedStyle(() => ({ opacity: 0.7 * rz.value, width: fw.value, height: fh.value }));
+  const order = ORDER.filter(z => sizes.includes(z)), at = order.indexOf(pick.size);
+  const onResizeAction = (e: AccessibilityActionEvent) => {
+    if (e.nativeEvent.actionName === 'increment' && order[at + 1]) toSize(order[at + 1]);
+    if (e.nativeEvent.actionName === 'decrement' && at > 0) toSize(order[at - 1]);
+  };
+
   const layer = (p: Pick0) => <View style={{ width: FRAMES[p.size].w, height: FRAMES[p.size].h, transform: [{ scale: g.k }], transformOrigin: 'left top' }}>
     <TileFrame cfg={cfg} def={def} entry={p} colors={colors} mode={mode} reduceMotion={rm} preview />
   </View>;
@@ -126,6 +198,18 @@ export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, r
         </Animated.View>
       </View>
     </GestureDetector>
+    {canResize ? <>
+      <Animated.View pointerEvents="none" style={[s.rf, { left: winLeft, top, boxShadow: `0 0 0 1.5px ${tint}` }, outlineStyle]} />
+      <GestureDetector gesture={rzPan}>
+        <Animated.View testID="te-resize" accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('teResize'), { size: SIZE_WORD[pick.size] })}
+          accessibilityHint={t('teResizeHint')} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={onResizeAction}
+          hitSlop={6} style={[s.rh, handleStyle]}>
+          <Animated.View style={[s.rhDot, { backgroundColor: rgba(dark ? colors.surface : colors.bg, 0.86), boxShadow: `0 1px 5px rgba(0,0,0,0.28), inset 0 0 0 1px ${rgba(colors.text, 0.1)}` }, dotStyle]}>
+            <Svg width={13} height={13} viewBox="0 0 20 20"><Path d="M15 6.5v3.5a5 5 0 0 1-5 5H6.5" fill="none" stroke={tint} strokeWidth={2.4} strokeLinecap="round" /></Svg>
+          </Animated.View>
+        </Animated.View>
+      </GestureDetector>
+    </> : null}
     {many ? <>
       <View style={s.cap}>
         <Arrow dir={-1} off={first} colors={colors} onPress={() => onStep(-1)} />
@@ -177,4 +261,7 @@ const s = StyleSheet.create({
   arr: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 8 },
   dot: { height: 6, borderRadius: 3 },
+  rf: { position: 'absolute', borderRadius: 20 },
+  rh: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center', zIndex: 3 },
+  rhDot: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });
