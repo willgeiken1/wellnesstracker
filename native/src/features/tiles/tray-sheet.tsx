@@ -67,6 +67,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   // Where the library was scrolled to (and each shelf sideways), so going back from a preview lands on the same card.
   const top = useRef(0), shelfX = useRef<Record<string, number>>({});
   const [backTo, setBackTo] = useState(0);
+  const [shelfAt, setShelfAt] = useState<Record<string, number>>({});
   const onPage = useMemo(() => new Set(state.tiles.map(e => e.id)), [state.tiles]);
   const pickOf = (d: TileDef): TrayPick => picks[d.id] ?? trayStart(cfg, state.tiles, d);
   const tintFor = (d: TileDef, g: TrayGroup) => cardTint(colors, pickOf(d),
@@ -90,7 +91,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
     if (busy.current) return;
     // A tile already on the page opens its own editor, as tapping it in edit mode does.
     if (onPage.has(d.id)) { busy.current = true; close(); setTimeout(() => tileRoutes().customize(page, d.id), rm ? 0 : 280); return; }
-    setBackTo(top.current); setBack(false); setOpen(d.id);
+    setBackTo(top.current); setShelfAt({ ...shelfX.current }); setBack(false); setOpen(d.id);
   };
   const reset = () => { close(); setTimeout(() => store.reset(true), rm ? 0 : 280); };
 
@@ -117,7 +118,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
     </View>)}</View>;
   };
   const shelf = (key: string, cards: ReactNode) => <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.shelf} contentContainerStyle={s.shelfIn}
-    decelerationRate="fast" contentOffset={{ x: shelfX.current[key] ?? 0, y: 0 }} scrollEventThrottle={32}
+    decelerationRate="fast" contentOffset={{ x: shelfAt[key] ?? 0, y: 0 }} scrollEventThrottle={32}
     onScroll={e => { shelfX.current[key] = e.nativeEvent.contentOffset.x; }}>{cards}</ScrollView>;
 
   const found = q.trim() ? librarySearch(groups, q) : null;
