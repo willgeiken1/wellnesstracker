@@ -12,7 +12,7 @@ import { alpha, mix, shellColors } from './colors';
 import { fitHint, ITEM_PRESS_SCALE, LABEL_TYPE, labelPlace, layoutArc, SPRINGS } from './geometry';
 import { ActionIcon, type ActionIconName } from './icons';
 import { useSpringPress } from './press';
-import Reanimated from 'react-native-reanimated';
+import Reanimated, { Easing as ReEasing, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { PageColor } from './pages';
 
 /** `hint` is the full line under the name; `hints`, when given, lists it and its shorter forms, longest first, so the arc can
@@ -28,27 +28,42 @@ const CLOSE = Easing.bezier(0.4, 0, 0.7, 0.2);
 /** The scrim's blur, as the kit's `.qa-scrim` draws it (`backdrop-filter: blur(14px)`), so the page's own text never reads
  * through next to the arc's labels. */
 export const SCRIM_BLUR = 14;
+/** How long the scrim takes to blur in or out. */
+export const SCRIM_FADE = 200;
+const AnimatedBlurView = Reanimated.createAnimatedComponent(BlurView);
+const FULL_BLUR = blurIntensity(SCRIM_BLUR);
 /** The scrim behind the arc: the page blurs and dims, and a tap anywhere closes the actions. With Reduce Transparency on,
- * or where the system can't blur, the dim colour alone. */
+ * or where the system can't blur, the dim colour alone.
+ * The blur eases in and out by its own amount, never by its opacity: iOS can't fade a blur view through its alpha (it
+ * shows no blur until the fade ends, so the blur popped in at the end of the opening and vanished at the start of the
+ * closing). The blur view stays fully opaque while its amount runs from none to the kit's 14 px on the UI thread, and the
+ * dim colour over it fades with it. */
 export function Scrim({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { colors, mode, reduceMotion } = useTheme();
   const reduce = useReduceTransparency(), blur = Platform.OS === 'ios' && !reduce;
-  const fade = useState(() => new Animated.Value(open ? 1 : 0))[0];
+  const p = useSharedValue(open ? 1 : 0);
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
+  const duration = reduceMotion ? 0 : SCRIM_FADE;
   useEffect(() => {
-    Animated.timing(fade, { toValue: open ? 1 : 0, duration: reduceMotion ? 0 : 200, easing: Easing.linear, useNativeDriver: true })
-      .start(({ finished }) => { if (finished && !open) setShown(false); });
-  }, [open, fade, reduceMotion]);
+    p.value = withTiming(open ? 1 : 0, { duration, easing: ReEasing.linear });
+    if (open) return;
+    // Taken off the page once the closing has run its course.
+    const done = setTimeout(() => setShown(false), duration);
+    return () => clearTimeout(done);
+  }, [open, p, duration]);
+  const dim = useAnimatedStyle(() => ({ opacity: p.value }));
+  const amount = useAnimatedProps(() => ({ intensity: FULL_BLUR * p.value }));
   if (!shown) return null;
+  const scrim = shellColors(colors, mode).scrim;
   // Once closing starts it lets taps through, so the page under it answers while it fades.
-  return <Animated.View testID="fan-scrim" pointerEvents={open ? 'auto' : 'none'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: fade, backgroundColor: blur ? undefined : shellColors(colors, mode).scrim }}>
+  return <View testID="fan-scrim" pointerEvents={open ? 'auto' : 'none'} style={StyleSheet.absoluteFill}>
     {blur ? <View pointerEvents="none" testID="fan-scrim-blur" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
-      <BlurView intensity={blurIntensity(SCRIM_BLUR)} tint={mode === 'dark' ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: shellColors(colors, mode).scrim }]} />
+      <AnimatedBlurView animatedProps={amount} intensity={0} tint={mode === 'dark' ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
     </View> : null}
+    <Reanimated.View pointerEvents="none" testID="fan-scrim-dim" style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, dim]} />
     <Tappable dim="none" accessible={false} onPress={onClose} style={{ flex: 1 }} />
-  </Animated.View>;
+  </View>;
 }
 
 function Item({ action, index, count, open, x, y, from, width, color, first, onRun }: {
