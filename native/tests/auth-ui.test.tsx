@@ -134,7 +134,7 @@ test.each([false,true])('Account selects failure copy by error type after confir
 test.each(['corrupt-marker','unreadable-marker'] as const)('%s recovery signs out in one tap, says nothing is erased, and asks no erase question',async recovery=>{
  const auth:AuthState={...state(),ready:false,recovery,retryMarkerRead:jest.fn(),recoverLocalData:jest.fn(async()=>{})};
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});await wrap(<LocalDataRecovery/>,auth);
- expect(screen.getByText(t('recoverySignOutBody'))).toBeTruthy();expect(t('recoverySignOutBody')).toContain('Nothing on this phone is erased');
+ expect(screen.getByText(t('recoverySignOutBody'))).toBeTruthy();expect(t('recoverySignOutBody')).toContain('Your data stays on this phone');
  expect(screen.queryByRole('button',{name:/Erase/})).toBeNull();
  await fireEvent.press(screen.getByRole('button',{name:'Sign out'}));
  expect(alert).not.toHaveBeenCalled();expect(auth.recoverLocalData).toHaveBeenCalledTimes(1);

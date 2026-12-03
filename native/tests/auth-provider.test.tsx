@@ -385,7 +385,7 @@ test.each(['corrupt','unreadable'])('%s marker offers a sign-out that erases not
  if(kind==='unreadable'){for(let i=0;i<2;i++){await waitFor(()=>expect(view.getByRole('button',{name:'Try again'})).toBeTruthy());await fireEvent.press(view.getByRole('button',{name:'Try again'}));}}
  await waitFor(()=>expect(view.getByRole('button',{name:'Sign out'})).toBeTruthy());
  expect(fixture.auth.getSession).not.toHaveBeenCalled();expect(mockPush).not.toHaveBeenCalled();
- expect(view.getByText(/Nothing on this phone is erased/)).toBeTruthy();
+ expect(view.getByText(/Your data stays on this phone/)).toBeTruthy();
  await fireEvent.press(view.getByRole('button',{name:'Sign out'}));
  // Nothing to erase, so no second question.
  expect(alert).not.toHaveBeenCalled();

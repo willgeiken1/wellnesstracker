@@ -770,7 +770,7 @@ export const en = {
   bootExportFailed: 'A local copy couldn’t be shared. Your original data is still on this device. You can try again.',
   bootSupportFailed: 'Your mail app couldn’t open. You can email insight.wellnessos@gmail.com for help.',
   localRecovery: 'Finish signing out', recoverySignOut: 'Sign out',
-  recoverySignOutBody: 'The app couldn’t check how an earlier sign-out ended. Sign out to carry on. Nothing on this phone is erased, and your data is back when you sign in.',
+  recoverySignOutBody: 'The app couldn’t check how an earlier sign-out ended. Sign out to carry on. Your data stays on this phone and is back when you sign in.',
   tryAgain: 'Try again', markerReadFailed: "The app couldn't check whether sign-out finished. It's still locked. Try again.",
   signOutNotStarted: 'Sign-out did not finish. Nothing was erased. Try again.',
   deleteAccount: 'Delete account', deleteAccountTitle: 'Delete your account?',

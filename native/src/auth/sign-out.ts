@@ -13,6 +13,22 @@ export interface SignOutStorage {
 export interface OwnerDatabase { forOwner(owner: string): Repository }
 /** Whether finishing this marker erases the owner's copy. Missing means an earlier build's marker, which always erased. */
 export function erases(marker: SignOutMarker): boolean { return marker.erase!==false; }
+/* Owners whose copy is owed an erase (a deleted account, the demo's sample data), noted in the device's own space in
+ * SQLite before the marker is written. It lives apart from the marker, so a marker that later can't be read still leaves
+ * the erase it carried: the escape below finishes these before it signs out. */
+const OWED='eraseOwed';
+function owed(device: Repository): string[] { const list=device.localGet<unknown>(OWED);return Array.isArray(list)?list.filter((owner):owner is string=>typeof owner==='string'):[]; }
+export function noteEraseOwed(device: Repository, owner: string) { const list=owed(device);if(!list.includes(owner))device.localSave(OWED,[...list,owner]); }
+export function clearEraseOwed(device: Repository, owner: string) { const list=owed(device);if(list.includes(owner))device.localSave(OWED,list.filter(entry=>entry!==owner)); }
+/** Erases every owner noted as owed an erase, then clears each note. A failure throws before that owner's note goes. */
+export function finishOwedErases(database: OwnerDatabase) {
+  const device=database.forOwner('device');
+  for(const owner of owed(device)) {
+    const repo=database.forOwner(owner);
+    eraseOwnerFiles(repo);repo.wipe();resetHomeWidgetStores(owner);
+    clearEraseOwed(device,owner);
+  }
+}
 export async function beginSignOut(owner: string, storage: SignOutStorage, startedAt=Date.now(), erase=false): Promise<SignOutMarker> {
   const existing=await storage.read();
   if(existing) {
@@ -57,9 +73,11 @@ export class CorruptSignOutMarker extends Error { constructor(){super('Sign-out 
 export class UnreadableSignOutMarker extends Error {
   constructor(){super('Sign-out recovery unavailable.');}
 }
-/** A marker that can't be read: sign out and carry on. Nothing on this phone is erased; every account's data stays
- * under its own owner, as after any sign-out. No checkpoints: a retained marker repeats both steps safely. */
-export async function escapeSignOut(storage: SignOutStorage, clearSession:()=>Promise<void>) {
+/** A marker that can't be read: sign out and carry on. A signed-in account's data is not erased; it stays under its own
+ * owner, as after any sign-out. An erase that was owed (an account deleted, the demo left) is finished first, since the
+ * unreadable marker may have been carrying it. No checkpoints: a retained marker repeats every step safely. */
+export async function escapeSignOut(database: OwnerDatabase, storage: SignOutStorage, clearSession:()=>Promise<void>) {
+  finishOwedErases(database);
   await clearSession();
   await storage.remove();
 }

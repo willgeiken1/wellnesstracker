@@ -13,7 +13,7 @@ import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { AccountContext, SyncSource } from '@/core/sync-state';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';
 import { clearSessionMemory, ownerChanged } from '../core/session-memory';
@@ -245,8 +245,9 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       if(!escapeAllowed.current||escapeInFlight.current)return;
       escapeInFlight.current=true;setRecoveryFailed(false);
       try {
+        const database=await openLocalDatabase();
         await lastOwnerStorage.clear();
-        await escapeSignOut(signOutStorage,()=>clearLocalSession(true));
+        await escapeSignOut(database,signOutStorage,()=>clearLocalSession(true));
         // Boot auth only after the session is cleared and the marker removed. Never restore the pre-escape session.
         setSession(null);activeSession.current=null;setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
         let next:SupabaseClient|null=null,error:string|null=null;
@@ -319,8 +320,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         clearSessionMemory();
         engine?.close();
         client?.auth.stopAutoRefresh();
+        let device:Repository|null=null;
         try {
           await lastOwnerStorage.clear();
+          // An erase is noted apart from the marker too, so it is still finished if the marker later can't be read.
+          if(erase)device=(await openLocalDatabase()).forOwner('device');
+          if(device)noteEraseOwed(device,currentRepo.owner);
           const marker=await beginSignOut(currentRepo.owner,signOutStorage,Date.now(),erase);
           await completeSignOut(marker,currentRepo,signOutStorage,async()=>{
             if(client && session && (!activeSession.current || activeSession.current.user.id===session.user.id)) {
@@ -332,6 +337,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
             } else if(!session && !activeSession.current)await clearLocalSession();
           });
         } catch {retryDeparture.current=leave;departingOwner.current=null;setDataError(true);setRecovery('departure');throw new DepartureFailure();}
+        if(device){try {clearEraseOwed(device,currentRepo.owner);} catch {/* A stale note only repeats an erase already done. */}}
         retryDeparture.current=null;departingOwner.current=null;departureLocked.current=false;setDeparturePending(false);setRecovery(undefined);setDataError(false);
         setDemo(false);
         if(activeSession.current?.user.id===session?.user.id)activeSession.current=null;

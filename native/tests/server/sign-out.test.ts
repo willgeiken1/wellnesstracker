@@ -3,7 +3,7 @@ import { localDatabase } from './sqlite';
 import { syncedTables } from '../../src/data/rows';
 import { Repository } from '../../src/data/repository';
 import { OWNER_A, OWNER_B, DEVICE_A, syntheticRow } from '../../fixtures/sync';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
 
 // A small file system for the photo files kept outside the database: addresses of files that exist.
 // A file in mockStuck can't be deleted, nor can a folder holding one.
@@ -222,10 +222,38 @@ test.each([false,true])('the escape for an unreadable marker erases nothing: it 
   let marker=true,session=true;
   const storage={read:async()=>{throw new Error('synthetic corrupt marker');},write:async()=>{},remove:async()=>{expect(session).toBe(false);marker=false;}};
   const clear=jest.fn(async()=>{if(fail)throw new Error('synthetic');session=false;});
-  if(fail){await expect(escapeSignOut(storage,clear)).rejects.toThrow();expect(marker).toBe(true);}
-  else {await escapeSignOut(storage,clear);expect(marker).toBe(false);expect(session).toBe(false);}
+  const database={forOwner:(owner:string)=>new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id)};
+  if(fail){await expect(escapeSignOut(database,storage,clear)).rejects.toThrow();expect(marker).toBe(true);}
+  else {await escapeSignOut(database,storage,clear);expect(marker).toBe(false);expect(session).toBe(false);}
   expect((local.sqlite.prepare('SELECT * FROM sessions').all() as unknown[]).length).toBe(2);
   expect((local.sqlite.prepare('SELECT * FROM sync_outbox').all() as unknown[]).length).toBeGreaterThan(0);
   expect(mockFiles.has('file:///docs/progress-photos/b.jpg')).toBe(true);
+ } finally {local.sqlite.close();}
+});
+/* Codex on #282: an account deleted on the server whose phone erase then failed leaves an erasing marker. If that marker
+   later can't be read, the escape must still finish the erase, so the erase is also noted apart from the marker. */
+test.each([false,true])('the escape finishes an erase owed to a deleted account, and keeps every other account (wipe fails=%s)',async fail=>{
+ const local=await localDatabase();
+ try {
+  const repoFor=(owner:string)=>new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id);
+  for(const owner of [OWNER_A,OWNER_B])repoFor(owner).putLocal({...syntheticRow(),owner_id:owner});
+  const deleted=repoFor(OWNER_B);deleted.localSave('profilePhoto','file:///docs/profile-photo/b.jpg');mockFiles.add('file:///docs/profile-photo/b.jpg');
+  noteEraseOwed(repoFor('device'),OWNER_B);
+  if(fail)mockStuck.add('file:///docs/profile-photo/b.jpg');
+  let marker=true;const clear=jest.fn(async()=>{});
+  const storage={read:async()=>{throw new Error('synthetic corrupt marker');},write:async()=>{},remove:async()=>{marker=false;}};
+  const database={forOwner:repoFor};
+  if(fail) {
+   // Nothing is signed out or forgotten until the erase is done: the marker, the note and the photo all stay for a retry.
+   await expect(escapeSignOut(database,storage,clear)).rejects.toThrow();
+   expect(clear).not.toHaveBeenCalled();expect(marker).toBe(true);expect(repoFor('device').localGet('eraseOwed')).toEqual([OWNER_B]);
+   expect(repoFor(OWNER_B).localGet('profilePhoto')).toBe('file:///docs/profile-photo/b.jpg');
+  } else {
+   await escapeSignOut(database,storage,clear);
+   expect(repoFor(OWNER_B).list('sessions',true)).toEqual([]);expect(mockFiles.has('file:///docs/profile-photo/b.jpg')).toBe(false);
+   expect(repoFor('device').localGet('eraseOwed')).toEqual([]);
+   expect(repoFor(OWNER_A).list('sessions')).toHaveLength(1);expect(repoFor(OWNER_A).unsyncedCount()).toBeGreaterThan(0);
+   expect(clear).toHaveBeenCalledTimes(1);expect(marker).toBe(false);
+  }
  } finally {local.sqlite.close();}
 });

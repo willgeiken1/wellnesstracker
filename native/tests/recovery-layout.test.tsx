@@ -17,7 +17,7 @@ test('production root layout mounts LocalDataRecovery while private navigation i
  const auth:AuthState={session:null,demo:false,ready:false,configured:false,configError:null,repository:null,pending:0,conflicts:0,syncStatus:'idle',recovery:'corrupt-marker',lookAround:jest.fn(),signIn:jest.fn(),createAccount:jest.fn(),signOut:jest.fn(),syncNow:jest.fn()};
  const view=await render(<AuthContext.Provider value={auth}><RootLayout/></AuthContext.Provider>);
  expect(view.getByRole('button',{name:'Sign out'})).toBeTruthy();
- expect(view.getByText(/Nothing on this phone is erased/)).toBeTruthy();
+ expect(view.getByText(/Your data stays on this phone/)).toBeTruthy();
  expect(view.queryByRole('button',{name:'Start freestyle'})).toBeNull();
 });
 
