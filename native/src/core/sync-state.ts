@@ -15,7 +15,7 @@ const still = () => () => {};
 /** Changes waiting to sync and conflicts, worked out once per change to the data however many screens show them. */
 const counted = new WeakMap<Repository, { revision: number; pending: number; conflicts: number }>();
 function countsOf(repo: Repository) {
-  const revision = repo.getRevision?.();
+  const revision = repo.getSyncRevision?.() ?? repo.getRevision?.();
   const known = revision === undefined ? undefined : counted.get(repo);
   if (known && known.revision === revision) return known;
   const next = { revision: revision ?? -1, pending: repo.pendingCount(), conflicts: repo.conflicts().length };
@@ -31,7 +31,8 @@ export interface LiveSync { pending: number; conflicts: number; syncStatus: Sync
 export function useSyncState(): LiveSync {
   const source = useContext(SyncSource), auth = useContext(AccountContext);
   const repo = source?.repo ?? null, engine = source?.engine ?? null;
-  const onRepo = useCallback((l: () => void) => repo?.subscribe(l) ?? (() => {}), [repo]);
+  // A sent save moves only what is waiting, not the data: the repository says so apart from its data changes.
+  const onRepo = useCallback((l: () => void) => (repo?.subscribeSync ? repo.subscribeSync(l) : repo?.subscribe(l)) ?? (() => {}), [repo]);
   const onEngine = useCallback((l: () => void) => engine?.subscribe(l) ?? (() => {}), [engine]);
   const pending = useSyncExternalStore(source ? onRepo : still, () => source ? (repo ? countsOf(repo).pending : 0) : auth?.pending ?? 0);
   const conflicts = useSyncExternalStore(source ? onRepo : still, () => source ? (repo ? countsOf(repo).conflicts : 0) : auth?.conflicts ?? 0);
