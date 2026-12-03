@@ -10,7 +10,7 @@ const disclosed: Record<string, string> = {
   NSPrivacyCollectedDataTypeUserID: 'with your account ID',
   NSPrivacyCollectedDataTypeDeviceID: 'an ID for this device',
   NSPrivacyCollectedDataTypeHealth: 'your daily Oura data is stored with your account',
-  NSPrivacyCollectedDataTypeFitness: 'workouts, sets, routines, cardio',
+  NSPrivacyCollectedDataTypeFitness: 'workouts, sets, workout templates, cardio',
   NSPrivacyCollectedDataTypeOtherUserContent: 'notes, food logs, saved foods',
   NSPrivacyCollectedDataTypeCrashData: 'crash details and basic device information are sent to Sentry',
   NSPrivacyCollectedDataTypePerformanceData: 'crash details and basic device information are sent to Sentry',

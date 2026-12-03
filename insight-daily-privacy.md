@@ -6,11 +6,11 @@ Insight Wellness is an iPhone and Android app for logging workouts, food, body m
 
 ## What stays on your phone
 
-Everything you log is saved on your phone first. Data Insight Wellness reads from Apple Health always stays on your iPhone. It is never synced to our servers, never sent to AI services or analytics, and never used for advertising.
+Everything you log is saved on your phone first. Data Insight Wellness reads from Apple Health always stays on your iPhone. It is never synced to our servers, never sent to AI services or analytics, and never used for advertising. Routines (the supplements, peptides, medications and habits you track, their schedules and the doses you log) also stay on your iPhone: in this version they aren't synced or stored with your account. Signing out erases them from the phone, so save a backup first to keep them.
 
 ## If you create an account
 
-We collect your email address and password to sign you in. Your password is handled by our sign-in provider and is never stored in readable form. While you are signed in, the app backs up and syncs your profile (name, date of birth, height and units), workouts, sets, routines, cardio, plans, goals, notes, food logs, saved foods, targets, weigh-ins and body measurements that you entered in the app, and the details of your progress photos, so they are available on your other devices. Health data read from Apple Health is not included.
+We collect your email address and password to sign you in. Your password is handled by our sign-in provider and is never stored in readable form. While you are signed in, the app backs up and syncs your profile (name, date of birth, height and units), workouts, sets, workout templates, cardio, plans, goals, notes, food logs, saved foods, targets, weigh-ins and body measurements that you entered in the app, and the details of your progress photos, so they are available on your other devices. Health data read from Apple Health is not included.
 
 ## Apple Health
 
