@@ -16,7 +16,7 @@ import { Badge } from '../components/badge';
 import { useTheme } from '../design/theme-provider';
 import { signOutUnsynced, t, type MessageKey } from '../i18n/en';
 import { useAuth } from './provider';
-import { useSyncState } from './sync-state';
+import { useSyncState } from '@/core/sync-state';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { Card } from '../components/card';
 import { SectionLabel } from '../features/settings/parts';

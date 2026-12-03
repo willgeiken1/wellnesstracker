@@ -6,7 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AppState, Alert } from 'react-native';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { AuthProvider, useAuth, type AuthState } from '../src/auth/provider';
-import { useSyncState, type LiveSync } from '../src/auth/sync-state';
+import { useSyncState, type LiveSync } from '../src/core/sync-state';
 import { OWNER_A, OWNER_B, syntheticRow } from '../fixtures/sync';
 import { openLocalDatabase } from '../src/data/database';
 import { clearLocalSession, getAuthClient } from '../src/auth/client';

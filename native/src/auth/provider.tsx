@@ -12,7 +12,7 @@ import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
 import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
-import { AccountContext, SyncSource } from './sync-state';
+import { AccountContext, SyncSource } from '@/core/sync-state';
 import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';

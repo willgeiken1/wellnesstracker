@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from 're
 import type { Repository } from '../data/repository';
 import type { SyncEngine, SyncStatus } from '../data/sync/engine';
 
-/* The sync line's live numbers, kept out of the account (provider.tsx) so that a save redraws only what shows them. Its own
-   file so screens that only stand in for the account (tests, the phone-only build) still get the numbers from it. */
+/* The sync line's live numbers, kept out of the account (auth/provider.tsx) so that a save redraws only what shows them. Its own
+   file outside auth/, which the phone-only build never loads: there, and wherever a test stands in for the account, the
+   account's own fields stand in for sync. Nothing here talks to a server. */
 
 /** The account's repository and sync engine, which change only with the account, for the few screens that show live sync. */
 export const SyncSource = createContext<{ repo: Repository | null; engine: SyncEngine | null } | null>(null);

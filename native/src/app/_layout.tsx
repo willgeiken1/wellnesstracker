@@ -26,7 +26,7 @@ import { ThemeProvider, useTheme } from '@/design/theme-provider';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { AuthProvider, useAuth } from '../auth/provider';
-import { useSyncPullRevision } from '../auth/sync-state';
+import { useSyncPullRevision } from '../core/sync-state';
 import { LocalDataRecovery } from '../auth/screens';
 import { setAndroidCopy, t } from '@/i18n/en';
 import { OnboardingDraftProvider } from '../features/onboarding/screen';
