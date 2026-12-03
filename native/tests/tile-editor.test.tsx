@@ -106,19 +106,19 @@ describe('Add a tile', () => {
   });
   afterEach(() => { jest.useRealTimers(); });
 
-  it('draws every tile not on the page live, with how many styles it comes in', async () => {
+  it('draws every tile on a shelf, with how many styles it comes in', async () => {
     await wrap(<TileTraySheet page="home" storage={fakeStorage()} />);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    expect(screen.getByTestId('tray-card-volume')).toBeTruthy();
-    expect(screen.getByTestId('tray-stage-volume', { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByLabelText('Volume. Weight lifted over 7, 14 or 30 days. 4 styles. Opens a preview to choose its style and size')).toBeTruthy();
-    expect(screen.getByLabelText('Add Volume to Home as it is')).toBeTruthy();
+    expect(screen.getAllByTestId('tray-card-volume').length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('tray-stage-volume', { includeHiddenElements: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Volume. Weight lifted over 7, 14 or 30 days. 4 styles. Opens a preview to choose its style and size').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Add Volume to Home as it is').length).toBeGreaterThan(0);
   });
 
   it('opens a tile to pick its style, size and units before adding it, and remembers the pick on the way back', async () => {
     const storage = fakeStorage();
     await wrap(<TileTraySheet page="home" storage={storage} />);
-    await fireEvent.press(screen.getByLabelText(/^Volume\. .*Opens a preview/));
+    await fireEvent.press(screen.getAllByLabelText(/^Volume\. .*Opens a preview/)[0]);
 
     // The same preview as Edit tile, without what only a tile on the page has.
     expect(screen.getByLabelText('Back to all tiles')).toBeTruthy();
@@ -137,8 +137,8 @@ describe('Add a tile', () => {
 
     // Back to the tiles, and in again: the pick is kept.
     await fireEvent.press(screen.getByLabelText('Back to all tiles'));
-    expect(screen.getByTestId('tray-card-volume')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText(/^Volume\. .*Opens a preview/));
+    expect(screen.getAllByTestId('tray-card-volume').length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getAllByLabelText(/^Volume\. .*Opens a preview/)[0]);
     expect(screen.getByRole('radio', { name: 'Loaded bar' }).props.accessibilityState).toMatchObject({ selected: true });
 
     await fireEvent.press(screen.getByLabelText('Add Volume to Home, Loaded bar, Large'));
@@ -151,8 +151,8 @@ describe('Add a tile', () => {
   it('Add on a card puts the tile on the page as it is', async () => {
     const storage = fakeStorage();
     await wrap(<TileTraySheet page="training" storage={storage} />);
-    await fireEvent.press(screen.getByLabelText('Add Plan days to Training as it is'));
-    await act(async () => { jest.advanceTimersByTime(600); });
+    await fireEvent.press(screen.getAllByLabelText('Add Plan days to Training as it is')[0]);
+    expect(routes.close).not.toHaveBeenCalled();
     expect(tile(storage, 'training', 'plan')).toMatchObject({ style: 'A', size: 'M' });
   });
 });
