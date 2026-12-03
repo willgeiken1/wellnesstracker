@@ -6,7 +6,7 @@ import { Chip } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { KitText } from '@/components/themed-text';
 import { SurfaceContext, alpha, capitals, font, useKit } from '@/components/kit-style';
-import { SheetHeader } from '@/components/sheet';
+import { PinnedHeader, SheetHeader } from '@/components/sheet';
 import { SearchField } from '@/components/text-field';
 import { Tappable } from '@/components/tappable';
 import type { Exercise } from '@/core/workout/library';
@@ -89,11 +89,11 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
   const custom = q.trim().replace(/^./, c => c.toUpperCase());
 
   return <SurfaceContext.Provider value="sheet"><View style={{ flex: 1, backgroundColor: k.sheetBg }}>
-    <View style={{ paddingHorizontal: 16 }}>
-      <SheetHeader title={title} right={single ? undefined : sel.length ? tr('trainingAddN', { n: sel.length }) : tr('trainingAddShort')} rightDisabled={!sel.length}
-        onRight={() => commit(sel)} />
-    </View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }} stickyHeaderIndices={[0]}>
+      <PinnedHeader inset={0}>
+        <SheetHeader title={title} right={single ? undefined : sel.length ? tr('trainingAddN', { n: sel.length }) : tr('trainingAddShort')} rightDisabled={!sel.length}
+          onRight={() => commit(sel)} />
+      </PinnedHeader>
       <View style={{ paddingHorizontal: 16 }}>
         <SearchField placeholder={tr('trainingSearchExercises')} value={q} onChangeText={setQ} testID="exercise-picker-search" />
       </View>
