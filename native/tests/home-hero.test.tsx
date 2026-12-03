@@ -1,6 +1,7 @@
 import { heroLayout } from '../src/features/home/hero/layout';
-import { ENT, GLINT, HeroMotion, MORPH, SWEEP } from '../src/features/home/hero/motion';
+import { CHANGE, ENT, GLINT, HeroMotion, SWEEP } from '../src/features/home/hero/motion';
 import { swipeDrag, swipeLean, swipeTarget } from '../src/features/home/hero/day-swipe';
+import { layerFor, pagerFade, pagerTo, restStrip, slideLean, type Pager } from '../src/features/home/hero/day-pager';
 import { heroView, type HeroDayIn, type HeroInput } from '../src/features/home/hero/model';
 import { HERO_DEFAULT_GOALS, heroInput, lastWeek, trainingMinutes } from '../src/features/home/hero/data';
 import { MAP_DEFAULTS, readMapPrefs } from '../src/features/home/hero/prefs';
@@ -144,55 +145,50 @@ describe('the Aurora clock', () => {
     m.start(day, 0, true);
     expect(m.frame(10).busy).toBe(false);
   });
-  test('a new day crosses the curtains over, then settles', () => {
-    const m = new HeroMotion(393, { reduceMotion: false }), settle = jest.fn();
-    m.onSettle = settle;
-    m.start(day, 0, true);
-    expect(m.setDay({ values: [1, 1, 1], rest: false }, true, -1, 1000)).toBe('cross');
-    const mid = m.frame(1000 + MORPH / 2);
+  test('a new day eases the arcs and numbers in 620 ms; its goals glint once the strip settles', () => {
+    const m = new HeroMotion(393, { reduceMotion: false });
+    m.start(day, 0, true, 6);
+    m.setDay({ values: [1, 1, 1], rest: false }, true, 1000, 5, true);
+    const mid = m.frame(1000 + CHANGE / 2);
     expect(mid.busy).toBe(true);
-    expect(mid.f.nextFade).toBe(1);
-    expect(mid.f.yaw).toBeLessThan(0);
-    m.frame(1000 + MORPH + 1);
-    expect(settle).toHaveBeenCalledTimes(1);
-    // All three met: a light runs along the limb, then the arcs stay joined.
-    let t = 1000 + MORPH + 1, r = m.frame(t);
+    expect(mid.f.fill[0]).toBeGreaterThan(0.4);
+    expect(mid.f.fill[0]).toBeLessThan(1);
+    expect(mid.f.lit).toEqual([0, 0, 0]);
+    expect(mid.f.yaw).toBe(0);
+    // Eased in, but the strip is still moving: nothing lights yet.
+    const eased = m.frame(1000 + CHANGE + 1);
+    expect(eased.f.fill).toEqual([1, 1, 1]);
+    expect(eased.f.values).toEqual([1, 1, 1]);
+    expect(eased.busy).toBe(false);
+    // A strip settling on another day lights nothing; on this one, the glints and then the light along the limb.
+    m.settle(4, 1700);
+    expect(m.frame(1710).busy).toBe(false);
+    m.settle(5, 1720);
+    let t = 1720, r = m.frame(t);
+    expect(r.busy).toBe(true);
     while (r.busy && t < 6000) { t += 16; r = m.frame(t); if (r.f.joinGlint > 0) expect(r.f.join).toBeGreaterThan(0); }
-    expect(t).toBeLessThan(1000 + MORPH + 320 + SWEEP + GLINT + 100);
+    expect(t).toBeLessThan(1720 + 320 + SWEEP + GLINT + 100);
     expect(r.f.join).toBe(1e4);
+    expect(r.f.lit).toEqual([1, 1, 1]);
   });
-  test('a day change mid crossing carries on from what is on screen instead of snapping', () => {
-    const m = new HeroMotion(393, { reduceMotion: false }), settle = jest.fn();
-    m.onSettle = settle;
-    m.start(day, 0, true);
-    m.setDay({ values: [1, 1, 1], rest: false }, true, 1, 1000);
-    const before = m.frame(1000 + 150).f;
-    // Early in the crossing the rising curtains take the new day's shape and keep their height.
-    expect(m.setDay({ values: [0.2, 0.3, 0.4], rest: false }, true, 1, 1150)).toBe('replace');
-    const after = m.frame(1150).f;
-    expect(after.nextT).toBeCloseTo(before.nextT, 5);
-    expect(after.curFade).toBeCloseTo(before.curFade, 5);
-    expect(after.fill).toEqual(before.fill);
-    expect(after.yaw).toBeCloseTo(before.yaw, 5);
-    expect(settle).not.toHaveBeenCalled();
-    // Further up, the rising curtains become the leaving ones at the height they reached.
-    const late = m.frame(1150 + 500).f;
-    expect(m.setDay({ values: [1, 0, 0], rest: false }, true, -1, 1650)).toBe('promote');
-    const next = m.frame(1650).f;
-    expect(next.curT).toBeCloseTo(late.nextT, 5);
-    expect(next.curFade).toBeCloseTo(1, 5);
-    expect(next.nextT).toBeCloseTo(0, 5);
-    expect(next.yaw).toBeCloseTo(late.yaw, 5);
-  });
-  test('a swipe hands its turn to the day change, which eases it out', () => {
+  test('a change in the middle of another eases on from what is on screen instead of snapping', () => {
     const m = new HeroMotion(393, { reduceMotion: false });
     m.start(day, 0, true);
-    m.beginDrag(); m.dragTo(0.3); m.takeTurn();
-    m.setDay({ values: [1, 1, 1], rest: false }, true, 1, 1000);
-    expect(m.frame(1000).f.yaw).toBeCloseTo(0.3, 5);
-    let t = 1000, r = m.frame(t);
-    while (r.busy && t < 4000) { t += 16; r = m.frame(t); }
-    expect(r.f.yaw).toBe(0);
+    m.setDay({ values: [1, 1, 1], rest: false }, true, 1000, 5, true);
+    const before = m.frame(1200).f;
+    m.setDay({ values: [0.2, 0.3, 0.4], rest: false }, true, 1200, 4, true);
+    const after = m.frame(1200).f;
+    expect(after.fill).toEqual(before.fill);
+    expect(after.values.map(v => v.toFixed(5))).toEqual(before.values.map(v => v.toFixed(5)));
+    const end = m.frame(1200 + CHANGE + 1).f;
+    expect(end.fill).toEqual([0.2, 0.3, 0.4]);
+  });
+  test('new data for the shown day glints once it has eased in, with no strip to wait for', () => {
+    const m = new HeroMotion(393, { reduceMotion: false });
+    m.start(day, 0, true);
+    m.setDay({ values: [1, 0.62, 1], rest: false }, true, 1000);
+    m.frame(1000 + CHANGE + 1);
+    expect(m.frame(1000 + CHANGE + 60).f.ign[0]).toBeGreaterThan(0);
   });
   test('a swipe on the map: past 64 pt or a flick goes to the day on that side, never past today or the week', () => {
     expect(swipeTarget(-80, 0, 3)).toBe(4);
@@ -206,11 +202,50 @@ describe('the Aurora clock', () => {
     expect(swipeDrag(-100, 3)).toBe(-100);
     expect(swipeLean(-60)).toEqual({ x: -21, opacity: expect.closeTo(1 - 60 / 180, 5) });
     expect(swipeLean(-400).opacity).toBe(0.45);
+    // Slide (Aurora): the words move 60% of the way and fade to 30% at most.
+    expect(slideLean(-60)).toEqual({ x: -36, opacity: expect.closeTo(1 - 60 / 180, 5) });
+    expect(slideLean(-400).opacity).toBe(0.3);
+  });
+  test('the day pager: a day sits 62% of the width to the side, fading as it goes; three layers at most', () => {
+    expect(pagerFade(0)).toBe(1);
+    expect(pagerFade(0.5)).toBeCloseTo(Math.pow(0.5, 1.25), 5);
+    expect(pagerFade(-1)).toBe(0);
+    let s = restStrip(6);
+    s = layerFor(s, -0.3, -1, 5);
+    expect(s.layers).toEqual([{ v: 0, day: 6 }, { v: -1, day: 5 }]);
+    expect(layerFor(s, -0.3, -1, 5)).toBe(s);
+    s = layerFor(s, -1.2, -2, 4);
+    // a fourth day takes the place of the one farthest from where the strip stands
+    s = layerFor(s, -1.8, -3, 3);
+    expect(s.layers).toEqual([{ v: -3, day: 3 }, { v: -1, day: 5 }, { v: -2, day: 4 }]);
+  });
+  test('a day that takes a place still in view cross-fades from the day it replaces', () => {
+    // On day 6, tap day 2 (one place left), then day 5 while the strip is still at -0.2: day 5 takes place 0, where day 6 still shows.
+    let s = restStrip(6);
+    s = { ...layerFor(s, 0, -1, 2), vsel: -1, day: 2 };
+    const n = layerFor(s, -0.2, 0, 5, 1);
+    expect(n.layers).toEqual([{ v: 0, day: 5, was: 6 }, { v: -1, day: 2 }]);
+    // taken again early in that fade, it fades from day 6, which still shows more; late in it, from day 5
+    expect(layerFor(n, -0.2, 0, 4, 0.3).layers[0]).toEqual({ v: 0, day: 4, was: 6 });
+    expect(layerFor(n, -0.2, 0, 4, 0.8).layers[0]).toEqual({ v: 0, day: 4, was: 5 });
+    // a place out of view is simply replaced
+    expect(layerFor(s, -1, 0, 5).layers[0]).toEqual({ v: 0, day: 5 });
+  });
+  test('taps faster than the strip can follow never leave it crossing an empty place', () => {
+    // On day 6, tap 5, 4 and 3 while the strip has only reached -0.1: 4 and then 3 take the place one beyond (-1), each
+    // cross-fading from the day before, instead of the strip running on to -3 through places it has let go.
+    const p = { vc: { value: -0.1 }, strip: { value: restStrip(6) }, off: { value: 0 }, swap: { value: 1 } } as unknown as Pager;
+    pagerTo(p, -1, 5); pagerTo(p, -1, 4);
+    expect(p.strip.value).toEqual({ vsel: -1, day: 4, layers: [{ v: 0, day: 6 }, { v: -1, day: 4, was: 5 }] });
+    pagerTo(p, -1, 3);
+    expect(p.strip.value).toEqual({ vsel: -1, day: 3, layers: [{ v: 0, day: 6 }, { v: -1, day: 3, was: 4 }] });
+    // every point from where the strip stands to where it is going is in view of some day
+    for (let x = -0.1; x >= -1; x -= 0.05) expect(Math.max(...p.strip.value.layers.map(l => pagerFade(l.v - x)))).toBeGreaterThan(0.2);
   });
   test('without motion a new day swaps at once', () => {
     const m = new HeroMotion(393, { reduceMotion: true });
     m.start(day, 0);
-    expect(m.setDay({ values: [0, 0.5, 0.5], rest: true }, true, 1, 50)).toBe(false);
+    m.setDay({ values: [0, 0.5, 0.5], rest: true }, true, 50, 5);
     const { f } = m.frame(60);
     expect(f.rest).toEqual([1, 0, 0]);
     expect(f.fill).toEqual([0, 0.5, 0.5]);

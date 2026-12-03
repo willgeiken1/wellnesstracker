@@ -1,30 +1,44 @@
 import { act, render } from '@testing-library/react-native';
 import type { HeroMotion } from '../src/features/home/hero/motion';
+import type { Pager } from '../src/features/home/hero/day-pager';
 
-// Counts the frames the map draws: each one records a picture.
-const mockFrames = { n: 0 };
+// Counts the frames the map works out on the JS thread (each one hands the UI thread new uniforms), the days' curtains it draws
+// into pictures, and what it asks of the day pager.
+const mockFrames = { n: 0, days: [] as number[][], ui: [] as string[] };
 jest.mock('@shopify/react-native-skia', () => ({
-  Canvas: ({ children }: { children: unknown }) => children ?? null, Picture: () => null,
-  Skia: { XYWHRect: () => ({}), PictureRecorder: () => { mockFrames.n++; return { beginRecording: () => ({}), finishRecordingAsPicture: () => ({}) }; } },
+  Canvas: ({ children }: { children: unknown }) => children ?? null, Picture: () => null, BlendMode: { Plus: 12, SrcOver: 3 },
+  createPicture: () => ({}), Skia: { XYWHRect: () => ({}) },
 }));
 jest.mock('../src/features/home/hero/aurora-scene', () => ({
-  AuroraScene: class { ok = true; w = 393; h = 300; setData() {} settle() {} draw() {} },
+  SPRITE_BOX: 70,
+  AuroraScene: class { ok = true; w = 393; h = 300; skyEffect = {}; spriteEffect = {}; setData() {}
+    skyUniforms() { mockFrames.n++; return []; } sprites() { return []; } recordRise() { return {}; } recordDay(v: number[]) { mockFrames.days.push(v); return {}; } },
 }));
 jest.mock('react-native-gesture-handler', () => ({ GestureDetector: ({ children }: { children: unknown }) => children, useTapGesture: () => ({}) }));
-jest.mock('react-native-reanimated', () => ({ runOnJS: (f: unknown) => f }));
+jest.mock('react-native-reanimated', () => {
+  const { useState } = jest.requireActual('react');
+  return {
+    runOnJS: (f: unknown) => f, runOnUI: (f: { name: string }) => (...a: unknown[]) => { mockFrames.ui.push(f.name); return (f as unknown as (...x: unknown[]) => void)(...a); },
+    useSharedValue: (v: unknown) => useState(() => ({ value: v }))[0], useDerivedValue: (f: () => unknown) => ({ value: f() }),
+    withSpring: (to: number) => to,
+  };
+});
 import { AuroraCanvas } from '../src/features/home/hero/aurora-canvas-impl';
 
 let kick: () => void = () => {};
 const motion = {
-  frame: () => ({ f: {}, busy: false }), rest: () => {}, setOnSettle: () => {}, setKick: (k: () => void) => { kick = k; }, setWidth: () => {},
-  start: () => {}, setDay: () => null, focus: () => {}, setReduceMotion: () => {}, finishEntrance: () => {},
+  entering: false,
+  frame: () => ({ f: { entering: false }, busy: false }), rest: () => {}, setKick: (k: () => void) => { kick = k; }, setWidth: () => {},
+  start: () => {}, setDay: () => {}, focus: () => {}, setReduceMotion: () => {}, finishEntrance: () => {}, settle: () => {},
 } as unknown as HeroMotion;
-const values = [0.4, 0.5, 0.6] as [number, number, number], colors = {};
-const canvas = (paused: boolean) => <AuroraCanvas motion={motion} width={393} dpr={3} mode="dark" colors={colors} levels={3} glow={1} values={values} rest={false}
-  sel={6} animate={false} calm focus={0} paused={paused} reduceMotion={false} onTapSky={() => {}} onTouch={() => {}} onFail={() => {}} />;
+const week = [0, 1, 2, 3, 4, 5, 6].map(i => [i / 10, 0.5, 0.6] as [number, number, number]), colors = {};
+const pager = makePager();
+function makePager() { const { restStrip } = jest.requireActual('../src/features/home/hero/day-pager'); return { vc: { value: 0 }, strip: { value: restStrip(6) }, off: { value: 0 }, swap: { value: 1 } } as unknown as Pager; }
+const canvas = (paused: boolean, sel = 6, animate = false) => <AuroraCanvas motion={motion} width={393} dpr={3} mode="dark" colors={colors} levels={3} glow={1} values={week[sel]} rest={false}
+  sel={sel} week={week} pager={pager} onRest={() => {}} animate={animate} calm focus={0} paused={paused} reduceMotion={false} onTapSky={() => {}} onTouch={() => {}} onFail={() => {}} />;
 const frame = () => act(async () => { jest.advanceTimersByTime(20); });
 
-beforeEach(() => { jest.useFakeTimers(); mockFrames.n = 0; });
+beforeEach(() => { jest.useFakeTimers(); mockFrames.n = 0; mockFrames.days = []; mockFrames.ui = []; pager.strip.value = jest.requireActual('../src/features/home/hero/day-pager').restStrip(6); pager.vc.value = 0; });
 afterEach(() => { jest.useRealTimers(); });
 
 test('coming back to Home keeps the still map as it was, with no frame to draw', async () => {
@@ -50,4 +64,25 @@ test('a frame asked for while Home was away is drawn when it comes back, and not
   await view.rerender(canvas(false));
   await frame();
   expect(mockFrames.n).toBe(drawn + 1);
+});
+
+test('each day of the week is drawn once, the shown day first and then outward, and only again when its data changes', async () => {
+  const view = await render(canvas(false));
+  expect(mockFrames.days[0]).toBe(week[6]);
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(mockFrames.days.map(v => week.indexOf(v as [number, number, number]))).toEqual([6, 5, 4, 3, 2, 1, 0]);
+  await view.rerender(canvas(false));
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(mockFrames.days).toHaveLength(7);
+});
+
+test('a day picked on the week moves the strip one place toward it; without motion it swaps at once', async () => {
+  const view = await render(canvas(false));
+  await view.rerender(canvas(false, 2, true));
+  expect(mockFrames.ui).toEqual(['pagerVisit']);
+  expect(pager.strip.value).toMatchObject({ vsel: -1, day: 2 });
+  expect(pager.vc.value).toBe(-1);
+  await view.rerender(canvas(false, 3, false));
+  expect(mockFrames.ui).toEqual(['pagerVisit', 'pagerRest']);
+  expect(pager.strip.value).toEqual({ vsel: -1, day: 3, layers: [{ v: -1, day: 3 }] });
 });
