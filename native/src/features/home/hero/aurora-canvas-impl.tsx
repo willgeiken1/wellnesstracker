@@ -27,11 +27,15 @@ export function AuroraCanvas(p: AuroraCanvasProps) {
   const [pic, setPic] = useState<SkPicture | null>(null);
   const scene = useRef<AuroraScene | null>(null);
   const raf = useRef(0);
-  const live = useRef({ paused, dead: false });
+  // `owed`: a frame was asked for (or cut short) while paused, so the return to Home draws one; otherwise the last picture stands.
+  const live = useRef({ paused, dead: false, owed: false });
   const drawRef = useRef<() => void>(() => {});
   const failed = useRef(false);
 
-  const invalidate = () => { if (!raf.current && !live.current.paused && !live.current.dead) raf.current = requestAnimationFrame(() => drawRef.current()); };
+  const invalidate = () => {
+    if (live.current.paused) { live.current.owed = true; return; }
+    if (!raf.current && !live.current.dead) raf.current = requestAnimationFrame(() => drawRef.current());
+  };
   // Kept current at commit, before the effects below run and before any frame can fire.
   useLayoutEffect(() => {
     live.current.paused = paused;
@@ -79,9 +83,14 @@ export function AuroraCanvas(p: AuroraCanvasProps) {
 
   useEffect(() => { motion.focus(p.focus); invalidate(); }, [p.focus]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { motion.setReduceMotion(p.reduceMotion); invalidate(); }, [p.reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Paused while Home isn't in front: no frames at all; on return the last frame time is forgotten so nothing jumps.
+  // Paused while Home isn't in front: no frames at all; on return the last frame time is forgotten so nothing jumps. Coming
+  // back only draws when a movement was cut short or something changed meanwhile: a still map keeps its last picture, so the
+  // return costs no frame (each one is tens of milliseconds of work).
   useEffect(() => {
-    if (paused) { if (raf.current) cancelAnimationFrame(raf.current); raf.current = 0; motion.rest(); } else invalidate();
+    if (paused) {
+      if (raf.current) { cancelAnimationFrame(raf.current); live.current.owed = true; }
+      raf.current = 0; motion.rest();
+    } else if (live.current.owed || !pic) { live.current.owed = false; invalidate(); }
   }, [paused]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { live.current.dead = true; if (raf.current) cancelAnimationFrame(raf.current); raf.current = 0; }, []);
 

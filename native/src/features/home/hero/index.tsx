@@ -20,22 +20,28 @@ import { FadeUp } from './text-motion';
 import { HeroWeek } from './week';
 import { spreadAt } from './scroll-spread';
 import { revealNumbers } from '../hide-numbers';
+import { useSceneAway } from '@/features/shell/scene-away';
 
 export { dateLine, greeting } from './model';
 
 const LEVELS = [6, 9, 12] as const;
 const EASE_OUT = Easing.out(Easing.cubic);
 
-/** The clock the hero follows: each minute, and at once when the app comes back; `active` is false while it's away. */
+/** The clock the hero follows: each minute, and at once when the app or Home comes back; `active` is false while the app is
+ * away. While Home rests behind another tab it stops, so the hero and backdrop never redraw unseen. */
 function useClock() {
+  const away = useSceneAway();
   const [now, setNow] = useState(() => new Date());
   const [active, setActive] = useState(AppState.currentState !== 'background');
   useEffect(() => {
-    const tick = () => setNow(new Date());
+    if (away) return;
+    // Only a new minute redraws: the same minute keeps the same time, so a return within it changes nothing.
+    const tick = () => setNow(prev => Math.floor(Date.now() / 60_000) === Math.floor(prev.getTime() / 60_000) ? prev : new Date());
+    tick();
     const timer = setInterval(tick, 60_000);
     const sub = AppState.addEventListener('change', state => { setActive(state === 'active'); if (state === 'active') tick(); });
     return () => { clearInterval(timer); sub?.remove(); };
-  }, []);
+  }, [away]);
   return { now, active };
 }
 

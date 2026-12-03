@@ -23,6 +23,7 @@ import { readAppData, windowDays } from './read';
 import { buildState, setHomeTileState, type HomeTileState } from './state';
 import { DEFAULT_UNITS } from './studio';
 import { weightGoalKg } from '@/features/settings/goals-data';
+import { same, useFocusRead } from '@/features/health/focus-read';
 
 /** Daily goals the tiles measure against until the app keeps its own for these readings. */
 export const HOME_GOALS: HomeInput['goals'] = { steps: STEP_GOAL, exercise: 30, active: 500, sleepHours: 8, mindful: 10 };
@@ -57,21 +58,27 @@ export function todaySources(health: Pick<HealthDays, 'stepsFrom' | 'sleepFrom'>
   return { steps, sleep, ouraSteps: steps === 'Oura', ouraSleep: sleep === 'Oura' };
 }
 
-/** Today's finer Apple Health readings, read when Home comes to the front and when the app is reopened. Memory only. */
+/** Today's finer Apple Health readings, read when Home first shows, when the app is reopened, when the day's health
+ * numbers change, and on returning to Home once the last read is a minute old (focus-read.ts). Memory only. */
 function useHealthDetail(focused: boolean, refresh: unknown): HealthDetailIn | null {
   const source = useMemo(() => appleHealth(), []);
   const [detail, setDetail] = useState<HealthDetailIn | null>(null);
+  const when = useFocusRead();
   useEffect(() => {
     if (!source || !focused) return;
     let latest = 0, live = true;
     const load = () => {
-      const mine = ++latest, now = new Date();
-      readHealthDetail(source, windowDays(now), now).catch(() => null).then(value => { if (live && mine === latest) setDetail(value); });
+      const mine = ++latest, now = new Date(), days = windowDays(now), started = when.begin();
+      readHealthDetail(source, days, now).catch(() => null).then(value => {
+        if (!live || mine !== latest) return;
+        setDetail(prev => same(prev, value));
+        when.mark([source, refresh, days.join()], started);
+      });
     };
-    load();
+    const cancel = when.arrive([source, refresh, windowDays(new Date()).join()], load);
     const sub = AppState.addEventListener('change', state => { if (state === 'active') load(); });
-    return () => { live = false; sub?.remove(); };
-  }, [source, focused, refresh]);
+    return () => { live = false; cancel(); sub?.remove(); };
+  }, [source, focused, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   return detail;
 }
 

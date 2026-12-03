@@ -1,5 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback } from 'react';
 import { useAuth } from '@/auth/provider';
+import { useAwayStore } from '@/features/shell/scene-away';
 
 /**
  * Insight map: every choice about the Home hero, kept on this phone with the person's other local settings.
@@ -51,7 +52,7 @@ function snapshot(storage: Storage): MapPrefs {
 export function useMapPrefs(): [MapPrefs, (patch: Partial<MapPrefs> | null) => void] {
   const storage = useStorage();
   const subscribe = useCallback((l: () => void) => storage.subscribe ? storage.subscribe(l) : () => {}, [storage]);
-  const prefs = useSyncExternalStore(subscribe, () => snapshot(storage), () => snapshot(storage));
+  const prefs = useAwayStore(subscribe, () => snapshot(storage));
   const set = useCallback((patch: Partial<MapPrefs> | null) => {
     // null resets every choice to its default.
     const next = patch === null ? { ...MAP_DEFAULTS } : readMapPrefs({ ...snapshot(storage), ...patch });

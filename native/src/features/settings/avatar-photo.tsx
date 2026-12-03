@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useRef } from 'react';
 import { Image, Linking, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -9,6 +9,7 @@ import type { Repository } from '@/data/repository';
 import { Icon, Tappable, useKit } from '@/components/kit';
 import { useTheme } from '@/design/theme-provider';
 import { showToast } from '@/features/shell/toast';
+import { useAwayStore } from '@/features/shell/scene-away';
 import { st } from './copy';
 import { actionSheet } from './sheet-actions';
 
@@ -112,7 +113,7 @@ export function removeProfilePhoto(repo: Repository) {
 export function useProfilePhoto(): string | null {
   const repo = useAuth().repository;
   const subscribe = useCallback((listener: () => void) => (typeof repo?.subscribe === 'function' ? repo.subscribe(listener) : () => {}), [repo]);
-  return useSyncExternalStore(subscribe, () => readProfilePhoto(repo), () => null);
+  return useAwayStore(subscribe, () => readProfilePhoto(repo), () => null);
 }
 
 /** The photo filling a round avatar of `size` points, drawn over the initial. */

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Text, View, type StyleProp, type TextStyle } from 'react-native';
 import Svg, { Line, Path } from 'react-native-svg';
 import { useAuth } from '@/auth/provider';
+import { useAwayStore } from '@/features/shell/scene-away';
 import { useUnitOverride } from '@/features/settings/unit-override';
 import type { Unit } from '../../core/workout/rules';
 import { Icon } from '@/components/icon';
@@ -97,8 +98,9 @@ function dataFor(repository: Repository, key: string, unit?: Unit) {
 /** Training data for the signed-in person, shared by every tile and redrawn when the data changes or a minute passes. */
 export function useTrainingData(): TrainingData | null {
   const { repository } = useAuth();
-  const revision = useSyncExternalStore(cb => repository?.subscribe(cb) ?? (() => {}), () => repository?.getRevision() ?? 0, () => repository?.getRevision() ?? 0);
-  const m = useSyncExternalStore(subscribeMinute, () => minute, () => minute);
+  const subscribe = useCallback((cb: () => void) => repository?.subscribe(cb) ?? (() => {}), [repository]);
+  const revision = useAwayStore(subscribe, () => repository?.getRevision() ?? 0);
+  const m = useAwayStore(subscribeMinute, () => minute);
   const unit = useUnitOverride()?.weight;
   return useMemo(() => {
     return repository ? dataFor(repository, `${repository.owner}:${revision}:${m}`, unit) : null;

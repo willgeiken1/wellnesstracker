@@ -1,7 +1,9 @@
-import { Fragment, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { FADES, SPRINGS, tabArrival } from '@/components/kit-motion';
+import { AuthContext } from '@/auth/provider';
 import { useTheme } from '@/design/theme-provider';
+import { SceneAway } from './scene-away';
 
 interface TabState { index: number; routes: { key: string }[] }
 /** The bits of a tab screen's navigation the scene listens to. */
@@ -21,6 +23,24 @@ const NEVER = { then() {} };
 function Hold({ frozen, children }: { frozen: boolean; children: ReactNode }) {
   if (frozen) throw NEVER;
   return <Fragment>{children}</Fragment>;
+}
+/**
+ * Home rests rather than freezing. A frozen page is hidden, and the phone takes a hidden page's views down and builds them all
+ * again when it shows: for Home that is the full-screen backdrop, the map's canvas and every tile's canvas, which is what made
+ * coming back to Home lag. A resting page keeps its views; it holds the account and its saves still instead (scene-away.ts),
+ * so it does not redraw for saves made on other tabs, or when the tabs change, either.
+ */
+function Rest({ away, children }: { away: boolean; children: ReactNode }) {
+  const auth = useContext(AuthContext);
+  // The account and the page as they were when the page began to rest: the navigator drawing again for another tab hands
+  // back the same page, so React skips it.
+  const [held, setHeld] = useState<{ auth: typeof auth; children: ReactNode } | null>(null);
+  if (away && !held) setHeld({ auth, children });
+  if (!away && held) setHeld(null);
+  const still = away ? held : null;
+  return <SceneAway.Provider value={away}>
+    <AuthContext.Provider value={still ? still.auth : auth}>{still ? still.children : children}</AuthContext.Provider>
+  </SceneAway.Provider>;
 }
 /** How long after a page is left before it stops redrawing: once the page that opens has fully covered it. */
 export const FREEZE_AFTER = TAB_SWAP + 120;
@@ -81,6 +101,6 @@ export function TabScene({ children, routeKey, name, home, navigation }: { child
 
   const style = useAnimatedStyle(() => ({ flex: 1, opacity: opacity.value, transform: [{ translateY: rise.value }] }));
   return <Animated.View style={style} testID={name ? `tab-scene-${name}` : undefined}>
-    <Suspense fallback={null}><Hold frozen={frozen}>{children}</Hold></Suspense>
+    {home ? <Rest away={frozen}>{children}</Rest> : <Suspense fallback={null}><Hold frozen={frozen}>{children}</Hold></Suspense>}
   </Animated.View>;
 }
