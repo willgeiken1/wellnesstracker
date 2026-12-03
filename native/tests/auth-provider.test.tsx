@@ -41,7 +41,9 @@ function session(owner: string) { return { user: { id: owner, email: 'fixture@ex
 function fixtureRepo(owner: string) {
   const listeners = new Set<() => void>();
   let pending = owner === OWNER_A ? [{ row: syntheticRow(), revision: '100:fixture' }] : [];
+  const local = new Map<string, unknown>();
   return {
+    localGet: (key: string) => local.get(key), localSave: (key: string, value: unknown) => { local.set(key, value); },
     owner, syncFlags: {syncedV1Columns:false}, syncTables: () => syncTables(), pending: () => pending, pendingCount: () => pending.length, conflicts: () => [],
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     ack: jest.fn(() => { pending = []; listeners.forEach(l => l()); }),
