@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
-import { appleHealth } from './apple';
+import { sharedAppleHealth } from './shared';
 import { lastDays } from './days';
 import { readRecovery, type Recovery } from './recovery';
 import type { HealthAccess, HealthSource } from './source';
@@ -12,7 +12,7 @@ export type RecoveryRead = { access: HealthAccess; recovery: Recovery | null };
  * and on returning to the screen once the last read is a minute old (focus-read.ts). Kept in memory for this screen only.
  * `unavailable` where Apple Health cannot exist. */
 export function useRecovery(focused = true, injected?: HealthSource | null, count = 7): RecoveryRead {
-  const source = useMemo(() => injected !== undefined ? injected : appleHealth(), [injected]);
+  const source = useMemo(() => injected !== undefined ? injected : sharedAppleHealth(), [injected]);
   const [read, setRead] = useState<{ source: HealthSource; value: RecoveryRead } | null>(null);
   const when = useFocusRead();
   useEffect(() => {

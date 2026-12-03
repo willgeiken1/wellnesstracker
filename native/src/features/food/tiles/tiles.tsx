@@ -1,3 +1,7 @@
+'use no memo';
+// The Food tile bodies read the day's food straight from the repository (streaks, the week, saved meals). The repository is
+// the same object after a save, so memoized reads would keep their first answer now that a save no longer builds the tiles
+// again; these small bodies read afresh each time the food changes instead.
 import type { ComponentType } from 'react';
 import { View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';

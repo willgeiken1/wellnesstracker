@@ -11,7 +11,7 @@ import type { Repository } from '../../data/repository';
 import { t } from '../../i18n/en';
 import { useTheme } from '../../design/theme-provider';
 import { tokens } from '../../design/tokens';
-import { appleHealth } from '../health/apple';
+import { sharedAppleHealth } from '../health/shared';
 import { refreshWeights } from '../health/weights';
 import { readProfile, today } from '../onboarding/model';
 import { Panel } from '../workout/primitives';
@@ -23,7 +23,7 @@ export function Body({repository}:{repository:Repository}) {
   const facade=useWorkoutStore(repository),{colors,selectorLook}=useTheme(),haptic=useSelectionHaptic();
   const repo=facade.repo,unit=readProfile(repo).unit;
   // Once Apple Health is connected, opening Body quietly picks up new readings. It never prompts from here.
-  useEffect(()=>{let live=true;void refreshWeights(repo,appleHealth(),new Date(),()=>live).catch(()=>{});return()=>{live=false;};},[repo]);
+  useEffect(()=>{let live=true;void refreshWeights(repo,sharedAppleHealth(),new Date(),()=>live).catch(()=>{});return()=>{live=false;};},[repo]);
   const [range,setRange]=useState<BodyRange>(30),[entry,setEntry]=useState(false),[saved,setSaved]=useState(false),[deleteFailed,setDeleteFailed]=useState(false);
   const [showAll,setShowAll]=useState(false);
   const rows=repo.list('weigh_ins').filter(r=>String(r.data.day)<=today());

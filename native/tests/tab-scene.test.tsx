@@ -137,7 +137,7 @@ test('a tab that has been left stops redrawing once the new one covers it, and c
   } finally { jest.useRealTimers(); }
 });
 
-test('Home rests instead: it stays shown under the tab that covers it (so the phone keeps its views), holds its stores still, and catches up when it opens again', async () => {
+test('a page rests: it stays shown under the tab that covers it (so the phone keeps its views), holds its stores still, and catches up when it opens again', async () => {
   jest.useFakeTimers();
   try {
     const { navigation, go } = tabs('a');
@@ -162,13 +162,13 @@ test('Home rests instead: it stays shown under the tab that covers it (so the ph
   } finally { jest.useRealTimers(); }
 });
 
-test('a page that is not Home is hidden once it stops redrawing', async () => {
+test('every page rests like Home: it stays shown under the tab that covers it, so the phone keeps its views instead of building them again', async () => {
   jest.useFakeTimers();
   try {
     const { navigation, go } = tabs('a');
     const view = await render(<TabScene routeKey="a" navigation={navigation}><Text>page</Text></TabScene>);
     await go('b');
     await act(async () => { jest.advanceTimersByTime(FREEZE_AFTER); });
-    expect(view.queryByText('page', { includeHiddenElements: false })).toBeNull();
+    expect(view.getByText('page', { includeHiddenElements: false })).toBeTruthy();
   } finally { jest.useRealTimers(); }
 });

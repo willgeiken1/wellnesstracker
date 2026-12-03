@@ -14,7 +14,7 @@ import { useFoodDay } from './selection';
 import { RowLine } from './sheet';
 import { nuNote, nutrients, type Nu } from './tiles/tiles';
 import { Cells, MACRO_COLOR, SectionLabel, macroPercents, meter } from './ui';
-import { useFoodRevision } from './use-food-revision';
+import { fresh, useFoodRevision } from './use-food-revision';
 import { enAmt, enLabel, enNum, enText, enValue, useEnergyUnit } from './energy';
 import { litresOn, readWater, waterAmt } from './water';
 import { capitals } from '@/components/kit-style';
@@ -44,7 +44,7 @@ export function NutritionScreen({ repo }: { repo: Repository }) {
 function DayPart({ repo }: { repo: Repository }) {
   const k = useKit(), u = useEnergyUnit();
   const { day, today, isToday, burned } = useFoodDay();
-  const v = dayView(repo, day, { today, burned });
+  const v = fresh(() => dayView(repo, day, { today, burned }), useFoodRevision(repo));
   // A share of the calories needs all three macros: with any unknown, the split is unknown, never drawn or spoken as 0%.
   const whole = macrosComplete(v.items);
   const cells = whole ? waffleCells(v.p!, v.c!, v.f!) : waffleCells(0, 0, 0), N = nutrients(v), pcs = macroPercents(known(v.p), known(v.c), known(v.f)).pc;
@@ -113,8 +113,9 @@ function NuRow({ x, first }: { x: Nu; first: boolean }) {
 
 function WeekPart({ repo }: { repo: Repository }) {
   const { day, today } = useFoodDay(), u = useEnergyUnit();
-  const days = weekDays(day, useSettingsPrefs()[0].units.week), sums = daySums(repo, days), goal = dayView(repo, day, { today }).goal, pGoal = Math.round(dayView(repo, day, { today }).goals.p);
-  const water = readWater(repo);
+  const revision = useFoodRevision(repo), pickedDay = fresh(() => dayView(repo, day, { today }), revision);
+  const days = weekDays(day, useSettingsPrefs()[0].units.week), sums = daySums(repo, days, revision), goal = pickedDay.goal, pGoal = Math.round(pickedDay.goals.p);
+  const water = fresh(() => readWater(repo), revision);
   // An unlogged day, or one whose food gave no protein, is unknown: it draws no stalk and stays out of the averages.
   const kc = sums.map(s => s.day > today ? null : s.kcal), pr = sums.map(s => s.day > today || s.p == null ? null : Math.round(s.p));
   const ti = Math.max(0, days.indexOf(today < days[6] ? today : days[6]));

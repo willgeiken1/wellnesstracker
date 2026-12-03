@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
-import { appleHealth } from './apple';
+import { sharedAppleHealth } from './shared';
 import { lastDays, readHealthDays, type HealthDays } from './days';
 import { mergeHealthDays, readOuraDays, type OuraSource } from './oura';
 import { oura } from './oura-client';
@@ -17,7 +17,7 @@ type Read = { source: HealthSource | null; ring: OuraSource | null; days: string
  * Each source lands on its own as soon as it answers, so a slow Oura never holds back Apple Health or the other way
  * round. When a refresh from Oura lands, its days are read again. */
 export function useHealthDays(focused = true, injected?: HealthSource | null, count = 7, injectedRing?: OuraSource | null): HealthDays | null {
-  const source = useMemo(() => injected !== undefined ? injected : appleHealth(), [injected]);
+  const source = useMemo(() => injected !== undefined ? injected : sharedAppleHealth(), [injected]);
   const ring = useMemo(() => injectedRing !== undefined ? injectedRing : oura(), [injectedRing]);
   const [read, setRead] = useState<Read | null>(null);
   const when = useFocusRead();

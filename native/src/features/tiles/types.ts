@@ -35,6 +35,8 @@ export interface TileRenderProps {
   editing: boolean;
   /** True when drawn small inside the tile tray or the customize sheet: no live controls, no entrance motion. */
   preview: boolean;
+  /** The page's TileGrid `refresh`: changes when what the headers say may have changed. */
+  refresh?: string;
 }
 export type TileRenderer = (props: TileRenderProps) => ReactNode;
 /** One renderer for every size, or one per size. */

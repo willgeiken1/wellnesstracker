@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AppState, Alert } from 'react-native';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { AuthProvider, useAuth, type AuthState } from '../src/auth/provider';
+import { useSyncState, type LiveSync } from '../src/core/sync-state';
 import { OWNER_A, OWNER_B, syntheticRow } from '../fixtures/sync';
 import { openLocalDatabase } from '../src/data/database';
 import { clearLocalSession, getAuthClient } from '../src/auth/client';
@@ -63,8 +64,8 @@ function clientFixture(initial: Session | null = session(OWNER_A)) {
 }
 const storedItems=new Map<string,string>();
 const ownerKey='insight.last-signed-in-owner.v1';
-let observed: AuthState;
-function Probe() { observed = useAuth(); return null; }
+let observed: AuthState & LiveSync;
+function Probe() { observed = { ...useAuth(), ...useSyncState() }; return null; }
 beforeEach(() => { storedItems.clear();jest.mocked(SecureStore.getItemAsync).mockReset().mockImplementation(async key=>storedItems.get(key)??null);jest.mocked(SecureStore.setItemAsync).mockReset().mockImplementation(async(key,value)=>{storedItems.set(key,value);});jest.mocked(SecureStore.deleteItemAsync).mockReset().mockImplementation(async key=>{storedItems.delete(key);}); mockPull.mockReset().mockResolvedValue([]);mockTransportCreated.mockClear(); jest.mocked(signOutStorage.read).mockReset();jest.mocked(signOutStorage.read).mockResolvedValue(null);jest.mocked(signOutStorage.write).mockReset();jest.mocked(signOutStorage.write).mockResolvedValue();jest.mocked(signOutStorage.remove).mockReset();jest.mocked(signOutStorage.remove).mockResolvedValue();jest.mocked(getAuthClient).mockReset();jest.mocked(getAuthClient).mockReturnValue(null);jest.mocked(clearLocalSession).mockReset();jest.mocked(clearLocalSession).mockResolvedValue(); jest.spyOn(AppState, 'addEventListener').mockImplementation(() => ({remove:jest.fn()})); mockPush.mockReset(); mockPush.mockResolvedValue(undefined); });
 
 test('restores session, reacts to AppState, switches A to B during upload and isolates pending rows', async () => {
@@ -839,6 +840,28 @@ test('sync switched off: an edit, foreground, reconnect and Sync now push and pu
   await act(async () => { setSync(a, true); });
   await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(observed.pending).toBe(0)); expect(a.ack).toHaveBeenCalledTimes(1);
+  await view.unmount();
+}, 15_000);
+// Every screen and tile reads the account; a save used to redraw them all about four times (waiting count up, syncing, sent,
+// synced). Now only what shows the sync line follows those numbers.
+test('a save and its sync redraw only what shows the sync line, not everything that reads the account', async () => {
+  const { repo: a, edit } = syncSwitchRepo(OWNER_A);
+  jest.mocked(openLocalDatabase).mockResolvedValue({ wipeAll: jest.fn(), forOwner: owner => owner === OWNER_A ? a : fixtureRepo(owner) });
+  let accountDraws = 0, syncDraws = 0;
+  const seen: number[] = [];
+  function Reader() { useAuth(); accountDraws++; return null; }
+  function SyncLine() { const s = useSyncState(); syncDraws++; seen.push(s.pending); return null; }
+  const fixture = clientFixture(), view = await render(<AuthProvider client={fixture.client}><Probe /><Reader /><SyncLine /></AuthProvider>);
+  await waitFor(() => expect(observed.initialPullComplete).toBe(true));
+  await act(async () => { await pastDebounce(); });
+  const before = accountDraws;
+  syncDraws = 0; seen.length = 0;
+  await act(async () => { edit(); await pastDebounce(); });
+  await waitFor(() => expect(a.ack).toHaveBeenCalledTimes(1));
+  expect(accountDraws - before).toBe(0);
+  expect(seen).toContain(1);
+  expect(seen[seen.length - 1]).toBe(0);
+  expect(syncDraws).toBeGreaterThan(0);
   await view.unmount();
 }, 15_000);
 test('switching sync off cancels a push already scheduled for an edit', async () => {

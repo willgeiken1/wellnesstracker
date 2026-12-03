@@ -1,4 +1,4 @@
-import { memo, useMemo, type ReactNode } from 'react';
+import { createContext, memo, useContext, useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { WithColors } from '@/design/theme-provider';
 import { tokens, type ThemeColors, type ThemeMode } from '@/design/tokens';
@@ -11,6 +11,10 @@ import { UNIT_KEYS, UnitOverrideContext } from '@/features/settings/unit-overrid
 import { TileIcon } from './tile-icon';
 import { TileSurface } from './tile-surface';
 import type { LayoutEntry, TileDef, TilePageConfig, TileRender, TileRenderer, TileRenderProps, TileSize } from './types';
+
+/** What a page's tile headers depend on (TileGrid's `refresh`). When it changes each tile works out its header again in
+ * place: the tiles and their views stay as they are. */
+export const TileRefreshContext = createContext('');
 
 function rendererFor(render: TileRender, size: TileSize): TileRenderer | null {
   if (typeof render === 'function') return render;
@@ -44,12 +48,12 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
   const v = styleOf(def, entry.style);
   const render = rendererFor(v.render, entry.size);
   const pending = !render || isPending(render);
-  const head = def.head !== false || pending;
+  const head = def.head !== false || pending, refresh = useContext(TileRefreshContext);
   const tint = (colors[def.color] as string | undefined) ?? colors.accent;
   const body = { w: f.w - PAD * 2, h: f.h - (head ? BODY_TOP + PAD : PAD * 2) };
   const props: TileRenderProps = {
     page: cfg.id, id: def.id, size: entry.size, style: v.key, options: optionValues(def, v.key, entry.options),
-    frame: f, body, colors, tint, mode, reduceMotion, editing, preview,
+    frame: f, body, colors, tint, mode, reduceMotion, editing, preview, refresh,
   };
   let content: ReactNode = null, meta = '';
   try {

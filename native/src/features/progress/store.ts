@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useAwayStore } from '@/features/shell/scene-away';
 import { useUnitOverride } from '@/features/settings/unit-override';
 import { emptyProgress, type ProgressData, type Range } from './model';
 import type { Unit } from '@/features/onboarding/model';
@@ -30,13 +30,13 @@ function withUnit(d: ProgressData, unit: Unit | undefined): ProgressData {
   return (m[unit] ??= { ...d, unit });
 }
 export function useProgressData() {
-  const d = useSyncExternalStore(subscribe, readProgress, readProgress), own = useUnitOverride();
+  const d = useAwayStore(subscribe, readProgress, readProgress), own = useUnitOverride();
   return withUnit(d, own?.weight ?? (own?.height ? (own.height === 'cm' ? 'kg' : 'lb') : undefined));
 }
 
 export const pageRange = () => range;
 export function setPageRange(next: Range) { if (next !== range) { range = next; emit(); } }
-export const usePageRange = () => useSyncExternalStore(subscribe, pageRange, pageRange);
+export const usePageRange = () => useAwayStore(subscribe, pageRange, pageRange);
 /** A tile's range: its own pick, or the page's. */
 export const rangeOf = (options: Record<string, string>, page: Range): Range =>
   options.range === 'week' || options.range === 'month' || options.range === 'year' ? options.range : page;

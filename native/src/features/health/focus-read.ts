@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { forgetHealthReads } from './shared';
 
 /** A read this recent still stands when its screen comes back to the front. */
 export const FRESH_MS = 60_000;
@@ -9,7 +10,7 @@ export const SETTLE_MS = 400;
 /** Bumped whenever a connection changes what the reads would answer, so no screen keeps a read from before it. */
 let generation = 0;
 /** Oura was connected, refreshed or disconnected, or Apple Health was allowed: every screen reads again when it next shows. */
-export function healthChanged() { generation++; }
+export function healthChanged() { generation++; forgetHealthReads(); }
 
 /**
  * When a screen's health reads run. The first read runs at once. Coming back to the front, the screen keeps a read less
