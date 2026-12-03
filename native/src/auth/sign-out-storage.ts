@@ -15,7 +15,9 @@ export const signOutStorage: SignOutStorage = {
         || !Number.isSafeInteger(marker.startedAt) || marker.startedAt<0
         || !['pending','wiped','session-cleared'].includes(marker.phase)
         || (marker.erase!==undefined && typeof marker.erase!=='boolean'))throw new Error();
-      return marker.erase?{owner:marker.owner,startedAt:marker.startedAt,phase:marker.phase,erase:true}:{owner:marker.owner,startedAt:marker.startedAt,phase:marker.phase};
+      const read:SignOutMarker={owner:marker.owner,startedAt:marker.startedAt,phase:marker.phase};
+      if(marker.erase!==undefined)read.erase=marker.erase;
+      return read;
     } catch {throw new CorruptSignOutMarker();}
   },
   async write(marker) {

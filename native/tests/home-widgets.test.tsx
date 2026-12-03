@@ -354,7 +354,7 @@ describe('shared store per owner (B3)', () => {
     const before = ownedBy(owner);
     const old = await renderHook(() => useHomeWidgets(before));
     await act(async () => { old.result.current.remove('bodyMap'); });
-    const marker = { owner, startedAt: 1, phase: 'pending' as const };
+    const marker = { owner, startedAt: 1, phase: 'pending' as const, erase: false };
     const storage = { read: async () => null, write: async () => {}, remove: async () => {} };
     const wipe = jest.fn();
     await completeSignOut(marker, Object.assign(before, { wipe }) as never, storage, async () => {});

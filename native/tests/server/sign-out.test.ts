@@ -159,7 +159,7 @@ test.each(['pending','wiped','session-cleared'] as const)('a plain sign-out keep
  mockFiles.add('file:///docs/progress-photos/p-1.jpg');
  const before=first.repo.unsyncedCount();expect(before).toBeGreaterThan(0);
  const marker=await beginSignOut(OWNER_A,storage,1234);
- expect(await storage.read()).toEqual({owner:OWNER_A,startedAt:1234,phase:'pending'});
+ expect(await storage.read()).toEqual({owner:OWNER_A,startedAt:1234,phase:'pending',erase:false});
  if(phase!=='pending')await storage.write({...marker,phase:'wiped'});
  if(phase==='session-cleared')await storage.write({...marker,phase:'session-cleared'});
  first.sqlite.close();
@@ -186,19 +186,26 @@ test('a plain sign-out erases nothing and only clears the session, and another a
   expect(other.list('sessions',true)).toEqual([]);expect(other.unsyncedCount()).toBe(0);expect(other.pending()).toEqual([]);expect(other.localGet('profilePhoto')).toBeUndefined();
  } finally {local.sqlite.close();}
 });
-test('a marker an earlier build left (no erase field) is finished without erasing',async()=>{
+test('an unfinished departure an earlier build left (no erase field) still erases, since it may be an account deletion that crashed',async()=>{
  const local=await localDatabase(),storage=journal(),wipe=jest.spyOn(local.repo,'wipe');local.repo.putLocal(syntheticRow());
+ local.repo.localSave('profilePhoto','file:///docs/profile-photo/old.jpg');mockFiles.add('file:///docs/profile-photo/old.jpg');
  await storage.write({owner:OWNER_A,startedAt:1,phase:'pending'});
  try {
   const before=jest.fn();
   expect(await recoverSignOut({forOwner:()=>local.repo},storage,async()=>{},before)).toBe(OWNER_A);
-  expect(wipe).not.toHaveBeenCalled();expect(before).not.toHaveBeenCalled();expect(local.repo.list('sessions')).toHaveLength(1);
+  expect(before).toHaveBeenCalledTimes(1);expect(wipe).toHaveBeenCalledTimes(1);
+  expect(local.repo.list('sessions',true)).toEqual([]);expect(mockFiles.has('file:///docs/profile-photo/old.jpg')).toBe(false);
+  expect(await storage.read()).toBeNull();
+  // Asked to sign out or delete again, an earlier build's marker is not turned into a keep-everything one.
+  await storage.write({owner:OWNER_A,startedAt:2,phase:'pending'});
+  expect(await beginSignOut(OWNER_A,storage,3)).toEqual({owner:OWNER_A,startedAt:2,phase:'pending'});
+  expect(await beginSignOut(OWNER_A,storage,3,true)).toEqual({owner:OWNER_A,startedAt:2,phase:'pending'});
  } finally {local.sqlite.close();}
 });
 test('an unfinished plain sign-out that is then asked to erase (account deleted) starts over with the erase',async()=>{
  const local=await localDatabase(),storage=journal();local.repo.putLocal(syntheticRow());
  try {
-  await storage.write({owner:OWNER_A,startedAt:1,phase:'wiped'});
+  await storage.write({owner:OWNER_A,startedAt:1,phase:'wiped',erase:false});
   const marker=await beginSignOut(OWNER_A,storage,2,true);
   expect(marker).toEqual({owner:OWNER_A,startedAt:1,phase:'pending',erase:true});expect(await storage.read()).toEqual(marker);
   await completeSignOut(marker,local.repo,storage,async()=>{});expect(local.repo.list('sessions',true)).toEqual([]);

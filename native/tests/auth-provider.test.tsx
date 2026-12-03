@@ -587,7 +587,7 @@ test('Retry after a database failure cannot silently resume a pending wipe',asyn
 });
 
 test('Retry after a database failure finishes a plain sign-out without asking, since it erases nothing',async()=>{
- const repo=fixtureRepo(OWNER_A),wipeAll=jest.fn();let marker:Awaited<ReturnType<typeof signOutStorage.read>>={owner:OWNER_A,startedAt:1,phase:'pending'};
+ const repo=fixtureRepo(OWNER_A),wipeAll=jest.fn();let marker:Awaited<ReturnType<typeof signOutStorage.read>>={owner:OWNER_A,startedAt:1,phase:'pending',erase:false};
  jest.mocked(signOutStorage.read).mockImplementation(async()=>marker);
  jest.mocked(signOutStorage.write).mockImplementation(async next=>{marker=next;});
  jest.mocked(signOutStorage.remove).mockImplementation(async()=>{marker=null;});

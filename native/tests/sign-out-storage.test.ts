@@ -10,11 +10,10 @@ test('pending owner and timestamp occupy one durable SecureStore item outside se
  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify(marker));expect(await signOutStorage.read()).toEqual(marker);
  await signOutStorage.remove();expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('insight.sign-out-pending.v1');
 });
-test('an erasing marker keeps its erase flag through the store, and a plain one stays without it',async()=>{
- const erase={owner:'demo',startedAt:1234,phase:'pending' as const,erase:true};
- jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify(erase));expect(await signOutStorage.read()).toEqual(erase);
- const plain={owner:'demo',startedAt:1234,phase:'pending' as const};
- jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify(plain));expect(await signOutStorage.read()).toEqual(plain);
+test.each([true,false,undefined])('the erase flag reads back exactly as stored (%s), so an earlier build\'s marker stays told apart',async erase=>{
+ const marker={owner:'demo',startedAt:1234,phase:'pending' as const,...(erase===undefined?{}:{erase})};
+ jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify(marker));
+ const read=await signOutStorage.read();expect(read).toEqual(marker);expect(read&&'erase' in read).toBe(erase!==undefined);
 });
 test.each(['not-json','{}','{"owner":"demo","startedAt":-1,"phase":"pending"}','{"owner":"demo","startedAt":1,"phase":"unknown"}','{"owner":"demo","startedAt":1,"phase":"pending","erase":"yes"}'])('corrupt marker fails closed: %s',async raw=>{
  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(raw);await expect(signOutStorage.read()).rejects.toThrow('Sign-out recovery unavailable.');
