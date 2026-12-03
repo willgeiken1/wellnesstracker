@@ -591,7 +591,7 @@ test('Retry after a database failure finishes a plain sign-out without asking, s
  jest.mocked(signOutStorage.read).mockImplementation(async()=>marker);
  jest.mocked(signOutStorage.write).mockImplementation(async next=>{marker=next;});
  jest.mocked(signOutStorage.remove).mockImplementation(async()=>{marker=null;});
- jest.mocked(openLocalDatabase).mockReset();jest.mocked(openLocalDatabase).mockRejectedValueOnce(new Error('synthetic migration failure')).mockResolvedValue({wipeAll,forOwner:()=>repo});
+ jest.mocked(openLocalDatabase).mockReset();jest.mocked(openLocalDatabase).mockRejectedValueOnce(new Error('synthetic migration failure')).mockResolvedValue({wipeAll,forOwner:owner=>owner===OWNER_A?repo:fixtureRepo(owner)});
  const view=await render(<AuthProvider client={null}><RecoveryProbe/></AuthProvider>);
  await waitFor(()=>expect(observed.recovery).toBe('boot-error'));
  await fireEvent.press(view.getByRole('button',{name:'Retry'}));
