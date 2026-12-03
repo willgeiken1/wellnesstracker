@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import { dropWhenOwnerChanges } from '@/core/session-memory';
 import { appleHealth } from './apple';
 import type { HealthSource } from './source';
 
@@ -18,10 +19,15 @@ type Entry = { at: number; era: number; past: boolean; value: Promise<unknown> }
 /** Bumped to forget every answer at once. */
 let era = 0;
 const wrapped = new WeakMap<HealthSource, HealthSource>();
+/** Every reader's answers, so forgetting lets go of them and nothing read for one person stays in memory for the next. */
+const answers = new Set<Map<string, Entry>>();
 let listening = false;
 
-/** Forgets every remembered answer: the next read of each window asks Apple Health again. */
-export function forgetHealthReads() { era++; }
+/** Forgets every remembered answer: the next read of each window asks Apple Health again. A read still on its way when this
+ * runs is not kept either (its era is over), so it cannot bring back what was forgotten. */
+export function forgetHealthReads() { era++; answers.forEach(kept => kept.clear()); }
+// Signing out, deleting the account or leaving the demo forgets every Health answer held for whoever was using the app.
+dropWhenOwnerChanges('health-shared-reads', forgetHealthReads);
 
 /** One reader for `source` shared by every screen: each window is asked for once while its answer stands. */
 export function shared(source: HealthSource | null): HealthSource | null {
@@ -34,6 +40,7 @@ export function shared(source: HealthSource | null): HealthSource | null {
     try { AppState.addEventListener('change', state => { if (state === 'active') forgetHealthReads(); }); } catch { listening = false; }
   }
   const kept = new Map<string, Entry>();
+  answers.add(kept);
   function once<T>(name: string, args: unknown[], ends: Date | null, read: () => Promise<T>): Promise<T> {
     const now = Date.now(), past = !!ends && ends.getTime() < now - NOW_SLACK;
     // A window up to now is the same window a moment later: its end is "now", not the millisecond it was asked.

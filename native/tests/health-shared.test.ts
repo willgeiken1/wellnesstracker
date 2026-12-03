@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import { clearSessionMemory, ownerChanged } from '../src/core/session-memory';
 import { lastDays, readHealthDays } from '../src/features/health/days';
 import { readRecovery } from '../src/features/health/recovery';
 import { forgetHealthReads, LIVE_MS, shared } from '../src/features/health/shared';
@@ -82,6 +83,24 @@ test('reopening the app, a new connection and a failed read are never answered f
   // A read that failed is asked again next time.
   jest.mocked(source.water).mockRejectedValueOnce(new Error('busy'));
   await expect(one.water(from, to)).rejects.toThrow('busy');
+  await one.water(from, to);
+  expect(source.water).toHaveBeenCalledTimes(2);
+});
+
+test('signing out, deleting the account or a new person signing in lets go of every Health answer, even one still on its way', async () => {
+  const { source } = counted(), one = shared(source)!;
+  const from = new Date(2026, 11, 1), to = new Date(2026, 11, 2);
+  await one.steps(from, to);
+  clearSessionMemory();
+  await one.steps(from, to);
+  expect(source.steps).toHaveBeenCalledTimes(2);
+  // A read that lands after the person left is not handed to whoever comes next.
+  let land!: (v: number) => void;
+  jest.mocked(source.water).mockImplementationOnce(() => new Promise(resolve => { land = resolve; }));
+  const leaving = one.water(from, to);
+  ownerChanged();
+  land(5);
+  await leaving;
   await one.water(from, to);
   expect(source.water).toHaveBeenCalledTimes(2);
 });
