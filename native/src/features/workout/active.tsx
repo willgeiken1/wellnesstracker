@@ -16,6 +16,7 @@ import type { Row } from "@/data/rows";
 import type { WorkoutStore } from "@/data/workout/store";
 import { equipmentLabel, pluralize, workingSetsPhrase, t } from "@/i18n/en";
 import { useWorkout } from "./use-workout";
+import { useSyncState } from "@/auth/provider";
 import { SyncBadge } from "./badge";
 import {
   clock,
@@ -41,7 +42,7 @@ import { tick } from "./haptics";
 import { useLayoutMotion } from "@/components/layout-motion";
 import type { SyncStatus } from "@/data/sync/engine";
 export function ActiveWorkout({ fixtureState }: { fixtureState?: string } = {}) {
-  const { store, auth } = useWorkout(),
+  const { store } = useWorkout(), sync = useSyncState(),
     { routine, id, day } = useLocalSearchParams<{
       id?: string;
       day?: string;
@@ -74,8 +75,8 @@ export function ActiveWorkout({ fixtureState }: { fixtureState?: string } = {}) 
       fixtureState={fixtureState}
       store={store}
       session={session}
-      pending={auth.pending}
-      status={auth.syncStatus}
+      pending={sync.pending}
+      status={sync.syncStatus}
     />
   ) : (
     <SafeAreaView

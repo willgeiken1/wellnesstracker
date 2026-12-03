@@ -38,7 +38,11 @@ export interface AuthState {
   demoTransferError?: boolean; retryDemoTransfer?():void;
   blockOnboarding?():void; cancelAuthFlow?():void;
   session: Session | null; demo: boolean; ready: boolean; configured: boolean; configError: string | null;
-  repository: Repository | null; pending: number; conflicts: number; syncStatus: SyncStatus;
+  repository: Repository | null;
+  /** Fixed sync numbers where no sync engine runs (Look around first on the phone-only build, and tests). The account build
+   * leaves them out: its live numbers change on every save, so they come from `useSyncState()`, which only the screens that
+   * show them read, rather than redrawing everything that reads the account. */
+  pending?: number; conflicts?: number; syncStatus?: SyncStatus;
   prepareSignOut?(): Promise<void>;
   bootExportOwner?(): string | null;
   recovery?: 'corrupt-marker' | 'read-error' | 'unreadable-marker' | 'departure' | 'boot-error'; bootErrorClass?: string; bootRetryNeedsConfirmation?: boolean; retryBoot?(confirmed?: boolean): void; retryMarkerRead?():void; countRecoveryUnsynced?():Promise<number|undefined>; recoveryFailed?: boolean; recoverLocalData?(): Promise<void>;
@@ -59,6 +63,41 @@ export interface AuthState {
   deleteAccount?(): Promise<void>;
 }
 export const AuthContext = createContext<AuthState | null>(null);
+
+/** The account's repository and sync engine, which change only with the account, for the few screens that show live sync. */
+const SyncSource = createContext<{ repo: Repository | null; engine: SyncEngine | null } | null>(null);
+const still = () => () => {};
+/** Changes waiting to sync and conflicts, worked out once per change to the data however many screens show them. */
+const counted = new WeakMap<Repository, { revision: number; pending: number; conflicts: number }>();
+function countsOf(repo: Repository) {
+  const revision = repo.getRevision?.();
+  const known = revision === undefined ? undefined : counted.get(repo);
+  if (known && known.revision === revision) return known;
+  const next = { revision: revision ?? -1, pending: repo.pendingCount(), conflicts: repo.conflicts().length };
+  if (revision !== undefined) counted.set(repo, next);
+  return next;
+}
+export interface LiveSync { pending: number; conflicts: number; syncStatus: SyncStatus }
+/**
+ * The sync line's live numbers: changes waiting, conflicts and the engine's status. Read here rather than from the account so
+ * that only what shows them redraws when they move (they change on every save), not every screen and tile that reads the account.
+ */
+export function useSyncState(): LiveSync {
+  const source = useContext(SyncSource), auth = useContext(AuthContext);
+  const repo = source?.repo ?? null, engine = source?.engine ?? null;
+  const onRepo = useCallback((l: () => void) => repo?.subscribe(l) ?? (() => {}), [repo]);
+  const onEngine = useCallback((l: () => void) => engine?.subscribe(l) ?? (() => {}), [engine]);
+  const pending = useSyncExternalStore(source ? onRepo : still, () => source ? (repo ? countsOf(repo).pending : 0) : auth?.pending ?? 0);
+  const conflicts = useSyncExternalStore(source ? onRepo : still, () => source ? (repo ? countsOf(repo).conflicts : 0) : auth?.conflicts ?? 0);
+  const syncStatus = useSyncExternalStore(source ? onEngine : still, () => source ? engine?.status ?? 'idle' : auth?.syncStatus ?? 'idle');
+  return { pending, conflicts, syncStatus };
+}
+/** Counts each finished pull from the server, for what has to look again once new rows have come down. */
+export function useSyncPullRevision(): number {
+  const engine = useContext(SyncSource)?.engine ?? null;
+  const onEngine = useCallback((l: () => void) => engine?.subscribe(l) ?? (() => {}), [engine]);
+  return useSyncExternalStore(onEngine, () => engine?.pullRevision ?? 0);
+}
 export function useAuth() { const value=useContext(AuthContext);if(!value)throw new Error('AuthProvider is required.');return value; }
 export function AuthProvider({children, client: supplied}: PropsWithChildren<{client?: SupabaseClient | null}>) {
   const [clientState,setClientState]=useState<{client:SupabaseClient|null;error:string|null}>({client:null,error:null});
@@ -157,11 +196,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   // Edits stay in the outbox, so turning it back on makes a new engine whose first sync uploads them.
   const syncOn=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>!currentRepo||loadSettingsPrefs(currentRepo).sync.on);
   const engine=useMemo(()=>syncOn&&!departurePending&&currentRepo&&client&&userId ? new SyncEngine(currentRepo,new SupabaseTransport(client,userId)):null,[syncOn,currentRepo,client,userId,departurePending]);
-  const pending=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>currentRepo?.pendingCount()??0);
-  const conflicts=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>currentRepo?.conflicts().length??0);
   const initialPullComplete=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.initialPullComplete??false);
-  const syncPullRevision=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.pullRevision??0);
-  const syncStatus=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.status??'idle');
   useEffect(()=>{
     if(!engine)return;
     const triggers=syncTriggers(engine);
@@ -226,7 +261,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     if(error||!data?.plan||activeSession.current?.user.id!==currentRepo.owner||departureLocked.current)throw new Error('Import unavailable.');
     return data.plan as ImportPlan;
   },[client,currentRepo,userId]);
-  const value: AuthState={legacyImport,initialPullComplete,syncPullRevision,demoTransferError,
+  const value: AuthState={legacyImport,initialPullComplete,demoTransferError,
     retryDemoTransfer:()=>{if(demoTarget===owner){setDemoTransferError(false);setTransferAttempt(n=>n+1);}},
     blockOnboarding:()=>{ageBlocked.current=true;},
     cancelAuthFlow,
@@ -250,7 +285,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         setClientState({client:next,error});setBootReady(true);if(!next)setAuthReady(true);
       } catch {setRecoveryFailed(true);throw new Error('Local recovery did not finish.');}
       finally {escapeInFlight.current=false;}
-    },session,demo,ready:bootReady&&authReady&&!!currentRepo&&!departurePending,configured:!!client,configError:clientState.error ?? (dataError?'Local data is unavailable.':null),repository:currentRepo,pending,conflicts,syncStatus,
+    },session,demo,ready:bootReady&&authReady&&!!currentRepo&&!departurePending,configured:!!client,configError:clientState.error ?? (dataError?'Local data is unavailable.':null),repository:currentRepo,
     lookAround:()=>{if(bootReady&&!departingOwner.current&&!departureLocked.current)setDemo(true);},
     signIn:(email,password)=>authenticate(email,password),
     createAccount:(email,password,dob)=>authenticate(email,password,dob,true),
@@ -333,5 +368,6 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       };
       await leave();
   }
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const sync=useMemo(()=>({repo:currentRepo,engine}),[currentRepo,engine]);
+  return <AuthContext.Provider value={value}><SyncSource.Provider value={sync}>{children}</SyncSource.Provider></AuthContext.Provider>;
 }

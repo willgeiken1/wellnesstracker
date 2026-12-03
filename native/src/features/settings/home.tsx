@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { useAuth } from '@/auth/provider';
+import { useAuth, useSyncState } from '@/auth/provider';
 import { syncLineKey } from '@/data/sync-line';
 import { t } from '@/i18n/en';
 import { readGoalsData } from './goals-data';
@@ -108,12 +108,12 @@ export function SettingsHome() {
   const apple = useAppleHealth(who.auth.repository), ring = useOura(who.auth.repository);
   const connected = (apple.access === 'asked' ? 1 : 0) + (ring.state === 'on' || ring.state === 'expired' ? 1 : 0);
   const hits = searchSettings(query);
-  const syncs = !!who.auth.session && !who.auth.phoneOnly && prefs.sync.on;
+  const syncs = !!who.auth.session && !who.auth.phoneOnly && prefs.sync.on, sync = useSyncState();
   let goalKcal: number | undefined;
   try { goalKcal = who.auth.repository ? readGoalsData(who.auth.repository).kcal : undefined; } catch { goalKcal = undefined; }
   const line1 = who.name ? who.signIn : who.detail;
   // The card says where sync really stands, never "synced" while changes wait or sync is offline.
-  const line2 = who.auth.session ? syncs ? t(syncLineKey({ status: who.auth.syncStatus, pending: who.auth.pending, conflicts: who.auth.conflicts })) : st('settingsSyncOff') : who.name ? who.detail : '';
+  const line2 = who.auth.session ? syncs ? t(syncLineKey({ status: sync.syncStatus, pending: sync.pending, conflicts: sync.conflicts })) : st('settingsSyncOff') : who.name ? who.detail : '';
   const leave = () => router.canGoBack() ? router.back() : router.replace('/');
   return <View testID="settings-home" style={{ flex: 1, backgroundColor: k.c.bg }}>
     <UnderBar bar={<NavBar testID="settings" back={st('settingsHomeBack')} onBack={leave} title={scrolled ? st('settings') : ''} />}>{top =>

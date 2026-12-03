@@ -5,7 +5,7 @@ import { Image, Linking, Platform, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, type IconName } from '@/components/kit';
 import { formatNumber } from '@/components/stepper';
-import { useAuth, type AuthState } from '@/auth/provider';
+import { useAuth, useSyncState, type AuthState, type LiveSync } from '@/auth/provider';
 import { syncedClean, syncLineKey } from '@/data/sync-line';
 import { FLOZ, readWater, setWaterUnit } from '@/features/food/water';
 import { lastWeight } from '@/features/body/model';
@@ -43,7 +43,7 @@ const mss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '
 const trim = (n: number, d: number) => String(+n.toFixed(d));
 /** A clock time in the person's format ("5:30 PM" or "17:30"). */
 /** Sync now: says it synced only once the run is over with everything sent; otherwise where it stands (offline, needs attention, waiting). */
-export async function syncAndSay(auth: Pick<AuthState, 'syncNow' | 'syncStatus' | 'pending' | 'conflicts'>) {
+export async function syncAndSay(auth: Pick<AuthState, 'syncNow'> & LiveSync) {
   let done: Awaited<ReturnType<AuthState['syncNow']>>;
   try { done = await auth.syncNow?.(); } catch { done = { status: 'attention', pending: auth.pending, conflicts: auth.conflicts }; }
   const state = done ?? { status: auth.syncStatus, pending: auth.pending, conflicts: auth.conflicts };
@@ -247,7 +247,7 @@ export function AccountPage() {
   const k = useKit();
   const who = useWho();
   const [p, set] = useSettingsPrefs();
-  const auth = who.auth;
+  const auth = who.auth, sync = useSyncState();
   const syncs = !!auth.session && !auth.phoneOnly;
   const relay = /privaterelay\.appleid\.com$/i.test(who.email);
   const [error, setError] = useState<'signOutFailed' | 'signOutNotStarted' | null>(null);
@@ -262,7 +262,7 @@ export function AccountPage() {
   const signOut = async () => {
     if (busy.current) return; busy.current = true; setError(null);
     let count = 0;
-    try { await auth.prepareSignOut?.(); count = auth.repository?.unsyncedCount() ?? auth.pending; }
+    try { await auth.prepareSignOut?.(); count = auth.repository?.unsyncedCount() ?? sync.pending; }
     catch (cause) { busy.current = false; setError(signOutError(cause)); return; }
     busy.current = false;
     if (count === 0) { void leave(false); return; }
@@ -294,7 +294,7 @@ export function AccountPage() {
       <List>
         <ListRow title={st('settingsSyncAcross')} sub={p.sync.on ? st('settingsSyncAcrossOn') : st('settingsSyncAcrossOff')} toggle={p.sync.on}
           onToggle={v => { set('sync.on', v); showToast(v ? st('settingsSyncOnToast') : st('settingsSyncOffToast'), { color: v ? 'success' : 'warning' }); }} />
-        <ListRow title={st('settingsSyncNow')} chevron={false} onPress={() => { if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; } void syncAndSay(auth); }} />
+        <ListRow title={st('settingsSyncNow')} chevron={false} onPress={() => { if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; } void syncAndSay({ syncNow: auth.syncNow, ...sync }); }} />
       </List>
     </> : null}
     <H>{st('settingsDevices')}</H>
