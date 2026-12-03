@@ -1,6 +1,6 @@
 import { app } from "../runtime.js";
 import { canMutateRoutines, isLive, normalizeDailyRoutines, projectDailyRoutines, putDailyRoutines } from "./daily-routines-store.js";
-import { routineBlockRunsOn } from "./routine-dose.js";
+import { routineBlockRunsOn, routineDayKey, routineDayRolloverHour } from "./routine-dose.js";
 import { routineItemType } from "./routine-types.js";
 
 /* Home tiles for Routines. The flag stays off in source. These ids are not
@@ -175,17 +175,12 @@ function routinesView(state) {
   };
 }
 
-function dayKey() {
-  if (typeof app.today === "function") {
-    try {
-      const day = app.today();
-      if (typeof day === "string" && day) return day;
-    } catch (e) { /* fall through */ }
-  }
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const date = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${date}`;
+/* The routine day, as Routines and logging count it: before the rollover
+   hour the clock still belongs to the previous day. */
+function dayKey(state, date) {
+  const store = state && state.dailyRoutines;
+  const hour = routineDayRolloverHour(store && store.settings && store.settings.dayRolloverHour);
+  return routineDayKey(paintDate(date), hour);
 }
 
 function paintDate(date) {
@@ -313,7 +308,7 @@ export function renderRoutineTileHTML(id, options) {
   const opts = options || {};
   const state = opts.state || app.state;
   const view = routinesView(state);
-  const day = opts.day || dayKey();
+  const day = opts.day || dayKey(state, opts.date);
   const size = opts.size === "small" || opts.size === "medium" ? opts.size : routineDefaultSize(id);
   const layout = opts.layout || {};
   const target = routineTileTarget(id);
@@ -456,7 +451,9 @@ function stringList(list) {
   return out;
 }
 
-function blockIdForItem(view, itemId) {
+/* The routine a jump opens. A shared item opens in a routine that runs that
+   day and is shown, since Routines leaves the others out. */
+function blockIdForItem(view, itemId, day) {
   const blocks = new Map((view.blocks || []).map((block) => [block.id, block]));
   const places = (view.placements || []).filter((row) => row && row.itemId === itemId && blocks.has(row.blockId));
   places.sort((a, b) => {
@@ -464,7 +461,10 @@ function blockIdForItem(view, itemId) {
     const right = blocks.get(b.blockId);
     return (left.order || 0) - (right.order || 0) || (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
-  return places.length ? places[0].blockId : "";
+  const shown = places.filter((row) => blocks.get(row.blockId).hidden !== true);
+  const today = shown.filter((row) => runsOn(blocks.get(row.blockId), day));
+  const pick = today[0] || shown[0] || places[0];
+  return pick ? pick.blockId : "";
 }
 
 /* A collapsed block does not paint its rows, and a finished item stays hidden
@@ -475,12 +475,13 @@ export function revealRoutineJump(state, jump) {
   const current = normalizeDailyRoutines(state.dailyRoutines);
   if (!current) return false;
   const view = projectDailyRoutines(current) || { blocks: [], placements: [], logs: [] };
-  const blockId = jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId) : "");
+  const day = dayKey(state);
+  const blockId = jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId, day) : "");
   if (!blockId || !(view.blocks || []).some((block) => block.id === blockId)) return false;
   const collapsed = stringList(current.prefs && current.prefs.collapsedBlocks);
   const revealed = stringList(current.prefs && current.prefs.revealBlocks);
   const nextCollapsed = collapsed.filter((id) => id !== blockId);
-  const needsReveal = !!(jump.itemId && coveringLog(view.logs, jump.itemId, dayKey()));
+  const needsReveal = !!(jump.itemId && coveringLog(view.logs, jump.itemId, day));
   const nextRevealed = needsReveal && !revealed.includes(blockId) ? revealed.concat(blockId) : revealed;
   if (nextCollapsed.length === collapsed.length && nextRevealed.length === revealed.length) return false;
   const at = Date.now();
@@ -591,16 +592,17 @@ export function openRoutineTile(tileId) {
   if (app.ROUTINES_ENABLED !== true || !isRoutineTileId(tileId)) return false;
   const view = routinesView(app.state);
   const target = routineTileTarget(tileId);
+  const day = dayKey(app.state);
   let jump = target;
   if (target && target.kind === "next") {
-    const entry = nextEntry(view, dayKey());
+    const entry = nextEntry(view, day);
     jump = entry ? { kind: "item", itemId: entry.item.id, blockId: entry.block && entry.block.id } : { kind: "next" };
   }
   if (!app.ui) app.ui = {};
   app.ui.routineJump = jump;
   /* A later routine opens for this visit only, so Night tapped from Home in
      the morning paints its rows and the jump has a row to reach. */
-  const peekId = jump && (jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId) : ""));
+  const peekId = jump && (jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId, day) : ""));
   if (peekId) {
     const open = Array.isArray(app.ui.routineOpenBlocks) ? app.ui.routineOpenBlocks.filter((id) => typeof id === "string" && id !== peekId) : [];
     const shut = Array.isArray(app.ui.routineShutBlocks) ? app.ui.routineShutBlocks.filter((id) => typeof id === "string" && id !== peekId) : [];

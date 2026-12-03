@@ -215,6 +215,7 @@ test("flag on, the tile paints, checks off, and jumps", () => {
   app.ROUTINES_ENABLED = true;
   app.session = { user: { id: "synthetic-user" } };
   app.today = () => "2026-11-20";
+  app.routineNow = () => MORNING;
   const state = sampleState();
   const big = renderRoutineTileHTML(NEXT_UP_TILE_ID, { state, size: "medium", date: MORNING });
   assert.match(big, /Next up/);
@@ -322,6 +323,7 @@ test("removing a tile returns it to the tray and does not delete the routine", (
   app.ROUTINES_ENABLED = true;
   app.session = { user: { id: "synthetic-user" } };
   app.today = () => "2026-11-20";
+  app.routineNow = () => MORNING;
   const state = sampleState();
   assert.equal(hideLegacyNextUp(state), true);
   assert.equal(state.dailyRoutines.prefs.homeNextHidden, true);
@@ -430,6 +432,7 @@ test("a tile jump opens a collapsed routine before the tab renders", () => {
   app.ROUTINES_ENABLED = true;
   app.session = { user: { id: "synthetic-user" } };
   app.today = () => "2026-11-20";
+  app.routineNow = () => MORNING;
   const state = sampleState();
   state.dailyRoutines.prefs.collapsedBlocks = ["block-m", "block-n"];
   state.dailyRoutines.logs.push({
@@ -469,6 +472,7 @@ test("a tile jump scrolls the routine row, not the Home log button", () => {
   app.ROUTINES_ENABLED = true;
   app.session = { user: { id: "synthetic-user" } };
   app.today = () => "2026-11-20";
+  app.routineNow = () => MORNING;
   app.state = sampleState();
   app.goTab = () => {};
   const scrolled = [];
@@ -624,4 +628,38 @@ test("flag on, Next up removed through the routines pref is not seeded back", ()
   const before = JSON.stringify(off);
   applyHomeMigration(off, 5000);
   assert.equal(JSON.stringify(off), before);
+});
+
+test("a Home item jump opens the shared item's routine that runs today", () => {
+  app.ROUTINES_ENABLED = true;
+  app.session = { user: { id: "synthetic-user" } };
+  app.routineNow = () => new Date(2026, 10, 22, 10, 0); // a Sunday
+  const state = sampleState();
+  state.dailyRoutines.blocks[0].days = [0]; // Monday only
+  state.dailyRoutines.blocks.push({ id: "block-s", name: "Sample Sunday check", color: "pink", order: 2, days: [6], updatedAt: 10, deletedAt: null });
+  state.dailyRoutines.placements.push({ id: "place-s", blockId: "block-s", itemId: "item-a", order: 0, updatedAt: 10, deletedAt: null });
+  state.dailyRoutines.prefs.collapsedBlocks = ["block-m", "block-s"];
+  app.state = state;
+  app.save = () => {};
+  app.goTab = () => {};
+  assert.equal(openRoutineTile(routineItemTileId("item-a")), true);
+  assert.equal(app.ui.routineJumpBlockId, "block-s");
+  assert.deepEqual(app.ui.routineOpenBlocks, ["block-s"]);
+  assert.deepEqual(state.dailyRoutines.prefs.collapsedBlocks, ["block-m"]);
+  app.routineNow = undefined;
+});
+
+test("before the rollover hour Home still shows the routine day's routines", () => {
+  app.ROUTINES_ENABLED = true;
+  app.session = { user: { id: "synthetic-user" } };
+  app.routineNow = () => new Date(2026, 10, 23, 1, 0); // 01:00 Monday, still Sunday's routine day
+  const state = sampleState();
+  state.dailyRoutines.blocks[0].days = [6]; // Sunday only
+  state.dailyRoutines.blocks[1].days = [6];
+  const html = renderRoutineTileHTML(NEXT_UP_TILE_ID, { state, size: "medium" });
+  assert.match(html, /Sample morning check/);
+  assert.doesNotMatch(html, /All done today/);
+  app.routineNow = () => new Date(2026, 10, 23, 5, 0); // past 04:00, now Monday
+  assert.match(renderRoutineTileHTML(NEXT_UP_TILE_ID, { state, size: "medium" }), /All done today/);
+  app.routineNow = undefined;
 });
