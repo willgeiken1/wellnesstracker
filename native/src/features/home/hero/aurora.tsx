@@ -22,10 +22,11 @@ import type { SkyTokens } from './tones';
  * The Aurora hero over the globe: the real values riding the limb and each goal hung under its end cap, the day score at the
  * apex (or one pillar's full readout after a tap on its arc), the three arc targets and the empty sky's two lines.
  *
- * Days slide (mockup v24): a sideways swipe on the map moves the days' curtains with the finger 1:1 over the still globe
- * (day-pager.ts, all on the UI thread) and moves the day's words 60% of the way; let go past the commit and the strip carries
- * on to the day on that side at the finger's speed. On every day change the day's words leave toward the side the day went
- * while the new day's words come in from the other side (day-swipe.ts, distances 1.6 times v23's).
+ * Days shift (mockup v27): a sideways swipe on the map turns the day's map into the next day's with the finger over the still
+ * globe (day-pager.ts on the UI thread, the blend drawn by the canvas) and leans the day's words 12% of the way; let go past the
+ * commit and the strip carries on to the day on that side at the finger's speed. On every day change the day's words leave
+ * toward the side the day went while the new day's words come in from the other side (day-swipe.ts, distances 0.4 times v23's,
+ * so the words stay calm while the map does the moving).
  */
 // The canvas needs Skia; where it can't load (a check without a phone) Home falls back to another style.
 let canvasModule: { AuroraCanvas: ComponentType<AuroraCanvasProps> } | null | undefined;
@@ -53,7 +54,7 @@ export interface AuroraProps {
 }
 
 const GLIDE_IN = { duration: GLIDE.inMs, easing: Easing.bezier(0.2, 0.75, 0.2, 1) };
-/** Slide moves the words further than v23's glide, with the curtains. */
+/** Shift moves the words less than v23's glide: the map carries the change. */
 const IN_X = GLIDE.inX * PAGER.glide, OUT_X = GLIDE.outX * PAGER.glide;
 const GLIDE_OUT = { duration: GLIDE.outMs, easing: Easing.bezier(0.4, 0, 0.6, 1) };
 const GLIDE_BACK = { duration: GLIDE.backMs, easing: Easing.bezier(0.3, 1.25, 0.5, 1) };
