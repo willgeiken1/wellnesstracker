@@ -1,9 +1,10 @@
 import { rmSync } from 'node:fs';
 import { localDatabase } from './sqlite';
-import { syncedTables } from '../../src/data/rows';
-import { Repository, wipeAllOwners } from '../../src/data/repository';
+import { routineTables, syncedTables } from '../../src/data/rows';
+import { routineFixtureRows } from '../../fixtures/routines';
+import { Repository } from '../../src/data/repository';
 import { OWNER_A, OWNER_B, DEVICE_A, syntheticRow } from '../../fixtures/sync';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
 
 // A small file system for the photo files kept outside the database: addresses of files that exist.
 // A file in mockStuck can't be deleted, nor can a folder holding one.
@@ -19,12 +20,12 @@ function journal() {
  const storage:SignOutStorage={read:async()=>value,write:async marker=>{value={...marker};},remove:async()=>{value=null;}};
  return storage;
 }
-test.each(['pending','wiped','session-cleared'] as const)('restart recovers a crash at %s with real SQLite and leaves the owner signed out',async phase=>{
+test.each(['pending','wiped','session-cleared'] as const)('deleting the account: restart recovers a crash at %s with real SQLite and leaves the owner signed out',async phase=>{
  const path=`/tmp/insight-signout-${phase}-${process.pid}.db`,storage=journal();
  const first=await localDatabase(path);first.repo.putLocal(syntheticRow());
  const other=new Repository(first.db,OWNER_B,DEVICE_A,()=>syntheticRow().id);other.putLocal({...syntheticRow(),owner_id:OWNER_B});
  let storedSession:string|null=OWNER_A;
- const marker=await beginSignOut(OWNER_A,storage,1234);
+ const marker=await beginSignOut(OWNER_A,storage,1234,true);
  if(phase!=='pending'){first.repo.wipe();await storage.write({...marker,phase:'wiped'});}
  if(phase==='session-cleared'){storedSession=null;await storage.write({...marker,phase:'session-cleared'});}
  first.sqlite.close();
@@ -38,19 +39,19 @@ test.each(['pending','wiped','session-cleared'] as const)('restart recovers a cr
   expect(await recoverSignOut({forOwner:()=>next.repo},storage,clear)).toBeNull();
  } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
 });
-test.each([OWNER_A,'demo'])('normal departure for %s writes marker before wipe and removes it after session clear',async owner=>{
+test.each([OWNER_A,'demo'])('an erasing departure for %s writes marker before wipe and removes it after session clear',async owner=>{
  const local=await localDatabase(),storage=journal(),repo=new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id);
  repo.putLocal({...syntheticRow(),owner_id:owner});const wipe=jest.spyOn(repo,'wipe');
- const clear=jest.fn(async()=>{expect(repo.list('sessions',true)).toEqual([]);expect(await storage.read()).toMatchObject({owner,startedAt:1234,phase:'wiped'});});
+ const clear=jest.fn(async()=>{expect(repo.list('sessions',true)).toEqual([]);expect(await storage.read()).toMatchObject({owner,startedAt:1234,phase:'wiped',erase:true});});
  try {
-  const marker=await beginSignOut(owner,storage,1234);expect(wipe).not.toHaveBeenCalled();expect(await storage.read()).toEqual({owner,startedAt:1234,phase:'pending'});
+  const marker=await beginSignOut(owner,storage,1234,true);expect(wipe).not.toHaveBeenCalled();expect(await storage.read()).toEqual({owner,startedAt:1234,phase:'pending',erase:true});
   await completeSignOut(marker,repo,storage,clear);expect(clear).toHaveBeenCalledTimes(1);expect(await storage.read()).toBeNull();
  } finally {local.sqlite.close();}
 });
 test('failed session clear leaves a recoverable marker after wipe commit',async()=>{
  const local=await localDatabase(),storage=journal();local.repo.putLocal(syntheticRow());
  try {
-  const marker=await beginSignOut(OWNER_A,storage,1234);
+  const marker=await beginSignOut(OWNER_A,storage,1234,true);
   await expect(completeSignOut(marker,local.repo,storage,async()=>{throw new Error('synthetic crash');})).rejects.toThrow('synthetic crash');
   expect(local.repo.list('sessions',true)).toEqual([]);expect(await storage.read()).toMatchObject({owner:OWNER_A,phase:'wiped'});
   await recoverSignOut({forOwner:()=>local.repo},storage,async()=>{});expect(await storage.read()).toBeNull();
@@ -69,7 +70,7 @@ test('failed marker deletion resumes without repeating wipe or session clear',as
 test('a failed marker write prevents the wipe',async()=>{
  const local=await localDatabase(),storage=journal(),wipe=jest.spyOn(local.repo,'wipe');
  storage.write=async()=>{throw new Error('synthetic unavailable');};
- try {await expect(beginSignOut(OWNER_A,storage,1234).then(marker=>completeSignOut(marker,local.repo,storage,async()=>{}))).rejects.toThrow();expect(wipe).not.toHaveBeenCalled();}
+ try {await expect(beginSignOut(OWNER_A,storage,1234,true).then(marker=>completeSignOut(marker,local.repo,storage,async()=>{}))).rejects.toThrow();expect(wipe).not.toHaveBeenCalled();}
  finally {local.sqlite.close();}
 });
 
@@ -98,31 +99,8 @@ test('departure closes the engine before wipe; late pull cannot repopulate SQLit
  } finally {engine.close();local.sqlite.close();}
 });
 
-test.each([false,true])('escape all-owner wipe is one transaction (injected failure=%s)',async fail=>{
- const local=await localDatabase();
- try {
-  for(const owner of [OWNER_A,OWNER_B,'demo','guest']) {
-   const repo=new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id);
-   for(const table of syncedTables){if(table==='purges')repo.applyPage(table,[{row:{...syntheticRow(table),owner_id:owner},server_seq:'1'}],'1');else repo.putLocal({...syntheticRow(table),owner_id:owner});if(repo.syncTables().includes(table))repo.applyPage(table,[],'17');}
-   // An old build's Oura copy, so the wipe is shown to clear it.
-   local.sqlite.prepare('INSERT INTO oura_days(owner_id,day,cache) VALUES(?,?,?)').run(owner,'2026-01-01','{"fixture":true}');if(repo.pending().length)repo.flagConflict(repo.pending()[0]);
-  }
-  if(fail)local.sqlite.exec("CREATE TRIGGER deny_wipe BEFORE DELETE ON photos BEGIN SELECT RAISE(ABORT,'synthetic'); END");
-  let marker=true,session=true;
-  const storage={read:async()=>{throw new Error('synthetic corrupt marker');},write:async()=>{},remove:async()=>{expect(session).toBe(false);marker=false;}};
-  const clear=jest.fn(async()=>{expect(local.sqlite.prepare('SELECT * FROM sessions').all()).toEqual([]);session=false;});
-  const escape=()=>escapeSignOut({wipeAll:()=>wipeAllOwners(local.db)},storage,clear);
-  if(fail){await expect(escape()).rejects.toThrow();expect(marker).toBe(true);expect(session).toBe(true);expect(clear).not.toHaveBeenCalled();}
-  else {await escape();expect(marker).toBe(false);expect(session).toBe(false);await escape();}
-  for(const table of [...syncedTables,'sync_outbox','sync_state','sync_conflicts','oura_days']) {
-   const rows=local.sqlite.prepare(`SELECT * FROM ${table}`).all();
-   if(fail)expect(rows.length).toBeGreaterThan(0);else expect(rows).toEqual([]);
-  }
-  if(!fail)wipeAllOwners(local.db);
- } finally {local.sqlite.close();}
-});
 
-test('departure deletes the owner\'s photo files before the wipe clears their addresses, and no one else\'s',async()=>{
+test('an erasing departure deletes the owner\'s photo files before the wipe clears their addresses, and no one else\'s',async()=>{
  const local=await localDatabase(),storage=journal(),other=new Repository(local.db,OWNER_B,DEVICE_A,()=>syntheticRow().id);
  const mine=['file:///docs/profile-photo/a-1.jpg','file:///docs/progress-photos/p-1.jpg','file:///docs/progress-photos/p-2.jpg'];
  const theirs=['file:///docs/profile-photo/b-1.jpg','file:///docs/progress-photos/b-2.jpg'];
@@ -136,31 +114,23 @@ test('departure deletes the owner\'s photo files before the wipe clears their ad
   wipe.mockRestore();local.repo.wipe();
  });
  try {
-  await completeSignOut(await beginSignOut(OWNER_A,storage,1234),local.repo,storage,async()=>{});
+  await completeSignOut(await beginSignOut(OWNER_A,storage,1234,true),local.repo,storage,async()=>{});
   expect(local.repo.localGet('profilePhoto')).toBeUndefined();expect(local.repo.localGet('progressPhotos')).toBeUndefined();
   expect([...mockFiles].sort()).toEqual([...theirs].sort());
   expect(other.localGet('profilePhoto')).toBe(theirs[0]);
  } finally {local.sqlite.close();}
 });
-test('departure finds a kept file by name after a restore moved the app folder, and never reaches outside the photo folders',async()=>{
+test('an erasing departure finds a kept file by name after a restore moved the app folder, and never reaches outside the photo folders',async()=>{
  const local=await localDatabase(),storage=journal();
  mockFiles.add('file:///docs/profile-photo/a-1.jpg');mockFiles.add('file:///docs/notes.jpg');mockFiles.add('file:///docs/progress-photos/keep.txt');
  local.repo.localSave('profilePhoto','file:///old-container/Documents/profile-photo/a-1.jpg');
  local.repo.localSave('progressPhotos',[{id:'x',day:'2026-11-01',kg:null,pose:'Front',uri:'file:///docs/notes.jpg/..'},{id:'y',day:'2026-11-01',kg:null,pose:'Front',uri:'file:///docs/progress-photos/keep.txt'}]);
  try {
-  await completeSignOut(await beginSignOut(OWNER_A,storage,1234),local.repo,storage,async()=>{});
+  await completeSignOut(await beginSignOut(OWNER_A,storage,1234,true),local.repo,storage,async()=>{});
   expect([...mockFiles].sort()).toEqual(['file:///docs/notes.jpg','file:///docs/progress-photos/keep.txt']);
  } finally {local.sqlite.close();}
 });
-test.each([false,true])('escape removes every owner\'s photo folders only once the rows are gone (injected failure=%s)',async fail=>{
- const files=['file:///docs/profile-photo/a.jpg','file:///docs/progress-photos/b.jpg'],other='file:///docs/elsewhere/c.jpg';
- for(const f of [...files,other])mockFiles.add(f);
- const storage={read:async()=>null,write:async()=>{},remove:async()=>{}};
- const wipeAll=()=>{if(fail)throw new Error('synthetic');};
- if(fail){await expect(escapeSignOut({wipeAll},storage,async()=>{})).rejects.toThrow();expect([...mockFiles].sort()).toEqual([...files,other].sort());}
- else {await escapeSignOut({wipeAll},storage,async()=>{});expect([...mockFiles]).toEqual([other]);}
-});
-test('a photo that cannot be deleted stops departure before the wipe, keeping every address and the marker, and a retry finishes it',async()=>{
+test('a photo that cannot be deleted stops an erasing departure before the wipe, keeping every address and the marker, and a retry finishes it',async()=>{
  const local=await localDatabase(),storage=journal();
  const photos=['file:///docs/profile-photo/a-1.jpg','file:///docs/progress-photos/p-1.jpg','file:///docs/progress-photos/p-2.jpg'];
  for(const f of photos)mockFiles.add(f);mockStuck.add(photos[1]);
@@ -169,7 +139,7 @@ test('a photo that cannot be deleted stops departure before the wipe, keeping ev
  local.repo.localSave('progressPhotos',progress);local.repo.putLocal(syntheticRow());
  const wipe=jest.spyOn(local.repo,'wipe'),clear=jest.fn(async()=>{});
  try {
-  await expect(completeSignOut(await beginSignOut(OWNER_A,storage,1234),local.repo,storage,clear)).rejects.toThrow();
+  await expect(completeSignOut(await beginSignOut(OWNER_A,storage,1234,true),local.repo,storage,clear)).rejects.toThrow();
   expect(wipe).not.toHaveBeenCalled();expect(clear).not.toHaveBeenCalled();
   expect(local.repo.localGet('progressPhotos')).toEqual(progress);expect(local.repo.unsyncedCount()).toBeGreaterThan(0);
   expect(await storage.read()).toMatchObject({owner:OWNER_A,phase:'pending'});
@@ -181,13 +151,123 @@ test('a photo that cannot be deleted stops departure before the wipe, keeping ev
   expect(local.repo.localGet('progressPhotos')).toBeUndefined();expect(await storage.read()).toBeNull();
  } finally {local.sqlite.close();}
 });
-test('a photo folder that cannot be deleted stops the escape before the session goes and keeps its marker, and a retry finishes it',async()=>{
- const files=['file:///docs/profile-photo/a.jpg','file:///docs/progress-photos/b.jpg'];
- for(const f of files)mockFiles.add(f);mockStuck.add(files[1]);
- let marker=true;const storage={read:async()=>null,write:async()=>{},remove:async()=>{marker=false;}},clear=jest.fn(async()=>{});
- await expect(escapeSignOut({wipeAll:()=>{}},storage,clear)).rejects.toThrow();
- expect(marker).toBe(true);expect(clear).not.toHaveBeenCalled();expect(mockFiles.has(files[1])).toBe(true);
- mockStuck.clear();
- await escapeSignOut({wipeAll:()=>{}},storage,clear);
- expect(marker).toBe(false);expect(clear).toHaveBeenCalledTimes(1);expect([...mockFiles]).toEqual([]);
+
+/* A plain sign-out (Will, Dec 3 2026): nothing on the phone is erased, the session goes, and the same account finds
+   everything again, unsynced changes still queued, when it signs back in. */
+test.each(['pending','wiped','session-cleared'] as const)('a plain sign-out keeps everything through a crash at %s and a restart',async phase=>{
+ const path=`/tmp/insight-keep-${phase}-${process.pid}.db`,storage=journal();
+ const first=await localDatabase(path);first.repo.putLocal(syntheticRow());first.repo.localSave('progressPhotos',[{id:'p-1',day:'2026-11-01',kg:null,pose:'Front',uri:'file:///docs/progress-photos/p-1.jpg'}]);
+ mockFiles.add('file:///docs/progress-photos/p-1.jpg');
+ const before=first.repo.unsyncedCount();expect(before).toBeGreaterThan(0);
+ const marker=await beginSignOut(OWNER_A,storage,1234);
+ expect(await storage.read()).toEqual({owner:OWNER_A,startedAt:1234,phase:'pending',erase:false});
+ if(phase!=='pending')await storage.write({...marker,phase:'wiped'});
+ if(phase==='session-cleared')await storage.write({...marker,phase:'session-cleared'});
+ first.sqlite.close();
+ const next=await localDatabase(path),wipe=jest.spyOn(next.repo,'wipe'),clear=jest.fn(async()=>{});
+ try {
+  expect(await recoverSignOut({forOwner:()=>next.repo},storage,clear)).toBe(OWNER_A);
+  expect(wipe).not.toHaveBeenCalled();expect(clear).toHaveBeenCalledTimes(phase==='session-cleared'?0:1);expect(await storage.read()).toBeNull();
+  // Signing back in as the same account opens the same rows, photo and queued changes.
+  const again=new Repository(next.db,OWNER_A,DEVICE_A,()=>syntheticRow().id);
+  expect(again.list('sessions')).toHaveLength(1);expect(again.unsyncedCount()).toBe(before);expect(again.pending().length).toBeGreaterThan(0);
+  expect(again.localGet('progressPhotos')).toHaveLength(1);expect(mockFiles.has('file:///docs/progress-photos/p-1.jpg')).toBe(true);
+ } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
+});
+test('Routines live only on this phone, so a plain sign-out keeps every one of them and the same account gets them all back',async()=>{
+ const local=await localDatabase(),storage=journal();
+ for(const row of routineFixtureRows())local.repo.save(row.table,row.data,row.id,1000);
+ const before=routineTables.map(table=>JSON.stringify(local.repo.list(table,true)));
+ expect(before.some(rows=>rows!=='[]')).toBe(true);
+ try {
+  await completeSignOut(await beginSignOut(OWNER_A,storage,1234),local.repo,storage,async()=>{});
+  const other=new Repository(local.db,OWNER_B,DEVICE_A,()=>syntheticRow().id);
+  for(const table of routineTables)expect(other.list(table,true)).toEqual([]);
+  const again=new Repository(local.db,OWNER_A,DEVICE_A,()=>syntheticRow().id);
+  expect(routineTables.map(table=>JSON.stringify(again.list(table,true)))).toEqual(before);
+ } finally {local.sqlite.close();}
+});
+test('a plain sign-out erases nothing and only clears the session, and another account on the phone sees none of it',async()=>{
+ const local=await localDatabase(),storage=journal(),wipe=jest.spyOn(local.repo,'wipe');
+ local.repo.putLocal(syntheticRow());local.repo.localSave('profilePhoto','file:///docs/profile-photo/a-1.jpg');mockFiles.add('file:///docs/profile-photo/a-1.jpg');
+ const clear=jest.fn(async()=>{expect(local.repo.list('sessions')).toHaveLength(1);expect(await storage.read()).toMatchObject({owner:OWNER_A,phase:'wiped'});});
+ try {
+  await completeSignOut(await beginSignOut(OWNER_A,storage,1234),local.repo,storage,clear);
+  expect(wipe).not.toHaveBeenCalled();expect(clear).toHaveBeenCalledTimes(1);expect(await storage.read()).toBeNull();
+  expect(local.repo.list('sessions')).toHaveLength(1);expect(local.repo.unsyncedCount()).toBeGreaterThan(0);
+  expect(local.repo.localGet('profilePhoto')).toBe('file:///docs/profile-photo/a-1.jpg');expect(mockFiles.size).toBe(1);
+  const other=new Repository(local.db,OWNER_B,DEVICE_A,()=>syntheticRow().id);
+  expect(other.list('sessions',true)).toEqual([]);expect(other.unsyncedCount()).toBe(0);expect(other.pending()).toEqual([]);expect(other.localGet('profilePhoto')).toBeUndefined();
+ } finally {local.sqlite.close();}
+});
+test('an unfinished departure an earlier build left (no erase field) still erases, since it may be an account deletion that crashed',async()=>{
+ const local=await localDatabase(),storage=journal(),wipe=jest.spyOn(local.repo,'wipe');local.repo.putLocal(syntheticRow());
+ local.repo.localSave('profilePhoto','file:///docs/profile-photo/old.jpg');mockFiles.add('file:///docs/profile-photo/old.jpg');
+ await storage.write({owner:OWNER_A,startedAt:1,phase:'pending'});
+ try {
+  const before=jest.fn();
+  expect(await recoverSignOut({forOwner:()=>local.repo},storage,async()=>{},before)).toBe(OWNER_A);
+  expect(before).toHaveBeenCalledTimes(1);expect(wipe).toHaveBeenCalledTimes(1);
+  expect(local.repo.list('sessions',true)).toEqual([]);expect(mockFiles.has('file:///docs/profile-photo/old.jpg')).toBe(false);
+  expect(await storage.read()).toBeNull();
+  // Asked to sign out or delete again, an earlier build's marker is not turned into a keep-everything one.
+  await storage.write({owner:OWNER_A,startedAt:2,phase:'pending'});
+  expect(await beginSignOut(OWNER_A,storage,3)).toEqual({owner:OWNER_A,startedAt:2,phase:'pending'});
+  expect(await beginSignOut(OWNER_A,storage,3,true)).toEqual({owner:OWNER_A,startedAt:2,phase:'pending'});
+ } finally {local.sqlite.close();}
+});
+test('an unfinished plain sign-out that is then asked to erase (account deleted) starts over with the erase',async()=>{
+ const local=await localDatabase(),storage=journal();local.repo.putLocal(syntheticRow());
+ try {
+  await storage.write({owner:OWNER_A,startedAt:1,phase:'wiped',erase:false});
+  const marker=await beginSignOut(OWNER_A,storage,2,true);
+  expect(marker).toEqual({owner:OWNER_A,startedAt:1,phase:'pending',erase:true});expect(await storage.read()).toEqual(marker);
+  await completeSignOut(marker,local.repo,storage,async()=>{});expect(local.repo.list('sessions',true)).toEqual([]);
+  // A plain sign-out never downgrades an erasing marker.
+  await storage.write({owner:OWNER_A,startedAt:3,phase:'pending',erase:true});
+  expect(await beginSignOut(OWNER_A,storage,4)).toEqual({owner:OWNER_A,startedAt:3,phase:'pending',erase:true});
+ } finally {local.sqlite.close();}
+});
+test.each([false,true])('the escape for an unreadable marker erases nothing: it clears the session, then the marker (failure=%s)',async fail=>{
+ const local=await localDatabase();
+ try {
+  for(const owner of [OWNER_A,OWNER_B])new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id).putLocal({...syntheticRow(),owner_id:owner});
+  mockFiles.add('file:///docs/progress-photos/b.jpg');
+  let marker=true,session=true;
+  const storage={read:async()=>{throw new Error('synthetic corrupt marker');},write:async()=>{},remove:async()=>{expect(session).toBe(false);marker=false;}};
+  const clear=jest.fn(async()=>{if(fail)throw new Error('synthetic');session=false;});
+  const database={forOwner:(owner:string)=>new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id)};
+  if(fail){await expect(escapeSignOut(database,storage,clear)).rejects.toThrow();expect(marker).toBe(true);}
+  else {await escapeSignOut(database,storage,clear);expect(marker).toBe(false);expect(session).toBe(false);}
+  expect((local.sqlite.prepare('SELECT * FROM sessions').all() as unknown[]).length).toBe(2);
+  expect((local.sqlite.prepare('SELECT * FROM sync_outbox').all() as unknown[]).length).toBeGreaterThan(0);
+  expect(mockFiles.has('file:///docs/progress-photos/b.jpg')).toBe(true);
+ } finally {local.sqlite.close();}
+});
+/* Codex on #282: an account deleted on the server whose phone erase then failed leaves an erasing marker. If that marker
+   later can't be read, the escape must still finish the erase, so the erase is also noted apart from the marker. */
+test.each([false,true])('the escape finishes an erase owed to a deleted account, and keeps every other account (wipe fails=%s)',async fail=>{
+ const local=await localDatabase();
+ try {
+  const repoFor=(owner:string)=>new Repository(local.db,owner,DEVICE_A,()=>syntheticRow().id);
+  for(const owner of [OWNER_A,OWNER_B])repoFor(owner).putLocal({...syntheticRow(),owner_id:owner});
+  const deleted=repoFor(OWNER_B);deleted.localSave('profilePhoto','file:///docs/profile-photo/b.jpg');mockFiles.add('file:///docs/profile-photo/b.jpg');
+  noteEraseOwed(repoFor('device'),OWNER_B);
+  if(fail)mockStuck.add('file:///docs/profile-photo/b.jpg');
+  let marker=true;const clear=jest.fn(async()=>{});
+  const storage={read:async()=>{throw new Error('synthetic corrupt marker');},write:async()=>{},remove:async()=>{marker=false;}};
+  const database={forOwner:repoFor};
+  if(fail) {
+   // Nothing is signed out or forgotten until the erase is done: the marker, the note and the photo all stay for a retry.
+   await expect(escapeSignOut(database,storage,clear)).rejects.toThrow();
+   expect(clear).not.toHaveBeenCalled();expect(marker).toBe(true);expect(repoFor('device').localGet('eraseOwed')).toEqual([OWNER_B]);
+   expect(repoFor(OWNER_B).localGet('profilePhoto')).toBe('file:///docs/profile-photo/b.jpg');
+  } else {
+   await escapeSignOut(database,storage,clear);
+   expect(repoFor(OWNER_B).list('sessions',true)).toEqual([]);expect(mockFiles.has('file:///docs/profile-photo/b.jpg')).toBe(false);
+   expect(repoFor('device').localGet('eraseOwed')).toEqual([]);
+   expect(repoFor(OWNER_A).list('sessions')).toHaveLength(1);expect(repoFor(OWNER_A).unsyncedCount()).toBeGreaterThan(0);
+   expect(clear).toHaveBeenCalledTimes(1);expect(marker).toBe(false);
+  }
+ } finally {local.sqlite.close();}
 });

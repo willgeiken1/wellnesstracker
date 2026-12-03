@@ -6,7 +6,7 @@ Insight Wellness is an iPhone and Android app for logging workouts, food, body m
 
 ## What stays on your phone
 
-Everything you log is saved on your phone first. Data Insight Wellness reads from Apple Health always stays on your iPhone. It is never synced to our servers, never sent to AI services or analytics, and never used for advertising. Routines (the supplements, peptides, medications and habits you track, their schedules and the doses you log) also stay on your iPhone: in this version they aren't synced or stored with your account. Signing out erases them from the phone, so save a backup first to keep them.
+Everything you log is saved on your phone first. Data Insight Wellness reads from Apple Health always stays on your iPhone. It is never synced to our servers, never sent to AI services or analytics, and never used for advertising. Routines (the supplements, peptides, medications and habits you track, their schedules and the doses you log) also stay on your iPhone: in this version they aren't synced or stored with your account. Signing out doesn't erase them; they stay on the phone for when you sign in again. Save a backup to move them to a new phone.
 
 ## If you create an account
 
@@ -42,7 +42,7 @@ We don't sell your data, show ads, use it for advertising or track you across ot
 
 ## Your choices
 
-You can edit or delete anything you log, delete a date range, export your data, and remove Apple Health access on iPhone. You can disconnect Oura in Settings, which deletes their sign-in tokens and the data Insight Wellness stored from them; you can also remove Insight Wellness's access in your Oura account. You can delete your account in Settings, or by email as set out on [Delete your Insight Wellness account](insight-wellness-delete-account). Deleting it permanently removes your account and everything stored with it, including Oura data and tokens. Signing out leaves the copy on your phone until you erase it.
+You can edit or delete anything you log, delete a date range, export your data, and remove Apple Health access on iPhone. You can disconnect Oura in Settings, which deletes their sign-in tokens and the data Insight Wellness stored from them; you can also remove Insight Wellness's access in your Oura account. You can delete your account in Settings, or by email as set out on [Delete your Insight Wellness account](insight-wellness-delete-account). Deleting it permanently removes your account and everything stored with it, including Oura data and tokens. Signing out doesn't delete anything: the copy on your phone stays there and is back when you sign in again. Deleting your account erases it.
 
 ## How long we keep data
 

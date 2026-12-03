@@ -13,7 +13,7 @@ import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { AccountContext, SyncSource } from '@/core/sync-state';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';
 import { clearSessionMemory, ownerChanged } from '../core/session-memory';
@@ -46,7 +46,7 @@ export interface AuthState {
   pending?: number; conflicts?: number; syncStatus?: SyncStatus;
   prepareSignOut?(): Promise<void>;
   bootExportOwner?(): string | null;
-  recovery?: 'corrupt-marker' | 'read-error' | 'unreadable-marker' | 'departure' | 'boot-error'; bootErrorClass?: string; bootRetryNeedsConfirmation?: boolean; retryBoot?(confirmed?: boolean): void; retryMarkerRead?():void; countRecoveryUnsynced?():Promise<number|undefined>; recoveryFailed?: boolean; recoverLocalData?(): Promise<void>;
+  recovery?: 'corrupt-marker' | 'read-error' | 'unreadable-marker' | 'departure' | 'boot-error'; bootErrorClass?: string; bootRetryNeedsConfirmation?: boolean; retryBoot?(confirmed?: boolean): void; retryMarkerRead?():void; recoveryFailed?: boolean; recoverLocalData?(): Promise<void>;
   lookAround(): void; signIn(email: string,password: string): Promise<string | null>;
   createAccount(email: string,password: string,dob?: string): Promise<string | null>;
   /** Signs in (or creates the account) with the identity token from Sign in with Apple and the raw nonce whose hash Apple
@@ -58,7 +58,9 @@ export interface AuthState {
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
   guest?: boolean; continueAsGuest?(): void; exitGuest?(): void;
-  signOut(discardUnsynced?: boolean): Promise<void>; /** Resolves with where sync stands once this run is over (nothing on a build without sync). */
+  /** Signs out of the account on this phone. Nothing is erased: the account's data, including what has not synced yet,
+   * stays here under that account and comes back when it signs in again. Leaving the demo erases its sample data. */
+  signOut(): Promise<void>; /** Resolves with where sync stands once this run is over (nothing on a build without sync). */
   syncNow(): Promise<SyncState | void>;
   /** Permanently deletes the signed-in account on the server, then erases this phone's copy. */
   deleteAccount?(): Promise<void>;
@@ -239,14 +241,14 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },recovery,bootErrorClass:bootClass,bootRetryNeedsConfirmation,retryBoot:(confirmed=false)=>{
       if(bootReady||bootInFlight.current||escapeInFlight.current||recovery!=='boot-error'||(bootRetryNeedsConfirmation&&!confirmed))return;
       bootInFlight.current=true;recoveringBoot.current=true;retryWipeConfirmed.current=confirmed;setRecovery(undefined);setDataError(false);setBootAttempt(attempt=>attempt+1);
-    },recoveryFailed,retryMarkerRead:()=>{if(!bootReady&&!bootInFlight.current&&!escapeInFlight.current&&(recovery==='read-error'||recovery==='unreadable-marker')){bootInFlight.current=true;escapeAllowed.current=false;setRecovery(undefined);setBootAttempt(attempt=>attempt+1);}},countRecoveryUnsynced:async()=>{try{return (await openLocalDatabase()).countAllUnsynced?.();}catch{return undefined;}},recoverLocalData:async()=>{
+    },recoveryFailed,retryMarkerRead:()=>{if(!bootReady&&!bootInFlight.current&&!escapeInFlight.current&&(recovery==='read-error'||recovery==='unreadable-marker')){bootInFlight.current=true;escapeAllowed.current=false;setRecovery(undefined);setBootAttempt(attempt=>attempt+1);}},recoverLocalData:async()=>{
       if(!escapeAllowed.current||escapeInFlight.current)return;
       escapeInFlight.current=true;setRecoveryFailed(false);
       try {
         const database=await openLocalDatabase();
         await lastOwnerStorage.clear();
         await escapeSignOut(database,signOutStorage,()=>clearLocalSession(true));
-        // Boot auth only after erasure and marker removal. Never restore the pre-escape session.
+        // Boot auth only after the session is cleared and the marker removed. Never restore the pre-escape session.
         setSession(null);activeSession.current=null;setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
         let next:SupabaseClient|null=null,error:string|null=null;
         try {next=supplied===undefined?getAuthClient():supplied;}catch {error='Invalid sign-in configuration.';}
@@ -271,13 +273,15 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       setGuest(true);void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',true)).catch(()=>{/* Guest for this session only. */});
     },
     exitGuest:()=>{setGuest(false);void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',false)).catch(()=>{/* Only a hint. */});},
-    signOut:async(discardUnsynced=false)=>{
+    signOut:async()=>{
       authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
       if(departurePending&&retryDeparture.current)return retryDeparture.current();
       const prepared=preparedSync.current;preparedSync.current=null;
+      // A last try to upload. Anything still waiting stays queued on this phone under this account and goes up the
+      // next time it signs in, so signing out never asks to give changes up.
       if(!departurePending)await (prepared?.engine===engine?prepared.flight:syncBeforeSignOut(()=>engine?.sync()??Promise.resolve()));
-      if(currentRepo?.hasUnsynced() && !discardUnsynced)throw new Error('Unsynced changes require confirmation.');
-      await depart();
+      // Only the demo's sample data is erased when it is left; an account's data stays on this phone.
+      await depart(currentRepo?.owner==='demo');
     },
     deleteAccount:async()=>{
       // Only a signed-in owner whose repository is loaded. Demo and guest data never reach the server.
@@ -301,12 +305,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         } catch {/* unknown: reported as unconfirmed below */}
         if(!gone||activeSession.current?.user.id!==session.user.id)throw stillThere?new AccountDeletionFailed():new AccountDeletionUncertain();
       }
-      // The account is gone: there is nothing to sync, so erase this phone's copy without the unsynced check.
-      await depart();
+      // The account is gone: there is nothing to sync, so erase this phone's copy.
+      await depart(true);
     },
     syncNow:()=>engine?engine.sync().then(()=>({status:engine.status,pending:currentRepo?.pending().length??0,conflicts:currentRepo?.conflicts().length??0})):Promise.resolve(),
   };
-  async function depart() {
+  async function depart(erase:boolean) {
       if(!bootReady||!currentRepo||departingOwner.current)throw new Error('Sign-out recovery required.');
       // Retain the original repository/session even if auth emits SIGNED_OUT before cleanup fails.
       const leave=async()=>{
@@ -316,9 +320,13 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         clearSessionMemory();
         engine?.close();
         client?.auth.stopAutoRefresh();
+        let device:Repository|null=null;
         try {
           await lastOwnerStorage.clear();
-          const marker=await beginSignOut(currentRepo.owner,signOutStorage);
+          // An erase is noted apart from the marker too, so it is still finished if the marker later can't be read.
+          if(erase)device=(await openLocalDatabase()).forOwner('device');
+          if(device)noteEraseOwed(device,currentRepo.owner);
+          const marker=await beginSignOut(currentRepo.owner,signOutStorage,Date.now(),erase);
           await completeSignOut(marker,currentRepo,signOutStorage,async()=>{
             if(client && session && (!activeSession.current || activeSession.current.user.id===session.user.id)) {
               client.auth.stopAutoRefresh();
@@ -329,6 +337,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
             } else if(!session && !activeSession.current)await clearLocalSession();
           });
         } catch {retryDeparture.current=leave;departingOwner.current=null;setDataError(true);setRecovery('departure');throw new DepartureFailure();}
+        if(device){try {clearEraseOwed(device,currentRepo.owner);} catch {/* A stale note only repeats an erase already done. */}}
         retryDeparture.current=null;departingOwner.current=null;departureLocked.current=false;setDeparturePending(false);setRecovery(undefined);setDataError(false);
         setDemo(false);
         if(activeSession.current?.user.id===session?.user.id)activeSession.current=null;
