@@ -84,7 +84,7 @@ export const LibraryCard = memo(function LibraryCard({ cfg, def, tint, pick, on,
   return <View testID={`tray-card-${def.id}`} style={[s.card, wide ? s.wide : cell ? s.cell : s.narrow, sheetCard(colors, mode),
     mode === 'dark' && { backgroundColor: colors['surface-2'] }, held && !rm && { transform: [{ scale: 0.97 }] }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onOpen}
-      onPressIn={() => setHeld(true)} onPressOut={() => setHeld(false)}>
+      onPressIn={() => setHeld(true)} onPressOut={() => setHeld(false)} style={({ pressed }) => pressed && !rm && s.down}>
       <View testID={`tray-stage-${def.id}`} onLayout={e => setStageW(e.nativeEvent.layout.width)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={[s.pv, wide && s.pvWide, { boxShadow: `inset 0 0 0 1px ${colors.hair}` }]}>
         <StageGlow tint={tint} colors={colors} dark={mode === 'dark'} />
@@ -109,6 +109,7 @@ export const LibraryCard = memo(function LibraryCard({ cfg, def, tint, pick, on,
 });
 
 const s = StyleSheet.create({
+  down: { opacity: 0.94 },
   card: { paddingTop: 6, paddingHorizontal: 6, paddingBottom: 11, borderRadius: 20 },
   narrow: { width: 148 },
   wide: { width: 266 },
