@@ -32,7 +32,7 @@ implementTile('training', 'volume', {
 - A tile's copy, names and options live in its catalogue entry. New UI strings go in `src/i18n/en.ts`.
 
 ## Adding and editing a tile
-- Add a tile (`tray-sheet.tsx`) shows every tile not on the page, each drawn live at the style and size it would be added in. Add on a card adds it as shown. A tap opens the same editor as Edit tile (`editor/editor-sheet.tsx`, its `add` mode): changes go to a draft the tray keeps until Add, and there is no goal, Reset or Remove.
+- Add a tile (`tray-sheet.tsx`, cards in `library-card.tsx`) is a library of every tile the page has: a search field, Suggested for you, then a sideways shelf per group with See all (a two-column grid). Each card draws its tile live at the style and size it would be added in, a couple of cards a frame. + adds it as shown and keeps the library open; a tile already on the page shows a check, and a tap on it opens its editor. A tap opens the same editor as Edit tile (`editor/editor-sheet.tsx`, its `add` mode): changes go to a draft the tray keeps until Add, and there is no goal, Reset or Remove.
 - Besides a tile's own catalogue options, an entry's `options` can hold two kinds of extra key that the editor writes and every page keeps:
   - `u.<unit>` (`u.weight`, `u.energy`, `u.water`, `u.distance`, `u.height`, `u.clock`): this tile's own unit, when it differs from Settings. Only the units listed for the tile in `TILE_UNITS` (`look.ts`) are offered; renderers read them through `tileUnits(options)`.
   - `tint`: a theme colour token from `SWATCHES` that replaces the tile's own colour, where `canTint` allows it.

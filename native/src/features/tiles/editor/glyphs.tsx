@@ -19,10 +19,10 @@ export const EdGlyph = memo(function EdGlyph({ name, size, color }: { name: EdGl
 });
 
 /** A size drawn as its shape in a 52 by 36 box: the part it fills, and outlined the room it leaves on a two-column row. */
-export const SizeGlyph = memo(function SizeGlyph({ size, on, color }: { size: TileSize; on: string; color: string }) {
+export const SizeGlyph = memo(function SizeGlyph({ size, on, color, small }: { size: TileSize; on: string; color: string; small?: boolean }) {
   const fillRect = size === 'S' ? '<rect x="2" y="2" width="23" height="15" rx="4"/>' : size === 'M' ? '<rect x="2" y="2" width="48" height="15" rx="4"/>' : '<rect x="2" y="2" width="48" height="32" rx="5"/>';
   const rest = size === 'S' ? '<rect x="27.5" y="2.5" width="22" height="14" rx="4"/><rect x="2.5" y="19.5" width="47" height="14" rx="4"/>'
     : size === 'M' ? '<rect x="2.5" y="19.5" width="47" height="14" rx="4"/>' : '';
   const x = `<svg viewBox="0 0 52 36"><g fill="none" stroke="${color}" stroke-opacity="0.35" stroke-dasharray="2.5 2.5">${rest}</g><g fill="${on}">${fillRect}</g></svg>`;
-  return <SvgXml xml={x} width={52} height={36} accessible={false} importantForAccessibility="no" />;
+  return <SvgXml xml={x} width={small ? 26 : 52} height={small ? 18 : 36} accessible={false} importantForAccessibility="no" />;
 });
