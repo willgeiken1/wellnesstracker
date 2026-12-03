@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { localDatabase } from './sqlite';
-import { syncedTables } from '../../src/data/rows';
+import { routineTables, syncedTables } from '../../src/data/rows';
+import { routineFixtureRows } from '../../fixtures/routines';
 import { Repository } from '../../src/data/repository';
 import { OWNER_A, OWNER_B, DEVICE_A, syntheticRow } from '../../fixtures/sync';
 import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, type SignOutMarker, type SignOutStorage } from '../../src/auth/sign-out';
@@ -172,6 +173,19 @@ test.each(['pending','wiped','session-cleared'] as const)('a plain sign-out keep
   expect(again.list('sessions')).toHaveLength(1);expect(again.unsyncedCount()).toBe(before);expect(again.pending().length).toBeGreaterThan(0);
   expect(again.localGet('progressPhotos')).toHaveLength(1);expect(mockFiles.has('file:///docs/progress-photos/p-1.jpg')).toBe(true);
  } finally {next.sqlite.close();for(const suffix of ['', '-wal', '-shm'])rmSync(path+suffix,{force:true});}
+});
+test('Routines live only on this phone, so a plain sign-out keeps every one of them and the same account gets them all back',async()=>{
+ const local=await localDatabase(),storage=journal();
+ for(const row of routineFixtureRows())local.repo.save(row.table,row.data,row.id,1000);
+ const before=routineTables.map(table=>JSON.stringify(local.repo.list(table,true)));
+ expect(before.some(rows=>rows!=='[]')).toBe(true);
+ try {
+  await completeSignOut(await beginSignOut(OWNER_A,storage,1234),local.repo,storage,async()=>{});
+  const other=new Repository(local.db,OWNER_B,DEVICE_A,()=>syntheticRow().id);
+  for(const table of routineTables)expect(other.list(table,true)).toEqual([]);
+  const again=new Repository(local.db,OWNER_A,DEVICE_A,()=>syntheticRow().id);
+  expect(routineTables.map(table=>JSON.stringify(again.list(table,true)))).toEqual(before);
+ } finally {local.sqlite.close();}
 });
 test('a plain sign-out erases nothing and only clears the session, and another account on the phone sees none of it',async()=>{
  const local=await localDatabase(),storage=journal(),wipe=jest.spyOn(local.repo,'wipe');
