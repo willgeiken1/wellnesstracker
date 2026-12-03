@@ -105,6 +105,17 @@ test('the scrim blurs the page behind the actions, as the kit does', async () =>
   expect(blur).toBeTruthy();
   expect(StyleSheet.flatten(screen.getByTestId('fan-scrim').props.style).backgroundColor).toBeUndefined();
 });
+// On the phone the blur popped in at the end of the opening: iOS can't fade a blur view through its opacity. The blur view
+// now stays fully opaque and eases its own amount, and only the dim colour over it fades.
+test('the scrim eases the blur by its amount, never by fading the blur view', async () => {
+  await render(<ThemeProvider><Scrim open onClose={() => {}} /></ThemeProvider>);
+  const faded = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style).opacity;
+  expect(faded('fan-scrim')).toBeUndefined();
+  expect(faded('fan-scrim-blur')).toBeUndefined();
+  const blurView = screen.getByTestId('fan-scrim-blur').children[0] as { props: { intensity?: number; animatedProps?: { intensity: number } } };
+  expect(blurView.props.animatedProps?.intensity).toBeGreaterThan(0);
+  expect(screen.getByTestId('fan-scrim-dim')).toBeTruthy();
+});
 test('the page name above the actions is in small capitals, as the kit draws it', async () => {
   await open();
   expect(StyleSheet.flatten(screen.getByTestId('fan-page').props.style)).toMatchObject({ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.54 });
