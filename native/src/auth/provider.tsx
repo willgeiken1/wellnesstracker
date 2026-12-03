@@ -1,6 +1,6 @@
 import { ImportPreviewConflict } from '../features/importer/errors';
 import { commitPendingAccountImport, type ImportPlan } from '../features/importer/local';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PropsWithChildren } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Context, type PropsWithChildren } from 'react';
 import { Alert, AppState } from 'react-native';
 import { t } from '../i18n/en';
 import * as Network from 'expo-network';
@@ -12,6 +12,7 @@ import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
 import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
+import { AccountContext, SyncSource } from './sync-state';
 import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';
@@ -62,42 +63,9 @@ export interface AuthState {
   /** Permanently deletes the signed-in account on the server, then erases this phone's copy. */
   deleteAccount?(): Promise<void>;
 }
-export const AuthContext = createContext<AuthState | null>(null);
+/** The account; made beside the sync line's numbers (sync-state.ts), which fall back to it. */
+export const AuthContext = AccountContext as Context<AuthState | null>;
 
-/** The account's repository and sync engine, which change only with the account, for the few screens that show live sync. */
-const SyncSource = createContext<{ repo: Repository | null; engine: SyncEngine | null } | null>(null);
-const still = () => () => {};
-/** Changes waiting to sync and conflicts, worked out once per change to the data however many screens show them. */
-const counted = new WeakMap<Repository, { revision: number; pending: number; conflicts: number }>();
-function countsOf(repo: Repository) {
-  const revision = repo.getRevision?.();
-  const known = revision === undefined ? undefined : counted.get(repo);
-  if (known && known.revision === revision) return known;
-  const next = { revision: revision ?? -1, pending: repo.pendingCount(), conflicts: repo.conflicts().length };
-  if (revision !== undefined) counted.set(repo, next);
-  return next;
-}
-export interface LiveSync { pending: number; conflicts: number; syncStatus: SyncStatus }
-/**
- * The sync line's live numbers: changes waiting, conflicts and the engine's status. Read here rather than from the account so
- * that only what shows them redraws when they move (they change on every save), not every screen and tile that reads the account.
- */
-export function useSyncState(): LiveSync {
-  const source = useContext(SyncSource), auth = useContext(AuthContext);
-  const repo = source?.repo ?? null, engine = source?.engine ?? null;
-  const onRepo = useCallback((l: () => void) => repo?.subscribe(l) ?? (() => {}), [repo]);
-  const onEngine = useCallback((l: () => void) => engine?.subscribe(l) ?? (() => {}), [engine]);
-  const pending = useSyncExternalStore(source ? onRepo : still, () => source ? (repo ? countsOf(repo).pending : 0) : auth?.pending ?? 0);
-  const conflicts = useSyncExternalStore(source ? onRepo : still, () => source ? (repo ? countsOf(repo).conflicts : 0) : auth?.conflicts ?? 0);
-  const syncStatus = useSyncExternalStore(source ? onEngine : still, () => source ? engine?.status ?? 'idle' : auth?.syncStatus ?? 'idle');
-  return { pending, conflicts, syncStatus };
-}
-/** Counts each finished pull from the server, for what has to look again once new rows have come down. */
-export function useSyncPullRevision(): number {
-  const engine = useContext(SyncSource)?.engine ?? null;
-  const onEngine = useCallback((l: () => void) => engine?.subscribe(l) ?? (() => {}), [engine]);
-  return useSyncExternalStore(onEngine, () => engine?.pullRevision ?? 0);
-}
 export function useAuth() { const value=useContext(AuthContext);if(!value)throw new Error('AuthProvider is required.');return value; }
 export function AuthProvider({children, client: supplied}: PropsWithChildren<{client?: SupabaseClient | null}>) {
   const [clientState,setClientState]=useState<{client:SupabaseClient|null;error:string|null}>({client:null,error:null});

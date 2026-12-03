@@ -16,7 +16,7 @@ import type { Row } from "@/data/rows";
 import type { WorkoutStore } from "@/data/workout/store";
 import { equipmentLabel, pluralize, workingSetsPhrase, t } from "@/i18n/en";
 import { useWorkout } from "./use-workout";
-import { useSyncState } from "@/auth/provider";
+import { useSyncState } from "@/auth/sync-state";
 import { SyncBadge } from "./badge";
 import {
   clock,
