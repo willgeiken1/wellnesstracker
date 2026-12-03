@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { PixelRatio, View } from 'react-native';
 import { FadeG, FadeUp, useCountTo } from './text-motion';
 import { Tappable } from '@/components/tappable';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import { GLIDE, SWIPE, swipeDrag, swipeLean, swipeTarget } from './day-swipe';
+import { GLIDE, SWIPE, swipeDrag, swipeTarget } from './day-swipe';
+import { PAGER, pagerDrag, pagerGo, pagerTo, put as putSV, slideLean, usePager } from './day-pager';
 import { spreadAt } from './scroll-spread';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop, Text as SvgText, TextPath } from 'react-native-svg';
 import { KitText } from '@/components/themed-text';
@@ -21,9 +22,10 @@ import type { SkyTokens } from './tones';
  * The Aurora hero over the globe: the real values riding the limb and each goal hung under its end cap, the day score at the
  * apex (or one pillar's full readout after a tap on its arc), the three arc targets and the empty sky's two lines.
  *
- * Days glide (mockup v23): a sideways swipe on the map turns the globe with the finger and leans the day's words; let go past
- * the commit and the hero moves to the day on that side. On every day change the day's words leave toward the side the day went
- * while the new day's words come in from the other side, as the globe swings the same way (day-swipe.ts).
+ * Days slide (mockup v24): a sideways swipe on the map moves the days' curtains with the finger 1:1 over the still globe
+ * (day-pager.ts, all on the UI thread) and moves the day's words 60% of the way; let go past the commit and the strip carries
+ * on to the day on that side at the finger's speed. On every day change the day's words leave toward the side the day went
+ * while the new day's words come in from the other side (day-swipe.ts, distances 1.6 times v23's).
  */
 // The canvas needs Skia; where it can't load (a check without a phone) Home falls back to another style.
 let canvasModule: { AuroraCanvas: ComponentType<AuroraCanvasProps> } | null | undefined;
@@ -51,6 +53,8 @@ export interface AuroraProps {
 }
 
 const GLIDE_IN = { duration: GLIDE.inMs, easing: Easing.bezier(0.2, 0.75, 0.2, 1) };
+/** Slide moves the words further than v23's glide, with the curtains. */
+const IN_X = GLIDE.inX * PAGER.glide, OUT_X = GLIDE.outX * PAGER.glide;
 const GLIDE_OUT = { duration: GLIDE.outMs, easing: Easing.bezier(0.4, 0, 0.6, 1) };
 const GLIDE_BACK = { duration: GLIDE.backMs, easing: Easing.bezier(0.3, 1.25, 0.5, 1) };
 const FILL = { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 } as const;
@@ -173,13 +177,13 @@ function DayLayer({ layer, swipe, still, onDone, children }: { layer: Layer; swi
   // Before Home clears the swipe, the lean is folded into the leaving words, so they leave from exactly where they stand.
   useLayoutEffect(() => {
     if (layer.live) return;
-    const l = still ? { x: 0, opacity: 1 } : swipeLean(swipe.value), x0 = x.value + l.x, o0 = o.value * l.opacity, id = layer.id;
+    const l = still ? { x: 0, opacity: 1 } : slideLean(swipe.value), x0 = x.value + l.x, o0 = o.value * l.opacity, id = layer.id;
     put(out, 1); put(x, x0); put(o, o0);
-    put(x, withTiming(x0 - layer.dir * GLIDE.outX, GLIDE_OUT));
+    put(x, withTiming(x0 - layer.dir * OUT_X, GLIDE_OUT));
     put(o, withTiming(0, GLIDE_OUT, done => { if (done) runOnJS(onDone)(id); }));
   }, [layer.live]); // eslint-disable-line react-hooks/exhaustive-deps
   const style = useAnimatedStyle(() => {
-    const l = out.value || still ? { x: 0, opacity: 1 } : swipeLean(swipe.value);
+    const l = out.value || still ? { x: 0, opacity: 1 } : slideLean(swipe.value);
     return { opacity: o.value * l.opacity, transform: [{ translateX: x.value + l.x }] };
   });
   return <Animated.View pointerEvents="none" style={[FILL, style]}
@@ -213,31 +217,34 @@ export function AuroraHero(p: AuroraProps) {
   if (top.view !== view || top.focus !== focus) {
     const dir = Math.sign(view.sel - top.view.sel);
     if (dir && textAnim) setLayers([...layers.slice(0, -1).slice(-2), { ...top, live: false, dir },
-      { id: top.id + 1, view, focus, dir, live: true, from: { x: dir * GLIDE.inX, o: 0 } }]);
+      { id: top.id + 1, view, focus, dir, live: true, from: { x: dir * IN_X, o: 0 } }]);
     else setLayers([...layers.slice(0, -1), { ...top, view, focus }]);
   }
   const drop = (id: number) => setLayers(ls => ls.filter(l => l.id !== id));
   const words = (v: HeroView, f: number, anim: boolean) => <Words view={v} focus={f} w={w} colors={p.colors} mode={p.mode} sky={sky} glow={p.glow}
     labels={p.labels} reduceMotion={p.reduceMotion} textAnim={anim} labelsStyle={labelsStyle} apexStyle={apexStyle} />;
 
-  // The swipe: the globe turns with the finger (through the motion, which asks the canvas for frames) and the words lean.
-  const sel = useSharedValue(view.sel);
-  useEffect(() => { sel.value = view.sel; }, [view.sel, sel]);
-  const drag = useRef(0);
-  const onStart = () => { p.onTouch(); motion.finishEntrance(); if (!p.reduceMotion) drag.current = motion.beginDrag(); motion.kick(); };
-  const onMove = (ex: number) => { if (!motion.dragging) return; motion.dragTo(drag.current - ex * 0.005); motion.kick(); };
-  const onEnd = (dx: number, vx: number, canceled: boolean) => {
-    const to = canceled ? null : swipeTarget(dx, vx, view.sel);
-    if (to != null && p.onSwipeDay) { motion.takeTurn(); p.onSwipeDay(to); }
-    else { motion.endDrag(); swipe.value = p.reduceMotion ? 0 : withTiming(0, GLIDE_BACK); }
-    motion.kick();
-  };
-  const rm = p.reduceMotion;
+  // The swipe, all on the UI thread: the strip of days follows the finger and the words move with it. Only its start (to end the
+  // opening build) and a committed day reach the JS thread.
+  const pager = usePager(view.sel);
+  const [onRest] = useState(() => (day: number) => { motion.settle(day, performance.now()); motion.kick(); });
+  const week = useMemo(() => view.week.map(d => d.values), [view.week]);
+  const onStart = () => { p.onTouch(); motion.finishEntrance(); motion.kick(); };
+  const onSwipeDay = p.onSwipeDay;
+  const commit = (to: number) => { onSwipeDay?.(to); };
+  const rm = p.reduceMotion, side = w * PAGER.side, canSwipe = !!onSwipeDay;
   const pan = usePanGesture({
     activeOffsetX: [-SWIPE.start, SWIPE.start], failOffsetY: [-SWIPE.cancel, SWIPE.cancel],
-    onActivate: () => { 'worklet'; runOnJS(onStart)(); },
-    onUpdate: e => { 'worklet'; const ex = swipeDrag(e.translationX, sel.value); if (!rm) swipe.value = ex; runOnJS(onMove)(ex); },
-    onDeactivate: e => { 'worklet'; runOnJS(onEnd)(e.translationX, e.velocityX, e.canceled); },
+    onActivate: () => { 'worklet'; putSV(pager.off, pager.vc.value - pager.strip.value.vsel); runOnJS(onStart)(); },
+    onUpdate: e => { 'worklet'; if (rm) return; const ex = swipeDrag(e.translationX, pager.strip.value.day); swipe.value = ex; pagerDrag(pager, ex, side); },
+    onDeactivate: e => {
+      'worklet';
+      const day = pager.strip.value.day, to = e.canceled || !canSwipe ? null : swipeTarget(e.translationX, e.velocityX, day), vel = -e.velocityX / side;
+      if (to != null) { if (!rm) { pagerTo(pager, to - day, to); pagerGo(pager, vel, onRest); } runOnJS(commit)(to); return; }
+      if (rm) return;
+      pagerGo(pager, vel, onRest);
+      swipe.value = withTiming(0, GLIDE_BACK);
+    },
   });
 
   // 12 pt above the map keeps the day's caption clear of the greeting now that the score has its full line height.
@@ -246,7 +253,7 @@ export function AuroraHero(p: AuroraProps) {
       <View accessible accessibilityRole="summary" accessibilityLabel={view.label} accessibilityHint={p.onSwipeDay ? t('homeHeroSwipeHint') : undefined}
         style={{ position: 'absolute', left: 0, top: 0, width: w, height: HERO_H }} />
       {Canvas ? <Canvas motion={motion} width={w} dpr={PixelRatio.get()} mode={p.mode} colors={p.colors} levels={p.levels} glow={p.glow}
-        values={view.values} rest={view.rest} sel={view.sel} animate={p.animate} calm={p.calm} focus={focus} paused={p.paused}
+        values={view.values} rest={view.rest} sel={view.sel} week={week} pager={pager} onRest={onRest} animate={p.animate} calm={p.calm} focus={focus} paused={p.paused}
         reduceMotion={p.reduceMotion} onTapSky={() => { if (focus >= 0) p.onFocus(-1); }} onTouch={p.onTouch} onFail={p.onFail} /> : null}
       {L.targets.map(tg => {
         const pl = view.pillars[tg.pillar];
