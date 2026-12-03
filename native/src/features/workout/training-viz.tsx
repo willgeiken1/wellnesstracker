@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Text, View, type StyleProp, type TextStyle } from 'react-native';
 import Svg, { Line, Path } from 'react-native-svg';
 import { useAuth } from '@/auth/provider';
-import { useAwayStore } from '@/features/shell/scene-away';
+import { currentMinute, subscribeMinute } from '@/features/shell/minute';
+import { useAwayStore, useSceneAway } from '@/features/shell/scene-away';
 import { useUnitOverride } from '@/features/settings/unit-override';
 import type { Unit } from '../../core/workout/rules';
 import { Icon } from '@/components/icon';
@@ -79,14 +80,6 @@ export function Cells({ states, w, h, gap, r, groups, color, colors, mode, label
 // One per repository and revision: a new repository (signing in or out) never reads or writes through the last one's data.
 // One set per data revision: the person's units, plus one per unit a tile has its own (the tile editor's Units).
 let cached: { key: string; repo: Repository; data: TrainingData; own: Map<Unit, TrainingData> } | null = null;
-const minuteListeners = new Set<() => void>();
-let minuteTimer: ReturnType<typeof setInterval> | null = null;
-let minute = Math.floor(Date.now() / 60000);
-function subscribeMinute(cb: () => void) {
-  minuteListeners.add(cb);
-  if (!minuteTimer) minuteTimer = setInterval(() => { const m = Math.floor(Date.now() / 60000); if (m !== minute) { minute = m; minuteListeners.forEach(l => l()); } }, 5000);
-  return () => { minuteListeners.delete(cb); if (!minuteListeners.size && minuteTimer) { clearInterval(minuteTimer); minuteTimer = null; } };
-}
 function dataFor(repository: Repository, key: string, unit?: Unit) {
   if (cached?.key !== key || cached.repo !== repository) cached = { key, repo: repository, data: new TrainingData(liveReads(repository), Date.now(), t('workoutName')), own: new Map() };
   const c = cached;
@@ -100,20 +93,22 @@ export function useTrainingData(): TrainingData | null {
   const { repository } = useAuth();
   const subscribe = useCallback((cb: () => void) => repository?.subscribe(cb) ?? (() => {}), [repository]);
   const revision = useAwayStore(subscribe, () => repository?.getRevision() ?? 0);
-  const m = useAwayStore(subscribeMinute, () => minute);
+  const m = useAwayStore(subscribeMinute, currentMinute);
   const unit = useUnitOverride()?.weight;
   return useMemo(() => {
     return repository ? dataFor(repository, `${repository.owner}:${revision}:${m}`, unit) : null;
   }, [repository, revision, m, unit]);
 }
-/** The time, ticking every second while `on`. */
+/** The time, ticking every second while `on` and the page is in front (not resting behind another tab). */
 export function useNow(on: boolean) {
   const [now, setNow] = useState(() => Date.now());
+  const away = useSceneAway(), ticking = on && !away;
   useEffect(() => {
-    if (!on) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [on]);
+    if (!ticking) return;
+    // Catch up at once on coming back to the page, then tick.
+    const first = setTimeout(() => setNow(Date.now()), 0), id = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearTimeout(first); clearInterval(id); };
+  }, [ticking]);
   return now;
 }
 

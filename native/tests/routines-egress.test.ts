@@ -27,8 +27,8 @@ test('the routines data closure has no network, telemetry, logging, sync or AI c
     // Type-only imports are erased before the app runs, so they carry no capability.
     for (const match of text.matchAll(/import\s+(?!type\b)[\s\S]*?from\s*['"]([^'"]+)['"]/g)) {
       const spec = match[1];
-      // The shared store hook is the one outside package, React itself.
-      if (spec === 'react' && file === path.join(start, 'store.ts')) continue;
+      // The shared store hooks are the one outside package, React itself (the store, and the hook that holds a resting tab still).
+      if (spec === 'react' && (file === path.join(start, 'store.ts') || file === path.join(SRC, 'features/shell/scene-away.ts'))) continue;
       expect([path.relative(SRC, file), spec, spec.startsWith('.') || spec.startsWith('@/')]).toEqual([path.relative(SRC, file), spec, true]);
       const base = spec.startsWith('@/') ? path.join(SRC, spec.slice(2)) : path.resolve(path.dirname(file), spec);
       const next = ['.ts', '.tsx'].map(ext => base + ext).find(candidate => fs.existsSync(candidate)) ?? base;
@@ -40,9 +40,10 @@ test('the routines data closure has no network, telemetry, logging, sync or AI c
   }
   roots.forEach(visit);
   expect(roots.length).toBeGreaterThanOrEqual(4);
-  // Outside Routines it reaches only the list of what to drop when the account changes, which holds no data.
-  const shared = [path.join(SRC, 'core', 'session-memory.ts')];
-  expect([...seen].filter(file => !file.startsWith(start))).toEqual(shared);
+  // Outside Routines it reaches only the list of what to drop when the account changes and the hook that holds a resting tab
+  // still, neither of which holds data.
+  const shared = [path.join(SRC, 'core', 'session-memory.ts'), path.join(SRC, 'features', 'shell', 'scene-away.ts')];
+  expect([...seen].filter(file => !file.startsWith(start)).sort()).toEqual(shared.sort());
 });
 
 test('no telemetry or AI code reads a routine table or imports routine code', () => {
