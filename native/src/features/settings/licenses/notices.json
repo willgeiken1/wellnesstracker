@@ -26,7 +26,7 @@
   },
   {
    "name": "@expo/cli",
-   "version": "58.1.22",
+   "version": "58.1.23",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/@expo/cli"
@@ -54,14 +54,14 @@
   },
   {
    "name": "@expo/metro-runtime",
-   "version": "58.0.17",
+   "version": "58.0.18",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/@expo/metro-runtime"
   },
   {
    "name": "@expo/ui",
-   "version": "58.0.30",
+   "version": "58.1.0",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/ui/"
@@ -306,7 +306,7 @@
   },
   {
    "name": "expo",
-   "version": "58.1.0",
+   "version": "58.1.1",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/expo"
@@ -418,7 +418,7 @@
   },
   {
    "name": "expo-file-system",
-   "version": "58.0.15",
+   "version": "58.0.16",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/filesystem/"
@@ -516,7 +516,7 @@
   },
   {
    "name": "expo-modules-core",
-   "version": "58.2.0",
+   "version": "58.2.1",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/expo-modules-core"
@@ -537,14 +537,14 @@
   },
   {
    "name": "expo-notifications",
-   "version": "58.1.10",
+   "version": "58.1.11",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/notifications/"
   },
   {
    "name": "expo-router",
-   "version": "58.0.33",
+   "version": "58.0.34",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/routing/introduction/"
@@ -663,7 +663,7 @@
   },
   {
    "name": "metro-runtime",
-   "version": "0.87.1",
+   "version": "0.88.1",
    "license": "MIT",
    "text": 41,
    "url": "https://github.com/react/metro"
