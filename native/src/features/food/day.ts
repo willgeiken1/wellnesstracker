@@ -123,8 +123,9 @@ export function stripDays(today: string, wk?: WeekFirst) {
 /** The week holding `day`, from its first day. */
 export const weekDays = (day: string, wk?: WeekFirst) => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(day, wk), i));
 
-/** Calories and protein a day, for charts. Days with nothing logged are null so they draw as no reading. */
-export function daySums(repo: Repository, days: readonly string[]) {
+/** Calories and protein a day, for charts. Days with nothing logged are null so they draw as no reading. A screen passes the
+ * repository's revision so the compiler reads again after a save. */
+export function daySums(repo: Repository, days: readonly string[], _revision = 0) {
   const rows = repo.list('food_entries'), by = new Map<string, FoodItem[]>();
   for (const r of rows) { const d = String(r.data.day); if (days.includes(d)) by.set(d, [...(by.get(d) ?? []), item(r)]); }
   return days.map(day => { const it = by.get(day); return it?.length ? { day, kcal: nutrient(it, 'kcal'), p: nutrient(it, 'p'), meals: new Set(it.map(i => String(i.data.meal_id))).size } : { day, kcal: null, p: null, meals: 0 }; });
