@@ -20,9 +20,16 @@ function lum(h: string) { return rgb(h).map(v => { const c = v / 255; return c <
 export function ratio(a: string, b: string) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
 /** The colour moved toward the text colour until it reads at `min`:1 on bg (AA for small text). */
 export function ink(c: string, bg: string, txt: string, min: number) { let t = 0, o = c; while (ratio(o, bg) < min && t < 1) { t += 0.06; o = mix(c, txt, t); } return o; }
-function hash(n: number) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+export function hash(n: number) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+/** wave() for one seed, its phases worked out once (for the many points of an outline). */
+export function waveOf(seed: number, oct: number) {
+  const ph: number[] = [], am: number[] = [], fq: number[] = [];
+  let a = 1, fr = 1, nm = 0;
+  for (let k = 0; k < oct; k++) { ph.push(hash(seed * 13 + k) * 6.2832); am.push(a); fq.push(fr); nm += a; a *= 0.52; fr *= 2.07; }
+  return (x: number) => { let s = 0; for (let k = 0; k < oct; k++) s += am[k] * Math.sin(x * fq[k] + ph[k]); return s / nm; };
+}
 /** Smooth deterministic 1D noise in -1..1. */
-function wave(x: number, seed: number, oct: number) { let s = 0, a = 1, fr = 1, nm = 0; for (let k = 0; k < oct; k++) { s += a * Math.sin(x * fr + hash(seed * 13 + k) * 6.2832); nm += a; a *= 0.52; fr *= 2.07; } return s / nm; }
+export function wave(x: number, seed: number, oct: number) { let s = 0, a = 1, fr = 1, nm = 0; for (let k = 0; k < oct; k++) { s += a * Math.sin(x * fr + hash(seed * 13 + k) * 6.2832); nm += a; a *= 0.52; fr *= 2.07; } return s / nm; }
 function poly(p: number[][]) { let d = ''; for (let i = 0; i < p.length; i++) d += (i ? 'L' : 'M') + f(p[i][0]) + ' ' + f(p[i][1]); return d; }
 /** Path trim for the entrance: the first rr of the path is drawn. */
 function trim(rr: number) { return rr >= 0.999 ? '' : ` pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${(1 - c01(rr)).toFixed(4)}"`; }
@@ -104,27 +111,50 @@ export function ridgePeaks(W: number, H: number) {
   return { xs: [0.19, 0.5, 0.81].map(v => v * W), yb };
 }
 
-export function ridgeScene(W: number, H: number, S: RidgeState, K: RidgeColors, o: { uid: string; detail: 0 | 1 | 2; labels: boolean; glow: number }) {
+/** The scene's fixed measures: the foot of the front ridge, the height a full goal climbs, the peaks' spread and places. */
+export function ridgeGeom(W: number, H: number) {
+  const yb = Math.round(H * 0.705), top = H * 0.405, hg = yb - top;
+  return { yb, top, hg, gy: yb - hg, sp: W * 0.082, xs: [0.19, 0.5, 0.81].map(v => v * W) };
+}
+/** A peak's height at d spreads from its summit (1 at 0). */
+export const pk = (d: number) => Math.exp(-Math.pow(Math.abs(d), 1.42) * 1.15);
+/** Each far range, back (kk = L) to front (kk = 1): its line, depth of echo, offset, parallax, colour and stroke. */
+export function ridgeLayer(kk: number, L: number, yb: number, K: RidgeColors) {
+  const t = kk / L, dk = K.dk;
+  return { t, base: yb - 7 - 60 * t, amp: 5 + 11 * t, ech: 0.32 * (1 - 0.55 * t), sh: (kk % 2 ? 1 : -1) * (8 + kk * 5), pf: 0.7 - 0.45 * t,
+    col: mix(K.muted, K.bg, (dk ? 0.38 : 0.5) + (dk ? 0.46 : 0.4) * t), sw: 0.75 + 0.25 * (1 - t) };
+}
+/** The ridge's colour, repeating every day's width; its ends meet halfway between sleep's colour and training's. */
+export function ridgeStops(K: RidgeColors) {
+  const seam = mix(K.c[2], K.c[0], 0.5);
+  return { colors: [seam, K.c[0], K.c[0], K.c[1], K.c[2], K.c[2], seam], pos: [0, 0.06, 0.19, 0.5, 0.81, 0.94, 1] };
+}
+export const RIDGE_LEVELS = [3, 4, 7] as const;
+
+/**
+ * One moment of the scene at rest on its day (the settings preview, and Home where the phone's canvas can't load). On the phone
+ * the same range is drawn by ridge-canvas-impl.tsx and its words by ridge.tsx. `text: false` leaves out the readouts and score.
+ */
+export function ridgeScene(W: number, H: number, S: RidgeState, K: RidgeColors, o: { uid: string; detail: 0 | 1 | 2; labels: boolean; glow: number; text?: boolean }) {
   const u = o.uid, k = 1, dk = K.dk;
   let out = '';
-  const yb = Math.round(H * 0.705), top = H * 0.405, hg = yb - top, sp = W * 0.082, xs = [0.19, 0.5, 0.81].map(v => v * W);
-  const pk = (d: number) => Math.exp(-Math.pow(Math.abs(d), 1.42) * 1.15);
+  const { yb, top, hg, sp, xs } = ridgeGeom(W, H);
   const data = (x: number, sh = 0, wd = 1) => { let h = 0; for (let j = 0; j < 3; j++) h += S.v[j] * hg * pk((x - xs[j] - sh) / (sp * wd)); return h; };
   const front = (x: number) => { const h = data(x); return yb - 1.5 - h - h * 0.05 * wave(x / W * 30, 3, 3) - 2.4 * wave(x / W * 7, 1, 3); };
   const pts = (fn: (x: number) => number) => { const p: number[][] = []; for (let x = -4; x <= W + 4; x += 2) p.push([x, fn(x)]); return p; };
-  const L = [3, 4, 7][o.detail], gl = o.glow * (dk ? 1 : 0.55);
-  out += `<defs><linearGradient id="${u}h" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="0">` +
-    `<stop offset="0" stop-color="${K.c[0]}"/><stop offset=".19" stop-color="${K.c[0]}"/><stop offset=".5" stop-color="${K.c[1]}"/><stop offset=".81" stop-color="${K.c[2]}"/><stop offset="1" stop-color="${K.c[2]}"/></linearGradient>` +
+  const L = RIDGE_LEVELS[o.detail], gl = o.glow * (dk ? 1 : 0.55), G = ridgeStops(K);
+  out += `<defs><linearGradient id="${u}h" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="0" y1="0" x2="${W}" y2="0">` +
+    G.colors.map((c, i) => `<stop offset="${G.pos[i]}" stop-color="${c}"/>`).join('') + '</linearGradient>' +
     `<linearGradient id="${u}v" gradientUnits="userSpaceOnUse" x1="0" y1="${f(top - 6)}" x2="0" y2="${f(yb + 46)}"><stop offset="0" stop-color="#fff" stop-opacity="${dk ? 0.2 : 0.14}"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` +
     `<mask id="${u}m" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#${u}v)"/></mask>` +
     blur(u + 'b', 4) + blur(u + 's', 3, true) + '</defs>';
   // Far ranges, back to front.
   for (let kk = L; kk >= 1; kk--) {
-    const t = kk / L, base = yb - 7 - 60 * t, amp = 5 + 11 * t, ech = 0.32 * (1 - 0.55 * t), sh = (kk % 2 ? 1 : -1) * (8 + kk * 5);
+    const { base, amp, ech, sh, col, sw } = ridgeLayer(kk, L, yb, K);
     const d = poly(pts(x => base - amp * (0.5 + 0.5 * wave(x / W * (3.1 + kk * 0.45), 10 + kk, 4)) - ech * data(x, sh, 1.75)));
-    const rr = c01(S.r * 1.5 - (L - kk) * 0.06), col = mix(K.muted, K.bg, (dk ? 0.38 : 0.5) + (dk ? 0.46 : 0.4) * t);
+    const rr = c01(S.r * 1.5 - (L - kk) * 0.06);
     out += `<path d="${d}L${W + 4} ${H}L-4 ${H}Z" fill="${K.bg}"/>`;
-    out += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${f((0.75 + 0.25 * (1 - t)) * k)}" stroke-linejoin="round"${trim(rr)}/>`;
+    out += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${f(sw * k)}" stroke-linejoin="round"${trim(rr)}/>`;
   }
   // The front ridge.
   const fd = poly(pts(front)), fr = c01(S.r * 1.25 - 0.08);
@@ -146,6 +176,39 @@ export function ridgeScene(W: number, H: number, S: RidgeState, K: RidgeColors, 
     } else out += `<circle cx="${f(px)}" cy="${f(py)}" r="1.6" fill="${c}"/>`;
     out += '</g>';
   }
+  if (o.text === false) return out;
   if (o.labels) for (let i = 0; i < 3; i++) out += readout(S, K, i, xs[i], yb + 34, 22);
   return out + score(S, K, W / 2, 108, 62);
+}
+
+/* ---------- the words, drawn apart from the range so a walk only moves them ---------- */
+/** A readout's box: its label, value line and goal under a peak at x (in the scene's own units, as a viewBox). */
+export function readoutBox(x: number, yb: number) { return { x: x - 100, y: yb + 14, w: 200, h: 76 }; }
+/** One pillar's readout under its peak, alone (opacity and focus are left to the view around it). */
+export function readoutSvg(S: RidgeState, K: RidgeColors, i: number, x: number, yb: number) {
+  const b = readoutBox(x, yb);
+  return `<svg viewBox="${f(b.x)} ${b.y} ${b.w} ${b.h}">` + readout({ ...S, ta: 1, f: [1, 1, 1] }, K, i, x, yb + 34, 22) + '</svg>';
+}
+/** The score and caption's box at the top of the scene. */
+export const SCORE_BOX = { y: 30, h: 96 };
+/** The day's caption alone. */
+export function captionSvg(cap: string, K: RidgeColors, W: number) {
+  return `<svg viewBox="0 ${SCORE_BOX.y} ${W} ${SCORE_BOX.h}">` + bodyText(cap, W / 2, 108 - 62 * 0.94, 'middle', 13, K.muted, BODY6, ' letter-spacing="0.13"') + '</svg>';
+}
+/** The day score alone ('' for a day with nothing logged). */
+export function scoreSvg(pct: string, K: RidgeColors, W: number) {
+  const fs = 62, x = W / 2;
+  return `<svg viewBox="0 ${SCORE_BOX.y} ${W} ${SCORE_BOX.h}">` +
+    `<text x="${f(x)}" y="108" text-anchor="middle" font-family="${BODY5}" letter-spacing="${f(-0.035 * fs)}" font-size="${fs}" fill="${K.text}">${esc(pct)}</text></svg>`;
+}
+/**
+ * The score as a walk shows it, between day a = floor(cam) and the next: it counts across. A day with nothing logged shows no
+ * score, so the half of the walk nearer it is blank and the other half shows the logged day's own score.
+ */
+export function walkPct(pcts: readonly (number | null)[], cam: number) {
+  const a = clamp(Math.floor(cam), 0, pcts.length - 1), b = clamp(a + 1, 0, pcts.length - 1), fr = c01(cam - a);
+  const A = pcts[a], B = pcts[b], near = fr < 0.5 ? A : B;
+  if (near == null) return '';
+  if (A == null || B == null) return String(near);
+  return String(Math.round(A + (B - A) * fr));
 }
