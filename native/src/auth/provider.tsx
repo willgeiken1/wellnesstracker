@@ -5,7 +5,7 @@ import { Alert, AppState } from 'react-native';
 import { t } from '../i18n/en';
 import * as Network from 'expo-network';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { getAuthClient, clearLocalSession } from './client';
+import { getAuthClient, clearLocalSession, storedSessionOwner } from './client';
 import { openLocalDatabase } from '../data/database';
 import type { Repository } from '../data/repository';
 import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
@@ -13,7 +13,7 @@ import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { AccountContext, SyncSource } from '@/core/sync-state';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, finishOwedErases, pendingDeletion, noteDeletionPending, clearDeletionPending, settleDeletion, DELETION_SETTLES_MS, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';
 import { clearSessionMemory, ownerChanged } from '../core/session-memory';
@@ -93,6 +93,8 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   const [demoTarget,setDemoTarget]=useState<string|null>(null),[demoTransferError,setDemoTransferError]=useState(false);
   const [transferAttempt,setTransferAttempt]=useState(0);
   const activeSession=useRef<Session|null>(null);
+  // Bumped to ask the sign-in service again about a deletion that is not settled yet.
+  const [deletionCheck,setDeletionCheck]=useState(0);
   const bootOwner=useRef<string|null>(null);
   useEffect(()=>{
     let active=true;
@@ -105,6 +107,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
           setBootRetryNeedsConfirmation(true);
           // The first boot resumes an already requested sign-out. New recovery retries need consent.
           if(recoveringBoot.current&&!retryWipeConfirmed.current)throw new Error('Sign-out confirmation required.');
+        });
+        // A deleted account whose erase a kill cut short (before the marker was written, or after it was removed) is
+        // finished here, with its session if that is the one still stored. Other accounts' data and sessions stay.
+        await finishOwedErases(database,async owner=>{
+          if(await storedSessionOwner()===owner)await clearLocalSession(true);
+          if(await lastOwnerStorage.read()===owner)await lastOwnerStorage.clear();
         });
         readFailures.current=0;
         if(!active)return;
@@ -287,12 +295,20 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       // Only a signed-in owner whose repository is loaded. Demo and guest data never reach the server.
       if(!bootReady||!client||!session||!currentRepo||currentRepo.owner!==session.user.id||activeSession.current?.user.id!==session.user.id||departingOwner.current||departurePending||departureLocked.current)throw new AccountDeletionFailed();
       authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
+      const owner=session.user.id;
+      // Noted before the request goes out, so a kill before the reply is settled on the next launch (see the launch check below).
+      let device:Repository;
+      try {device=(await openLocalDatabase()).forOwner('device');noteDeletionPending(device,owner);}
+      catch {throw new AccountDeletionFailed();}
       let confirmed=false;
       try {
         // The server deletes stored files, every row and the sign-in, then checks nothing is left.
         const {data,error}=await client.functions.invoke('delete-account',{body:{confirm:'DELETE'}});
         confirmed=!error&&data?.ok===true;
       } catch {confirmed=false;}
+      // The erase is owed from the moment the server confirms, with nothing awaited in between: a kill after this line
+      // leaves the note, and the next launch finishes the erase.
+      if(confirmed){noteEraseOwed(device,owner);clearDeletionPending(device,owner);}
       if(!confirmed){
         // The reply can be lost after the server has already deleted the account, and a retry is then refused
         // because the account is gone. So ask the sign-in service who this is: "no such user" confirms the deletion.
@@ -303,6 +319,10 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
           if(error)gone=(error as {code?:string}).code==='user_not_found';
           else stillThere=data?.user?.id===session.user.id;
         } catch {/* unknown: reported as unconfirmed below */}
+        // Still there only means not deleted yet: the server may still be at it after a lost reply, so the note stays
+        // and the check below asks again once the server's longest run has passed.
+        settleDeletion(device,owner,gone?'gone':stillThere?'there':'unknown');
+        if(stillThere)setDeletionCheck(n=>n+1);
         if(!gone||activeSession.current?.user.id!==session.user.id)throw stillThere?new AccountDeletionFailed():new AccountDeletionUncertain();
       }
       // The account is gone: there is nothing to sync, so erase this phone's copy.
@@ -345,6 +365,32 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       };
       await leave();
   }
+  // A deletion the app was killed in the middle of, or whose reply was lost: settled once that account's session is back.
+  // The sign-in service says the account is gone: erase this phone's copy as the deletion would have. It says the account
+  // is still there: the server may still be deleting, so ask again once its longest run has passed, and only then forget
+  // the note. No answer: keep the note for the next launch. Nothing is erased on a guess.
+  useEffect(()=>{
+    let active=true,timer:ReturnType<typeof setTimeout>|undefined;
+    if(!client||!userId||currentRepo?.owner!==userId)return;
+    void openLocalDatabase().then(async database=>{
+      const device=database.forOwner('device');
+      if(!active||!device.localGet||!pendingDeletion(device,userId))return;
+      let answer:'gone'|'there'|'unknown'='unknown';
+      try {
+        const {data,error}=await client.auth.getUser();
+        if(error)answer=(error as {code?:string}).code==='user_not_found'?'gone':'unknown';
+        else if(data?.user?.id===userId)answer='there';
+      } catch {/* no answer: kept */}
+      if(!active||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return;
+      const outcome=settleDeletion(device,userId,answer);
+      if(outcome==='erase'){await depart(true);return;}
+      const pending=pendingDeletion(device,userId);
+      if(outcome==='waiting'&&answer==='there'&&pending)timer=setTimeout(()=>{if(active)setDeletionCheck(n=>n+1);},Math.max(0,pending.at+DELETION_SETTLES_MS-Date.now())+1000);
+    }).catch(()=>{/* A failed erase shows the departure recovery; anything else is tried again on the next launch. */});
+    return ()=>{active=false;if(timer)clearTimeout(timer);};
+    // depart is remade on every render; this asks the server once per account session (and per re-check), not per render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[client,userId,currentRepo,deletionCheck]);
   const sync=useMemo(()=>({repo:currentRepo,engine}),[currentRepo,engine]);
   return <AuthContext.Provider value={value}><SyncSource.Provider value={sync}>{children}</SyncSource.Provider></AuthContext.Provider>;
 }
