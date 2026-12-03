@@ -147,6 +147,8 @@ export function useTileDay(): Repository | null {
 }
 /** The day a food tile shows, with the energy unit (`eu`) and clock (`ck`) from Settings or the tile's own units. */
 export function useDayData(repo: Repository) {
+  // Read afresh on every change of the food: the repository is the same object after a save.
+  'use no memo';
   useFoodRevision(repo);
   const sel = useFoodDay();
   const view = dayView(repo, sel.day, { today: sel.today, burned: sel.burned });

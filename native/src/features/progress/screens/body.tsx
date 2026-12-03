@@ -6,7 +6,7 @@ import { Eyebrow, IconButton, List, ListRow, NavButton, SectionHeader, Segmented
 import { useAuth } from '@/auth/provider';
 import { t } from '@/i18n/en';
 import { compareRows } from '@/data/rows';
-import { appleHealth } from '@/features/health/apple';
+import { sharedAppleHealth } from '@/features/health/shared';
 import { refreshWeights } from '@/features/health/weights';
 import { deleteWeighIn } from '@/features/body/model';
 import { showToast } from '@/features/shell/toast';
@@ -98,7 +98,7 @@ export function BodyScreen() {
   // It never prompts, and does nothing in Look around first.
   useEffect(() => {
     if (!repo || auth.demo || !readWeightFromHealth(repo)) return;
-    let live = true; void refreshWeights(repo, appleHealth(), new Date(), () => live).catch(() => {});
+    let live = true; void refreshWeights(repo, sharedAppleHealth(), new Date(), () => live).catch(() => {});
     return () => { live = false; };
   }, [repo, auth.demo]);
   const [range, setRange] = useState<Range>('month');

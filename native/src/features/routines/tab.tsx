@@ -52,7 +52,7 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
   });
   const pick = (next: RoutinesTab) => { if (tileEdit.get()) tileEdit.set('routines', false); routinesTab.set(next); };
   const eyebrow = tab === 'routines' ? longDate(n.day) : subFor(s, tab);
-  // The engine draws a tile's header text once; a new key when the counts or the next item change redraws it.
+  // The tiles' headers say the counts and the next item: they are worked out again when those change.
   const gridKey = `${n.day}|${s.routines.map(r => `${r.id}${count(s, r.id, n).done}`).join(',')}|${nx?.id ?? ''}|${Math.floor(n.h * 6)}`;
   return <Animated.ScrollView ref={scrollRef} style={{ flex: 1, backgroundColor: k.c.bg }} testID="routines-tab"
     contentContainerStyle={{ paddingTop: insets.top, paddingHorizontal: 16, paddingBottom: pageEndSpace(insets.bottom) }}>
@@ -65,7 +65,7 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
     </StackGapContext.Provider>
     <TextTabs tab={tab} onPick={pick} />
     <View accessibilityRole="none">
-      {tab === 'routines' ? <TileGrid key={gridKey} page="routines" scrollRef={scrollRef} />
+      {tab === 'routines' ? <TileGrid refresh={gridKey} page="routines" scrollRef={scrollRef} />
         : tab === 'supplements' ? <Supplements s={s} n={n} />
           : tab === 'peptides' ? <Peptides s={s} n={n} />
             : tab === 'medications' ? <Medications s={s} n={n} />

@@ -1,9 +1,9 @@
 import { createContext, useContext, useState, useSyncExternalStore } from 'react';
 
 /**
- * True inside a tab page that is resting: another tab is open and the page has been fully covered. Home rests instead of
- * freezing (tab-scene.tsx), so its map, backdrop and tiles stay built on the phone; while it rests, the stores read through
- * `useAwayStore` hold still, so a save made on another tab does not redraw it.
+ * True inside a tab page that is resting: another tab is open and the page has been fully covered. Every tab rests rather
+ * than being hidden (tab-scene.tsx), so its views, canvases and tiles stay built on the phone; while it rests, the stores read
+ * through `useAwayStore` hold still, so a save made on another tab does not redraw it, and its clocks stop ticking.
  */
 export const SceneAway = createContext(false);
 export const useSceneAway = () => useContext(SceneAway);

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { useAwayStore } from '@/features/shell/scene-away';
 import type { Repository } from '@/data/repository';
 import {
   ALL_DAYS, MAX_ON_HAND, addDays, clock, demoState, emptyState, itemById, normalize, nowOf, pretty, rById,
@@ -209,12 +210,12 @@ function subscribeNow(l: () => void) {
 }
 /** Reads the clock again now (tests, or after the app comes back). */
 export function refreshNow() { nowSnap = nowOf(); nowListeners.forEach(x => x()); }
-export const useNow = () => useSyncExternalStore(subscribeNow, () => nowSnap, () => nowSnap);
+export const useNow = () => useAwayStore(subscribeNow, () => nowSnap, () => nowSnap);
 
 /** The state, redrawn on every change and once a minute so "now" moves. */
 export function useRoutines(store: RoutinesStore | null): { s: RoutinesState; n: Now } {
   const sub = useCallback((l: () => void) => (store ? store.subscribe(l) : noop()), [store]);
-  const s = useSyncExternalStore(sub, () => store?.read() ?? EMPTY, () => store?.read() ?? EMPTY);
+  const s = useAwayStore(sub, () => store?.read() ?? EMPTY, () => store?.read() ?? EMPTY);
   return { s, n: useNow() };
 }
 const EMPTY = emptyState();

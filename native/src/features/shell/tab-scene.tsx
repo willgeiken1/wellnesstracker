@@ -1,4 +1,4 @@
-import { Fragment, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { FADES, SPRINGS, tabArrival } from '@/components/kit-motion';
 import { AuthContext } from '@/auth/provider';
@@ -18,17 +18,12 @@ export const TAB_SWAP = FADES.tabDelay + FADES.tab;
 
 const openKey = (s: TabState | undefined) => s?.routes[s.index]?.key;
 
-/** Never settles: while a hidden page throws it, React keeps the page as it is and skips redrawing it. */
-const NEVER = { then() {} };
-function Hold({ frozen, children }: { frozen: boolean; children: ReactNode }) {
-  if (frozen) throw NEVER;
-  return <Fragment>{children}</Fragment>;
-}
 /**
- * Home rests rather than freezing. A frozen page is hidden, and the phone takes a hidden page's views down and builds them all
- * again when it shows: for Home that is the full-screen backdrop, the map's canvas and every tile's canvas, which is what made
- * coming back to Home lag. A resting page keeps its views; it holds the account and its saves still instead (scene-away.ts),
- * so it does not redraw for saves made on other tabs, or when the tabs change, either.
+ * A tab that is not open rests rather than being hidden. A hidden page loses its views on the phone, which builds them all
+ * again when it shows: for Home that is the full-screen backdrop, the map's canvas and every tile's canvas, and every other tab
+ * has hundreds of views and canvases too (Training about 770, Routines 830), so coming back to any tab paid for that. A resting
+ * page keeps its views; it holds the account and its saves still instead (scene-away.ts), so it does not redraw for saves made
+ * on other tabs, or when the tabs change, either.
  */
 function Rest({ away, children }: { away: boolean; children: ReactNode }) {
   const auth = useContext(AuthContext);
@@ -101,6 +96,6 @@ export function TabScene({ children, routeKey, name, home, navigation }: { child
 
   const style = useAnimatedStyle(() => ({ flex: 1, opacity: opacity.value, transform: [{ translateY: rise.value }] }));
   return <Animated.View style={style} testID={name ? `tab-scene-${name}` : undefined}>
-    {home ? <Rest away={frozen}>{children}</Rest> : <Suspense fallback={null}><Hold frozen={frozen}>{children}</Hold></Suspense>}
+    <Rest away={frozen}>{children}</Rest>
   </Animated.View>;
 }

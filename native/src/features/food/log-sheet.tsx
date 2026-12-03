@@ -13,7 +13,7 @@ import { searchableFoods } from './search';
 import { useFoodDay } from './selection';
 import { ActionTile, closeSheet, foodAmount, foodKcal, foodKey, FoodRow, FoodSheet, foodSub, LinkRow } from './sheet';
 import { MealSeg, SectionLabel } from './ui';
-import { useFoodRevision } from './use-food-revision';
+import { fresh, useFoodRevision } from './use-food-revision';
 import { useFoodWeightUnit } from './weight';
 import { enAmt, enLabel, enNum, useEnergyUnit } from './energy';
 const proteinNum = (g: number | null) => g == null ? '–' : num(g);
@@ -27,17 +27,17 @@ const lower = (s: string) => s.toLowerCase();
  * tray at the bottom. Log puts them all into the meal at once. Search looks only at foods already on this phone.
  */
 export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: string }) {
-  useFoodRevision(repo);
+  const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
   const { day, today } = useFoodDay();
-  const mealList = meals(repo);
+  const mealList = fresh(() => meals(repo), revision);
   const [first] = useState(() => asked && mealList.some(m => m.id === asked) ? asked : nextMealId(dayView(repo, today, { today })));
   const [q, setQ] = useState(''), [tab, setTab] = useState<Tab>('recent');
   useEffect(() => { openCart(first); return () => closeCart(); }, [first]);
   const cart = useCart(), meal = cart?.meal ?? first, items = cart?.items ?? [];
 
   const recent = useMemo(() => recentFoods(repo).slice(0, 8), [repo, cart]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saved = combos(repo), mine = repo.list('saved_foods').map((r): Food => ({ ...r.data, saved_food_id: r.id, amount_g: r.data.serving_g ?? null }));
+  const saved = fresh(() => combos(repo), revision), mine = fresh(() => repo.list('saved_foods'), revision).map((r): Food => ({ ...r.data, saved_food_id: r.id, amount_g: r.data.serving_g ?? null }));
   const query = q.trim(), results = searchableFoods(repo, meal).filter(f => !query || lower(String(f.name ?? '')).includes(lower(query))).slice(0, 12);
 
   const toggle = (food: Food) => { const key = foodKey(food); if (inCart(key)) removeFromCart(key); else addToCart([cartItem(key, food)]); };

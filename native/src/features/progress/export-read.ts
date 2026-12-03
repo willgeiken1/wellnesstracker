@@ -1,4 +1,4 @@
-import { appleHealth } from '@/features/health/apple';
+import { sharedAppleHealth } from '@/features/health/shared';
 import { lastDays, readHealthDays, type HealthDays } from '@/features/health/days';
 import { mergeHealthDays, readOuraDays, readOuraRecovery, type OuraRecovery, type OuraSource } from '@/features/health/oura';
 import { oura } from '@/features/health/oura-client';
@@ -20,7 +20,7 @@ export const exportDays = (range: ExportRange) => range === '30' ? 30 : range ==
  */
 export async function readExportReadings(range: ExportRange, now = new Date(),
   sources: { apple?: HealthSource | null; ring?: OuraSource | null } = {}): Promise<ExportReadings> {
-  const apple = sources.apple !== undefined ? sources.apple : appleHealth(), ring = sources.ring !== undefined ? sources.ring : oura();
+  const apple = sources.apple !== undefined ? sources.apple : sharedAppleHealth(), ring = sources.ring !== undefined ? sources.ring : oura();
   const days = lastDays(now, exportDays(range));
   const [appleDays, ringDays, recovery, ringRecovery] = await Promise.all([
     readHealthDays(apple, days, now).catch(() => null),
