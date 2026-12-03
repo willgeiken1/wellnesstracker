@@ -8,7 +8,7 @@ import { addWater } from '@/features/food/actions';
 import { attributedDay, deleteFood, recentFoods, saveFood } from '@/features/food/model';
 import { quickContainers, readWater } from '@/features/food/water';
 import { logForToday } from '@/features/food/selection';
-import { appleHealth } from '@/features/health/apple';
+import { sharedAppleHealth } from '@/features/health/shared';
 import type { HealthDays } from '@/features/health/days';
 import type { OuraRecovery } from '@/features/health/oura';
 import type { RecoveryRead } from '@/features/health/use-recovery';
@@ -61,7 +61,7 @@ export function todaySources(health: Pick<HealthDays, 'stepsFrom' | 'sleepFrom'>
 /** Today's finer Apple Health readings, read when Home first shows, when the app is reopened, when the day's health
  * numbers change, and on returning to Home once the last read is a minute old (focus-read.ts). Memory only. */
 function useHealthDetail(focused: boolean, refresh: unknown): HealthDetailIn | null {
-  const source = useMemo(() => appleHealth(), []);
+  const source = useMemo(() => sharedAppleHealth(), []);
   const [detail, setDetail] = useState<HealthDetailIn | null>(null);
   const when = useFocusRead();
   useEffect(() => {

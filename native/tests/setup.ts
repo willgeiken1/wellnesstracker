@@ -26,3 +26,6 @@ afterAll(async () => {
   globalThis.requestAnimationFrame = (() => 0) as unknown as typeof requestAnimationFrame;
   await new Promise<void>(resolve => { realSetTimeout(resolve, 30); });
 });
+
+// Screens share Apple Health answers for a while (src/features/health/shared.ts); each test starts with none remembered.
+beforeEach(() => { require('../src/features/health/shared').resetSharedHealth(); });
