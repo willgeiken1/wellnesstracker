@@ -760,21 +760,18 @@ export const en = {
   recoveryTable_daily_logs: 'Routine log', recoveryTable_daily_types: 'Routine item type', recoveryTable_daily_prefs: 'Routine settings', recoveryTable_daily_pauses: 'Routine pause',
   recoveryTable_purges: 'Deletion range',
   restoreVersionFailed: 'This version could not be restored. It may have expired, been deleted, or changed again.',
-  signOutWait: 'Wait', signOutAnyway: 'Sign out anyway',
-  signOutConfirm: 'Sign out of this account?', signOutBody: 'This account’s data will be erased from this phone.', signOutUnsynced_one: '{count} unsynced change will be lost, including changes that need review.', signOutUnsynced_other: '{count} unsynced changes will be lost, including changes that need review.',
   cancel: 'Cancel', syncConflictStatus: 'Some changes need review', syncConflicts: 'sync conflicts · review needed', syncPending: 'Changes waiting to sync', syncNow: 'Sync now', syncIdle: 'Up to date', syncOffline: 'Offline · changes remain on this phone', syncAttention: "Sync isn't working · changes remain on this phone", syncBusy: 'Syncing…', pending: 'pending',
   bootRecoveryTitle: 'Let’s try opening the app again',
   bootRecoveryBody: 'The app couldn’t finish opening. You can try again, save a local copy, or ask for help.',
   bootRetry: 'Retry', bootExport: 'Export local data', bootSupport: 'Contact support',
   bootDetails: 'Show details', bootHideDetails: 'Hide details',
-  bootRetryWipeWarning: 'Retry will finish the sign-out you requested. Remaining local data for that account, including unsynced changes, will be erased. Synced data stays in your account.',
+  bootRetryWipeWarning: 'Retry will finish deleting the account you asked to delete. What is left of it on this phone will be erased.',
   bootExportHint: "Saves a copy of your data on this phone for your signed-in account. It may contain private health data and isn't sent anywhere automatically. Oura data isn't included.",
   bootExportFailed: 'A local copy couldn’t be shared. Your original data is still on this device. You can try again.',
   bootSupportFailed: 'Your mail app couldn’t open. You can email insight.wellnessos@gmail.com for help.',
-  localRecovery: 'Local data recovery', eraseAllLocal: 'Erase all local data and sign out',
-  eraseAllBody: 'Local data on this device for all accounts will be erased and you will be signed out. Synced data stays in your account.',
+  localRecovery: 'Finish signing out', recoverySignOut: 'Sign out',
+  recoverySignOutBody: 'The app couldn’t check how an earlier sign-out ended. Sign out to carry on. Your data stays on this phone and is back when you sign in.',
   tryAgain: 'Try again', markerReadFailed: "The app couldn't check whether sign-out finished. It's still locked. Try again.",
-  eraseAllUnsynced: 'Unsynced changes on this phone will be lost.',
   signOutNotStarted: 'Sign-out did not finish. Nothing was erased. Try again.',
   deleteAccount: 'Delete account', deleteAccountTitle: 'Delete your account?',
   deleteAccountBody: 'This permanently deletes your account and everything stored with it: workouts, food, body, photos, Oura data and your sign-in. It also erases this phone’s copy. This can’t be undone.',
@@ -784,7 +781,7 @@ export const en = {
   deleteAccountUncertain: 'We couldn\'t confirm whether your account was deleted, so nothing on this phone was erased. Check your connection and tap Delete permanently again; if the account is already gone, that finishes erasing this phone.',
   retrySignOut: 'Finish signing out', recoveryFailed: 'Recovery did not finish. The app is still locked. Try again.',
   localError: 'Local data is unavailable. Please restart the app.', preferenceError: 'Preferences could not be saved. Please try again.',
-  signOutFailed: 'Sign-out did not finish. Some local data may already have been erased. Try again now to finish signing out.', backWelcome: 'Back to Welcome',
+  signOutFailed: 'Sign-out did not finish. Try again now to finish signing out.', deleteAccountUnfinished: 'Your account was deleted, but clearing it from this phone did not finish. Some of it may already be erased. Try again now to finish.', backWelcome: 'Back to Welcome',
 
   home: 'Home', workouts: 'Workouts', food: 'Food', progress: 'Progress', insights: 'Insights',
   settings: 'Settings', openSettings: 'Open settings', backHome: 'Back to Home', backSettings: 'Back to Settings',
@@ -1589,7 +1586,7 @@ export const en = {
   settingsDevices: 'Devices', settingsThisIphone: 'This iPhone', settingsActiveNow: 'Active now', settingsThisDevice: 'This device', settingsUsingIphone: 'You are using this iPhone',
   settingsMemberSince: 'Member since {v}.', settingsPhoneOnlyFoot: 'Everything you log is kept on this iPhone.', settingsExampleFoot: 'You are looking around with example data. Nothing is saved.',
   settingsBackToLog: 'Leave the example data', settingsLookAround: 'Look around first', settingsLookAroundSub: 'Explore with example data',
-  settingsSignOut: 'Sign out', settingsSignOutQ: 'Sign out of Insight?', settingsSignOutMsg: 'Your data stays in your account. This iPhone’s copy is removed until you sign in again. Routines are kept only on this iPhone, so signing out erases them. Save a backup first to keep them.', settingsSignedOut: 'Signed out',
+  settingsSignOut: 'Sign out', settingsSignOutQ: 'Sign out of Insight?', settingsSignOutMsg: 'Nothing is deleted. Everything on this iPhone, Routines and changes that haven’t synced yet included, stays here and is back when you sign in again.', settingsSignedOut: 'Signed out',
   settingsRemindersTitle: 'Reminders', settingsOnlyWhatHelps: 'Only what helps',
   settingsRemHero: 'Every reminder here is tied to something you planned. {n} are on.',
   settingsRemHeroCap: 'Every reminder here is tied to something you planned. {n} are on, and you will get at most 2 a day.',
@@ -1802,9 +1799,6 @@ export function setAndroidCopy(on: boolean): void { androidCopy = on; }
 
 export function t(key: MessageKey): string { return (androidCopy && android[key]) || en[key]; }
 
-export function signOutUnsynced(count: number): string {
-  return t(count===1?'signOutUnsynced_one':'signOutUnsynced_other').replace('{count}',String(count));
-}
 
 /** Food day header: Today, Yesterday, or a short weekday date (with the year when it differs). */
 export function foodDayLabel(day: string, today: string) {

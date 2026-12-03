@@ -1,30 +1,60 @@
 import type { Repository } from '../data/repository';
 import { resetHomeWidgetStores } from '../features/home-widgets/storage';
-import { eraseAllOwnerFiles, eraseOwnerFiles } from './owner-files';
-export interface SignOutMarker { owner: string; startedAt: number; phase: 'pending' | 'wiped' | 'session-cleared' }
+import { eraseOwnerFiles } from './owner-files';
+/** `erase` is true only when this phone's copy goes too: deleting the account, or leaving the demo's sample data. A plain
+ * sign-out writes `erase: false` and never erases anything (Will, Dec 3 2026): the account's rows, Routines, photos,
+ * settings and unsynced changes stay on this phone, hidden under that account, and come back when it signs in again.
+ * A marker with no `erase` field was written by an earlier build, where every departure erased (an account deletion
+ * among them), so it is finished the way that build would have finished it. */
+export interface SignOutMarker { owner: string; startedAt: number; phase: 'pending' | 'wiped' | 'session-cleared'; erase?: boolean }
 export interface SignOutStorage {
   read(): Promise<SignOutMarker | null>; write(marker: SignOutMarker): Promise<void>; remove(): Promise<void>;
 }
 export interface OwnerDatabase { forOwner(owner: string): Repository }
-export async function beginSignOut(owner: string, storage: SignOutStorage, startedAt=Date.now()): Promise<SignOutMarker> {
+/** Whether finishing this marker erases the owner's copy. Missing means an earlier build's marker, which always erased. */
+export function erases(marker: SignOutMarker): boolean { return marker.erase!==false; }
+/* Owners whose copy is owed an erase (a deleted account, the demo's sample data), noted in the device's own space in
+ * SQLite before the marker is written. It lives apart from the marker, so a marker that later can't be read still leaves
+ * the erase it carried: the escape below finishes these before it signs out. */
+const OWED='eraseOwed';
+function owed(device: Repository): string[] { const list=device.localGet<unknown>(OWED);return Array.isArray(list)?list.filter((owner):owner is string=>typeof owner==='string'):[]; }
+export function noteEraseOwed(device: Repository, owner: string) { const list=owed(device);if(!list.includes(owner))device.localSave(OWED,[...list,owner]); }
+export function clearEraseOwed(device: Repository, owner: string) { const list=owed(device);if(list.includes(owner))device.localSave(OWED,list.filter(entry=>entry!==owner)); }
+/** Erases every owner noted as owed an erase, then clears each note. A failure throws before that owner's note goes. */
+export function finishOwedErases(database: OwnerDatabase) {
+  const device=database.forOwner('device');
+  for(const owner of owed(device)) {
+    const repo=database.forOwner(owner);
+    eraseOwnerFiles(repo);repo.wipe();resetHomeWidgetStores(owner);
+    clearEraseOwed(device,owner);
+  }
+}
+export async function beginSignOut(owner: string, storage: SignOutStorage, startedAt=Date.now(), erase=false): Promise<SignOutMarker> {
   const existing=await storage.read();
   if(existing) {
     if(existing.owner!==owner)throw new Error('Sign-out recovery required.');
-    return existing;
+    if(!erase||erases(existing))return existing;
+    // A sign-out that was left unfinished, now asked to erase as well (the account was deleted): start over with the erase.
+    const upgraded:SignOutMarker={...existing,phase:'pending',erase:true};
+    await storage.write(upgraded);
+    return upgraded;
   }
-  const marker:SignOutMarker={owner,startedAt,phase:'pending'};
+  const marker:SignOutMarker={owner,startedAt,phase:'pending',erase};
   await storage.write(marker);
   return marker;
 }
 /** Checkpoints follow each completed step. A crash before a checkpoint safely repeats that step. */
 export async function completeSignOut(marker: SignOutMarker, repo: Repository, storage: SignOutStorage, clearSession:(owner:string)=>Promise<void>) {
   if(repo.owner!==marker.owner)throw new Error('Sign-out owner mismatch.');
-  if(marker.phase==='pending') {
+  if(marker.phase==='pending'&&erases(marker)) {
     // Photo files kept outside the database; their addresses go with the wipe, so this comes first. A file that can't be
     // deleted throws here, before the wipe, so the addresses and this marker stay and a retry finishes the job.
     eraseOwnerFiles(repo);
     repo.wipe(); // All owner data and sync metadata in one SQLite transaction.
     resetHomeWidgetStores(marker.owner); // The cached widget store would otherwise restore the wiped layout.
+    marker={...marker,phase:'wiped'};await storage.write(marker);
+  } else if(marker.phase==='pending') {
+    // A plain sign-out keeps everything.
     marker={...marker,phase:'wiped'};await storage.write(marker);
   }
   if(marker.phase==='wiped') {
@@ -43,11 +73,11 @@ export class CorruptSignOutMarker extends Error { constructor(){super('Sign-out 
 export class UnreadableSignOutMarker extends Error {
   constructor(){super('Sign-out recovery unavailable.');}
 }
-/** No checkpoints: a retained corrupt/unreadable marker repeats all steps safely. */
-export async function escapeSignOut(database: {wipeAll():void}, storage: SignOutStorage, clearSession:()=>Promise<void>) {
-  database.wipeAll();
-  eraseAllOwnerFiles(); // After the rows, so a failed wipe leaves files and addresses as they were.
-  resetHomeWidgetStores();
+/** A marker that can't be read: sign out and carry on. A signed-in account's data is not erased; it stays under its own
+ * owner, as after any sign-out. An erase that was owed (an account deleted, the demo left) is finished first, since the
+ * unreadable marker may have been carrying it. No checkpoints: a retained marker repeats every step safely. */
+export async function escapeSignOut(database: OwnerDatabase, storage: SignOutStorage, clearSession:()=>Promise<void>) {
+  finishOwedErases(database);
   await clearSession();
   await storage.remove();
 }
@@ -59,7 +89,7 @@ export function recoverSignOut(database: OwnerDatabase, storage: SignOutStorage,
     let marker:SignOutMarker|null;
     try {marker=await storage.read();} catch(error) {if(error instanceof CorruptSignOutMarker)throw error;throw new UnreadableSignOutMarker();}
     if(!marker)return null;
-    if(marker.phase==='pending')beforeWipe?.();
+    if(marker.phase==='pending'&&erases(marker))beforeWipe?.();
     await completeSignOut(marker,database.forOwner(marker.owner),storage,clearSession);
     return marker.owner;
   })().finally(()=>{recoveries.delete(storage);});

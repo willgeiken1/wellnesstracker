@@ -38,10 +38,10 @@ jest.mock('expo-file-system',()=>{
 const PHOTO='file:///docs/profile-photo/fixture-1.jpg';
 function session(owner:string){return {user:{id:owner,email:'fixture@example.test'}} as Session;}
 function fixtureRepo(owner:string){
-  // One unsynced row: deletion must not be blocked by it, unlike a plain sign-out.
+  // One unsynced row: deletion must not be blocked by it.
   let pending=owner===OWNER_A?[{row:syntheticRow(),revision:'100:fixture'}]:[];
   const local=new Map<string,unknown>(owner===OWNER_A?[['profilePhoto',PHOTO]]:[]);
-  return {owner,localGet:(key:string)=>local.get(key),syncFlags:{syncedV1Columns:false},syncTables:()=>syncTables(),pending:()=>pending,pendingCount:()=>pending.length,conflicts:()=>[],
+  return {owner,localGet:(key:string)=>local.get(key),localSave:(key:string,value:unknown)=>{local.set(key,value);},syncFlags:{syncedV1Columns:false},syncTables:()=>syncTables(),pending:()=>pending,pendingCount:()=>pending.length,conflicts:()=>[],
     subscribe:()=>()=>{},ack:jest.fn(),wipe:jest.fn(()=>{pending=[];local.clear();}),hasUnsynced:()=>pending.length>0,unsyncedCount:()=>pending.length,
     cursor:()=>'0',applyPage:jest.fn()} as unknown as Repository;
 }
