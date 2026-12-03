@@ -991,6 +991,7 @@ export const en = {
   teTitle: 'Edit tile', teRevert: 'Revert', teReverted: 'Tile put back', tePrev: 'Previous style', teNext: 'Next style', teOf: '{i} of {n}',
   tePreview: 'Preview, {style} style, {size}', tePreviewSwipe: 'Preview, {style} style, {size}. Swipe for other styles',
   teGhost: 'Room for another small tile', teStyles: '{n} styles', teComesIn: '{style} comes in {sizes}.', teThisStyle: 'This style',
+  teDragHint: 'Or drag the corner of the tile.', teResize: 'Resize, {size}', teResizeHint: 'Drag the corner to change the size, or swipe up or down',
   teSizeOff: '{size}, not in this style', teShows: 'Shows', teUnits: 'Units', teThisTile: 'This tile only', teSame: 'Same as Settings',
   teSettingsUses: 'Settings uses {u} · ', teUseSettings: 'Use Settings', teGoal: 'Goal', teLower: 'Lower {goal}', teRaise: 'Raise {goal}',
   teColour: 'Colour', teTileColour: 'Tile colour', teFollows: 'Follows the theme', teOwn: 'Its own colour, from the theme',

@@ -94,6 +94,19 @@ describe('the tile editor', () => {
     await fireEvent.press(large);
     expect(tile(storage, 'home', 'logMeal')!.size).toBe('S');
   });
+
+  it('the size row sits under the preview, and the corner handle steps the size', async () => {
+    const storage = fakeStorage();
+    tileStoreFor(storage, 'home').add('next', 'L', 'A');
+    await wrap(<TileEditorSheet page="home" id="next" storage={storage} />);
+    expect(tile(storage, 'home', 'next')!.size).toBe('L');
+    const handle = screen.getByTestId('te-resize');
+    expect(handle.props.accessibilityLabel).toBe('Resize, Large');
+    await fireEvent(handle, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+    expect(tile(storage, 'home', 'next')!.size).not.toBe('L');
+    await fireEvent(screen.getByTestId('te-resize'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    expect(tile(storage, 'home', 'next')!.size).toBe('L');
+  });
 });
 
 describe('Add a tile', () => {
