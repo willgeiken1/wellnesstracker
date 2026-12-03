@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { runOnJS, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import { Easing, runOnJS, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 
 /**
  * The day pager (mockup v24, s9.js "day pager", Slide). Each day's curtains sit on a strip of days; the globe and sky stay still
@@ -11,9 +11,13 @@ import { runOnJS, useSharedValue, withSpring, type SharedValue } from 'react-nat
  * on, so a jump across the week is one page, not several. Three layers at most: the day, and the days either side. Everything
  * here runs on the UI thread; the canvas draws each day's curtains once into a picture and only moves and fades it.
  */
-export const PAGER = { side: 0.62, omega: 15, words: 0.6, wordsMin: 0.3, glide: 1.6 } as const;
+export const PAGER = { side: 0.62, omega: 15, words: 0.6, wordsMin: 0.3, glide: 1.6, swap: 260 } as const;
 
-export interface StripLayer { v: number; day: number }
+/**
+ * A day on the strip. `was` is the day that sat on this place while it was still in view when a new day took it (a quick tap back
+ * the other way, before the strip settles): the two cross-fade there over `PAGER.swap` ms instead of the curtains changing at once.
+ */
+export interface StripLayer { v: number; day: number; was?: number }
 /** `vsel` is the selected day's place on the strip and `day` the day that sits there. */
 export interface Strip { vsel: number; day: number; layers: StripLayer[] }
 export interface Pager {
@@ -22,6 +26,8 @@ export interface Pager {
   strip: SharedValue<Strip>;
   /** Where the strip stood against the selected day when a drag began (a drag can catch it mid spring). */
   off: SharedValue<number>;
+  /** How far the latest cross-fade on the strip has gone, 0 to 1 (see `StripLayer.was`). */
+  swap: SharedValue<number>;
 }
 
 /** A spring with no bounce: omega 15, as the mockup's exact step. It settles when it is within about 0.0015 of a place. */
@@ -47,8 +53,12 @@ export function slideLean(ex: number) {
 /** The strip at rest on `day`. */
 export const restStrip = (day: number): Strip => ({ vsel: 0, day, layers: [{ v: 0, day }] });
 
-/** The strip with `day` sitting at place `v`: a free layer if there is one, else the one farthest from where the strip stands. */
-export function layerFor(s: Strip, at: number, v: number, day: number): Strip {
+/**
+ * The strip with `day` sitting at place `v`: a free layer if there is one, else the one farthest from where the strip stands
+ * (`at`). A day that takes a place still in view keeps the one it replaces as `was`, to cross-fade from; `t` is how far the last
+ * cross-fade has gone, so a place taken again mid-fade fades from whichever day showed more, and older fades end where they are.
+ */
+export function layerFor(s: Strip, at: number, v: number, day: number, t = 1): Strip {
   'worklet';
   let i = -1;
   for (let k = 0; k < s.layers.length; k++) if (s.layers[k].v === v) i = k;
@@ -57,9 +67,25 @@ export function layerFor(s: Strip, at: number, v: number, day: number): Strip {
   if (i < 0 && layers.length < 3) layers.push({ v, day });
   else {
     if (i < 0) { i = 0; for (let k = 1; k < layers.length; k++) if (Math.abs(layers[k].v - at) > Math.abs(layers[i].v - at)) i = k; }
-    layers[i] = { v, day };
+    const old = layers[i];
+    if (Math.abs(old.v - at) < 1 && old.v === v) {
+      const was = old.was !== undefined && t < 0.5 ? old.was : old.day;
+      for (let k = 0; k < layers.length; k++) if (k !== i && layers[k].was !== undefined) layers[k] = { v: layers[k].v, day: layers[k].day };
+      layers[i] = { v, day, was };
+    } else layers[i] = { v, day };
   }
   return { vsel: s.vsel, day: s.day, layers };
+}
+
+/** Starts the cross-fade when `n` (from `layerFor` on `s`) put a new day on a place in view. */
+function swapIn(p: Pager, s: Strip, n: Strip) {
+  'worklet';
+  if (n === s) return;
+  for (const l of n.layers) if (l.was !== undefined && !s.layers.includes(l)) {
+    p.swap.value = 0;
+    p.swap.value = withTiming(1, { duration: PAGER.swap, easing: Easing.inOut(Easing.cubic) });
+    return;
+  }
 }
 
 /** Puts the strip at rest on `day` at once (Reduce Motion, a change within the day, the opening build). */
@@ -76,13 +102,14 @@ export function pagerDrag(p: Pager, ex: number, side: number) {
   const s = p.strip.value, at = s.vsel + p.off.value - ex / side;
   p.vc.value = at;
   const dir = at > s.vsel ? 1 : -1, day = s.day + dir;
-  if (day >= 0 && day <= 6) { const n = layerFor(s, at, s.vsel + dir, day); if (n !== s) p.strip.value = n; }
+  if (day >= 0 && day <= 6) { const n = layerFor(s, at, s.vsel + dir, day, p.swap.value); if (n !== s) { swapIn(p, s, n); p.strip.value = n; } }
 }
 
 /** The strip moves one place toward `dir` and `day` takes it. */
 export function pagerTo(p: Pager, dir: number, day: number) {
   'worklet';
-  const s = p.strip.value, v = s.vsel + dir, n = layerFor(s, p.vc.value, v, day);
+  const s = p.strip.value, v = s.vsel + dir, n = layerFor(s, p.vc.value, v, day, p.swap.value);
+  swapIn(p, s, n);
   p.strip.value = { vsel: v, day, layers: n.layers };
 }
 
@@ -95,7 +122,7 @@ export function pagerGo(p: Pager, vel: number, onRest: (day: number) => void) {
   p.vc.value = withSpring(p.strip.value.vsel, { ...SPRING, velocity: vel }, done => {
     if (!done) return;
     const s = p.strip.value;
-    p.strip.value = { vsel: s.vsel, day: s.day, layers: s.layers.filter(l => l.v === s.vsel) };
+    p.strip.value = { vsel: s.vsel, day: s.day, layers: [{ v: s.vsel, day: s.day }] };
     runOnJS(onRest)(s.day);
   });
 }
@@ -110,6 +137,6 @@ export function pagerVisit(p: Pager, day: number, dir: number, onRest: (day: num
 
 /** The pager's shared values, starting at rest on `day`. */
 export function usePager(day: number): Pager {
-  const vc = useSharedValue(0), strip = useSharedValue(restStrip(day)), off = useSharedValue(0);
-  return useMemo(() => ({ vc, strip, off }), [vc, strip, off]);
+  const vc = useSharedValue(0), strip = useSharedValue(restStrip(day)), off = useSharedValue(0), swap = useSharedValue(1);
+  return useMemo(() => ({ vc, strip, off, swap }), [vc, strip, off, swap]);
 }

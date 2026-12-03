@@ -219,6 +219,18 @@ describe('the Aurora clock', () => {
     s = layerFor(s, -1.8, -3, 3);
     expect(s.layers).toEqual([{ v: -3, day: 3 }, { v: -1, day: 5 }, { v: -2, day: 4 }]);
   });
+  test('a day that takes a place still in view cross-fades from the day it replaces', () => {
+    // On day 6, tap day 2 (one place left), then day 5 while the strip is still at -0.2: day 5 takes place 0, where day 6 still shows.
+    let s = restStrip(6);
+    s = { ...layerFor(s, 0, -1, 2), vsel: -1, day: 2 };
+    const n = layerFor(s, -0.2, 0, 5, 1);
+    expect(n.layers).toEqual([{ v: 0, day: 5, was: 6 }, { v: -1, day: 2 }]);
+    // taken again early in that fade, it fades from day 6, which still shows more; late in it, from day 5
+    expect(layerFor(n, -0.2, 0, 4, 0.3).layers[0]).toEqual({ v: 0, day: 4, was: 6 });
+    expect(layerFor(n, -0.2, 0, 4, 0.8).layers[0]).toEqual({ v: 0, day: 4, was: 5 });
+    // a place out of view is simply replaced
+    expect(layerFor(s, -1, 0, 5).layers[0]).toEqual({ v: 0, day: 5 });
+  });
   test('without motion a new day swaps at once', () => {
     const m = new HeroMotion(393, { reduceMotion: true });
     m.start(day, 0);

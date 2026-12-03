@@ -60,13 +60,19 @@ export function AuroraCanvas(p: AuroraCanvasProps) {
       else {
         // Each day on the strip, moved and faded as a whole. In the dark the curtains add light to the sky, so the faded copy does too.
         const s = pager.strip.value, at = pager.vc.value, ps = pics.value;
-        for (const L of s.layers) {
-          const pic = ps[L.day], d = L.v - at, f = pagerFade(d);
-          if (!pic || f < 0.002) continue;
+        // A place a new day took while it was in view cross-fades from the day it replaced (day-pager.ts, `was`).
+        const t = pager.swap.value;
+        const drawDay = (pic: SkPicture | null, d: number, f: number) => {
+          if (!pic || f < 0.002) return;
           const x = d * e.side;
-          if (f > 0.998 && Math.abs(x) < 0.01) { c.drawPicture(pic); continue; }
+          if (f > 0.998 && Math.abs(x) < 0.01) { c.drawPicture(pic); return; }
           const lp = Skia.Paint(); lp.setAlphaf(f); lp.setBlendMode(e.dark ? BlendMode.Plus : BlendMode.SrcOver);
           c.save(); c.translate(x, 0); c.saveLayer(lp); c.drawPicture(pic); c.restore(); c.restore();
+        };
+        for (const L of s.layers) {
+          const d = L.v - at, f = pagerFade(d);
+          if (L.was !== undefined && t < 1) { drawDay(ps[L.was], d, f * (1 - t)); drawDay(ps[L.day], d, f * t); }
+          else drawDay(ps[L.day], d, f);
         }
       }
       for (const sp of sprites.value) {

@@ -33,7 +33,7 @@ const motion = {
 } as unknown as HeroMotion;
 const week = [0, 1, 2, 3, 4, 5, 6].map(i => [i / 10, 0.5, 0.6] as [number, number, number]), colors = {};
 const pager = makePager();
-function makePager() { const { restStrip } = jest.requireActual('../src/features/home/hero/day-pager'); return { vc: { value: 0 }, strip: { value: restStrip(6) }, off: { value: 0 } } as unknown as Pager; }
+function makePager() { const { restStrip } = jest.requireActual('../src/features/home/hero/day-pager'); return { vc: { value: 0 }, strip: { value: restStrip(6) }, off: { value: 0 }, swap: { value: 1 } } as unknown as Pager; }
 const canvas = (paused: boolean, sel = 6, animate = false) => <AuroraCanvas motion={motion} width={393} dpr={3} mode="dark" colors={colors} levels={3} glow={1} values={week[sel]} rest={false}
   sel={sel} week={week} pager={pager} onRest={() => {}} animate={animate} calm focus={0} paused={paused} reduceMotion={false} onTapSky={() => {}} onTouch={() => {}} onFail={() => {}} />;
 const frame = () => act(async () => { jest.advanceTimersByTime(20); });
