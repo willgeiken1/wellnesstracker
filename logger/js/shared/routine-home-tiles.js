@@ -1,5 +1,7 @@
 import { app } from "../runtime.js";
 import { canMutateRoutines, isLive, normalizeDailyRoutines, projectDailyRoutines, putDailyRoutines } from "./daily-routines-store.js";
+import { routineBlockRunsOn, routineDayKey, routineDayRolloverHour } from "./routine-dose.js";
+import { routineItemType } from "./routine-types.js";
 
 /* Home tiles for Routines. The flag stays off in source. These ids are not
    catalog widgets. With the flag off they stay unknown strings: a saved
@@ -173,17 +175,12 @@ function routinesView(state) {
   };
 }
 
-function dayKey() {
-  if (typeof app.today === "function") {
-    try {
-      const day = app.today();
-      if (typeof day === "string" && day) return day;
-    } catch (e) { /* fall through */ }
-  }
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const date = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${date}`;
+/* The routine day, as Routines and logging count it: before the rollover
+   hour the clock still belongs to the previous day. */
+function dayKey(state, date) {
+  const store = state && state.dailyRoutines;
+  const hour = routineDayRolloverHour(store && store.settings && store.settings.dayRolloverHour);
+  return routineDayKey(paintDate(date), hour);
 }
 
 function paintDate(date) {
@@ -197,11 +194,25 @@ function paintDate(date) {
   return new Date();
 }
 
-function itemsInOrder(view) {
+/* With a day, only routines that run that weekday, as Routines shows them. */
+function runsOn(block, day) {
+  return !day || routineBlockRunsOn(block, day);
+}
+
+/* An item in routines is due on a day one of them runs. One in no routine
+   lives on its type tab and is due every day. */
+function itemDue(view, itemId, day) {
+  const blocks = (view.placements || []).filter((row) => row && row.itemId === itemId)
+    .map((row) => (view.blocks || []).find((block) => block && block.id === row.blockId))
+    .filter(Boolean);
+  return !blocks.length || blocks.some((block) => runsOn(block, day));
+}
+
+function itemsInOrder(view, day = "") {
   const byId = new Map((view.items || []).map((item) => [item.id, item]));
   const out = [];
   const seen = new Set();
-  (view.blocks || []).forEach((block) => {
+  (view.blocks || []).filter((block) => runsOn(block, day)).forEach((block) => {
     const rows = (view.placements || [])
       .filter((row) => row && row.blockId === block.id && byId.has(row.itemId))
       .slice()
@@ -212,6 +223,14 @@ function itemsInOrder(view) {
       out.push({ block, item: byId.get(row.itemId) });
     });
   });
+  /* A typed item no shown routine holds lives on its tab and is due every
+     day, so Next up and the tile picker list it after the routines. */
+  const shown = new Set((view.blocks || []).map((block) => block && block.id));
+  const held = new Set((view.placements || []).filter((row) => row && shown.has(row.blockId)).map((row) => row.itemId));
+  const loose = (view.items || [])
+    .filter((item) => item && !held.has(item.id) && !seen.has(item.id) && routineItemType(item, view.prefs))
+    .sort((a, b) => ((a.name || "") < (b.name || "") ? -1 : (a.name || "") > (b.name || "") ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  loose.forEach((item) => out.push({ block: null, item }));
   return out;
 }
 
@@ -236,7 +255,7 @@ function rowLabel(view, item) {
 }
 
 function openEntries(view, day) {
-  return itemsInOrder(view).filter((entry) => !coveringLog(view.logs, entry.item.id, day));
+  return itemsInOrder(view, day).filter((entry) => !coveringLog(view.logs, entry.item.id, day));
 }
 
 function nextEntry(view, day) {
@@ -245,6 +264,8 @@ function nextEntry(view, day) {
 }
 
 function blockEntries(view, blockId, day) {
+  const block = (view.blocks || []).find((row) => row && row.id === blockId);
+  if (block && !runsOn(block, day)) return [];
   const byId = new Map((view.items || []).map((item) => [item.id, item]));
   return (view.placements || [])
     .filter((row) => row && row.blockId === blockId && byId.has(row.itemId))
@@ -287,7 +308,7 @@ export function renderRoutineTileHTML(id, options) {
   const opts = options || {};
   const state = opts.state || app.state;
   const view = routinesView(state);
-  const day = opts.day || dayKey();
+  const day = opts.day || dayKey(state, opts.date);
   const size = opts.size === "small" || opts.size === "medium" ? opts.size : routineDefaultSize(id);
   const layout = opts.layout || {};
   const target = routineTileTarget(id);
@@ -313,7 +334,7 @@ export function renderRoutineTileHTML(id, options) {
   if (target.kind === "item") {
     const item = (view.items || []).find((row) => row.id === target.itemId);
     if (!item) return bigCard(id, "Routine", [`<p class="hw-sub">Nothing to show yet</p>`], layout);
-    const open = !coveringLog(view.logs, item.id, day);
+    const open = !coveringLog(view.logs, item.id, day) && itemDue(view, item.id, day);
     const lines = [`<p class="hw-line">${esc(rowLabel(view, item))}</p>`];
     if (open) lines.push(checkButton(item, rowLabel(view, item), id));
     return bigCard(id, "Routine", lines, layout);
@@ -430,7 +451,9 @@ function stringList(list) {
   return out;
 }
 
-function blockIdForItem(view, itemId) {
+/* The routine a jump opens. A shared item opens in a routine that runs that
+   day and is shown, since Routines leaves the others out. */
+function blockIdForItem(view, itemId, day) {
   const blocks = new Map((view.blocks || []).map((block) => [block.id, block]));
   const places = (view.placements || []).filter((row) => row && row.itemId === itemId && blocks.has(row.blockId));
   places.sort((a, b) => {
@@ -438,7 +461,10 @@ function blockIdForItem(view, itemId) {
     const right = blocks.get(b.blockId);
     return (left.order || 0) - (right.order || 0) || (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
-  return places.length ? places[0].blockId : "";
+  const shown = places.filter((row) => blocks.get(row.blockId).hidden !== true);
+  const today = shown.filter((row) => runsOn(blocks.get(row.blockId), day));
+  const pick = today[0] || shown[0] || places[0];
+  return pick ? pick.blockId : "";
 }
 
 /* A collapsed block does not paint its rows, and a finished item stays hidden
@@ -449,12 +475,13 @@ export function revealRoutineJump(state, jump) {
   const current = normalizeDailyRoutines(state.dailyRoutines);
   if (!current) return false;
   const view = projectDailyRoutines(current) || { blocks: [], placements: [], logs: [] };
-  const blockId = jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId) : "");
+  const day = dayKey(state);
+  const blockId = jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId, day) : "");
   if (!blockId || !(view.blocks || []).some((block) => block.id === blockId)) return false;
   const collapsed = stringList(current.prefs && current.prefs.collapsedBlocks);
   const revealed = stringList(current.prefs && current.prefs.revealBlocks);
   const nextCollapsed = collapsed.filter((id) => id !== blockId);
-  const needsReveal = !!(jump.itemId && coveringLog(view.logs, jump.itemId, dayKey()));
+  const needsReveal = !!(jump.itemId && coveringLog(view.logs, jump.itemId, day));
   const nextRevealed = needsReveal && !revealed.includes(blockId) ? revealed.concat(blockId) : revealed;
   if (nextCollapsed.length === collapsed.length && nextRevealed.length === revealed.length) return false;
   const at = Date.now();
@@ -565,19 +592,36 @@ export function openRoutineTile(tileId) {
   if (app.ROUTINES_ENABLED !== true || !isRoutineTileId(tileId)) return false;
   const view = routinesView(app.state);
   const target = routineTileTarget(tileId);
+  const day = dayKey(app.state);
   let jump = target;
   if (target && target.kind === "next") {
-    const entry = nextEntry(view, dayKey());
+    const entry = nextEntry(view, day);
     jump = entry ? { kind: "item", itemId: entry.item.id, blockId: entry.block && entry.block.id } : { kind: "next" };
   }
   if (!app.ui) app.ui = {};
   app.ui.routineJump = jump;
+  /* A later routine opens for this visit only, so Night tapped from Home in
+     the morning paints its rows and the jump has a row to reach. */
+  const peekId = jump && (jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId, day) : ""));
+  if (peekId) {
+    const open = Array.isArray(app.ui.routineOpenBlocks) ? app.ui.routineOpenBlocks.filter((id) => typeof id === "string" && id !== peekId) : [];
+    const shut = Array.isArray(app.ui.routineShutBlocks) ? app.ui.routineShutBlocks.filter((id) => typeof id === "string" && id !== peekId) : [];
+    app.ui.routineOpenBlocks = open.concat(peekId);
+    app.ui.routineShutBlocks = shut;
+  }
+  /* Focus mode shows one routine. The one a Home tile asked for shows too. */
+  app.ui.routineJumpBlockId = peekId || "";
+  /* Show the view that holds the target: Routines for a routine, or the
+     item's type tab when it sits in no routine. */
+  const looseItem = !peekId && jump && jump.itemId ? (view.items || []).find((row) => row && row.id === jump.itemId) : null;
+  const looseType = looseItem ? routineItemType(looseItem, view.prefs) : "";
+  app.ui.routineView = looseType || "routines";
   if (revealRoutineJump(app.state, jump)) saveLive(app.state);
   if (typeof app.goTab === "function") app.goTab("daily-routines");
   else if (app.ui) app.ui.tab = "daily-routines";
   if (typeof document === "undefined" || !document.querySelector || !jump) return true;
   const selector = jump.itemId
-    ? `.dr-row[data-item-id="${String(jump.itemId).replace(/"/g, "")}"]`
+    ? `.dr-row[data-item-id="${String(jump.itemId).replace(/"/g, "")}"], .dr-pep[data-item-id="${String(jump.itemId).replace(/"/g, "")}"]`
     : jump.blockId
       ? `.dr-tile[data-block-id="${String(jump.blockId).replace(/"/g, "")}"]`
       : "";
