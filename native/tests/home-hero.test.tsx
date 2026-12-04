@@ -1,7 +1,7 @@
 import { heroLayout } from '../src/features/home/hero/layout';
 import { CHANGE, ENT, GLINT, HeroMotion, SWEEP } from '../src/features/home/hero/motion';
-import { swipeDrag, swipeLean, swipeTarget } from '../src/features/home/hero/day-swipe';
-import { layerFor, pagerFade, pagerTo, restStrip, slideLean, type Pager } from '../src/features/home/hero/day-pager';
+import { canGo, swipeDir, swipeDrag, swipeLean, swipeTarget } from '../src/features/home/hero/day-swipe';
+import { layerFor, pagerDrag, pagerFade, pagerGo, pagerRest, pagerTo, pagerVisit, put, restStrip, slideLean, type Pager } from '../src/features/home/hero/day-pager';
 import { heroView, type HeroDayIn, type HeroInput } from '../src/features/home/hero/model';
 import { HERO_DEFAULT_GOALS, heroInput, lastWeek, trainingMinutes } from '../src/features/home/hero/data';
 import { MAP_DEFAULTS, readMapPrefs } from '../src/features/home/hero/prefs';
@@ -326,4 +326,11 @@ describe('Ridgeline', () => {
     expect(svg).toContain('of 2,200 kcal');
     expect((svg.match(/r="2.8"/g) ?? []).length).toBe(1);
   });
+});
+
+// Regression: the swipe's gesture handlers call these on the UI thread, where a plain function throws on device
+// (jest runs them on the JS thread, so only the worklet tag shows it).
+test('the swipe and pager helpers the gestures call are worklets', () => {
+  for (const fn of [swipeDir, canGo, swipeDrag, swipeLean, swipeTarget, put, pagerFade, slideLean, layerFor, pagerRest, pagerDrag, pagerTo, pagerGo, pagerVisit])
+    expect([fn.name, (fn as { __workletHash?: number }).__workletHash]).toEqual([fn.name, expect.any(Number)]);
 });
