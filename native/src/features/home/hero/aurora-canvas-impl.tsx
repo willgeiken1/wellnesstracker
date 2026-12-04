@@ -105,7 +105,7 @@ export function AuroraCanvas(p: AuroraCanvasProps) {
     if (!scene.current) return;
     picFor(sel); publish();
     const q = queue.current;
-    q.order = [sel - 1, sel + 1, sel - 2, sel + 2, sel - 3, sel + 3, sel - 4, sel + 4, sel - 5, sel - 6].filter(d => d >= 0 && d <= 6);
+    q.order = [0, 1, 2, 3, 4, 5, 6].filter(d => d !== sel).sort((a, b) => Math.abs(a - sel) - Math.abs(b - sel) || a - b);
     const step = () => {
       q.timer = 0;
       if (live.current.dead || !scene.current) return;

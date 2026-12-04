@@ -76,6 +76,13 @@ test('each day of the week is drawn once, the shown day first and then outward, 
   expect(mockFrames.days).toHaveLength(7);
 });
 
+test('from any day, every day of the week is drawn ahead, nearest first', async () => {
+  pager.strip.value = jest.requireActual('../src/features/home/hero/day-pager').restStrip(0);
+  await render(canvas(false, 0));
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(mockFrames.days.map(v => week.indexOf(v as [number, number, number]))).toEqual([0, 1, 2, 3, 4, 5, 6]);
+});
+
 test('a day picked on the week moves the strip one place toward it; without motion it swaps at once', async () => {
   const view = await render(canvas(false));
   await view.rerender(canvas(false, 2, true));
