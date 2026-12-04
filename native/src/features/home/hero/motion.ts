@@ -1,12 +1,10 @@
 import { c01, type Triple } from './field';
-import { isRest } from './model';
 
 /**
  * The Aurora hero's clock, as plain state: the opening build, a day change's arcs and numbers, a met goal's glint, the all met
  * light along the limb and the focus dim on the arcs. `frame(now)` gives the scene's values for a moment and whether anything
- * still moves, so frames only run while something does. A day change (Shift) moves the map on the UI thread (day-pager.ts) and
- * the arcs, numbers and met lights follow the same blend (setShift); the globe stays still. Reduce Motion (and calm motion) start
- * at the end.
+ * still moves, so frames only run while something does. The days' curtains themselves move on the UI thread (day-pager.ts);
+ * the globe stays still. Reduce Motion (and calm motion) start at the end.
  */
 export const ENT = { globe: [0, 480], rim: [100, 760], gauge: [260, 700], fill: [420, 1240], grow: [240, 1080], flare: 1240, end: 1960 } as const;
 /** A day change: the arc fills and numbers ease to the new day in 620 ms (mockup v24). */
@@ -19,25 +17,6 @@ export const SEG: readonly (readonly [number, number])[] = [[0.07, 0.335], [0.37
 
 export const outCubic = (x: number) => 1 - Math.pow(1 - c01(x), 3);
 export const inOutCubic = (x: number) => { const t = c01(x); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
-/** What a day shows on the limb: its values, arc fills, which goals are met (1) and whether Training rests. */
-export interface DayLook { values: T3; fill: T3; met: T3; rest: T3 }
-export function lookOf(v: Triple): DayLook {
-  const r = isRest(v);
-  return { values: [v[0], v[1], v[2]], fill: [r ? 0 : Math.min(1, v[0]), Math.min(1, v[1]), Math.min(1, v[2])], met: [v[0] >= 1 ? 1 : 0, v[1] >= 1 ? 1 : 0, v[2] >= 1 ? 1 : 0], rest: [r ? 1 : 0, 0, 0] };
-}
-/** Two looks mixed at `t` (0 is `a`). */
-export function mixLook(a: DayLook, b: DayLook, t: number): DayLook {
-  const m = (x: T3, y: T3) => [x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t] as T3;
-  return { values: m(a.values, b.values), fill: m(a.fill, b.fill), met: m(a.met, b.met), rest: m(a.rest, b.rest) };
-}
-/** The limb between two days at blend `e` (Shift, mockup v27 morphPose): values and fills mix, and each day's met lights fade
- *  out over the first 65% of the way and the next day's fade in over the last 65%. */
-export interface ShiftLook { values: T3; fill: T3; lit: T3; rest: T3; day: number }
-export function shiftLook(a: DayLook, b: DayLook, e: number, day: number): ShiftLook {
-  const f = 1 - e, s = (x: number) => { const t = c01(x); return t * t * (3 - 2 * t); }, la = s((f - 0.35) / 0.65), lb = s((e - 0.35) / 0.65);
-  const m = mixLook(a, b, e);
-  return { values: m.values, fill: m.fill, rest: m.rest, lit: [a.met[0] * la + b.met[0] * lb, a.met[1] * la + b.met[1] * lb, a.met[2] * la + b.met[2] * lb], day };
-}
 const span = (T: number, a: readonly [number, number]) => c01((T - a[0]) / (a[1] - a[0]));
 type T3 = [number, number, number];
 
@@ -65,8 +44,6 @@ export class HeroMotion {
   private join = { t0: -1, done: false };
   private foc = { cur: [1, 1, 1] as T3, to: [1, 1, 1] as T3 };
   private last = 0; private phase = REST_PHASE;
-  // The map between two days (Shift): the limb shows this instead of its own state until the map comes to rest on a day.
-  private sh: ShiftLook | null = null;
   /** The day shown (0 oldest .. 6 today), so a strip settling on another day lights nothing. */
   day = -1;
 
@@ -104,52 +81,28 @@ export class HeroMotion {
     if (!this.ent.flared) { this.ent.flared = true; this.litNow(); }
   }
   /**
-   * A new day (or new data for the shown one). With `animate`, a new day the strip moves to (`shift`, Shift) snaps the numbers and
-   * lets the map's blend drive the arcs and met lights (setShift) until the strip settles (settle); new data for the shown day eases
-   * the arc fills and numbers to it from where they are in 620 ms, with the met arcs dark until it lands. Without it everything
-   * swaps at once.
+   * A new day (or new data for the shown one). With `animate`, the arc fills and numbers ease to it from where they are in 620 ms
+   * and the met arcs go dark until it lands: when the strip settles (`hold`, day-pager.ts calls settle) or, for a change within the
+   * day, when the easing ends. Without it everything swaps at once.
    */
-  setDay(d: DayState, animate: boolean, now: number, day = this.day, shift = false) {
+  setDay(d: DayState, animate: boolean, now: number, day = this.day, hold = false) {
     this.day = day;
     if (!animate || this.rm || this.ent.on) {
-      this.chg.t0 = -1; this.sh = null; this.stats(d); this.vt.from = this.vt.to.slice() as T3; this.vt.p = 1;
+      this.chg.t0 = -1; this.stats(d); this.vt.from = this.vt.to.slice() as T3; this.vt.p = 1;
       if (this.ent.on && !this.rm) { this.gf.from = this.gf.cur.slice() as T3; return; }
       this.gf.cur = this.gf.to.slice() as T3; this.litNow(); return;
-    }
-    if (shift) {
-      // Until the map moves, the limb holds what it shows now (mid change, the blend it was at), so nothing jumps to the new day.
-      if (!this.sh) { const vp = outCubic(this.vt.p);
-        this.sh = { values: this.vt.from.map((v, i) => v + (this.vt.to[i] - v) * vp) as T3, fill: this.gf.cur.slice() as T3, lit: this.lit.slice() as T3, rest: this.gf.rest.slice() as T3, day: -1 }; }
-      this.chg = { t0: -1, hold: true }; this.stats(d); this.vt.from = this.vt.to.slice() as T3; this.vt.p = 1;
-      this.lit = [0, 0, 0]; this.glint = [-1, -1, -1]; this.join = { t0: -1, done: false };
-      return;
     }
     const vp0 = outCubic(this.vt.p);
     this.vt.from = this.vt.from.map((v, i) => v + (this.vt.to[i] - v) * vp0) as T3; this.vt.p = 0;
     this.gf.from = this.gf.cur.slice() as T3; this.stats(d);
     this.lit = [0, 0, 0]; this.glint = [-1, -1, -1]; this.join = { t0: -1, done: false };
-    this.chg = { t0: now, hold: false };
+    this.chg = { t0: now, hold };
   }
-  /**
-   * The map between two days (Shift), or null when it stands on one. Ending it on the shown day keeps what it showed, so nothing
-   * jumps before the strip's settle lights the day; ending it anywhere else (a change that swapped at once) leaves the day's own state.
-   */
-  setShift(s: ShiftLook | null) {
-    const was = this.sh;
-    this.sh = s;
-    if (!s && was && was.day === this.day && this.chg.t0 < 0) {
-      this.gf.cur = was.fill.slice() as T3;
-      for (let i = 0; i < 3; i++) if (this.glint[i] < 0) this.lit[i] = was.lit[i];
-    }
-  }
-  /** The strip came to rest on `day` (a Shift, or a drag let go): the arcs land on it and its met lights stay on. */
+  /** The strip came to rest on `day`: its met goals glint. */
   settle(day: number, now: number) {
     if (day !== this.day) return;
     this.chg.hold = false;
-    if (this.ent.on && !this.ent.flared) return;
-    if (this.chg.t0 < 0) this.gf.cur = this.gf.to.slice() as T3;
-    for (let i = 0; i < 3; i++) if (this.met[i]) { this.lit[i] = 1; this.glint[i] = -1; }
-    this.igniteMet(now);
+    if (!this.ent.on || this.ent.flared) this.igniteMet(now);
   }
   private kicker: () => void = () => {};
   /** Asks the canvas for frames (it hands its own in with setKick). */
@@ -208,14 +161,12 @@ export class HeroMotion {
       const fd = this.foc.to[i] - this.foc.cur[i];
       if (Math.abs(fd) > 0.004) { this.foc.cur[i] += fd * (1 - Math.exp(-dt / 75)); busy = true; } else this.foc.cur[i] = this.foc.to[i];
     }
-    const vp = outCubic(this.vt.p), sh = this.sh;
-    const values = sh ? sh.values.slice() as T3 : this.vt.from.map((v, i) => v + (this.vt.to[i] - v) * vp) as T3;
+    const vp = outCubic(this.vt.p), values = this.vt.from.map((v, i) => v + (this.vt.to[i] - v) * vp) as T3;
     return {
       busy,
       f: {
         globe, rim, gauge, grow, curT, entering: this.ent.on, phase: this.phase, yaw: 0,
-        fill: (sh ? sh.fill : this.gf.cur).slice() as T3, lit: (sh ? sh.lit : this.lit).slice() as T3, ign, rest: (sh ? sh.rest : this.gf.rest).slice() as T3,
-        dim: this.foc.cur.slice() as T3, values,
+        fill: this.gf.cur.slice() as T3, lit: this.lit.slice() as T3, ign, rest: this.gf.rest.slice() as T3, dim: this.foc.cur.slice() as T3, values,
         join, joinGlint,
       },
     };
