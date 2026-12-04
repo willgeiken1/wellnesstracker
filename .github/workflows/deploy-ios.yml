@@ -44,7 +44,8 @@ jobs:
     # Manual runs from other branches would ship that branch to production.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Long enough to wait out a free-plan build queue; waiting here costs no Expo minutes.
+    timeout-minutes: 240
     defaults:
       run:
         working-directory: native
@@ -95,12 +96,26 @@ jobs:
           set -euo pipefail
           hash=$(npx --yes "$EAS_CLI" fingerprint:generate --platform ios --build-profile production --json --non-interactive | jq -r '.hash // empty')
           if [ -z "$hash" ]; then echo "::error::No fingerprint"; exit 1; fi
-          builds=$(npx --yes "$EAS_CLI" build:list --platform ios --build-profile production --fingerprint-hash "$hash" --limit 50 --json --non-interactive)
-          # A build that is queued or running counts, so two quick merges don't build twice; its update lands on it.
-          usable=$(jq '[.[] | select(.status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS" or .status == "FINISHED")] | length' <<<"$builds")
-          if [ "$FORCE_BUILD" = "true" ] || [ "$usable" -eq 0 ]; then action=build; else action=update; fi
+          eas() { npx --yes "$EAS_CLI" "$@"; }
+          builds=$(eas build:list --platform ios --build-profile production --fingerprint-hash "$hash" --limit 50 --json --non-interactive)
+          finished=$(jq '[.[] | select(.status == "FINISHED")] | length' <<<"$builds")
+          # A build still queued or running: wait for it, so two quick merges don't build twice, and if it fails
+          # or is canceled this deploy builds a replacement instead of publishing an update nothing can receive.
+          pending=$(jq -r '[.[] | select(.status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS")][0].id // empty' <<<"$builds")
+          if [ "$finished" -eq 0 ] && [ -n "$pending" ]; then
+            echo "Waiting for build $pending with this fingerprint."
+            while :; do
+              status=$(eas build:view "$pending" --json | jq -r '.status')
+              case "$status" in
+                FINISHED) finished=1; break ;;
+                NEW|IN_QUEUE|IN_PROGRESS) sleep 60 ;;
+                *) echo "Build $pending ended as $status."; break ;;
+              esac
+            done
+          fi
+          if [ "$FORCE_BUILD" = "true" ] || [ "$finished" -eq 0 ]; then action=build; else action=update; fi
           echo "action=$action" >> "$GITHUB_OUTPUT"
-          echo "Fingerprint \`$hash\`: $usable usable build(s), so: $action." >> "$GITHUB_STEP_SUMMARY"
+          echo "Fingerprint \`$hash\`: $finished finished build(s), so: $action." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and send to TestFlight
         if: steps.plan.outputs.action == 'build'
