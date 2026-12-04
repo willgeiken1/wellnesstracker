@@ -19,12 +19,14 @@ module.exports = (context) => {
 };
 /** Store build only: over-the-air JavaScript updates from EAS Update (production channel, set in eas.json).
  * Updates only download code to the phone; nothing is sent from the app. The runtime version is the native
- * fingerprint, so an update only reaches builds with the same native code. The phone-only variant keeps updates off. */
+ * fingerprint, so an update only reaches builds with the same native code. The phone-only variant keeps updates off.
+ * At launch the app waits up to 5 s for a newer update before running the one it has. With 0 it ran the stored update at
+ * once and fetched in the background, so an update that crashed at launch killed every fetch of its fix (Dec 3). */
 const withUpdates = config => {
   const projectId = config.extra?.eas?.projectId ?? base.extra?.eas?.projectId;
   if (!projectId) return config;
   return { ...config, runtimeVersion: { policy: 'fingerprint' },
-    updates: { ...config.updates, url: `https://u.expo.dev/${projectId}`, enabled: true, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0 } };
+    updates: { ...config.updates, url: `https://u.expo.dev/${projectId}`, enabled: true, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 5000 } };
 };
 function build({ config }) {
   if (process.env.APP_VARIANT !== 'freeiphone') return withUpdates(config);
