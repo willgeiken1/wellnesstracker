@@ -7,7 +7,7 @@ import { KitText } from '@/components/themed-text';
 import { useTheme } from '@/design/theme-provider';
 import { t } from '@/i18n/en';
 import { useFocused } from '../use-focused';
-import { AuroraHero } from './aurora';
+import { AuroraMap } from './aurora-map';
 import { HeroBackdrop } from './backdrop';
 import { useHeroInput } from './data';
 import { heroView } from './model';
@@ -117,7 +117,7 @@ export function HomeHero({ scrollY, name }: { scrollY?: SharedValue<number>; nam
       <PlainHero view={view} colors={c} reduceMotion={reduceMotion} onReveal={input.hide ? revealNumbers : undefined} /></SwipeDays>
     : style === 'ridge' ? <RidgeMap view={view} days={week} width={winW} colors={c} mode={mode} reduceMotion={reduceMotion} calm={calm} labels={prefs.labels} glow={prefs.glow}
       swipe={swipe} onSwipeDay={select} onPeak={reveal} />
-    : <AuroraHero view={view} width={winW} colors={c} mode={mode} sky={sky} reduceMotion={reduceMotion} calm={calm} paused={paused}
+    : <AuroraMap view={view} width={winW} colors={c} mode={mode} sky={sky} reduceMotion={reduceMotion} calm={calm} paused={paused}
       animate={touched && !reduceMotion} levels={LEVELS[prefs.detail]} glow={prefs.glow} labels={prefs.labels}
       scrollY={scrollY} swipe={swipe} onSwipeDay={select} focus={focus} onFocus={pi => { setTouched(true); setFocus(pi); reveal(pi); }} onTouch={() => setTouched(true)} onFail={() => setFailed(true)} />;
 
