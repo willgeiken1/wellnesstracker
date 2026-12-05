@@ -7,7 +7,8 @@ name: Deploy iOS
 #   installed app has. It waits on main, and so does every merge after it, until a "Build now" run.
 # - "Build now" (Run workflow, mode build) builds main as it is then and sends it to TestFlight: everything merged since
 #   the last build, in one build. Each Build now is Will's OK for that one build (AGENTS.md, no paid EAS builds).
-# - Mode check lists what is waiting without building. Every run's summary lists the merges since the last build.
+# - Mode check lists what is waiting without building; mode update publishes an update as a merge would (to resend a
+#   failed one). The summary of a manual run, and of a merge that waits, lists the merges since the last build.
 # The fingerprint, the build lookup and the update export run on GitHub's free runner (public repo), so nothing here
 # uses Expo CI/CD minutes. A build still uses one EAS build; its TestFlight upload runs on EAS Submit (--auto-submit).
 # Needs the EXPO_TOKEN repository secret (an Expo access token). Without it the job skips with a green result.
@@ -31,9 +32,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'build: send everything merged so far to TestFlight (uses one of the 15 monthly builds). check: only list what is waiting.'
+        description: 'build: send everything merged so far to TestFlight (uses one of the 15 monthly builds). check: only list what is waiting. update: publish an update, as a merge would.'
         type: choice
-        options: [check, build]
+        options: [check, build, update]
         default: check
       force:
         description: 'With build: build even if a build with this native code already exists'
@@ -41,9 +42,10 @@ on:
         default: false
 
 # Merges deploy one at a time; a newer merge waits, and GitHub keeps only the newest waiting one, which is safe because
-# it deploys everything the skipped one had. Build now runs have their own group, so a merge never cancels one.
+# it deploys everything the skipped one had. Manual runs get a group per mode and branch, so neither a merge nor a
+# check run can cancel a waiting Build now. Manual update runs share the merges' group, since they publish too.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-ios-build' || 'deploy-ios-production' }}
+  group: ${{ (github.event_name != 'workflow_dispatch' || inputs.mode == 'update') && 'deploy-ios-production' || format('deploy-ios-{0}-{1}', inputs.mode, github.ref) }}
   cancel-in-progress: false
 
 permissions:

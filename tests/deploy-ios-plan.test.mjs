@@ -14,6 +14,13 @@ const workflow = readFileSync(path.join(root, '.github/workflows/deploy-ios.yml'
 
 const EAS = `#!/bin/bash
 echo "$*" >> "$STATE/eas-calls"
+# Flags checked against eas-cli 27.11.0.
+for a in "$@"; do
+  case "$a" in
+    fingerprint:generate|build:list|build:view|--platform|ios|--build-profile|production|--json|--non-interactive|--limit|50|1|--fingerprint-hash|--status|finished|"$FP_HASH"|b1|b2) ;;
+    *) echo "unexpected eas argument: $a" >&2; exit 2 ;;
+  esac
+done
 case "$1" in
   fingerprint:generate) echo "{\\"hash\\":\\"$FP_HASH\\"}" ;;
   build:list)
@@ -26,6 +33,9 @@ esac
 `;
 // Answers the "Build now runs still going" question with the next number in $STARTING (comma separated), then 0.
 const GH = `#!/bin/bash
+[ "$1 $2" = "api repos/o/r/actions/workflows/deploy-ios.yml/runs?event=workflow_dispatch&branch=main&per_page=20" ] || exit 2
+[ "$3" = "--jq" ] && [ "$4" = '[.workflow_runs[] | select(.status != "completed")] | length' ] || exit 2
+[ -z "$GH_FAIL" ] || exit 1
 n=$(cat "$STATE/gh" 2>/dev/null || echo 0); echo $((n + 1)) > "$STATE/gh"
 IFS=, read -ra seq <<<"\${STARTING:-0}"
 echo "\${seq[$n]:-0}"
@@ -118,7 +128,20 @@ test('a merge waits for a running build with its native code, then publishes an 
 test('a merge whose build failed waits for the next Build now instead of building again', () => {
   const r = run({ EVENT: 'push', BUILDS_JSON: runningBuild, VIEW_STATUS: 'ERRORED' });
   assert.equal(r.action, 'none');
-  assert.match(r.summary, /ended as ERRORED/);
+  assert.match(r.summary, /`b2 \(ERRORED\)`, didn't finish/);
+  assert.doesNotMatch(r.summary, /Native code changed/);
+});
+
+test('a merge that cannot check for a starting Build now says so', () => {
+  const r = run({ EVENT: 'push', GH_FAIL: '1' });
+  assert.equal(r.action, 'none');
+  assert.match(r.stdout, /::warning title=Couldn't check for Build now::/);
+});
+
+test('a manual update run publishes like a merge, and never builds', () => {
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'update', BUILDS_JSON: finishedBuild }).action, 'update');
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'update', BUILDS_JSON: runningBuild, VIEW_STATUS: 'FINISHED' }).action, 'update');
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'update' }).action, 'none');
 });
 
 test('a merge landing while Build now is starting waits for it, then ships with that build', () => {
@@ -161,8 +184,9 @@ test('the workflow builds only on a Build now run and keeps those runs out of th
   assert.match(workflow, /run: bash \.\.\/scripts\/deploy-ios-plan\.sh/);
   assert.match(workflow, /if: steps\.plan\.outputs\.action == 'build'/);
   assert.match(workflow, /if: steps\.plan\.outputs\.action == 'update'/);
-  assert.match(workflow, /options: \[check, build\]\n\s+default: check/);
-  assert.match(workflow, /'deploy-ios-build' \|\| 'deploy-ios-production'/);
+  assert.match(workflow, /options: \[check, build, update\]\n\s+default: check/);
+  // A merge or a check run never shares a group with a waiting Build now, so neither can cancel it.
+  assert.match(workflow, /group: \$\{\{ \(github\.event_name != 'workflow_dispatch' \|\| inputs\.mode == 'update'\) && 'deploy-ios-production' \|\| format\('deploy-ios-\{0\}-\{1\}', inputs\.mode, github\.ref\) \}\}/);
   assert.match(workflow, /- 'scripts\/deploy-ios-plan\.sh'/);
   assert.match(workflow, /fetch-depth: 0/);
   assert.match(workflow, /actions: read/);

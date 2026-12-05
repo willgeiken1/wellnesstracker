@@ -6,7 +6,8 @@
 # - none:   do nothing. On a merge this means native code changed since the last build, so the merge waits for the
 #           next "Build now". An update built from it would need native code that no installed app has.
 #
-# Inputs (environment): EVENT (push | workflow_dispatch), MODE (check | build), FORCE (true | false),
+# A manual run with mode=update publishes an update the same way a merge would (to resend one that failed).
+# Inputs (environment): EVENT (push | workflow_dispatch), MODE (check | build | update), FORCE (true | false),
 # GITHUB_REPOSITORY, GH_TOKEN. For tests: EAS_BIN and GH_BIN replace the eas and gh commands, POLL_SECONDS the wait.
 set -euo pipefail
 
@@ -35,6 +36,10 @@ builds_for() {
 hash=$(fingerprint)
 if [ -z "$hash" ]; then echo "::error::No fingerprint"; exit 1; fi
 
+failed=""
+# A merge, or a manual update run, publishes when it can.
+publishing=false
+if [ "$EVENT" = "push" ] || [ "$MODE" = "update" ]; then publishing=true; fi
 lookup() {
   builds=$(builds_for "$hash")
   finished=$(jq '[.[] | select(.status == "FINISHED")] | length' <<<"$builds")
@@ -45,11 +50,15 @@ lookup
 # A "Build now" run registers its build on EAS a few minutes after it starts. A merge that lands in that gap finds no
 # build for its native code yet and would wait for the next "Build now" by mistake, so it waits for that run to finish
 # (at most 30 minutes) and then looks again.
-if [ "$EVENT" = "push" ] && [ "$finished" -eq 0 ] && [ -z "$pending" ]; then
+if [ "$publishing" = "true" ] && [ "$finished" -eq 0 ] && [ -z "$pending" ]; then
   waited=false
   for _ in $(seq 1 30); do
-    starting=$(gh_cli api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-ios.yml/runs?event=workflow_dispatch&per_page=20" \
-      --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 0)
+    # Only runs on main can build; a check run also counts, which only delays this merge a little.
+    if ! starting=$(gh_cli api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-ios.yml/runs?event=workflow_dispatch&branch=main&per_page=20" \
+      --jq '[.workflow_runs[] | select(.status != "completed")] | length'); then
+      echo "::warning title=Couldn't check for Build now::If a Build now run was starting, this merge ships with the build after it."
+      break
+    fi
     [[ "$starting" =~ ^[0-9]+$ ]] && [ "$starting" -gt 0 ] || break
     echo "Waiting for a Build now run to finish starting its build."
     waited=true
@@ -60,20 +69,20 @@ fi
 
 # On a merge: a build with this native code still queued or running is waited for, so the merge ships as an update
 # once that build is out. If it fails or is canceled, the merge waits for the next "Build now" instead of building.
-if [ "$EVENT" = "push" ] && [ "$finished" -eq 0 ] && [ -n "$pending" ]; then
+if [ "$publishing" = "true" ] && [ "$finished" -eq 0 ] && [ -n "$pending" ]; then
   echo "Waiting for build $pending with this native code."
   while :; do
     status=$(eas build:view "$pending" --json | jq -r '.status')
     case "$status" in
       FINISHED) finished=1; pending=""; break ;;
       NEW|IN_QUEUE|IN_PROGRESS) sleep "$POLL_SECONDS" ;;
-      *) say "Build \`$pending\` with this native code ended as $status."; pending=""; break ;;
+      *) failed="$pending ($status)"; pending=""; break ;;
     esac
   done
 fi
 
 reason=""
-if [ "$EVENT" = "push" ]; then
+if [ "$publishing" = "true" ]; then
   if [ "$finished" -gt 0 ]; then action=update; else action=none; fi
 elif [ "$MODE" = "build" ]; then
   if [ "$FORCE" = "true" ]; then action=build; reason="forced"
@@ -90,14 +99,18 @@ echo "action=$action" >> "$OUT"
 waiting=false
 [ "$finished" -eq 0 ] && [ -z "$pending" ] && waiting=true
 
-if [ "$EVENT" = "push" ]; then
+if [ "$publishing" = "true" ]; then
   if [ "$action" = "update" ]; then
     say "### Published as an update"
-    say "A TestFlight build already has this native code, so this merge goes out as an over-the-air update."
+    say "A TestFlight build already has this native code, so this goes out as an over-the-air update."
   else
     say "### Waiting for the next build"
-    say "Native code changed since the last TestFlight build, so this merge waits for **Build now** (no build used, no update published). Merges after it wait too, since they carry the same new native code."
-    echo "::notice title=Waiting for Build now::Native code changed; nothing was built or published."
+    if [ -n "$failed" ]; then
+      say "The build with this native code, \`$failed\`, didn't finish, so this waits for the next **Build now** (no build used, no update published)."
+    else
+      say "Native code changed since the last TestFlight build, so this waits for **Build now** (no build used, no update published). Merges after it wait too, since they carry the same new native code."
+    fi
+    echo "::notice title=Waiting for Build now::No TestFlight build has this native code; nothing was built or published."
   fi
 else
   case "$action:$reason" in
