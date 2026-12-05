@@ -66,7 +66,7 @@ function Picker(p: TileRenderProps & { store: SplitStore }) {
       {size === 'S' ? <S colors={colors} lines={2} style={{ marginTop: 6 }}>{tr('splitChooseShortLead')}</S> : null}
       <View style={{ marginTop: 'auto' }}>
         <TileButton label={tr('splitChooseButton')} icon="sp-split" small w={body.w} tint={tint} colors={colors} mode={mode} a11y={tr('splitChooseASplit')}
-          onPress={live ? () => trainingNav.splitLibrary() : undefined} />
+          onPress={live ? () => trainingNav.splitSheet({ view: 'new' }) : undefined} />
       </View>
     </View>;
   }

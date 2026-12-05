@@ -31,6 +31,9 @@ export function reanimatedMock() {
 export function gestureHandlerMock() {
   const RN = require('react-native');
   const gesture = () => ({});
+  // The builder API (Gesture.Pan().onEnd(...)): every call returns the same chain, and nothing runs.
+  const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
+  const Gesture = new Proxy({}, { get: () => () => chain });
   return { GestureDetector: ({ children }: { children: unknown }) => children, GestureHandlerRootView: RN.View,
-    usePanGesture: gesture, useTapGesture: gesture, useLongPressGesture: gesture };
+    usePanGesture: gesture, useTapGesture: gesture, useLongPressGesture: gesture, Gesture };
 }

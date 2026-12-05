@@ -34,7 +34,7 @@ function NoSplit({ store, nav }: { store: SplitStore; nav: React.ReactNode }) {
   return <Page nav={nav} testID="split-none">
     <View style={{ marginTop: 24 }}>
       <EmptyState title={tr('splitNoneTitle')} description={tr('splitNoneBody')} icon="sp-split" color="training"
-        action={{ label: tr('splitChooseASplit'), onPress: () => trainingNav.splitLibrary() }} />
+        action={{ label: tr('splitChooseASplit'), onPress: () => trainingNav.splitSheet({ view: 'new' }) }} />
     </View>
     {hasPlan ? <Button label={tr('splitKeepDays')} variant="quiet" full onPress={() => {
       const undo = store.adoptPlan(tr('splitTitle'));

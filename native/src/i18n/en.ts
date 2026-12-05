@@ -1169,7 +1169,7 @@ export const en = {
   sxSwapTitle: 'Swap {name}', sxSearchAll: 'Search all exercises', sxClosest: 'Closest matches · {m}, {e}', sxAlsoWorks: 'Also works {m}',
   sxSearchToSwap: 'Search to swap for anything else.', sxResults: 'Results', sxNothingCalled: 'Nothing called “{q}”.', sxAlreadyIn: 'already in this day', sxLoggedBefore: 'logged before',
   sxAddedToday: 'Added for today. Keep it in {day}?', sxAddedTo: "Added to {day} too. It'll be there next time.", sxSwappedToday: 'Swapped from {from} for today. Use it in {day} from now on?',
-  sxNowUses: '{day} now uses {name}.', sxTodayOnly: 'Today only', sxAddToDay: 'Add to {day}', sxUpdateDay: 'Update {day}', sxKeepInSplit: 'Keep it in your split',
+  sxNowUses: '{day} now uses {name}.', sxTodayOnly: 'Today only', sxAddToDay: 'Add to {day}', sxUpdateDay: 'Update {day}', sxKeepInSplit: 'Keep it in your split', sxInThisDay: 'in this day', sxNewShort: 'New', sxAddToTitle: 'Add to {name}', sxSwapExercise: 'Swap exercise',
   sxUpNextToast: '{name} is up next', sxUpTodayToast: '{name} is up today', sxRestAdded: 'Added a rest day. Drag it where you want it.',
   sxReadyTpl: '{name} is ready. Your other splits are still saved.', sxReadyScratch: '{name} is ready. Open a day to add exercises.', sxRemovedFrom: 'Removed {name} from {day}',
   sxTplName: '{name} ({n} days)', sxEquip: '{m} · {e}',
