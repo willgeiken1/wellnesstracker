@@ -32,7 +32,8 @@ public struct WorkoutActivityEvent: Codable, Hashable, Sendable {
   public var reps: Int?
   /// When the button was pressed.
   public var at: Double
-  /// For "rest": the new end and length of the rest.
+  /// For "rest": the new end and length of the rest. For "log": the seconds of rest the widget started (0 for none),
+  /// so the app starts the same countdown the person saw.
   public var end: Double?
   public var length: Double?
 }
@@ -179,7 +180,8 @@ public struct WorkoutActivityAttributes: Codable, Hashable, Sendable {
           sets += 1
           volume += WorkoutActivityMath.volume(s, to: unit)
         }
-        let logged = WorkoutActivityEvent(type: "log", entryId: s.entryId, index: s.index, weight: s.weight, reps: s.reps, at: now)
+        var logged = WorkoutActivityEvent(type: "log", entryId: s.entryId, index: s.index, weight: s.weight, reps: s.reps, at: now)
+        logged.length = plan.isEmpty ? 0 : s.rest
         if let next = plan.first {
           plan.removeFirst()
           set = next

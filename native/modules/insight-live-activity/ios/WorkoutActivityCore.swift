@@ -14,12 +14,18 @@ public enum WorkoutActivityQueue {
     UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: key)
   }
 
-  /// Hands over every waiting change, oldest first, and empties the queue.
-  public static func take() -> [WorkoutActivityEvent] {
+  /// Every waiting change, oldest first. They stay queued until the app has saved them (`drop`).
+  public static func peek() -> [WorkoutActivityEvent] {
     lock.lock(); defer { lock.unlock() }
-    let all = read()
-    UserDefaults.standard.removeObject(forKey: key)
-    return all
+    return read()
+  }
+
+  /// Forgets the oldest `count` changes, once the app has saved them. Presses made since stay queued.
+  public static func drop(_ count: Int) {
+    lock.lock(); defer { lock.unlock() }
+    let rest = Array(read().dropFirst(max(0, count)))
+    if rest.isEmpty { UserDefaults.standard.removeObject(forKey: key) }
+    else { UserDefaults.standard.set(try? JSONEncoder().encode(rest), forKey: key) }
   }
 
   public static var isEmpty: Bool {

@@ -9,13 +9,16 @@ import {
 } from '../src/features/workout/live-activity';
 import { memoryRepository } from './workout-repository';
 
+/** The widget's queue of button changes (WorkoutActivityQueue). */
+let mockQueue: ActivityEvent[] = [];
 /** The native module (modules/insight-live-activity), as a build with the widget has it. */
 const mockNative = {
   isEnabled: jest.fn(() => true),
   sync: jest.fn(async (_attributes: string, _state: string | null) => 'shown'),
   finish: jest.fn(async (_state: string, _seconds: number) => {}),
   end: jest.fn(async () => {}),
-  takeActions: jest.fn(() => '[]'),
+  peekActions: jest.fn(() => JSON.stringify(mockQueue)),
+  ackActions: jest.fn((count: number) => { mockQueue = mockQueue.slice(count); }),
   addListener: jest.fn((_event: string, _listener: () => void) => ({ remove: jest.fn() })),
 };
 jest.mock('expo', () => ({ ...jest.requireActual('expo'), requireOptionalNativeModule: (name: string) => name === 'InsightLiveActivity' ? mockNative : null }));
@@ -23,7 +26,7 @@ jest.mock('../src/features/workout/haptics', () => ({ tick: jest.fn(), restBuzz:
 
 const NOW = 1_800_000_000_000;
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-const queue = (events: ActivityEvent[]) => { mockNative.takeActions.mockReturnValueOnce(JSON.stringify(events)); };
+const queue = (events: ActivityEvent[]) => { mockQueue.push(...events); };
 const lastSync = () => {
   const [attributes, state] = mockNative.sync.mock.calls[mockNative.sync.mock.calls.length - 1];
   return { attributes: JSON.parse(attributes) as ActivityAttributes, state: state == null ? null : JSON.parse(state) as ActivityState };
@@ -34,7 +37,8 @@ beforeEach(() => {
   jest.spyOn(Platform, 'Version', 'get').mockReturnValue('17.0');
   Object.values(mockNative).forEach(f => f.mockClear());
   mockNative.sync.mockImplementation(async () => 'shown');
-  mockNative.takeActions.mockImplementation(() => '[]');
+  mockQueue = [];
+  mockNative.peekActions.mockImplementation(() => JSON.stringify(mockQueue));
 });
 afterEach(() => { stopWatchingWorkoutActivity(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
@@ -155,6 +159,15 @@ describe('the widget’s buttons', () => {
     applyActivityEvents(store, [{ type: 'skip', at: NOW }]);
     expect(store.timer()).toBeNull();
   });
+  test('a set logged on the widget starts the rest the widget showed', () => {
+    const { store, squat } = workout();
+    const seconds = store.rest('Squat').seconds;
+    // A +15s on the last rest became the squat's rest in the app; the widget had already moved on with the old one.
+    store.setRest('Squat', { ...store.rest('Squat'), seconds: seconds + 15 });
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW, length: seconds }]);
+    expect(store.timer()).toMatchObject({ endAt: NOW + seconds * 1000, duration: seconds, setId: store.drafts(squat.id)[0].setId });
+    expect(store.rest('Squat').seconds).toBe(seconds + 15);
+  });
   test('a change that no longer fits is dropped: the set was already logged in the app', () => {
     const { store, squat } = workout();
     store.toggleDone(squat.id, 0, NOW);
@@ -184,6 +197,37 @@ describe('watching', () => {
     await flush();
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
     expect(lastSync().state).toMatchObject({ phase: 'rest', sets: 1 });
+  });
+  test('a save that fails keeps the presses for the next try', async () => {
+    const { repo, store, squat } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW }]);
+    const atomic = repo.atomic.bind(repo);
+    const spy = jest.spyOn(repo, 'atomic').mockImplementationOnce(() => { throw new Error('disk full'); });
+    mockNative.addListener.mock.calls[0][1]();
+    await flush();
+    expect(mockNative.ackActions).not.toHaveBeenCalled();
+    expect(mockQueue).toHaveLength(1);
+    expect(store.drafts(squat.id)[0].setId).toBeFalsy();
+    spy.mockImplementation(atomic);
+    mockNative.addListener.mock.calls[0][1]();
+    await flush();
+    expect(store.drafts(squat.id)[0].setId).toBeTruthy();
+    expect(mockNative.ackActions).toHaveBeenCalledWith(1);
+    expect(mockQueue).toHaveLength(0);
+  });
+  test('a press made while saving stays queued', () => {
+    const { repo, store, squat } = workout();
+    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW }]);
+    mockNative.peekActions.mockImplementationOnce(() => {
+      const now = JSON.stringify(mockQueue);
+      mockQueue.push({ type: 'skip', at: NOW + 1 });
+      return now;
+    });
+    new WorkoutActivity(repo, 'orchidEvening', mockNative as never).drain();
+    expect(store.drafts(squat.id)[0].setId).toBeTruthy();
+    expect(mockQueue).toEqual([{ type: 'skip', at: NOW + 1 }]);
   });
   test('a press while it was syncing is saved on the next round', async () => {
     const { repo, store, squat } = workout();

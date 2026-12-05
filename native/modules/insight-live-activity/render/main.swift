@@ -130,7 +130,11 @@ func checkButtons() {
   _ = own.apply(.log, now: now)
   check(own.volume == lift.volume + 760, "the right side's own numbers, \(own.volume - lift.volume)")
   var plain = lift
-  _ = plain.apply(.log, now: now)
+  let logged = plain.apply(.log, now: now)
+  check(logged.first?.length == 90 && plain.restLength == 90, "the log tells the app the rest it started")
+  var lastLog = lift
+  lastLog.plan = []
+  check(lastLog.apply(.log, now: now).first?.length == 0, "no rest started after the last carried set")
   check(plain.volume == lift.volume + 185 * 8, "one side for a normal set")
   print("Button checks passed")
 }

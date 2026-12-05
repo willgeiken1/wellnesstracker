@@ -35,7 +35,9 @@ interface NativeLiveActivity {
   sync(attributes: string, state: string | null): Promise<string>;
   finish(state: string, seconds: number): Promise<void>;
   end(): Promise<void>;
-  takeActions(): string;
+  /** The queued button changes, oldest first; they stay queued until ackActions. */
+  peekActions(): string;
+  ackActions(count: number): void;
   addListener(event: 'onAction', listener: () => void): { remove(): void };
 }
 
@@ -185,7 +187,13 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
         if (event.type === 'log') {
           const e = loggerView(store, session).exercises.find(x => x.entry.id === event.entryId);
           const s = e?.sets[event.index];
-          if (e && s && !s.done) checkSet(store, e, s, event.at);
+          if (!e || !s || s.done || checkSet(store, e, s, event.at) !== 'done') continue;
+          // The rest the widget started, so it matches the countdown the person saw (a +15s on the rest before may
+          // since have become this exercise's rest).
+          const setId = store.drafts(event.entryId)[event.index]?.setId, timer = store.timer();
+          if (event.length && setId && timer && timer.setId === setId && !timer.ended && timer.duration !== event.length) {
+            store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });
+          }
         }
       } else if (event.type === 'rest') {
         const timer = store.timer();
@@ -226,12 +234,17 @@ export class WorkoutActivity {
     })();
   }
 
-  /** Saves the button changes waiting in the queue. */
+  /**
+   * Saves the button changes waiting in the queue. They leave the queue only once the save went through, so a write
+   * that fails keeps them for the next try rather than losing sets the Lock Screen already showed as logged.
+   */
   drain() {
     if (!this.native) return;
     let events: ActivityEvent[] = [];
-    try { events = JSON.parse(this.native.takeActions()) as ActivityEvent[]; } catch { events = []; }
-    if (events.length) this.repo.atomic(() => applyActivityEvents(new WorkoutStore(this.repo), events));
+    try { events = JSON.parse(this.native.peekActions()) as ActivityEvent[]; } catch { events = []; }
+    if (!Array.isArray(events) || !events.length) return;
+    this.repo.atomic(() => applyActivityEvents(new WorkoutStore(this.repo), events));
+    this.native.ackActions(events.length);
   }
 
   /** Ends the activity whatever the workout says (signing out, another account). */

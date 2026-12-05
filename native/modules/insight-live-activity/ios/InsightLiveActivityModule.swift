@@ -8,7 +8,7 @@ public class InsightLiveActivityModule: Module {
   public func definition() -> ModuleDefinition {
     Name("InsightLiveActivity")
 
-    /// A widget button changed the workout: call takeActions and save what it returns.
+    /// A widget button changed the workout: call peekActions, save what it returns, then ackActions.
     Events("onAction")
 
     OnStartObserving {
@@ -46,11 +46,16 @@ public class InsightLiveActivityModule: Module {
       await WorkoutActivityStore.shared.endAll()
     }
 
-    /// The button changes waiting to be saved, oldest first, as JSON. Empties the queue.
-    Function("takeActions") { () -> String in
-      let events = WorkoutActivityQueue.take()
+    /// The button changes waiting to be saved, oldest first, as JSON. They stay queued until `ackActions`.
+    Function("peekActions") { () -> String in
+      let events = WorkoutActivityQueue.peek()
       guard let data = try? JSONEncoder().encode(events) else { return "[]" }
       return String(data: data, encoding: .utf8) ?? "[]"
+    }
+
+    /// The app saved the first `count` changes it was given: forget them.
+    Function("ackActions") { (count: Int) in
+      WorkoutActivityQueue.drop(count)
     }
   }
 
