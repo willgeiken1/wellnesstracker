@@ -46,7 +46,7 @@ export interface SplitView {
 }
 export type Undo = () => void;
 
-const exercisesOf = (e: readonly (readonly [string, number, number, number])[]): TemplateExercise[] =>
+export const exercisesOf = (e: readonly (readonly [string, number, number, number])[]): TemplateExercise[] =>
   e.map(([exercise, sets, lo, hi]) => ({ exercise, target_sets: sets, target_reps: hi, rep_min: lo, rep_max: hi }));
 const validDay = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 

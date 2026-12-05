@@ -94,6 +94,10 @@ export const ROOT_ROUTES: Record<string, { mock: string; options: NativeStackNav
   'training/split-library': { mock: 'split-library', options: largeSheet },
   'training/split-setup': { mock: 'split-setup', options: largeSheet },
   'training/split-new': { mock: 'split-new', options: largeSheet },
+  'training/split-day': { mock: 'split-day', options: pushedScreen },
+  'training/split-sheet': { mock: 'split-sheet', options: largeSheet },
+  'training/split-pick': { mock: 'split-pick', options: fittedSheet },
+  'training/split-exercise': { mock: 'split-exercise', options: fittedSheet },
   // Food
   'food/meal': { mock: 'meal-detail', options: pushedScreen },
   'food/nutrition': { mock: 'nutrition', options: pushedScreen },

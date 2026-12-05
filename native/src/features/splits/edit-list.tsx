@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -45,13 +45,13 @@ export function EditList({ items, inset, onMove, testID }: {
   testID?: string;
 }) {
   const k = useKit();
-  const [open, setOpen] = useState<string | null>(null);
+  const [opened, setOpen] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ key: string; dy: number } | null>(null);
-  const heights = useRef<Record<string, number>>({});
+  const [heights, setHeights] = useState<Record<string, number>>({});
   const keys = items.map(i => i.key);
   // A row that went away (removed, or its list changed) can't stay open.
-  useEffect(() => { if (open && !keys.includes(open)) setOpen(null); }, [keys.join('|'), open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hs = keys.map(key => heights.current[key] ?? ROW_MIN);
+  const open = opened && keys.includes(opened) ? opened : null;
+  const hs = keys.map(key => heights[key] ?? ROW_MIN);
   const at = drag ? keys.indexOf(drag.key) : -1, over = drag && at >= 0 ? dropIndex(at, drag.dy, hs) : -1;
 
   return <View testID={testID} style={{ borderRadius: 20, backgroundColor: k.cardBg, boxShadow: k.cardEdge }}>
@@ -60,7 +60,7 @@ export function EditList({ items, inset, onMove, testID }: {
       const shift = !drag || dragging || at < 0 ? 0 : at < idx && idx <= over ? -hs[at] : over <= idx && idx < at ? hs[at] : 0;
       return <Row key={item.key} item={item} first={idx === 0} last={idx === items.length - 1} inset={inset}
         open={open === item.key} anyOpen={open !== null} dragging={dragging} dy={dragging ? drag!.dy : shift} anyDrag={!!drag}
-        onLayout={e => { heights.current[item.key] = e.nativeEvent.layout.height; }}
+        onLayout={e => { const h = e.nativeEvent.layout.height; setHeights(m => m[item.key] === h ? m : { ...m, [item.key]: h }); }}
         onOpen={() => setOpen(item.key)} onClose={() => setOpen(o => o === item.key ? null : o)} onCloseAll={() => setOpen(null)}
         onDragStart={() => { setOpen(null); setDrag({ key: item.key, dy: 0 }); Haptics.selectionAsync().catch(() => {}); }}
         onDrag={dy => setDrag({ key: item.key, dy })}
@@ -84,26 +84,26 @@ function Row({ item, first, last, inset, open, anyOpen, dragging, dy, anyDrag, o
   const t180 = ms(180), t200 = ms(200), t260 = ms(260);
   useEffect(() => {
     // Opened or closed from outside: another row opened, a drag started or the list changed.
-    if (!open && x.value !== 0) { x.value = withTiming(0, { duration: t260, easing: EASE }); full.value = 0; }
+    if (!open && x.get() !== 0) { x.set(withTiming(0, { duration: t260, easing: EASE })); full.set(0); }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runFull = () => { const a = item.actions[n - 1]; onCloseAll(); a?.run(); };
   const swipe = Gesture.Pan().activeOffsetX([-12, 12]).failOffsetY([-10, 10]).enabled(n > 0 && !anyDrag)
-    .onBegin(() => { base.value = x.value; })
+    .onBegin(() => { base.set(x.get()); })
     .onUpdate(e => {
-      const v = Math.max(-width.value, Math.min(0, base.value + e.translationX));
-      x.value = v;
-      full.value = -v > width.value * 0.55 ? 1 : 0;
+      const v = Math.max(-width.get(), Math.min(0, base.get() + e.translationX));
+      x.set(v);
+      full.set(-v > width.get() * 0.55 ? 1 : 0);
     })
     .onEnd(e => {
-      const off = -x.value;
-      if (off > width.value * 0.55) {
-        x.value = withTiming(-width.value, { duration: t180 }, done => { if (done) runOnJS(runFull)(); });
+      const off = -x.get();
+      if (off > width.get() * 0.55) {
+        x.set(withTiming(-width.get(), { duration: t180 }, done => { if (done) runOnJS(runFull)(); }));
       } else if (off > actW / 2 || (e.velocityX < -500 && off > 20)) {
-        x.value = withTiming(-actW, { duration: t260, easing: EASE }); full.value = 0;
+        x.set(withTiming(-actW, { duration: t260, easing: EASE })); full.set(0);
         runOnJS(onOpen)();
       } else {
-        x.value = withTiming(0, { duration: t260, easing: EASE }); full.value = 0;
+        x.set(withTiming(0, { duration: t260, easing: EASE })); full.set(0);
         runOnJS(onClose)();
       }
     });
@@ -116,12 +116,12 @@ function Row({ item, first, last, inset, open, anyOpen, dragging, dy, anyDrag, o
   const grip = Gesture.Pan().runOnJS(true).activateAfterLongPress(0).minDistance(2)
     .onStart(onDragStart).onUpdate(e => onDrag(e.translationY)).onEnd(e => onDrop(e.translationY)).onFinalize((_e, ok) => { if (!ok) onCancel(); });
 
-  const content = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
-  const acts = useAnimatedStyle(() => ({ width: -x.value }));
-  const lastAct = useAnimatedStyle(() => ({ flexGrow: withTiming(full.value ? 30 : 1, { duration: t200 }) }));
+  const content = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
+  const acts = useAnimatedStyle(() => ({ width: -x.get() }));
+  const lastAct = useAnimatedStyle(() => ({ flexGrow: withTiming(full.get() ? 30 : 1, { duration: t200 }) }));
   const radius = { borderTopLeftRadius: first ? 20 : 0, borderTopRightRadius: first ? 20 : 0, borderBottomLeftRadius: last ? 20 : 0, borderBottomRightRadius: last ? 20 : 0 };
 
-  return <View onLayout={e => { width.value = e.nativeEvent.layout.width; onLayout(e); }} testID={item.testID}
+  return <View onLayout={e => { width.set(e.nativeEvent.layout.width); onLayout(e); }} testID={item.testID}
     style={[{ overflow: 'hidden', zIndex: dragging ? 6 : 0, transform: [{ translateY: dy }] }, dragging ? { borderRadius: 16, boxShadow: k.lift } : radius]}
     accessible accessibilityRole={item.onPress ? 'button' : undefined} accessibilityLabel={item.label}
     accessibilityActions={[...(item.onPress ? [{ name: 'activate' as const }] : []), ...item.actions.map(a => ({ name: a.id, label: a.label })),
