@@ -174,9 +174,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     { label: tr('trainingReorderTitle'), run: () => setReorder(true) },
     { label: tr('trainingRemoveExercise'), destructive: true, run: () => run(() => {
       glide();
-      const undo = removeExercise(store, e.entry.id);
-      dropNote(store.repo, session.id, e.entry.id);
-      showToast(tr('trainingRemoved', { name: e.label }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(undo) } });
+      const undo = removeExercise(store, e.entry.id), back = dropNote(store.repo, session.id, e.entry.id);
+      showToast(tr('trainingRemoved', { name: e.label }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(() => { undo(); back(); }) } });
     }) },
   ] });
   /** Pick a partner to alternate sets with: they join one superset, of three at most (a partner's own pair comes along when it fits). */

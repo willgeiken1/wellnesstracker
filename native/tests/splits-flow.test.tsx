@@ -373,6 +373,17 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     expect(screen.getByText(/^Swapped from Bench press for today\. Use it in Upper A from now on\?$/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId('split-strip-split'));
     expect(store.rowsOf(day.routineId)[0].exercise).toBe(to);
+    // Swapped again before any set: the day goes back to Bench press until the new one is kept too.
+    const again = await render(<SplitSwapSheet entry={bench.id} />, { wrapper });
+    await fireEvent.press(screen.getAllByRole('button', { name: /Chest/ }).find(b => !String(b.props.accessibilityLabel ?? '').includes(to) && !String(b.props.accessibilityLabel ?? '').startsWith('Bench'))!);
+    await again.unmount();
+    const third = String(store.workout.entries(session.id).find(e => e.id === bench.id)!.data.exercise);
+    expect([to, 'Bench Press']).not.toContain(third);
+    expect(splitNotes(repo, session.id)[bench.id]).toEqual({ kind: 'swap', from: 'Bench Press', choice: 'today' });
+    expect(store.rowsOf(day.routineId)[0].exercise).toBe('Bench Press');
+    chooseNote(repo, session.id, bench.id, 'split');
+    expect(store.rowsOf(day.routineId).map(r => r.exercise)).toEqual([third, ...store.rowsOf(day.routineId).slice(1).map(r => r.exercise)]);
+    expect(store.rowsOf(day.routineId).map(r => r.exercise)).not.toContain(to);
   });
   test('the split sheet: switch between saved splits, and a new one from a template in its size', async () => {
     jest.useFakeTimers();

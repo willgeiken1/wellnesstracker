@@ -122,7 +122,7 @@ export function reconcile(def: SplitDef, state: SplitState, finished: readonly F
     if (day < today && def.mode === 'rotate' && !trained.has(day) && s.carry === null && isRestDay(def, s.ptr % n)) s = { ...s, ptr: (s.ptr + 1) % n };
     if (day < today && def.mode === 'weekdays' && !trained.has(day) && s.carry === null) {
       const planned = def.week[weekdayOf(day)] ?? -1;
-      if (planned >= 0 && planned < n) s = { ...s, carry: planned };
+      if (planned >= 0 && planned < n && !isRestDay(def, planned)) s = { ...s, carry: planned };
     }
   }
   for (const f of fresh) if (f.day > today) s = finishDay(def, s, idx(f.routineId));

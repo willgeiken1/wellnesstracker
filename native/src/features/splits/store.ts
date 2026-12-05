@@ -68,7 +68,9 @@ export class SplitStore {
   constructor(readonly repo: Repository) { this.workout = new WorkoutStore(repo); this.plans = new PlanStore(repo); }
 
   /** The split, with any day whose template has gone left out; null until one is chosen. */
-  def(): SplitDef | null {
+  def(): SplitDef | null { return this.readDef(true); }
+  /** The split as saved; with `synced`, how it runs is read from the synced plan row, which another phone may have changed. */
+  private readDef(synced: boolean): SplitDef | null {
     const raw = this.repo.localGet<SplitDef | null>(DEF);
     if (!raw || raw.v !== 1 || !Array.isArray(raw.days)) return null;
     const live = new Set(this.workout.templates().filter(r => r.deleted_at === null).map(r => r.id));
@@ -79,7 +81,7 @@ export class SplitStore {
       perWeek: Math.max(1, Math.min(7, Math.round(Number(raw.perWeek)) || 3)), days: keep.map(x => ({ routineId: x.d.routineId, focus: x.d.focus ?? null, ...(x.d.rest === true ? { rest: true } : {}) })),
       week, since: validDay(raw.since) ? raw.since : localDay(new Date()) };
     // Another phone may have changed how it runs: the synced plan row wins once that table is on.
-    if (this.repo.syncFlags?.syncedV1Columns && this.repo.list('plans').length) {
+    if (synced && this.repo.syncFlags?.syncedV1Columns && this.repo.list('plans').length) {
       const p = this.plans.read();
       def.mode = p.mode === 'fixed' ? 'weekdays' : 'rotate';
       if (def.mode === 'rotate') def.perWeek = p.daysPerWeek;
@@ -299,7 +301,9 @@ export class SplitStore {
   setMode(mode: SplitMode) {
     const def = this.def();
     if (!def || def.mode === mode) return;
-    const week = mode === 'weekdays' && !def.week.some(w => w >= 0) ? defaultWeek(def.days.length, def.perWeek) : def.week;
+    // A first week of weekdays goes to the training days only: a rest day never gets a weekday.
+    const train = def.days.map((d, i) => d.rest ? -1 : i).filter(i => i >= 0);
+    const week = mode === 'weekdays' && !def.week.some(w => w >= 0) ? defaultWeek(train.length, def.perWeek).map(w => w >= 0 ? train[w] ?? -1 : -1) : def.week;
     this.write({ ...def, mode, week });
   }
   setPerWeek(n: number) { const def = this.def(); if (def) this.write({ ...def, perWeek: Math.max(1, Math.min(7, Math.round(n))) }); }
@@ -335,13 +339,23 @@ export class SplitStore {
     const def = this.def();
     if (!def) return false;
     const focus = new Map(def.days.map(d => [d.routineId, d.focus]));
-    const days = plan.days.map(d => ({ routineId: d.routineId, focus: focus.get(d.routineId) ?? null }));
+    // The builder holds the training days only, so each rest day stays after the day it followed (at the end, if that
+    // day went), and a save that changes nothing leaves the split, and where it has got to, as it was.
+    const after = new Map<string | null, SplitDayDef[]>();
+    let prev: string | null = null;
+    for (const d of def.days) if (d.rest) after.set(prev, [...after.get(prev) ?? [], d]); else prev = d.routineId;
+    const days: SplitDayDef[] = [...after.get(null) ?? []], placed = new Set<string | null>([null]);
+    for (const d of plan.days) {
+      days.push({ routineId: d.routineId, focus: focus.get(d.routineId) ?? null });
+      if (after.has(d.routineId)) { days.push(...after.get(d.routineId)!); placed.add(d.routineId); }
+    }
+    for (const [k, rest] of after) if (!placed.has(k)) days.push(...rest);
     const at = new Map(days.map((d, i) => [d.routineId, i]));
     const mode: SplitMode = plan.mode === 'fixed' ? 'weekdays' : 'rotate';
     const week = mode === 'weekdays'
-      ? Array.from({ length: 7 }, (_, wd) => plan.days.findIndex(d => d.weekdays.includes(wd)))
+      ? Array.from({ length: 7 }, (_, wd) => { const d = plan.days.find(x => x.weekdays.includes(wd)); return d ? at.get(d.routineId) ?? -1 : -1; })
       : def.week.map(w => w >= 0 && def.days[w] ? at.get(def.days[w].routineId) ?? -1 : -1);
-    const same = def.days.every((d, i) => days[i]?.routineId === d.routineId);
+    const same = def.days.length <= days.length && def.days.every((d, i) => days[i]?.routineId === d.routineId);
     const next = { ...def, mode, perWeek: Math.max(1, Math.min(7, Math.round(plan.daysPerWeek))), days, week };
     // Days only added at the end leave where the split has got to as it is; any other change starts it again.
     this.write(next, same ? undefined : freshState(next, 0, this.sequenceNow()));
@@ -356,9 +370,10 @@ export class SplitStore {
   private keepCurrent() {
     const cur = this.repo.localGet<SplitDef | null>(DEF);
     if (!cur || cur.v !== 1 || !Array.isArray(cur.days) || !cur.days.length) return;
-    const id = typeof cur.id === 'string' ? cur.id : newId();
+    const id = typeof cur.id === 'string' ? cur.id : newId(), live = this.def();
     const saved = this.library().filter(x => x.def.id !== id);
-    this.repo.localSave(LIBRARY, [{ def: { ...cur, id }, state: this.repo.localGet<SplitState | null>(STATE) ?? null }, ...saved]);
+    // How it runs is kept as it runs now, which the synced plan row may have changed since it was saved here.
+    this.repo.localSave(LIBRARY, [{ def: { ...cur, id, ...(live ? { mode: live.mode, perWeek: live.perWeek } : {}) }, state: this.repo.localGet<SplitState | null>(STATE) ?? null }, ...saved]);
   }
   /** Every split kept on this phone: the one in use first, then the saved ones, newest first. */
   splits(): SplitSummary[] {
@@ -376,7 +391,8 @@ export class SplitStore {
       this.keepCurrent();
       this.repo.localSave(LIBRARY, this.library().filter(x => x.def.id !== id));
       this.repo.localSave(DEF, target.def);
-      const def = this.def();
+      // The plan row still describes the split being left, so the chosen one's own way of running is read and projected.
+      const def = this.readDef(false);
       this.repo.localSave(STATE, def ? cleanState(def, target.state ?? undefined) : target.state);
       if (def) this.project(def);
     });
@@ -467,6 +483,14 @@ export class SplitStore {
     const rows = this.rowsOf(routineId);
     if (!rows[index] || !exercise.trim()) return () => {};
     rows[index] = { exercise: exercise.trim(), target_sets: rows[index].target_sets, target_reps: 10, rep_min: 8, rep_max: 12, superset_group: rows[index].superset_group };
+    return this.saveRows(routineId, rows);
+  }
+  /** Put a row back as it was, with its own sets and reps, in place of the exercise at `index`. */
+  restoreExercise(routineId: string, index: number, row: TemplateExercise): Undo {
+    const rows = this.rowsOf(routineId);
+    if (!rows[index]) return () => {};
+    const { id: _id, ...r } = row;
+    rows[index] = r;
     return this.saveRows(routineId, rows);
   }
   /** Take an exercise out of a day. */

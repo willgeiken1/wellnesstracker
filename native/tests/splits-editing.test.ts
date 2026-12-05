@@ -122,3 +122,30 @@ test('PPL comes in 3 or 6 days, Upper Lower in 2 or 4', () => {
   expect(three.perWeek).toBe(3);
   expect(sizedPreset(splitPreset('ppl')!, 6).days).toHaveLength(6);
 });
+
+test('saving the plan builder with nothing changed keeps rest days and the day that is up', async () => {
+  const { store } = await ppl();
+  for (let i = 0; i < 3; i++) store.removeDay(3, MON);
+  store.addRestDay(MON);
+  const s = store.startDay(store.view(MON)!.days[0].routineId, MON.getTime());
+  store.workout.repo.save('sessions', { ...store.workout.active()!.data, finished_at: MON.getTime() + 3_600_000 }, s.id);
+  const up = store.view(TUE)!.days[store.view(TUE)!.now.focus].name;
+  // The builder holds the training days only.
+  const train = store.view(TUE)!.days.filter(d => !d.rest);
+  store.applyPlan({ mode: 'rotation', daysPerWeek: 5, days: train.map(d => ({ routineId: d.routineId, weekdays: [] })) });
+  expect(names(store)).toEqual(['Push A', 'Pull A', 'Legs A', 'Rest']);
+  expect(store.view(TUE)!.days[store.view(TUE)!.now.focus].name).toBe(up);
+  // A day moved in the builder keeps the rest day after the day it followed.
+  store.applyPlan({ mode: 'rotation', daysPerWeek: 5, days: [train[2], train[0], train[1]].map(d => ({ routineId: d.routineId, weekdays: [] })) });
+  expect(names(store)).toEqual(['Legs A', 'Rest', 'Push A', 'Pull A']);
+}, 60000);
+
+test('switching to Set weekdays never gives a rest day a weekday', async () => {
+  const { store } = await ppl();
+  for (let i = 0; i < 3; i++) store.removeDay(3, MON);
+  store.addRestDay(MON);
+  store.setMode('weekdays');
+  const def = store.def()!;
+  expect(def.week.some(w => w >= 0)).toBe(true);
+  expect(def.week.every(w => w < 0 || !def.days[w].rest)).toBe(true);
+}, 60000);

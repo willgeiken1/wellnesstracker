@@ -1,4 +1,5 @@
 import type { Repository } from '@/data/repository';
+import type { TemplateExercise } from '@/data/workout/store';
 import { SplitStore } from './store';
 
 /*
@@ -6,7 +7,12 @@ import { SplitStore } from './store';
  * a split day is for today only, and its card offers to keep it in the day. Kept on this phone with the workout, by entry.
  */
 
-export interface SplitNote { kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split' }
+/**
+ * What keeping it in the day changed, so Today only puts back exactly that: an exercise added to the day (it wasn't
+ * there), or a row swapped (the row as it was, with its own sets and reps). Nothing, when the day already had it.
+ */
+export type SplitKept = { op: 'add'; name: string } | { op: 'swap'; name: string; row: TemplateExercise } | { op: 'none' };
+export interface SplitNote { kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept }
 const key = (sessionId: string) => `splitNote:${sessionId}`;
 
 export function splitNotes(repo: Repository, sessionId: string): Record<string, SplitNote> {
@@ -39,26 +45,29 @@ export function noteSwap(repo: Repository, sessionId: string, oldEntryId: string
   const day = splitDayOf(repo, sessionId);
   if (!day) return;
   const notes = splitNotes(repo, sessionId), old = notes[oldEntryId];
-  if (old?.choice === 'split') undoChoice(repo, day.routineId, old, String(repo.get('entries', oldEntryId)?.data.exercise ?? ''), from);
+  if (old?.choice === 'split') undoKept(repo, day.routineId, old.kept);
   delete notes[oldEntryId];
   notes[newEntryId] = old?.kind === 'add' ? { kind: 'add', choice: 'today' } : { kind: 'swap', from: old?.from ?? from, choice: 'today' };
   save(repo, sessionId, notes);
 }
 
-/** Forget a removed exercise's note. */
-export function dropNote(repo: Repository, sessionId: string, entryId: string) {
-  const notes = splitNotes(repo, sessionId);
-  if (!notes[entryId]) return;
+/** Forget a removed exercise's note. Returns a function that puts it back, for the removal's Undo. A change already
+ * kept in the day stays there: taking it out of today's workout isn't taking it out of the plan. */
+export function dropNote(repo: Repository, sessionId: string, entryId: string): () => void {
+  const notes = splitNotes(repo, sessionId), note = notes[entryId];
+  if (!note) return () => {};
   delete notes[entryId];
   save(repo, sessionId, notes);
+  return () => save(repo, sessionId, { ...splitNotes(repo, sessionId), [entryId]: note });
 }
 
-/** Put a split change back: an added exercise out of the day, a swapped one back to what it was. */
-function undoChoice(repo: Repository, routineId: string, note: SplitNote, name: string, fallbackFrom: string) {
-  const store = new SplitStore(repo), rows = store.rowsOf(routineId), at = rows.findIndex(r => r.exercise === name);
+/** Put back what keeping it in the day changed: an added exercise out again, a swapped row as it was. */
+function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined) {
+  if (!kept || kept.op === 'none') return;
+  const store = new SplitStore(repo), at = store.rowsOf(routineId).findIndex(r => r.exercise === kept.name);
   if (at < 0) return;
-  if (note.kind === 'add') store.removeExercise(routineId, at);
-  else store.swapExercise(routineId, at, note.from ?? fallbackFrom);
+  if (kept.op === 'add') store.removeExercise(routineId, at);
+  else store.restoreExercise(routineId, at, kept.row);
 }
 
 /** Today only, or keep it in the split day: adds it to the day, or makes the swap there too. */
@@ -68,13 +77,16 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
   if (!day || !note || note.choice === choice || !name) return;
   const store = new SplitStore(repo);
   repo.atomic(() => {
-    if (choice === 'today') undoChoice(repo, day.routineId, note, name, note.from ?? '');
-    else if (note.kind === 'add') store.addExercises(day.routineId, [name]);
-    else {
-      const rows = store.rowsOf(day.routineId), at = rows.findIndex(r => r.exercise === note.from);
-      if (at >= 0) store.swapExercise(day.routineId, at, name);
-      else store.addExercises(day.routineId, [name]);
+    if (choice === 'today') {
+      undoKept(repo, day.routineId, note.kept);
+      save(repo, sessionId, { ...notes, [entryId]: { kind: note.kind, ...(note.from ? { from: note.from } : {}), choice } });
+      return;
     }
-    save(repo, sessionId, { ...notes, [entryId]: { ...note, choice } });
+    const rows = store.rowsOf(day.routineId), at = note.kind === 'swap' ? rows.findIndex(r => r.exercise === note.from) : -1;
+    let kept: SplitKept;
+    if (rows.some(r => r.exercise === name)) kept = { op: 'none' };
+    else if (at >= 0) { kept = { op: 'swap', name, row: rows[at] }; store.swapExercise(day.routineId, at, name); }
+    else { kept = { op: 'add', name }; store.addExercises(day.routineId, [name]); }
+    save(repo, sessionId, { ...notes, [entryId]: { ...note, choice, kept } });
   });
 }
