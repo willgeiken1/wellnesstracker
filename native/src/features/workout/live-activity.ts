@@ -10,7 +10,6 @@ import { createTheme, type Palette } from '@/design/tokens';
 import { useTheme } from '@/design/theme-provider';
 import { t } from '@/i18n/en';
 import { loadSettingsPrefs } from '@/features/settings/prefs-model';
-import { REMINDER_ID_PREFIX } from '@/features/reminders/notifier';
 import { checkSet, loggerView, type ExerciseView, type LoggerView, type SetView } from './logger/model';
 
 /*
@@ -28,6 +27,8 @@ export const WORKOUT_ACTIVITY_LINK = 'workout/start';
 export const SUMMARY_SECONDS = 15 * 60;
 /** Upcoming sets carried in the activity, so the buttons can move on without the app. */
 const PLAN_LENGTH = 6;
+/** The rest reminder's id: notifier's REMINDER_ID_PREFIX + 'rest'. Spelled out so launch code never loads the notifications module. */
+const REST_ALERT_ID = 'insight-reminder-rest';
 
 interface NativeLiveActivity {
   isEnabled(): boolean;
@@ -148,7 +149,7 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
     sets: view.done, total: view.total, volume: Math.round(view.volume), unit: view.unit,
     finishedAt: finished ? Number(session.data.finished_at) : null,
     colors: activityColors(palette),
-    alert: rem.rest ? { id: `${REMINDER_ID_PREFIX}rest`, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,
+    alert: rem.rest ? { id: REST_ALERT_ID, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,
   };
 }
 
