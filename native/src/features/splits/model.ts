@@ -14,9 +14,17 @@ import { MUSCLE_GROUPS, type MuscleGroup } from '../workout/training-data';
  */
 
 export type SplitMode = 'rotate' | 'weekdays';
-export interface SplitDayDef { routineId: string; /** The muscles the day was given; none means its exercises' main muscles. */ focus?: MuscleGroup[] | null }
+export interface SplitDayDef {
+  routineId: string;
+  /** The muscles the day was given; none means its exercises' main muscles. */
+  focus?: MuscleGroup[] | null;
+  /** A rest day in Rotate in order: it holds a place in the order and has no template (its id starts `rest:`). */
+  rest?: boolean;
+}
 export interface SplitDef {
   v: 1;
+  /** Which saved split this is (several can be kept and switched between). Older splits have none until saved again. */
+  id?: string;
   /** The preset it came from ('ppl', 'ul' ...) or 'custom'. */
   key: string;
   name: string;
@@ -58,6 +66,14 @@ export const mondayOf = (day: string) => plusDays(day, -weekdayOf(day));
 export function freshState(def: Pick<SplitDef, 'since'>, start = 0, seq = 0, carry: number | null = null): SplitState {
   return { ptr: start, carry, seq, checked: def.since, day: null, swap: null, skipped: false };
 }
+ /** Whether split day i is a rest day. */
+export const isRestDay = (def: Pick<SplitDef, 'days'>, i: number) => def.days[i]?.rest === true;
+/** Rotate in order: the first training day from position `from` on, going round (-1 when every day is a rest day). */
+export function firstTraining(def: Pick<SplitDef, 'days'>, from: number): number {
+  const n = def.days.length;
+  for (let k = 0; k < n; k++) { const i = ((from + k) % n + n) % n; if (!isRestDay(def, i)) return i; }
+  return -1;
+}
 const clampIndex = (i: number | null | undefined, n: number) => i == null || !Number.isInteger(i) || i < 0 || i >= n ? null : i;
 
 /** A saved state made safe for the split as it is now (days may have been added or removed since). */
@@ -80,7 +96,8 @@ export function finishDay(def: SplitDef, s: SplitState, i: number): SplitState {
   const n = def.days.length;
   if (i < 0 || !n) return s;
   const out = { ...s };
-  if (def.mode === 'rotate' && i === out.ptr % n) out.ptr = (out.ptr + 1) % n;
+  // A rest day that is up is passed over when the day after it is trained (training anyway never throws the order off).
+  if (def.mode === 'rotate' && i === firstTraining(def, out.ptr % n)) out.ptr = (i + 1) % n;
   if (out.carry === i) out.carry = null;
   if (out.swap === i) out.swap = null;
   return out;
@@ -101,6 +118,8 @@ export function reconcile(def: SplitDef, state: SplitState, finished: readonly F
   for (; day <= today; day = plusDays(day, 1)) {
     if (s.day !== null && s.day < day) s = { ...s, swap: null, skipped: false, day: null };
     for (const f of fresh) if (f.day === day) s = finishDay(def, s, idx(f.routineId));
+    // Rotate in order: a rest day that is up is used by a day gone by with no workout, and the order moves on.
+    if (day < today && def.mode === 'rotate' && !trained.has(day) && s.carry === null && isRestDay(def, s.ptr % n)) s = { ...s, ptr: (s.ptr + 1) % n };
     if (day < today && def.mode === 'weekdays' && !trained.has(day) && s.carry === null) {
       const planned = def.week[weekdayOf(day)] ?? -1;
       if (planned >= 0 && planned < n) s = { ...s, carry: planned };
@@ -119,13 +138,16 @@ export function plannedIndex(def: SplitDef, s: SplitState, day: string): number 
   return def.mode === 'rotate' ? s.ptr % def.days.length : def.week[weekdayOf(day)] ?? -1;
 }
 
+/** Today's planned training day, or -1 for a rest day (a rest day in the order never waits or comes next). */
+const trainingIndex = (def: SplitDef, s: SplitState, day: string) => { const i = plannedIndex(def, s, day); return i >= 0 && !isRestDay(def, i) ? i : -1; };
+
 /** The sessions that come in order from `from` (a day), up to n of them, as day indexes. */
 export function sequence(def: SplitDef, s: SplitState, from: string, n: number): number[] {
   const L = def.days.length, out: number[] = [];
   if (!L || n <= 0) return out;
   let sim: SplitState = { ...s, swap: null, skipped: false, day: null };
   if (def.mode === 'rotate') {
-    while (out.length < n) { const i = sim.carry ?? sim.ptr % L; out.push(i); sim = finishDay(def, sim, i); }
+    while (out.length < n) { const i = sim.carry ?? firstTraining(def, sim.ptr % L); if (i < 0) break; out.push(i); sim = finishDay(def, sim, i); }
     return out;
   }
   let day = from;
@@ -184,7 +206,7 @@ export function splitToday(def: SplitDef, s: SplitState, input: TodayInput, then
     return { kind: 'skipped', focus: seq[0] ?? -1, carried: true, then: seq.slice(1), nextDay: nextSessionDay(def, s, tomorrow) };
   }
   const i = plannedIndex(def, s, today);
-  if (i < 0) {
+  if (i < 0 || isRestDay(def, i)) {
     const seq = after(s, tomorrow, thenCount + 1);
     return { kind: 'rest', focus: seq[0] ?? -1, carried: false, then: seq.slice(1), nextDay: nextSessionDay(def, s, tomorrow) };
   }
@@ -196,14 +218,14 @@ export function splitToday(def: SplitDef, s: SplitState, input: TodayInput, then
 /* ---------- changes the Change menu makes ---------- */
 /** Swap: another day today. The day it replaces waits and comes next. */
 export function swapToday(def: SplitDef, s: SplitState, today: string, to: number): SplitState {
-  const cur = plannedIndex(def, s, today);
+  const cur = trainingIndex(def, s, today);
   return { ...s, day: today, swap: to, skipped: false, carry: cur >= 0 && cur !== to ? cur : s.carry === to ? null : s.carry };
 }
 /** Change the next session (while today's is going or done): `to` comes next, the day it replaces after it. */
 export function swapNext(s: SplitState, to: number): SplitState { return { ...s, carry: to }; }
 /** Skip today: the day waits and is the next session. */
 export function skipToday(def: SplitDef, s: SplitState, today: string): SplitState {
-  const cur = plannedIndex(def, s, today);
+  const cur = trainingIndex(def, s, today);
   return { ...s, day: today, skipped: true, swap: null, carry: cur >= 0 ? cur : s.carry };
 }
 /** Train today on a rest day, after a skip, or after today's split day is done: the next session becomes today's. */
