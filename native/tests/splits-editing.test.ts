@@ -34,6 +34,17 @@ test('a 6-day PPL becomes 3 days by removing the B days, and Undo puts one back'
   expect(names(store)).toEqual(['Push A', 'Pull A', 'Legs A', 'Legs B']);
 }, 60000);
 
+test('a copied day keeps each exercise set to one side at a time', async () => {
+  const { store } = await ppl();
+  const src = store.view(MON)!.days[0].routineId, rows = store.rowsOf(src);
+  store.repo.localSave(`routineUnilateral:${rows[1].id}`, true);
+  store.duplicateDay(0, 'Push A copy', MON);
+  const copy = store.view(MON)!.days[1].routineId;
+  const s = store.startDay(copy, MON.getTime());
+  const flags = store.workout.entries(s.id).map(e => store.repo.localGet<boolean>(`unilateral:${e.id}`));
+  expect(flags).toEqual(rows.map((_, i) => i === 1));
+}, 60000);
+
 test('moving a day keeps the day that is up', async () => {
   const { store } = await ppl();
   // Push A done on Monday: Pull A is up.

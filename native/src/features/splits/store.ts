@@ -443,8 +443,18 @@ export class SplitStore {
     const before = this.snapshot();
     let undo: Undo = () => {};
     this.repo.atomic(() => {
-      const copy: SplitDayDef = d.rest ? { routineId: restId(), focus: null, rest: true }
-        : { routineId: this.workout.saveTemplate(name.trim().slice(0, 60) || this.dayName(d.routineId), this.rowsOf(d.routineId).map(({ id: _id, ...r }) => r)).id, focus: d.focus ?? null };
+      let copy: SplitDayDef;
+      if (d.rest) copy = { routineId: restId(), focus: null, rest: true };
+      else {
+        const rows = this.rowsOf(d.routineId);
+        const id = this.workout.saveTemplate(name.trim().slice(0, 60) || this.dayName(d.routineId), rows.map(({ id: _id, ...r }) => r)).id;
+        // The copy's rows are new, so each takes its original's one-side-at-a-time setting.
+        this.rowsOf(id).forEach((r, i) => {
+          const from = rows[i];
+          if (r.id && from?.id && from.exercise === r.exercise && this.repo.localGet<boolean>(`routineUnilateral:${from.id}`) === true) this.repo.localSave(`routineUnilateral:${r.id}`, true);
+        });
+        copy = { routineId: id, focus: d.focus ?? null };
+      }
       const days = def.days.slice();
       days.splice(index + 1, 0, copy);
       this.reshape(days, now);
