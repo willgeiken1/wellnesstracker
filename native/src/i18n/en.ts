@@ -1708,6 +1708,12 @@ export const en = {
   settingsFaceIdNotConfirmed: "Face ID didn't confirm, so the lock stays off.",
   // LA live activity
   trainingRestFootLive: 'The timer keeps running on the Lock Screen and in the Dynamic Island, with a gentle buzz at zero.',
+  // The workout on the Lock Screen and in the Dynamic Island (modules/insight-live-activity)
+  liveSetOf: 'Set {n} of {of}', liveWarmup: 'Warm-up', liveNext: 'Next', liveRest: 'Rest', liveRestDone: 'Rest done',
+  liveGo: 'Go', liveAddRest: '+15s', liveSkip: 'Skip', liveWorkoutDone: 'Workout done', liveAllLogged: 'All sets logged',
+  liveAllLoggedHint: 'Open Insight to finish or add a set', liveTime: 'Time', liveSets: 'Sets', liveSetsCount: '{n} sets',
+  liveLifted: '{unit} lifted', liveReps: 'reps', liveDone: 'Done', liveLog: 'Log set', liveLessWeight: 'Less weight',
+  liveMoreWeight: 'More weight', liveFewerReps: 'Fewer reps', liveMoreReps: 'More reps',
   // LA live activity end
   // hw Home water
   homeLogWater: 'Log water', homeWaterHint: '{v} of {goal} today', homeWaterHintShort: '{v} of {goal}', homeWaterHintTiny: '{v} so far',

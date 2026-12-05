@@ -1,0 +1,104 @@
+import AppKit
+import CoreText
+import SwiftUI
+
+// Design check, not part of the app: draws the widget's views on a Mac at true point size (3x pixels), so the
+// Lock Screen card and the Dynamic Island can be compared with the mockup without an Expo build. Run by the
+// "Live Activity views" CI job: render/run.sh <fonts dir> <out dir>.
+
+/// The widget's buttons, drawn without App Intents.
+struct WorkoutButton<Label: View>: View {
+  let control: WorkoutControl
+  @ViewBuilder let label: () -> Label
+  var body: some View { Button(action: {}) { label() }.buttonStyle(.plain) }
+}
+
+let args = CommandLine.arguments
+let fonts = URL(fileURLWithPath: args.count > 1 ? args[1] : "fonts")
+let out = URL(fileURLWithPath: args.count > 2 ? args[2] : "out")
+try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+for file in (try? FileManager.default.contentsOfDirectory(at: fonts, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "ttf" {
+  var error: Unmanaged<CFError>?
+  if !CTFontManagerRegisterFontsForURL(file as CFURL, .process, &error) { print("font failed: \(file.lastPathComponent)") }
+}
+for name in ["PlusJakartaSans-SemiBold", "PlusJakartaSans-Bold"] {
+  guard NSFont(name: name, size: 12) != nil else { fatalError("Missing font \(name)") }
+}
+
+let labels = WorkoutActivityLabels(
+  setOf: "Set {n} of {of}", warmup: "Warm-up", next: "Next", rest: "Rest", restDone: "Rest done", go: "Go",
+  addRest: "+15s", skip: "Skip", workoutDone: "Workout done", allLogged: "All sets logged",
+  allLoggedHint: "Open Insight to finish or add a set", time: "Time", sets: "Sets", setsCount: "{n} sets",
+  lifted: "{unit} lifted", reps: "reps", done: "Done", log: "Log set", lessWeight: "Less weight",
+  moreWeight: "More weight", fewerReps: "Fewer reps", moreReps: "More reps")
+let colors = WorkoutActivityColors(card: "#1D1E1F", field: "#2B2C2D", track: "#3E3F41", text: "#F3F3F4", muted: "#ACADAF",
+  training: "#F38F81", onTraining: "#111111", success: "#7FD492", accent: "#D693D8", accent2: "#FBA587")
+let attributes = WorkoutActivityAttributes(sessionId: "s1", labels: labels)
+let now = Date().timeIntervalSince1970 * 1000
+func set(_ name: String, _ short: String, _ num: Int, _ of: Int, _ w: Double, _ r: Int) -> WorkoutActivitySet {
+  WorkoutActivitySet(entryId: name, index: num - 1, name: name, short: short, num: num, of: of, weight: w, reps: r, unit: "lb", rest: 90)
+}
+var lift = WorkoutState(title: "Push day", startedAt: now - 1_930_000, phase: .lift, set: set("Bench press", "Bench", 3, 4, 185, 8),
+  plan: [set("Bench press", "Bench", 4, 4, 185, 8), set("Incline dumbbell press", "Incline", 1, 3, 60, 10)],
+  restEnd: nil, restLength: 90, sets: 9, total: 18, volume: 11620, unit: "lb", finishedAt: nil, colors: colors, alert: nil)
+var rest = lift
+_ = rest.apply(.log, now: now - 28_000)
+var done = rest
+done.restEnd = now - 1000
+var all = lift
+all.phase = .all; all.set = nil; all.plan = []; all.sets = 18
+var fin = all
+fin.phase = .fin; fin.finishedAt = now
+let moments: [(String, WorkoutState, Bool)] = [("lift", lift, false), ("rest", rest, false), ("restdone", done, true), ("all", all, false), ("fin", fin, false)]
+
+@MainActor func save<V: View>(_ view: V, _ name: String, maxHeight: CGFloat? = nil) {
+  let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
+  renderer.scale = 3
+  guard let image = renderer.cgImage else { fatalError("Could not draw \(name)") }
+  let rep = NSBitmapImageRep(cgImage: image)
+  try! rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("\(name).png"))
+  let height = CGFloat(image.height) / 3
+  print("\(name): \(CGFloat(image.width) / 3) x \(height) pt")
+  if let maxHeight, height > maxHeight { fatalError("\(name) is \(height) pt tall; the limit is \(maxHeight)") }
+}
+
+let wallpaper = LinearGradient(colors: [Color(red: 0.25, green: 0.13, blue: 0.27), Color(red: 0.07, green: 0.06, blue: 0.09)], startPoint: .top, endPoint: .bottom)
+
+@MainActor func render() {
+  for (name, state, stale) in moments {
+    let p = WorkoutPalette(state.colors)
+    // Lock Screen: 360 points wide on a 6.1 inch iPhone, at most 160 tall.
+    let card = WorkoutLockView(attributes: attributes, state: state, stale: stale, now: Date())
+      .frame(width: 360, alignment: .leading)
+      .background(p.card.opacity(0.94), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    save(card, "lock-\(name)", maxHeight: 160)
+    save(card.padding(16).background(wallpaper), "lock-\(name)-wall")
+    // Expanded Dynamic Island: 371 wide, at most 160 tall.
+    let expanded = VStack(spacing: 0) {
+      HStack { WorkoutExpandedLeading(state: state, stale: stale); Spacer(); WorkoutExpandedTrailing(state: state) }
+        .padding(.bottom, 8)
+      WorkoutExpandedBottom(attributes: attributes, state: state, stale: stale)
+    }
+      .padding(EdgeInsets(top: 10, leading: 20, bottom: 14, trailing: 20))
+      .frame(width: 371, alignment: .leading)
+      .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
+    save(expanded, "island-expanded-\(name)", maxHeight: 160)
+    // Compact: either side of the camera, 37 tall.
+    let compact = HStack(spacing: 0) {
+      WorkoutCompactLeading(attributes: attributes, state: state, stale: stale)
+      Spacer(minLength: 126)
+      WorkoutCompactTrailing(attributes: attributes, state: state, stale: stale)
+    }
+      .padding(.leading, 12).padding(.trailing, 12)
+      .frame(height: 37)
+      .fixedSize()
+      .background(Color.black, in: Capsule())
+    save(compact.padding(12).background(wallpaper), "island-compact-\(name)")
+    let minimal = WorkoutMinimal(attributes: attributes, state: state, stale: stale)
+      .frame(width: 37, height: 37)
+      .background(Color.black, in: Circle())
+    save(minimal.padding(12).background(wallpaper), "island-minimal-\(name)")
+  }
+}
+
+MainActor.assumeIsolated { render() }

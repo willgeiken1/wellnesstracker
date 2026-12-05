@@ -1,0 +1,58 @@
+import ActivityKit
+import ExpoModulesCore
+
+/// The JavaScript side of the workout activity (src/features/workout/live-activity.ts). State goes in as JSON.
+public class InsightLiveActivityModule: Module {
+  private var observer: NSObjectProtocol?
+
+  public func definition() -> ModuleDefinition {
+    Name("InsightLiveActivity")
+
+    /// A widget button changed the workout: call takeActions and save what it returns.
+    Events("onAction")
+
+    OnStartObserving {
+      self.observer = NotificationCenter.default.addObserver(forName: WorkoutActivityStore.changed, object: nil, queue: .main) { [weak self] _ in
+        self?.sendEvent("onAction", [:])
+      }
+    }
+
+    OnStopObserving {
+      if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
+      self.observer = nil
+    }
+
+    /// Live Activities are on for Insight (Settings › Insight › Live Activities).
+    Function("isEnabled") { () -> Bool in
+      ActivityAuthorizationInfo().areActivitiesEnabled
+    }
+
+    /// Shows the workout, or ends the activity when `state` is null. Returns shown, updated, ended, pending or off.
+    AsyncFunction("sync") { (attributes: String, state: String?) async throws -> String in
+      let decoded = try Self.decode(WorkoutActivityAttributes.self, attributes)
+      let content = try state.map { try Self.decode(WorkoutActivityAttributes.ContentState.self, $0) }
+      return await WorkoutActivityStore.shared.sync(attributes: decoded, state: content).rawValue
+    }
+
+    /// Ends the activity with the finished workout's summary, kept on the Lock Screen for `seconds`.
+    AsyncFunction("finish") { (state: String, seconds: Double) async throws in
+      let content = try Self.decode(WorkoutActivityAttributes.ContentState.self, state)
+      await WorkoutActivityStore.shared.finish(state: content, after: seconds)
+    }
+
+    AsyncFunction("end") { () async in
+      await WorkoutActivityStore.shared.endAll()
+    }
+
+    /// The button changes waiting to be saved, oldest first, as JSON. Empties the queue.
+    Function("takeActions") { () -> String in
+      let events = WorkoutActivityQueue.take()
+      guard let data = try? JSONEncoder().encode(events) else { return "[]" }
+      return String(data: data, encoding: .utf8) ?? "[]"
+    }
+  }
+
+  private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    try JSONDecoder().decode(type, from: Data(json.utf8))
+  }
+}

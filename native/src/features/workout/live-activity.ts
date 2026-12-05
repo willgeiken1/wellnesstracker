@@ -1,181 +1,300 @@
 import { useEffect } from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
-import * as LiveActivity from 'expo-live-activity';
+import Constants from 'expo-constants';
 import { useAuth } from '@/auth/provider';
 import type { Repository } from '@/data/repository';
-import { WorkoutStore, type TimerState } from '@/data/workout/store';
-import { createTheme } from '@/design/tokens';
+import type { Row } from '@/data/rows';
+import { WorkoutStore } from '@/data/workout/store';
+import { createTheme, type Palette } from '@/design/tokens';
 import { useTheme } from '@/design/theme-provider';
-import { exLabel } from './logger/model';
-import { tr } from './tr';
+import { t } from '@/i18n/en';
+import { loadSettingsPrefs } from '@/features/settings/prefs-model';
+import { REMINDER_ID_PREFIX } from '@/features/reminders/notifier';
+import { checkSet, loggerView, type ExerciseView, type LoggerView, type SetView } from './logger/model';
 
 /*
- * The rest timer on the Lock Screen and in the Dynamic Island. One Live Activity follows the workout's rest: it
- * starts when a rest starts, moves its end on +15, −15 or a new length, and ends when the rest runs out, is
- * skipped, or the workout ends or is discarded. Everything else in the app keeps working from the rest timer saved
- * in the repository; this file only mirrors it. iOS 16.2 and later only: web, Android and older iOS do nothing.
+ * The workout on the Lock Screen and in the Dynamic Island (modules/insight-live-activity). One Live Activity follows
+ * the workout under way, from its first moment to its finish: the set to log with its weight and reps, the rest
+ * counting down, and a summary at the end. Its buttons (weight and reps up and down, log, +15s, skip) change the
+ * activity at once in Swift, and leave what they did in a queue; this file saves each change to the workout, the same
+ * way the logger would, then shows the workout again. Everything else in the app reads the repository as before.
+ * iOS only, with the native module (not Expo Go, a test, or the phone-only build).
  */
 
-/** The opened activity's id, kept so a restarted app ends or keeps the activity it left instead of opening a second. */
-export const REST_ACTIVITY_KEY = 'liveActivity:rest';
 /** `insight://workout/start`: the logger, which resumes the workout that is under way. */
-export const REST_ACTIVITY_LINK = 'workout/start';
+export const WORKOUT_ACTIVITY_LINK = 'workout/start';
+/** How long the finished workout's summary stays on the Lock Screen. */
+export const SUMMARY_SECONDS = 15 * 60;
+/** Upcoming sets carried in the activity, so the buttons can move on without the app. */
+const PLAN_LENGTH = 6;
 
-/** Live Activities need iOS 16.2 or later, and a build that carries the native module (not Expo Go or a test). */
-export function liveActivitiesSupported(os: string = Platform.OS, version: string | number = Platform.Version, native = () => requireOptionalNativeModule('ExpoLiveActivity') != null) {
+interface NativeLiveActivity {
+  isEnabled(): boolean;
+  sync(attributes: string, state: string | null): Promise<string>;
+  finish(state: string, seconds: number): Promise<void>;
+  end(): Promise<void>;
+  takeActions(): string;
+  addListener(event: 'onAction', listener: () => void): { remove(): void };
+}
+
+const nativeModule = () => requireOptionalNativeModule<NativeLiveActivity>('InsightLiveActivity');
+
+/** Live Activities need iOS 17 (buttons) and a build that carries the widget (not Expo Go, a test, or the phone-only build). */
+export function liveActivitiesSupported(os: string = Platform.OS, version: string | number = Platform.Version,
+  native = () => Constants.expoConfig?.extra?.phoneOnly !== true && nativeModule() != null) {
   if (os !== 'ios') return false;
-  const [major = 0, minor = 0] = String(version).split('.').map(n => Number(n) || 0);
-  return (major > 16 || (major === 16 && minor >= 2)) && native();
+  const [major = 0] = String(version).split('.').map(n => Number(n) || 0);
+  return major >= 17 && native();
 }
 
-export interface RestActivityContent { title: string; subtitle?: string; endAt: number }
+export interface ActivitySet {
+  entryId: string; index: number; name: string; short: string; num: number; of: number;
+  weight: number; reps: number; unit: string; rest: number;
+}
+export interface ActivityColors {
+  card: string; field: string; track: string; text: string; muted: string; training: string; onTraining: string;
+  success: string; accent: string; accent2: string;
+}
+export interface ActivityState {
+  title: string; startedAt: number; phase: 'lift' | 'rest' | 'all' | 'fin';
+  set: ActivitySet | null; plan: ActivitySet[]; restEnd: number | null; restLength: number;
+  sets: number; total: number; volume: number; unit: string; finishedAt: number | null;
+  colors: ActivityColors; alert: { id: string; title: string; body: string } | null;
+}
+export interface ActivityAttributes { sessionId: string; labels: Record<string, string> }
+/** One change a widget button made (WorkoutActivityEvent in Swift). */
+export interface ActivityEvent {
+  type: 'draft' | 'log' | 'rest' | 'skip'; entryId?: string; index?: number; weight?: number; reps?: number;
+  at: number; end?: number; length?: number;
+}
 
-/** What the activity should show for the saved rest timer now, or null when no rest is counting down. */
-export function restActivityContent(repo: Repository, timer: TimerState | null | undefined, now = Date.now()): RestActivityContent | null {
-  if (!timer || timer.ended || timer.endAt <= now) return null;
-  const session = timer.sessionId ? repo.get('sessions', timer.sessionId) : undefined;
-  if (!session || session.deleted_at !== null || session.data.finished_at !== null) return null;
-  const store = new WorkoutStore(repo);
-  const name = (id: string | undefined) => {
-    const entry = id ? repo.get('entries', id) : undefined;
-    return entry ? exLabel(String(entry.data.exercise)) : '';
-  };
-  const current = name(timer.entryId), next = name(store.nextSet(timer.sessionId)?.entryId);
+/** The words the widget shows. */
+export function activityLabels(): Record<string, string> {
   return {
-    title: current ? tr('trainingRestLabel', { name: current }) : tr('trainingRestTimer'),
-    ...(next ? { subtitle: tr('trainingRestNext', { name: next }) } : {}),
-    endAt: timer.endAt,
+    setOf: t('liveSetOf'), warmup: t('liveWarmup'), next: t('liveNext'), rest: t('liveRest'), restDone: t('liveRestDone'),
+    go: t('liveGo'), addRest: t('liveAddRest'), skip: t('liveSkip'), workoutDone: t('liveWorkoutDone'),
+    allLogged: t('liveAllLogged'), allLoggedHint: t('liveAllLoggedHint'), time: t('liveTime'), sets: t('liveSets'),
+    setsCount: t('liveSetsCount'), lifted: t('liveLifted'), reps: t('liveReps'), done: t('liveDone'), log: t('liveLog'),
+    lessWeight: t('liveLessWeight'), moreWeight: t('liveMoreWeight'), fewerReps: t('liveFewerReps'), moreReps: t('liveMoreReps'),
   };
 }
 
-function state(content: RestActivityContent): LiveActivity.LiveActivityState {
-  return { title: content.title, ...(content.subtitle ? { subtitle: content.subtitle } : {}), progressBar: { date: content.endAt } };
+/** The person's palette as drawn on a dark surface: the Lock Screen card and the Dynamic Island are dark. */
+export function activityColors(palette: Palette): ActivityColors {
+  const c = createTheme('dark', palette);
+  return {
+    card: c.surface, field: c['surface-2'], track: c['hair-2'], text: c.text, muted: c['text-muted'], training: c.training,
+    onTraining: '#111111', success: c.success, accent: c.accent, accent2: c['accent-2'],
+  };
 }
 
-/** The training colour of the person's palette, as drawn on a dark surface (the Dynamic Island is always black). */
-export function restActivityTint(palette: Parameters<typeof createTheme>[1]) {
-  return createTheme('dark', palette).training;
+/** Settings › Workout › Start automatically: rest starts after a set unless turned off (store.ts autoRest). */
+function autoRest(repo: Repository) {
+  try { return repo.localGet<{ work?: { auto?: unknown } }>('settings-prefs')?.work?.auto !== false; } catch { return true; }
+}
+
+const num = (value: string) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+
+/**
+ * The sets still to log, in the logger's order, with the rest each one starts: the exercise's rest, or in a superset
+ * the longest rest of its members once the round is done, as store.startRest does.
+ */
+function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): ActivitySet[] {
+  const byEntry = new Map(view.exercises.map(e => [e.entry.id, e]));
+  const order = store.loggerOrder(session.id).filter(slot => !store.drafts(slot.entryId)[slot.index]?.setId);
+  const rests = autoRest(store.repo);
+  const out: ActivitySet[] = [];
+  order.forEach((slot, k) => {
+    const e = byEntry.get(slot.entryId), s = e?.sets[slot.index];
+    if (!e || !s) return;
+    let rest = rests ? e.rest : 0;
+    const group = store.supersetGroup(e.entry);
+    if (rests && group) {
+      const members = view.exercises.filter(x => store.supersetGroup(x.entry) === group);
+      const before = new Set(order.slice(0, k).map(o => `${o.entryId}:${o.index}`));
+      const roundDone = members.every(m => m.entry.id === e.entry.id || slot.index >= m.sets.length || m.sets[slot.index].done
+        || before.has(`${m.entry.id}:${slot.index}`));
+      rest = roundDone ? Math.max(...members.map(m => m.rest)) : 0;
+    }
+    out.push(activitySet(e, s, rest));
+  });
+  return out;
+}
+
+function activitySet(e: ExerciseView, s: SetView, rest: number): ActivitySet {
+  return {
+    entryId: e.entry.id, index: s.index, name: e.label, short: e.label.split(/\s+/)[0] ?? e.label,
+    num: s.num, of: e.total, weight: num(s.draft.weight || s.weightHint), reps: Math.round(num(s.draft.reps || s.repsHint)),
+    unit: e.unit, rest,
+  };
+}
+
+/** What the activity shows for this session now: the workout under way, or the finished one's summary. */
+export function workoutActivityState(store: WorkoutStore, session: Row, palette: Palette, now = Date.now()): ActivityState {
+  const view = loggerView(store, session), finished = session.data.finished_at != null;
+  const pending = finished ? [] : pendingSets(store, session, view);
+  const timer = store.timer();
+  const resting = !finished && pending.length > 0 && timer != null && timer.sessionId === session.id && !timer.ended;
+  const rem = loadSettingsPrefs(store.repo).rem;
+  return {
+    title: String(session.data.name ?? t('workoutName')),
+    startedAt: Number(session.data.started_at),
+    phase: finished ? 'fin' : pending.length === 0 ? 'all' : resting ? 'rest' : 'lift',
+    set: pending[0] ?? null,
+    plan: pending.slice(1, 1 + PLAN_LENGTH),
+    restEnd: resting ? timer!.endAt : null,
+    restLength: resting ? timer!.duration : 0,
+    sets: view.done, total: view.total, volume: Math.round(view.volume), unit: view.unit,
+    finishedAt: finished ? Number(session.data.finished_at) : null,
+    colors: activityColors(palette),
+    alert: rem.rest ? { id: `${REMINDER_ID_PREFIX}rest`, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,
+  };
 }
 
 /**
- * Keeps one Live Activity in step with the repository's rest timer. `sync` is safe to call as often as anything
- * changes: it starts, updates or stops only when what the activity shows would differ.
+ * Saves what the widget's buttons did, oldest first, as the logger would: weight and reps typed into the set, the set
+ * checked off at the moment Log was pressed (which starts its rest from then), the rest moved or skipped. A change that
+ * no longer fits (the set was already logged or deleted in the app, the rest already over) is dropped.
  */
-export class RestActivity {
-  private id: string | null;
-  private shown: RestActivityContent | null = null;
+export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]) {
+  for (const event of events) {
+    try {
+      if (event.type === 'draft' || event.type === 'log') {
+        if (!event.entryId || event.index == null) continue;
+        const entry = store.repo.get('entries', event.entryId);
+        const draft = store.drafts(event.entryId)[event.index];
+        if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(event.entryId)) continue;
+        const session = store.repo.get('sessions', String(entry.data.session_id));
+        if (!session || session.data.finished_at != null) continue;
+        if (event.weight != null && event.reps != null) {
+          store.editDraft(event.entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
+        }
+        if (event.type === 'log') {
+          const e = loggerView(store, session).exercises.find(x => x.entry.id === event.entryId);
+          const s = e?.sets[event.index];
+          if (e && s && !s.done) checkSet(store, e, s, event.at);
+        }
+      } else if (event.type === 'rest') {
+        const timer = store.timer();
+        if (timer && !timer.ended && event.end != null && event.length != null && timer.endAt > Date.now()) {
+          store.updateTimer({ endAt: event.end, duration: Math.max(15, Math.round(event.length)), ended: false, restChanged: true });
+        }
+      } else if (event.type === 'skip') {
+        if (store.timer()) store.skipTimer();
+      }
+    } catch { /* One stale change never stops the rest. */ }
+  }
+}
+
+/** `last` when no workout is shown and any old activity has been ended or finished. */
+const NONE = 'none';
+
+/** Keeps the one workout activity in step with the repository, and saves what its buttons did. */
+export class WorkoutActivity {
+  /** The session the activity shows, kept so its finish can be shown as a summary. */
+  private shown: string | null = null;
+  private last: string | null = null;
   private busy = false;
   private again = false;
-  private wake: ReturnType<typeof setTimeout> | null = null;
-  /** The saved timer the activity last matched: most changes (a typed weight) leave it alone, and cost nothing here. */
-  private seen: string | null = null;
 
-  constructor(readonly repo: Repository, public tint: string, private readonly supported = liveActivitiesSupported()) {
-    this.id = supported ? repo.localGet<string>(REST_ACTIVITY_KEY) ?? null : null;
-  }
+  constructor(readonly repo: Repository, public palette: Palette, private readonly native: NativeLiveActivity | null = liveActivitiesSupported() ? nativeModule() : null) {}
 
-  sync(now = Date.now()) {
-    if (!this.supported) return;
+  /** Safe to call on every change: saves waiting button changes first, then shows the workout if it changed. */
+  sync() {
+    if (!this.native) return;
     if (this.busy) { this.again = true; return; }
     this.busy = true;
-    try {
-      do { this.again = false; this.step(now); now = Date.now(); } while (this.again);
-    } finally { this.busy = false; }
+    void (async () => {
+      try {
+        do { this.again = false; await this.step(); } while (this.again);
+      } catch { /* Live Activities off, or the system refused: the app works the same without one. */ }
+      finally { this.busy = false; }
+    })();
   }
 
-  /** Ends the activity, whatever the timer says (signing out, another account). */
-  end() {
-    if (this.wake) clearTimeout(this.wake);
-    this.wake = null;
-    if (this.supported && this.id) this.stop(this.shown);
+  /** Saves the button changes waiting in the queue. */
+  drain() {
+    if (!this.native) return;
+    let events: ActivityEvent[] = [];
+    try { events = JSON.parse(this.native.takeActions()) as ActivityEvent[]; } catch { events = []; }
+    if (events.length) this.repo.atomic(() => applyActivityEvents(new WorkoutStore(this.repo), events));
   }
 
-  private step(now: number) {
-    const timer = this.repo.localGet<TimerState | null>('timer'), seen = JSON.stringify(timer ?? null);
-    if (this.id && this.shown && seen === this.seen && this.shown.endAt > now) return;
-    const want = restActivityContent(this.repo, timer, now);
-    this.seen = want ? seen : null;
-    if (this.wake) clearTimeout(this.wake);
-    // A rest that runs out while the app is open ends the activity at zero; in the background, on the way back.
-    this.wake = want ? setTimeout(() => this.sync(), want.endAt - now + 50) : null;
-    if (!want) { if (this.id) this.stop(this.shown); return; }
-    if (!this.id) { this.start(want); return; }
-    const shown = this.shown;
-    if (shown && shown.title === want.title && shown.subtitle === want.subtitle && shown.endAt === want.endAt) return;
-    try {
-      LiveActivity.updateActivity(this.id, state(want));
-      this.shown = want;
-    } catch {
-      // The person or the system ended it (swiped away, Live Activities turned off): open a fresh one.
-      this.forget();
-      this.start(want);
-    }
-  }
-
-  private start(content: RestActivityContent) {
-    let id: string | undefined;
-    try {
-      id = LiveActivity.startActivity(state(content), {
-        progressViewTint: this.tint,
-        deepLinkUrl: REST_ACTIVITY_LINK,
-        timerType: 'digital',
-      }) ?? undefined;
-    } catch { id = undefined; } // Live Activities are off for Insight in Settings, or the system refused.
-    if (!id) return;
-    this.id = id;
-    this.shown = content;
-    this.repo.localSave(REST_ACTIVITY_KEY, id);
-  }
-
-  private stop(last: RestActivityContent | null) {
-    const id = this.id!;
-    this.forget();
-    try {
-      LiveActivity.stopActivity(id, last ? state({ ...last, endAt: Math.min(last.endAt, Date.now()) }) : { title: tr('trainingRestTimer') });
-    } catch { /* Already gone. */ }
-  }
-
-  private forget() {
-    this.id = null;
+  /** Ends the activity whatever the workout says (signing out, another account). */
+  async end() {
     this.shown = null;
-    if (this.repo.localGet(REST_ACTIVITY_KEY) != null) this.repo.localSave(REST_ACTIVITY_KEY, null);
+    this.last = null;
+    try { await this.native?.end(); } catch { /* Already gone. */ }
+  }
+
+  private async step() {
+    const native = this.native!;
+    this.drain();
+    // The workout under way (a workout logged after the fact is never active).
+    const store = new WorkoutStore(this.repo), active = store.active();
+    if (!active) {
+      if (this.last === NONE) return;
+      const was = this.shown ? this.repo.get('sessions', this.shown) : undefined;
+      this.shown = null;
+      this.last = NONE;
+      if (was && was.deleted_at === null && was.data.finished_at != null) {
+        await native.finish(JSON.stringify(workoutActivityState(store, was, this.palette)), SUMMARY_SECONDS);
+      } else {
+        // Discarded, or nothing under way since the app opened: end any activity a previous run left.
+        await native.sync('{}', null);
+      }
+      return;
+    }
+    const attributes = JSON.stringify({ sessionId: active.id, labels: activityLabels() } satisfies ActivityAttributes);
+    const state = JSON.stringify(workoutActivityState(store, active, this.palette));
+    const key = attributes + state;
+    if (this.shown === active.id && this.last === key) return;
+    const result = await native.sync(attributes, state);
+    // Button changes arrived while this was being worked out: they are saved on the next round.
+    if (result === 'pending') { this.again = true; return; }
+    this.shown = result === 'off' ? null : active.id;
+    this.last = result === 'off' ? null : key;
   }
 }
 
-let current: { activity: RestActivity; detach: () => void } | null = null;
+let current: { activity: WorkoutActivity; detach: () => void } | null = null;
 
 /**
- * Follows the rest timer of this repository from now on. Stays attached when the screen that asked goes away, so a
- * rest keeps its activity while the person moves around the app; a different repository (another account) takes over.
+ * Follows the workouts of this repository from now on, for as long as the app runs; a different repository (another
+ * account) takes over. The widget's buttons wake it straight away, even with the app in the background.
  */
-export function watchRestActivity(repo: Repository, tint: string) {
+export function watchWorkoutActivity(repo: Repository, palette: Palette) {
   if (current?.activity.repo === repo) {
-    current.activity.tint = tint;
+    current.activity.palette = palette;
     current.activity.sync();
     return current.activity;
   }
-  stopWatchingRestActivity();
-  if (!liveActivitiesSupported()) return null;
-  const activity = new RestActivity(repo, tint);
+  stopWatchingWorkoutActivity();
+  const native = liveActivitiesSupported() ? nativeModule() : null;
+  if (!native) return null;
+  const activity = new WorkoutActivity(repo, palette, native);
   const unsubscribe = repo.subscribe(() => activity.sync());
   const app = AppState.addEventListener('change', (s: AppStateStatus) => { if (s === 'active') activity.sync(); });
-  current = { activity, detach: () => { unsubscribe(); app.remove(); activity.end(); } };
+  const buttons = native.addListener('onAction', () => activity.sync());
+  current = { activity, detach: () => { unsubscribe(); app.remove(); buttons.remove(); void activity.end(); } };
   activity.sync();
   return activity;
 }
 
 /** Stops following and ends any open activity. */
-export function stopWatchingRestActivity() {
+export function stopWatchingWorkoutActivity() {
   const was = current;
   current = null;
   was?.detach();
 }
 
-/** Mount on the screens that run a rest (the logger and the rest timer sheet). */
-export function useRestLiveActivity() {
+/** Mounted once at the app's root. */
+export function useWorkoutLiveActivity() {
   const { repository } = useAuth();
   const { palette } = useTheme();
-  const tint = restActivityTint(palette);
-  useEffect(() => { if (repository) watchRestActivity(repository, tint); }, [repository, tint]);
+  useEffect(() => {
+    // Signed out: nothing of the account stays on the Lock Screen. The workout itself is kept on the phone.
+    if (repository) watchWorkoutActivity(repository, palette); else stopWatchingWorkoutActivity();
+  }, [repository, palette]);
 }

@@ -1,0 +1,216 @@
+import { Platform } from 'react-native';
+import { WorkoutStore } from '../src/data/workout/store';
+import { discardSession } from '../src/features/workout/logger/model';
+import { restFootKey } from '../src/features/workout/sheets/rest';
+import { tr } from '../src/features/workout/tr';
+import {
+  SUMMARY_SECONDS, WorkoutActivity, activityColors, applyActivityEvents, liveActivitiesSupported, stopWatchingWorkoutActivity,
+  watchWorkoutActivity, workoutActivityState, type ActivityAttributes, type ActivityEvent, type ActivityState,
+} from '../src/features/workout/live-activity';
+import { memoryRepository } from './workout-repository';
+
+/** The native module (modules/insight-live-activity), as a build with the widget has it. */
+const mockNative = {
+  isEnabled: jest.fn(() => true),
+  sync: jest.fn(async (_attributes: string, _state: string | null) => 'shown'),
+  finish: jest.fn(async (_state: string, _seconds: number) => {}),
+  end: jest.fn(async () => {}),
+  takeActions: jest.fn(() => '[]'),
+  addListener: jest.fn((_event: string, _listener: () => void) => ({ remove: jest.fn() })),
+};
+jest.mock('expo', () => ({ ...jest.requireActual('expo'), requireOptionalNativeModule: (name: string) => name === 'InsightLiveActivity' ? mockNative : null }));
+jest.mock('../src/features/workout/haptics', () => ({ tick: jest.fn(), restBuzz: jest.fn(), signatureBuzz: jest.fn(() => jest.fn()) }));
+
+const NOW = 1_800_000_000_000;
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const queue = (events: ActivityEvent[]) => { mockNative.takeActions.mockReturnValueOnce(JSON.stringify(events)); };
+const lastSync = () => {
+  const [attributes, state] = mockNative.sync.mock.calls[mockNative.sync.mock.calls.length - 1];
+  return { attributes: JSON.parse(attributes) as ActivityAttributes, state: state == null ? null : JSON.parse(state) as ActivityState };
+};
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: NOW, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] });
+  jest.spyOn(Platform, 'Version', 'get').mockReturnValue('17.0');
+  Object.values(mockNative).forEach(f => f.mockClear());
+  mockNative.sync.mockImplementation(async () => 'shown');
+  mockNative.takeActions.mockImplementation(() => '[]');
+});
+afterEach(() => { stopWatchingWorkoutActivity(); jest.useRealTimers(); jest.restoreAllMocks(); });
+
+/** A made-up workout: a squat with two sets filled in and a lunge after it. */
+function workout() {
+  const repo = memoryRepository(), store = new WorkoutStore(repo);
+  const session = store.start(undefined, NOW - 600_000);
+  const squat = store.addExercise(session.id, 'Squat', 2), lunge = store.addExercise(session.id, 'Dumbbell Walking Lunge', 1);
+  for (const i of [0, 1]) store.editDraft(squat.id, i, { weight: '135', reps: '5' });
+  return { repo, store, session, squat, lunge };
+}
+
+describe('support', () => {
+  test('iOS 17 and later with the widget', () => {
+    const has = () => true;
+    expect(liveActivitiesSupported('web', '1', has)).toBe(false);
+    expect(liveActivitiesSupported('android', 34, has)).toBe(false);
+    expect(liveActivitiesSupported('ios', '16.4', has)).toBe(false);
+    expect(liveActivitiesSupported('ios', '17.0', has)).toBe(true);
+    expect(liveActivitiesSupported('ios', '18.1', () => false)).toBe(false);
+  });
+  test('an unsupported phone never touches the module', async () => {
+    const { repo, store, squat } = workout();
+    const activity = new WorkoutActivity(repo, 'orchidEvening', null);
+    store.toggleDone(squat.id, 0, NOW);
+    activity.sync();
+    await flush();
+    expect(mockNative.sync).not.toHaveBeenCalled();
+  });
+  test('the colours are the palette drawn dark', () => {
+    const c = activityColors('orchidEvening');
+    for (const value of Object.values(c)) expect(value).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+});
+
+describe('what it shows', () => {
+  test('the set to log, the sets after it, and the workout so far', () => {
+    const { store, session, squat, lunge } = workout();
+    const state = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening', NOW);
+    expect(state).toMatchObject({
+      phase: 'lift', startedAt: NOW - 600_000, sets: 0, total: 3, restEnd: null, finishedAt: null,
+      set: { entryId: squat.id, index: 0, name: 'Squat', num: 1, of: 2, weight: 135, reps: 5, rest: store.rest('Squat').seconds },
+    });
+    expect(state.plan.map(s => [s.entryId, s.index])).toEqual([[squat.id, 1], [lunge.id, 0]]);
+  });
+  test('a checked set shows its rest, ending when the saved rest ends', () => {
+    const { store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const state = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening', NOW);
+    expect(state).toMatchObject({ phase: 'rest', restEnd: store.timer()!.endAt, sets: 1, set: { entryId: squat.id, index: 1 } });
+    expect(state.volume).toBe(675);
+  });
+  test('every set logged', () => {
+    const { store, session, squat, lunge } = workout();
+    store.editDraft(lunge.id, 0, { weight: '40', reps: '10' });
+    for (const [id, i] of [[squat.id, 0], [squat.id, 1], [lunge.id, 0]] as const) store.toggleDone(id, i, NOW);
+    expect(workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening', NOW)).toMatchObject({ phase: 'all', set: null, plan: [] });
+  });
+  test('the rest alert only when rest reminders are on', () => {
+    const { store, session } = workout();
+    const row = () => store.repo.get('sessions', session.id)!;
+    expect(workoutActivityState(store, row(), 'orchidEvening').alert).toBeNull();
+    store.repo.localSave('settings-prefs', { rem: { v: 2, rest: true } });
+    expect(workoutActivityState(store, row(), 'orchidEvening').alert).toMatchObject({ id: 'insight-reminder-rest' });
+  });
+});
+
+describe('the widget’s buttons', () => {
+  test('Log saves the set as adjusted, at the moment it was pressed, and starts its rest from then', () => {
+    const { store, squat } = workout();
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 140, reps: 6, at: NOW - 5000 }]);
+    expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '140', reps: '6' });
+    expect(store.drafts(squat.id)[0].setId).toBeTruthy();
+    expect(store.timer()!.endAt).toBe(NOW - 5000 + store.rest('Squat').seconds * 1000);
+  });
+  test('the steppers change the set without logging it', () => {
+    const { store, squat } = workout();
+    applyActivityEvents(store, [{ type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, at: NOW }]);
+    expect(store.drafts(squat.id)[1]).toMatchObject({ weight: '145', reps: '4' });
+    expect(store.drafts(squat.id)[1].setId).toBeUndefined();
+  });
+  test('+15s moves the rest, Skip ends it', () => {
+    const { store, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const { endAt, duration } = store.timer()!;
+    applyActivityEvents(store, [{ type: 'rest', at: NOW, end: endAt + 15_000, length: duration + 15 }]);
+    expect(store.timer()).toMatchObject({ endAt: endAt + 15_000, duration: duration + 15 });
+    applyActivityEvents(store, [{ type: 'skip', at: NOW }]);
+    expect(store.timer()).toBeNull();
+  });
+  test('a change that no longer fits is dropped: the set was already logged in the app', () => {
+    const { store, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const setId = store.drafts(squat.id)[0].setId;
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 999, reps: 9, at: NOW }, { type: 'log', entryId: 'gone', index: 0, at: NOW }]);
+    expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '135', reps: '5', setId });
+  });
+});
+
+describe('watching', () => {
+  test('a workout under way shows with its labels and session, and links back to the workout', async () => {
+    const { repo, session } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    const { attributes, state } = lastSync();
+    expect(attributes.sessionId).toBe(session.id);
+    expect(attributes.labels.setOf).toBe('Set {n} of {of}');
+    expect(state?.phase).toBe('lift');
+  });
+  test('saves the queued button changes before it shows the workout again', async () => {
+    const { repo, store, squat } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW }]);
+    const listener = mockNative.addListener.mock.calls[0][1];
+    listener();
+    await flush();
+    expect(store.drafts(squat.id)[0].setId).toBeTruthy();
+    expect(lastSync().state).toMatchObject({ phase: 'rest', sets: 1 });
+  });
+  test('a press while it was syncing is saved on the next round', async () => {
+    const { repo, store, squat } = workout();
+    mockNative.sync.mockImplementationOnce(async () => { queue([{ type: 'log', entryId: squat.id, index: 0, at: NOW }]); return 'pending'; });
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    expect(store.drafts(squat.id)[0].setId).toBeTruthy();
+    expect(lastSync().state).toMatchObject({ phase: 'rest' });
+  });
+  test('nothing changed, nothing sent', async () => {
+    const { repo, store, squat } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    const calls = mockNative.sync.mock.calls.length;
+    repo.localSave('unrelated', 1);
+    await flush();
+    expect(mockNative.sync.mock.calls.length).toBe(calls);
+    store.editDraft(squat.id, 0, { weight: '140' });
+    await flush();
+    expect(mockNative.sync.mock.calls.length).toBe(calls + 1);
+  });
+  test('a finished workout leaves its summary on the Lock Screen', async () => {
+    const { repo, store, session } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    store.finish(session.id, { startedAt: NOW - 600_000, finishedAt: NOW, notes: '' }, NOW);
+    await flush();
+    expect(mockNative.finish).toHaveBeenCalledTimes(1);
+    const [state, seconds] = mockNative.finish.mock.calls[0];
+    expect(JSON.parse(state)).toMatchObject({ phase: 'fin', finishedAt: NOW });
+    expect(seconds).toBe(SUMMARY_SECONDS);
+  });
+  test('a discarded workout ends it, with no summary', async () => {
+    const { repo, store, session } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    discardSession(store, session.id);
+    await flush();
+    expect(mockNative.finish).not.toHaveBeenCalled();
+    expect(lastSync().state).toBeNull();
+  });
+  test('another account or signing out ends it', async () => {
+    const a = workout();
+    watchWorkoutActivity(a.repo, 'orchidEvening');
+    await flush();
+    const b = workout();
+    watchWorkoutActivity(b.repo, 'orchidEvening');
+    expect(mockNative.end).toHaveBeenCalledTimes(1);
+    stopWatchingWorkoutActivity();
+    expect(mockNative.end).toHaveBeenCalledTimes(2);
+  });
+});
+
+test('the rest timer footnote is the design line wherever the Live Activity runs', () => {
+  expect(tr(restFootKey('ios', () => true))).toBe('The timer keeps running on the Lock Screen and in the Dynamic Island, with a gentle buzz at zero.');
+  expect(restFootKey('ios', () => false)).toBe('trainingRestFoot');
+  expect(restFootKey('android', () => true)).toBe('trainingRestFoot');
+  // This build has the native module and the phone runs iOS 17.
+  expect(restFootKey('ios')).toBe('trainingRestFootLive');
+});
