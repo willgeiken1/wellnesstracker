@@ -1,0 +1,135 @@
+name: Deploy iOS
+
+# When a change to the app merges to main:
+# - native code changed (no build with this fingerprint yet): start a production build on EAS and send it to TestFlight;
+# - only JavaScript changed: publish an over-the-air update to the production channel.
+# Same result as the old Expo-hosted workflow (native/.eas/workflows/deploy-production.yml), but the fingerprint,
+# the build lookup and the update export run here on GitHub's free runner (public repo), so a merge uses no
+# Expo CI/CD minutes. A build still uses one EAS build; its TestFlight upload runs on EAS Submit (--auto-submit).
+# Needs the EXPO_TOKEN repository secret (an Expo access token). Without it the job skips with a green result.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      # The app also bundles the shared importer.
+      - 'supabase/functions/_shared/**'
+      - '.github/workflows/deploy-ios.yml'
+      # Not part of the app: docs, design notes, UI test flows, tests.
+      - '!native/docs/**'
+      - '!native/design/**'
+      - '!native/.maestro/**'
+      - '!native/tests/**'
+      - '!native/**/*.md'
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build a new TestFlight version even if the native code did not change'
+        type: boolean
+        default: false
+
+# One deploy at a time. A newer merge waits; GitHub keeps only the newest waiting run, which is safe because it
+# deploys everything the skipped one had.
+concurrency:
+  group: deploy-ios-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build for TestFlight or publish an update
+    # Manual runs from other branches would ship that branch to production.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Long enough to wait out a free-plan build queue; waiting here costs no Expo minutes.
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: native
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EAS_CLI: eas-cli@27.11.0
+    steps:
+      - name: Check for the Expo token
+        id: gate
+        working-directory: .
+        env:
+          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: add the EXPO_TOKEN repository secret to deploy (native/docs/testflight.md)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check out repository
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: native/package-lock.json
+
+      # No token in the environment while package install scripts run.
+      - name: Install packages
+        if: steps.gate.outputs.present == 'true'
+        run: npm ci
+
+      - name: Fingerprint native code and look for a build with it
+        id: plan
+        if: steps.gate.outputs.present == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.build }}
+        run: |
+          set -euo pipefail
+          hash=$(npx --yes "$EAS_CLI" fingerprint:generate --platform ios --build-profile production --json --non-interactive | jq -r '.hash // empty')
+          if [ -z "$hash" ]; then echo "::error::No fingerprint"; exit 1; fi
+          eas() { npx --yes "$EAS_CLI" "$@"; }
+          builds=$(eas build:list --platform ios --build-profile production --fingerprint-hash "$hash" --limit 50 --json --non-interactive)
+          finished=$(jq '[.[] | select(.status == "FINISHED")] | length' <<<"$builds")
+          # A build still queued or running: wait for it, so two quick merges don't build twice, and if it fails
+          # or is canceled this deploy builds a replacement instead of publishing an update nothing can receive.
+          pending=$(jq -r '[.[] | select(.status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS")][0].id // empty' <<<"$builds")
+          if [ "$finished" -eq 0 ] && [ -n "$pending" ]; then
+            echo "Waiting for build $pending with this fingerprint."
+            while :; do
+              status=$(eas build:view "$pending" --json | jq -r '.status')
+              case "$status" in
+                FINISHED) finished=1; break ;;
+                NEW|IN_QUEUE|IN_PROGRESS) sleep 60 ;;
+                *) echo "Build $pending ended as $status."; break ;;
+              esac
+            done
+          fi
+          if [ "$FORCE_BUILD" = "true" ] || [ "$finished" -eq 0 ]; then action=build; else action=update; fi
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "Fingerprint \`$hash\`: $finished finished build(s), so: $action." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and send to TestFlight
+        if: steps.plan.outputs.action == 'build'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        # --no-wait: EAS builds and then submits on its own servers; this runner does not sit and wait.
+        run: npx --yes "$EAS_CLI" build --platform ios --profile production --auto-submit --no-wait --non-interactive
+
+      - name: Publish the update (production channel)
+        if: steps.plan.outputs.action == 'update'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message || 'Manual deploy' }}
+        run: |
+          set -euo pipefail
+          message=$(printf '%s\n' "$COMMIT_MESSAGE" | head -n 1 | cut -c1-200)
+          npx --yes "$EAS_CLI" update --channel production --platform ios --environment production --message "$message" --non-interactive
