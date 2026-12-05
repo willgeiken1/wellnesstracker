@@ -62,7 +62,11 @@ public actor WorkoutActivityStore {
     guard let activity else { return }
     var state = activity.content.state
     let now = Self.now()
-    let events = state.apply(command, now: now)
+    let events = state.apply(command, now: now).map { event in
+      var event = event
+      event.sessionId = activity.attributes.sessionId
+      return event
+    }
     guard !events.isEmpty else { return }
     WorkoutActivityQueue.add(events)
     await activity.update(Self.content(state))

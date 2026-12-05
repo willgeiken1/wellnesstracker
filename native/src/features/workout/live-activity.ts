@@ -71,6 +71,8 @@ export interface ActivityAttributes { sessionId: string; labels: Record<string, 
 /** One change a widget button made (WorkoutActivityEvent in Swift). */
 export interface ActivityEvent {
   type: 'draft' | 'log' | 'rest' | 'skip'; entryId?: string; index?: number; weight?: number; reps?: number;
+  /** The workout the activity showed: a press for any other workout (or account) is dropped. */
+  sessionId?: string;
   at: number; end?: number; length?: number;
 }
 
@@ -180,7 +182,7 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
         const draft = store.drafts(event.entryId)[event.index];
         if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(event.entryId)) continue;
         const session = store.repo.get('sessions', String(entry.data.session_id));
-        if (!session || session.data.finished_at != null) continue;
+        if (!session || session.id !== event.sessionId || session.data.finished_at != null) continue;
         if (event.weight != null && event.reps != null) {
           store.editDraft(event.entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
         }
@@ -198,11 +200,11 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
       } else if (event.type === 'rest') {
         const timer = store.timer();
         // Judged at the press: JavaScript may only run once the first end has passed, while the moved end has not.
-        if (timer && !timer.ended && event.end != null && event.length != null && timer.endAt > event.at) {
+        if (timer && timer.sessionId === event.sessionId && !timer.ended && event.end != null && event.length != null && timer.endAt > event.at) {
           store.updateTimer({ endAt: event.end, duration: Math.max(15, Math.round(event.length)), ended: false, restChanged: true });
         }
       } else if (event.type === 'skip') {
-        if (store.timer()) store.skipTimer();
+        if (store.timer()?.sessionId === event.sessionId) store.skipTimer();
       }
     } catch { /* One stale change never stops the rest. */ }
   }

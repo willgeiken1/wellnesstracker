@@ -32,6 +32,8 @@ public struct WorkoutActivityEvent: Codable, Hashable, Sendable {
   public var reps: Int?
   /// When the button was pressed.
   public var at: Double
+  /// The workout the activity showed, so a press is never saved into another workout or account.
+  public var sessionId: String?
   /// For "rest": the new end and length of the rest. For "log": the seconds of rest the widget started (0 for none),
   /// so the app starts the same countdown the person saw.
   public var end: Double?

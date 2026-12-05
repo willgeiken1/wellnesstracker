@@ -131,48 +131,64 @@ describe('what it shows', () => {
 
 describe('the widget’s buttons', () => {
   test('Log saves the set as adjusted, at the moment it was pressed, and starts its rest from then', () => {
-    const { store, squat } = workout();
-    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 140, reps: 6, at: NOW - 5000 }]);
+    const { store, session, squat } = workout();
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 140, reps: 6, sessionId: session.id, at: NOW - 5000 }]);
     expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '140', reps: '6' });
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
     expect(store.timer()!.endAt).toBe(NOW - 5000 + store.rest('Squat').seconds * 1000);
   });
   test('the steppers change the set without logging it', () => {
-    const { store, squat } = workout();
-    applyActivityEvents(store, [{ type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, at: NOW }]);
+    const { store, session, squat } = workout();
+    applyActivityEvents(store, [{ type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW }]);
     expect(store.drafts(squat.id)[1]).toMatchObject({ weight: '145', reps: '4' });
     expect(store.drafts(squat.id)[1].setId).toBeUndefined();
   });
   test('+15s moves the rest, Skip ends it', () => {
-    const { store, squat } = workout();
+    const { store, session, squat } = workout();
     store.toggleDone(squat.id, 0, NOW);
     const { endAt, duration } = store.timer()!;
-    applyActivityEvents(store, [{ type: 'rest', at: NOW, end: endAt + 15_000, length: duration + 15 }]);
+    applyActivityEvents(store, [{ type: 'rest', sessionId: session.id, at: NOW, end: endAt + 15_000, length: duration + 15 }]);
     expect(store.timer()).toMatchObject({ endAt: endAt + 15_000, duration: duration + 15 });
     // JavaScript ran only after the first end had passed: the press came before it, so the new end still counts.
     const later = store.timer()!.endAt;
     jest.setSystemTime(endAt + 5_000);
-    applyActivityEvents(store, [{ type: 'rest', at: later - 10_000, end: later + 15_000, length: duration + 30 }]);
+    applyActivityEvents(store, [{ type: 'rest', sessionId: session.id, at: later - 10_000, end: later + 15_000, length: duration + 30 }]);
     expect(store.timer()).toMatchObject({ endAt: later + 15_000 });
-    applyActivityEvents(store, [{ type: 'rest', at: later + 20_000, end: later + 99_000, length: duration + 99 }]);
+    applyActivityEvents(store, [{ type: 'rest', sessionId: session.id, at: later + 20_000, end: later + 99_000, length: duration + 99 }]);
     expect(store.timer()).toMatchObject({ endAt: later + 15_000 });
-    applyActivityEvents(store, [{ type: 'skip', at: NOW }]);
+    applyActivityEvents(store, [{ type: 'skip', sessionId: session.id, at: NOW }]);
     expect(store.timer()).toBeNull();
   });
   test('a set logged on the widget starts the rest the widget showed', () => {
-    const { store, squat } = workout();
+    const { store, session, squat } = workout();
     const seconds = store.rest('Squat').seconds;
     // A +15s on the last rest became the squat's rest in the app; the widget had already moved on with the old one.
     store.setRest('Squat', { ...store.rest('Squat'), seconds: seconds + 15 });
-    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW, length: seconds }]);
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW, length: seconds }]);
     expect(store.timer()).toMatchObject({ endAt: NOW + seconds * 1000, duration: seconds, setId: store.drafts(squat.id)[0].setId });
     expect(store.rest('Squat').seconds).toBe(seconds + 15);
   });
+  test('a press from another workout or account changes nothing here', () => {
+    const { store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const timer = store.timer();
+    applyActivityEvents(store, [
+      { type: 'rest', sessionId: 'another', at: NOW, end: NOW + 999_000, length: 999 },
+      { type: 'skip', sessionId: 'another', at: NOW },
+      { type: 'skip', at: NOW },
+      { type: 'log', entryId: squat.id, index: 1, weight: 200, reps: 2, sessionId: 'another', at: NOW },
+      { type: 'draft', entryId: squat.id, index: 1, weight: 200, reps: 2, at: NOW },
+    ]);
+    expect(store.timer()).toEqual(timer);
+    expect(store.drafts(squat.id)[1]).toMatchObject({ weight: '135', reps: '5' });
+    expect(store.drafts(squat.id)[1].setId).toBeUndefined();
+    expect(session.id).not.toBe('another');
+  });
   test('a change that no longer fits is dropped: the set was already logged in the app', () => {
-    const { store, squat } = workout();
+    const { store, session, squat } = workout();
     store.toggleDone(squat.id, 0, NOW);
     const setId = store.drafts(squat.id)[0].setId;
-    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 999, reps: 9, at: NOW }, { type: 'log', entryId: 'gone', index: 0, at: NOW }]);
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 999, reps: 9, sessionId: session.id, at: NOW }, { type: 'log', entryId: 'gone', index: 0, sessionId: session.id, at: NOW }]);
     expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '135', reps: '5', setId });
   });
 });
@@ -188,10 +204,10 @@ describe('watching', () => {
     expect(state?.phase).toBe('lift');
   });
   test('saves the queued button changes before it shows the workout again', async () => {
-    const { repo, store, squat } = workout();
+    const { repo, store, session, squat } = workout();
     watchWorkoutActivity(repo, 'orchidEvening');
     await flush();
-    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW }]);
+    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW }]);
     const listener = mockNative.addListener.mock.calls[0][1];
     listener();
     await flush();
@@ -199,10 +215,10 @@ describe('watching', () => {
     expect(lastSync().state).toMatchObject({ phase: 'rest', sets: 1 });
   });
   test('a save that fails keeps the presses for the next try', async () => {
-    const { repo, store, squat } = workout();
+    const { repo, store, session, squat } = workout();
     watchWorkoutActivity(repo, 'orchidEvening');
     await flush();
-    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW }]);
+    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW }]);
     const atomic = repo.atomic.bind(repo);
     const spy = jest.spyOn(repo, 'atomic').mockImplementationOnce(() => { throw new Error('disk full'); });
     mockNative.addListener.mock.calls[0][1]();
@@ -218,8 +234,8 @@ describe('watching', () => {
     expect(mockQueue).toHaveLength(0);
   });
   test('a press made while saving stays queued', () => {
-    const { repo, store, squat } = workout();
-    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, at: NOW }]);
+    const { repo, store, session, squat } = workout();
+    queue([{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW }]);
     mockNative.peekActions.mockImplementationOnce(() => {
       const now = JSON.stringify(mockQueue);
       mockQueue.push({ type: 'skip', at: NOW + 1 });
@@ -230,8 +246,8 @@ describe('watching', () => {
     expect(mockQueue).toEqual([{ type: 'skip', at: NOW + 1 }]);
   });
   test('a press while it was syncing is saved on the next round', async () => {
-    const { repo, store, squat } = workout();
-    mockNative.sync.mockImplementationOnce(async () => { queue([{ type: 'log', entryId: squat.id, index: 0, at: NOW }]); return 'pending'; });
+    const { repo, store, session, squat } = workout();
+    mockNative.sync.mockImplementationOnce(async () => { queue([{ type: 'log', entryId: squat.id, index: 0, sessionId: session.id, at: NOW }]); return 'pending'; });
     watchWorkoutActivity(repo, 'orchidEvening');
     await flush();
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
