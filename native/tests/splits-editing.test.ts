@@ -149,3 +149,27 @@ test('switching to Set weekdays never gives a rest day a weekday', async () => {
   expect(def.week.some(w => w >= 0)).toBe(true);
   expect(def.week.every(w => w < 0 || !def.days[w].rest)).toBe(true);
 }, 60000);
+
+test('picking a day after today is done carries the order on from it', async () => {
+  const { store } = await ppl();
+  const s = store.startDay(store.view(MON)!.days[0].routineId, MON.getTime());
+  store.workout.repo.save('sessions', { ...store.workout.active()!.data, finished_at: MON.getTime() + 3_600_000 }, s.id);
+  const later = new Date(MON.getTime() + 7_200_000);
+  store.pickDay(5, later);
+  // Legs B (the last day) is next, then the order wraps to Push A.
+  const t = store.view(TUE)!;
+  expect(t.days[t.now.focus].name).toBe('Legs B');
+  const s2 = store.startDay(t.days[5].routineId, TUE.getTime());
+  store.workout.repo.save('sessions', { ...store.workout.active()!.data, finished_at: TUE.getTime() + 3_600_000 }, s2.id);
+  const w = store.view(WED)!;
+  expect(w.days[w.now.focus].name).toBe('Push A');
+}, 60000);
+
+test('picking a day while a workout is going: it comes next, and finishing the workout keeps it next', async () => {
+  const { store } = await ppl();
+  const s = store.startDay(store.view(MON)!.days[0].routineId, MON.getTime());
+  store.pickDay(3, new Date(MON.getTime() + 600_000));
+  store.workout.repo.save('sessions', { ...store.workout.active()!.data, finished_at: MON.getTime() + 3_600_000 }, s.id);
+  const t = store.view(TUE)!;
+  expect(t.days[t.now.focus].name).toBe('Push B');
+}, 60000);

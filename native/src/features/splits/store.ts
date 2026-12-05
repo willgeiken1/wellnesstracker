@@ -277,7 +277,9 @@ export class SplitStore {
     if (!def?.days[to] || def.days[to].rest) return () => {};
     if (def.mode === 'weekdays') return this.swap(to, now);
     const v = this.view(now);
-    if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_d, s) => swapNext(s, to), now);
+    // While today's workout is going or done, the order carries on from the day picked for the next session. A workout
+    // still going doesn't move it on when it ends, since it isn't the day up any more.
+    if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_d, s) => ({ ...s, ptr: to, carry: null }), now);
     return this.change((_d, s, today) => ({ ...s, ptr: to, carry: null, swap: null, skipped: false, day: today }), now);
   }
   /** Skip today's day: it waits and is the next session. */
