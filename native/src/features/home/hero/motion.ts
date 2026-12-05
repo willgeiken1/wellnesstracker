@@ -131,15 +131,16 @@ export class HeroMotion {
     this.chg = { t0: now, hold: false };
   }
   /**
-   * The map between two days (Shift), or null when it stands on one. Ending it on the shown day keeps what it showed, so nothing
-   * jumps before the strip's settle lights the day; ending it anywhere else (a change that swapped at once) leaves the day's own state.
+   * The map between two days (Shift), or null when it stands on one. Ending it on the shown day lands the arcs on that day's own
+   * fills, whichever blend was drawn last (a busy JS thread can skip the final one), and keeps its met lights as they were until the
+   * strip's settle lights the day; ending it anywhere else (a change that swapped at once) leaves the day's own state.
    */
   setShift(s: ShiftLook | null) {
     const was = this.sh;
     this.sh = s;
     if (!s && was && was.day === this.day && this.chg.t0 < 0) {
-      this.gf.cur = was.fill.slice() as T3;
-      for (let i = 0; i < 3; i++) if (this.glint[i] < 0) this.lit[i] = was.lit[i];
+      this.gf.cur = this.gf.to.slice() as T3;
+      for (let i = 0; i < 3; i++) if (this.glint[i] < 0) this.lit[i] = !this.met[i] ? 0 : this.chg.hold ? was.lit[i] : 1;
     }
   }
   /** The strip came to rest on `day` (a Shift, or a drag let go): the arcs land on it and its met lights stay on. */

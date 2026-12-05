@@ -201,6 +201,30 @@ describe('the Aurora clock', () => {
     expect(m.frame(1110).f.fill).toEqual([0.2, 0.3, 0.4]);
     expect(m.frame(1120).f.values).toEqual([0.2, 0.3, 0.4]);
   });
+  // Regression: the JS thread can skip the blend's last frame; the arcs used to stay at the last blend drawn.
+  test('a Shift that ends before its last blend was drawn still lands the arcs on the day', () => {
+    const m = new HeroMotion(393, { reduceMotion: false });
+    m.start({ values: [1, 1, 1], rest: false }, 0, true, 6);
+    m.setDay({ values: [0.4, 0.5, 0.6], rest: false }, true, 1000, 5, true);
+    m.setShift(shiftLook(lookOf([1, 1, 1]), lookOf([0.4, 0.5, 0.6]), 0.9, 5));
+    m.frame(1100);
+    // the strip settles on the day, then the map's pose catches up without the blend's last frame
+    m.settle(5, 1200);
+    m.setShift(null);
+    const f = m.frame(1210).f;
+    expect(f.fill).toEqual([0.4, 0.5, 0.6]);
+    expect(f.lit).toEqual([0, 0, 0]);
+    // and the same when the pose ends before the strip settles
+    const n = new HeroMotion(393, { reduceMotion: false });
+    n.start({ values: [0.4, 0.5, 0.6], rest: false }, 0, true, 6);
+    n.setDay({ values: [1, 1, 1], rest: false }, true, 1000, 5, true);
+    n.setShift(shiftLook(lookOf([0.4, 0.5, 0.6]), lookOf([1, 1, 1]), 0.9, 5));
+    n.frame(1100);
+    n.setShift(null);
+    expect(n.frame(1110).f.fill).toEqual([1, 1, 1]);
+    n.settle(5, 1200);
+    expect(n.frame(1210).f.lit).toEqual([1, 1, 1]);
+  });
   test('a rest day leaves its Training arc empty and marks it resting', () => {
     expect(lookOf([0, 0.5, 1.2])).toEqual({ values: [0, 0.5, 1.2], fill: [0, 0.5, 1], met: [0, 0, 1], rest: [1, 0, 0] });
     const s = shiftLook(lookOf([0, 0.5, 1.2]), lookOf([1, 0.5, 0.2]), 0.25, 4);
