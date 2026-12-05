@@ -1711,7 +1711,8 @@ export const en = {
   // The workout on the Lock Screen and in the Dynamic Island (modules/insight-live-activity)
   liveSetOf: 'Set {n} of {of}', liveWarmup: 'Warm-up', liveNext: 'Next', liveRest: 'Rest', liveRestDone: 'Rest done',
   liveGo: 'Go', liveAddRest: '+15s', liveSkip: 'Skip', liveWorkoutDone: 'Workout done', liveAllLogged: 'All sets logged',
-  liveAllLoggedHint: 'Open Insight to finish or add a set', liveTime: 'Time', liveSets: 'Sets', liveSetsCount: '{n} sets',
+  liveAllLoggedHint: 'Open Insight to finish or add a set', liveMore: 'Next set is in Insight',
+  liveMoreHint: 'Open Insight to keep logging', liveTime: 'Time', liveSets: 'Sets', liveSetsCount: '{n} sets',
   liveLifted: '{unit} lifted', liveReps: 'reps', liveDone: 'Done', liveLog: 'Log set', liveLessWeight: 'Less weight',
   liveMoreWeight: 'More weight', liveFewerReps: 'Fewer reps', liveMoreReps: 'More reps',
   // LA live activity end

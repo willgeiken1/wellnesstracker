@@ -52,6 +52,8 @@ export function liveActivitiesSupported(os: string = Platform.OS, version: strin
 export interface ActivitySet {
   entryId: string; index: number; name: string; short: string; num: number; of: number;
   weight: number; reps: number; unit: string; rest: number;
+  /** One side at a time; the right side's own weight and reps when the app has them (else the widget uses the left's). */
+  uni?: true; rightWeight?: number; rightReps?: number;
 }
 export interface ActivityColors {
   card: string; field: string; track: string; text: string; muted: string; training: string; onTraining: string;
@@ -59,7 +61,7 @@ export interface ActivityColors {
 }
 export interface ActivityState {
   title: string; startedAt: number; phase: 'lift' | 'rest' | 'all' | 'fin';
-  set: ActivitySet | null; plan: ActivitySet[]; restEnd: number | null; restLength: number;
+  set: ActivitySet | null; plan: ActivitySet[]; more: boolean; restEnd: number | null; restLength: number;
   sets: number; total: number; volume: number; unit: string; finishedAt: number | null;
   colors: ActivityColors; alert: { id: string; title: string; body: string } | null;
 }
@@ -75,7 +77,8 @@ export function activityLabels(): Record<string, string> {
   return {
     setOf: t('liveSetOf'), warmup: t('liveWarmup'), next: t('liveNext'), rest: t('liveRest'), restDone: t('liveRestDone'),
     go: t('liveGo'), addRest: t('liveAddRest'), skip: t('liveSkip'), workoutDone: t('liveWorkoutDone'),
-    allLogged: t('liveAllLogged'), allLoggedHint: t('liveAllLoggedHint'), time: t('liveTime'), sets: t('liveSets'),
+    allLogged: t('liveAllLogged'), allLoggedHint: t('liveAllLoggedHint'), more: t('liveMore'),
+    moreHint: t('liveMoreHint'), time: t('liveTime'), sets: t('liveSets'),
     setsCount: t('liveSetsCount'), lifted: t('liveLifted'), reps: t('liveReps'), done: t('liveDone'), log: t('liveLog'),
     lessWeight: t('liveLessWeight'), moreWeight: t('liveMoreWeight'), fewerReps: t('liveFewerReps'), moreReps: t('liveMoreReps'),
   };
@@ -124,11 +127,18 @@ function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): Activ
 }
 
 function activitySet(e: ExerciseView, s: SetView, rest: number): ActivitySet {
-  return {
+  const set: ActivitySet = {
     entryId: e.entry.id, index: s.index, name: e.label, short: e.label.split(/\s+/)[0] ?? e.label,
     num: s.num, of: e.total, weight: num(s.draft.weight || s.weightHint), reps: Math.round(num(s.draft.reps || s.repsHint)),
     unit: e.unit, rest,
   };
+  // So the widget's lifted total counts both sides, as the logger does (checkSet keeps a typed right side).
+  if (e.unilateral) {
+    set.uni = true;
+    if (s.draft.rightWeight) set.rightWeight = num(s.draft.rightWeight);
+    if (s.draft.rightReps) set.rightReps = Math.round(num(s.draft.rightReps));
+  }
+  return set;
 }
 
 /** What the activity shows for this session now: the workout under way, or the finished one's summary. */
@@ -144,6 +154,7 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
     phase: finished ? 'fin' : pending.length === 0 ? 'all' : resting ? 'rest' : 'lift',
     set: pending[0] ?? null,
     plan: pending.slice(1, 1 + PLAN_LENGTH),
+    more: pending.length > 1 + PLAN_LENGTH,
     restEnd: resting ? timer!.endAt : null,
     restLength: resting ? timer!.duration : 0,
     sets: view.done, total: view.total, volume: Math.round(view.volume), unit: view.unit,

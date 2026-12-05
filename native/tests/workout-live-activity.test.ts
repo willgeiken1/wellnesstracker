@@ -87,6 +87,29 @@ describe('what it shows', () => {
     expect(state).toMatchObject({ phase: 'rest', restEnd: store.timer()!.endAt, sets: 1, set: { entryId: squat.id, index: 1 } });
     expect(state.volume).toBe(675);
   });
+  test('says when more sets wait past the ones it carries', () => {
+    const { store, session } = workout();
+    const row = () => store.repo.get('sessions', session.id)!;
+    expect(workoutActivityState(store, row(), 'orchidEvening', NOW)).toMatchObject({ more: false });
+    store.addExercise(session.id, 'Bench Press', 4);
+    // Seven sets: the one to log and six after it, all carried.
+    expect(workoutActivityState(store, row(), 'orchidEvening', NOW)).toMatchObject({ more: false });
+    store.addExercise(session.id, 'Barbell Row', 1);
+    const state = workoutActivityState(store, row(), 'orchidEvening', NOW);
+    expect(state.plan).toHaveLength(6);
+    expect(state.more).toBe(true);
+  });
+  test('a one-side-at-a-time set carries its right side, so the widget counts both', () => {
+    const { store, session, lunge } = workout();
+    const row = () => store.repo.get('sessions', session.id)!;
+    const lungeSet = () => workoutActivityState(store, row(), 'orchidEvening', NOW).plan.find(s => s.entryId === lunge.id)!;
+    expect(workoutActivityState(store, row(), 'orchidEvening', NOW).set).not.toHaveProperty('uni');
+    store.setUnilateral(lunge.id, true);
+    expect(lungeSet()).toMatchObject({ uni: true });
+    expect(lungeSet()).not.toHaveProperty('rightWeight');
+    store.editDraft(lunge.id, 0, { weight: '40', reps: '10', rightWeight: '45', rightReps: '8' });
+    expect(lungeSet()).toMatchObject({ uni: true, weight: 40, reps: 10, rightWeight: 45, rightReps: 8 });
+  });
   test('every set logged', () => {
     const { store, session, squat, lunge } = workout();
     store.editDraft(lunge.id, 0, { weight: '40', reps: '10' });

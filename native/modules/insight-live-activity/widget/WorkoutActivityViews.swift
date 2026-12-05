@@ -38,16 +38,18 @@ enum WorkoutFont {
 
 /// Which of the mockup's moments the state is in.
 enum WorkoutMoment: Equatable {
-  case lift, rest, restDone, all, fin
+  /// `more`: the widget logged every set it was given and the next one is in the app.
+  case lift, rest, restDone, all, more, fin
 
   init(_ state: WorkoutState, stale: Bool, now: Date) {
     let ms = now.timeIntervalSince1970 * 1000
+    let none: WorkoutMoment = state.more == true ? .more : .all
     switch state.phase {
     case .fin: self = .fin
-    case .all: self = .all
-    case .lift: self = state.set == nil ? .all : .lift
+    case .all: self = none
+    case .lift: self = state.set == nil ? none : .lift
     case .rest:
-      if state.set == nil { self = .all } else { self = stale || state.restOver(ms) ? .restDone : .rest }
+      if state.set == nil { self = none } else { self = stale || state.restOver(ms) ? .restDone : .rest }
     }
   }
 }
@@ -226,10 +228,10 @@ struct WorkoutBody: View {
         WorkoutStats(state: state, labels: labels).padding(.top, 10)
       }
       .padding(.top, size.top)
-    case .all:
+    case .all, .more:
       VStack(alignment: .leading, spacing: 0) {
-        Text(labels.allLogged).font(WorkoutFont.bold(20)).foregroundStyle(p.text).lineLimit(1)
-        Text(labels.allLoggedHint).font(WorkoutFont.semibold(14)).foregroundStyle(p.muted).lineLimit(1).padding(.top, 2)
+        Text(moment == .more ? labels.more : labels.allLogged).font(WorkoutFont.bold(20)).foregroundStyle(p.text).lineLimit(1)
+        Text(moment == .more ? labels.moreHint : labels.allLoggedHint).font(WorkoutFont.semibold(14)).foregroundStyle(p.muted).lineLimit(1).padding(.top, 2)
         WorkoutStats(state: state, labels: labels).padding(.top, 10)
       }
       .padding(.top, size.top)
@@ -324,6 +326,7 @@ struct WorkoutCompactLeading: View {
     let p = WorkoutPalette(state.colors)
     switch WorkoutMoment(state, stale: stale, now: now) {
     case .fin, .all: Circle().fill(p.success).frame(width: 9, height: 9)
+    case .more: Circle().fill(p.training).frame(width: 9, height: 9)
     case .restDone: Text(attributes.labels.go).font(WorkoutFont.bold(14)).foregroundStyle(p.success)
     case .rest: Text(attributes.labels.rest).font(WorkoutFont.bold(14)).foregroundStyle(p.muted)
     case .lift: Circle().fill(p.training).frame(width: 9, height: 9)
@@ -343,6 +346,7 @@ struct WorkoutCompactTrailing: View {
       switch WorkoutMoment(state, stale: stale, now: now) {
       case .fin: Text(labels.done).foregroundStyle(p.success)
       case .all: Text(WorkoutActivityMath.fill(labels.setsCount, ["n": String(state.sets)])).foregroundStyle(p.success)
+      case .more: Text(WorkoutActivityMath.fill(labels.setsCount, ["n": String(state.sets)])).foregroundStyle(p.text)
       case .restDone: Text(WorkoutActivityMath.clock(0)).foregroundStyle(p.success)
       case .rest: WorkoutCountdown(state: state, font: WorkoutFont.bold(14), color: p.training, width: state.restLength >= 600 ? 46 : 38, alignment: .trailing)
       case .lift:
@@ -363,6 +367,7 @@ struct WorkoutMinimal: View {
     let p = WorkoutPalette(state.colors)
     switch WorkoutMoment(state, stale: stale, now: now) {
     case .fin, .all: Circle().fill(p.success).frame(width: 11, height: 11)
+    case .more: Circle().fill(p.training).frame(width: 11, height: 11)
     case .restDone: Circle().strokeBorder(p.success, lineWidth: 3.5).frame(width: 25, height: 25)
     case .rest: WorkoutCountdown(state: state, font: WorkoutFont.bold(11), color: p.training, width: 30, alignment: .center)
     case .lift: Circle().fill(p.training).frame(width: 11, height: 11)
@@ -379,7 +384,7 @@ struct WorkoutExpandedLeading: View {
     let p = WorkoutPalette(state.colors), moment = WorkoutMoment(state, stale: stale, now: now)
     HStack(spacing: 7) {
       Circle().fill(p.training).frame(width: 9, height: 9)
-      Text(moment == .fin || moment == .all ? state.title : state.set?.short ?? state.title)
+      Text(moment == .fin || moment == .all || moment == .more ? state.title : state.set?.short ?? state.title)
         .font(WorkoutFont.bold(14)).foregroundStyle(p.text).lineLimit(1)
     }
     .frame(maxWidth: 110, alignment: .leading)

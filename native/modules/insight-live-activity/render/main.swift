@@ -28,7 +28,8 @@ for name in ["PlusJakartaSans-SemiBold", "PlusJakartaSans-Bold"] {
 let labels = WorkoutActivityLabels(
   setOf: "Set {n} of {of}", warmup: "Warm-up", next: "Next", rest: "Rest", restDone: "Rest done", go: "Go",
   addRest: "+15s", skip: "Skip", workoutDone: "Workout done", allLogged: "All sets logged",
-  allLoggedHint: "Open Insight to finish or add a set", time: "Time", sets: "Sets", setsCount: "{n} sets",
+  allLoggedHint: "Open Insight to finish or add a set", more: "Next set is in Insight",
+  moreHint: "Open Insight to keep logging", time: "Time", sets: "Sets", setsCount: "{n} sets",
   lifted: "{unit} lifted", reps: "reps", done: "Done", log: "Log set", lessWeight: "Less weight",
   moreWeight: "More weight", fewerReps: "Fewer reps", moreReps: "More reps")
 let colors = WorkoutActivityColors(card: "#1D1E1F", field: "#2B2C2D", track: "#3E3F41", text: "#F3F3F4", muted: "#ACADAF",
@@ -47,9 +48,11 @@ var done = rest
 done.restEnd = now - 1000
 var all = lift
 all.phase = .all; all.set = nil; all.plan = []; all.sets = 18
+var more = all
+more.phase = .all; more.more = true; more.sets = 15
 var fin = all
 fin.phase = .fin; fin.finishedAt = now
-let moments: [(String, WorkoutState, Bool)] = [("lift", lift, false), ("rest", rest, false), ("restdone", done, true), ("all", all, false), ("fin", fin, false)]
+let moments: [(String, WorkoutState, Bool)] = [("lift", lift, false), ("rest", rest, false), ("restdone", done, true), ("all", all, false), ("more", more, false), ("fin", fin, false)]
 
 @MainActor func save<V: View>(_ view: V, _ name: String, maxHeight: CGFloat? = nil) {
   let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
@@ -101,4 +104,36 @@ let wallpaper = LinearGradient(colors: [Color(red: 0.25, green: 0.13, blue: 0.27
   }
 }
 
+/// What the buttons do without the app, checked before drawing (the widget has no test target).
+func check(_ ok: Bool, _ what: String) { if !ok { fatalError("Check failed: \(what)") } }
+func checkButtons() {
+  // Logging the last set the widget carries: all done only when nothing waits past it.
+  var last = lift
+  last.plan = []
+  _ = last.apply(.log, now: now)
+  check(last.phase == .all && last.set == nil && WorkoutMoment(last, stale: false, now: Date()) == .all, "last set logs to all done")
+  var cut = lift
+  cut.plan = []
+  cut.more = true
+  _ = cut.apply(.log, now: now)
+  check(cut.set == nil && WorkoutMoment(cut, stale: false, now: Date()) == .more, "a cut-short plan says the next set is in the app")
+  check(cut.sets == lift.sets + 1, "logging counts the set")
+  // Lifted total: both sides of a one-side-at-a-time set, the right side's own numbers when it has them.
+  var one = lift
+  one.set = set("Walking lunge", "Lunge", 1, 3, 40, 10)
+  one.set!.uni = true
+  _ = one.apply(.log, now: now)
+  check(one.volume == lift.volume + 800, "both sides count, \(one.volume - lift.volume)")
+  var own = lift
+  own.set = set("Walking lunge", "Lunge", 1, 3, 40, 10)
+  own.set!.uni = true; own.set!.rightWeight = 45; own.set!.rightReps = 8
+  _ = own.apply(.log, now: now)
+  check(own.volume == lift.volume + 760, "the right side's own numbers, \(own.volume - lift.volume)")
+  var plain = lift
+  _ = plain.apply(.log, now: now)
+  check(plain.volume == lift.volume + 185 * 8, "one side for a normal set")
+  print("Button checks passed")
+}
+
+checkButtons()
 MainActor.assumeIsolated { render() }

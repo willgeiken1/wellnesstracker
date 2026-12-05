@@ -55,6 +55,10 @@ public struct WorkoutActivitySet: Codable, Hashable, Sendable {
   public var unit: String
   /// Seconds of rest that start once this set is logged; 0 when none starts.
   public var rest: Double
+  /// Logged one side at a time. The right side takes its own weight and reps when the app has them, else the left's.
+  public var uni: Bool?
+  public var rightWeight: Double?
+  public var rightReps: Int?
 }
 
 /// The person's palette, as hex colours, so the widget matches the app.
@@ -84,6 +88,8 @@ public struct WorkoutActivityLabels: Codable, Hashable, Sendable {
   public var workoutDone: String
   public var allLogged: String
   public var allLoggedHint: String
+  public var more: String
+  public var moreHint: String
   public var time: String
   public var sets: String
   public var setsCount: String
@@ -132,6 +138,8 @@ public struct WorkoutActivityAttributes: Codable, Hashable, Sendable {
     public var set: WorkoutActivitySet?
     /// The sets after it, in order (a few, so the widget can move on without the app).
     public var plan: [WorkoutActivitySet]
+    /// More sets are planned after `plan`: when the widget runs through it, the next set is in the app, not "all logged".
+    public var more: Bool?
     public var restEnd: Double?
     public var restLength: Double
     /// Working sets logged, and planned.
@@ -169,7 +177,7 @@ public struct WorkoutActivityAttributes: Codable, Hashable, Sendable {
         guard let s = set, phase == .lift || restOver(now), s.reps > 0 else { return [] }
         if s.num > 0 {
           sets += 1
-          volume += WorkoutActivityMath.convert(s.weight, from: s.unit, to: unit) * Double(s.reps)
+          volume += WorkoutActivityMath.volume(s, to: unit)
         }
         let logged = WorkoutActivityEvent(type: "log", entryId: s.entryId, index: s.index, weight: s.weight, reps: s.reps, at: now)
         if let next = plan.first {
@@ -217,6 +225,13 @@ public enum WorkoutActivityMath {
   public static func stepWeight(_ value: Double, unit: String, dir: Int) -> Double {
     let step = unit == "kg" ? (value >= 45 ? 2.5 : 1.25) : (value >= 100 ? 5 : 2.5)
     return max(0, ((value + Double(dir < 0 ? -1 : 1) * step) / step).rounded() * step)
+  }
+
+  /// A logged set's weight times reps in `unit`, both sides for a one-side-at-a-time set, as the logger counts it.
+  public static func volume(_ s: WorkoutActivitySet, to unit: String) -> Double {
+    let left = convert(s.weight, from: s.unit, to: unit) * Double(s.reps)
+    guard s.uni == true else { return left }
+    return left + convert(s.rightWeight ?? s.weight, from: s.unit, to: unit) * Double(s.rightReps ?? s.reps)
   }
 
   public static func convert(_ weight: Double, from: String, to: String) -> Double {
