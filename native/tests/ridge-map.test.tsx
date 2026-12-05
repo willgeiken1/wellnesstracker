@@ -5,12 +5,17 @@ import { heroView, type HeroInput } from '../src/features/home/hero/model';
 import { resetWalkSession, WALK_SETTLE_MS } from '../src/features/home/hero/walk-guard';
 
 // The walk itself needs the phone's Skia; here it stands in as a marker, or as a walk that throws.
-const mockWalk = { throws: false };
+const mockWalk = { throws: false, marks: [] as unknown[] };
 jest.mock('../src/features/home/hero/ridge-walk', () => {
   const { Text: T } = jest.requireActual('react-native');
   return {
     loadRidgeCanvas: () => () => null,
-    RidgeWalk: () => { if (mockWalk.throws) throw new Error('walk'); return <T testID="ridge-walk">walk</T>; },
+    RidgeWalk: () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factories reach the module this way
+      mockWalk.marks.push(require('../src/features/home/hero/ridge-map').memoryWalkMark());
+      if (mockWalk.throws) throw new Error('walk');
+      return <T testID="ridge-walk">walk</T>;
+    },
   };
 });
 import { resetMemoryWalkMark, RidgeMap } from '../src/features/home/hero/ridge-map';
@@ -23,7 +28,7 @@ const week = [0, 1, 2, 3, 4, 5, 6].map(d => heroView(input, d));
 const map = () => <ThemeProvider><RidgeMap view={week[6]} days={week} width={393} colors={colors} mode="dark" reduceMotion calm={false} labels glow={0.6}
   swipe={{ value: 0 } as never} onSwipeDay={() => {}} /></ThemeProvider>;
 
-beforeEach(() => { jest.useFakeTimers(); resetWalkSession(); resetMemoryWalkMark(); mockWalk.throws = false; });
+beforeEach(() => { jest.useFakeTimers(); resetWalkSession(); resetMemoryWalkMark(); mockWalk.throws = false; mockWalk.marks = []; });
 afterEach(() => { jest.useRealTimers(); });
 
 test('the walk shows where the phone can draw it, and a launch that settled keeps it next time', async () => {
@@ -59,4 +64,11 @@ test('a walk that throws falls back to the still Ridgeline at once, and stays of
   resetWalkSession();
   await render(map());
   expect(screen.queryByTestId('ridge-walk')).toBeNull();
+});
+
+test('the launch mark is kept before the walk first renders, so a crash while Skia starts still leaves it', async () => {
+  await render(map());
+  expect(screen.getByTestId('ridge-walk')).toBeTruthy();
+  expect(mockWalk.marks.length).toBeGreaterThan(0);
+  for (const m of mockWalk.marks) expect(m).toEqual({ run: 'embedded', state: 'starting' });
 });

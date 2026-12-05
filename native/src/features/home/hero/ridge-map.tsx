@@ -6,7 +6,7 @@ import type { HeroView } from './model';
 import { RidgeHero } from './ridge';
 import { loadRidgeCanvas, RidgeWalk } from './ridge-walk';
 import { SwipeDays } from './swipe-days';
-import { currentRun, walkAllowed, walkFailed, walkSettled, walkStart, WALK_SETTLE_MS, type WalkStore } from './walk-guard';
+import { currentRun, walkFailed, walkSettled, walkStart, WALK_SETTLE_MS, type WalkStore } from './walk-guard';
 
 /**
  * Ridgeline on Home: the walk along the week's range where the phone can draw it (ridge-walk.tsx), and otherwise the still
@@ -30,20 +30,21 @@ class WalkCatch extends Component<{ onError: () => void; children: ReactNode }, 
 
 let memoryMark: unknown;
 const memoryStore: WalkStore = { localGet: <T,>() => memoryMark as T, localSave: (_k, v) => { memoryMark = v; } };
-/** Test hook: forget the mark kept in memory. */
+/** Test hooks: forget, or read, the mark kept in memory. */
 export function resetMemoryWalkMark() { memoryMark = undefined; }
+export function memoryWalkMark() { return memoryMark; }
 function useWalkStore(): WalkStore { try { return useAuth().repository ?? memoryStore; } catch { return memoryStore; } }
 
 export function RidgeMap(p: RidgeMapProps) {
   const store = useWalkStore();
   const [run] = useState(currentRun);
   const [canWalk] = useState(() => !!loadRidgeCanvas());
-  const [on, setOn] = useState(() => canWalk && walkAllowed(store, run));
-  // The mark is kept before the walk works out or draws its range (its own effects run after this one).
+  // The walk mounts only once its mark is kept: Skia builds its shaders while the walk renders, so a launch that stops there
+  // has already left the mark for the next one. Set before the first paint, so Home shows no still picture on the way.
+  const [on, setOn] = useState(false);
   useLayoutEffect(() => {
-    if (!canWalk) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a mark that can't be kept turns the walk off before it draws.
-    if (!walkStart(store, run)) setOn(false);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the walk may draw only after its mark is kept.
+    if (canWalk && walkStart(store, run)) setOn(true);
   }, [canWalk, store, run]);
   useEffect(() => {
     if (!on) return;
