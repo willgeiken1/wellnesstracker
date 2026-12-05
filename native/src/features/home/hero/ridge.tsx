@@ -12,9 +12,9 @@ import { amountOf, kindOf, outCubic, ridgeColors, ridgePeaks, ridgeScene, smooth
  * was: the peaks, the real amounts, the day score and each readout's focus. The opening draws the ranges in while the peaks
  * rise; calm motion settles sooner; Reduce Motion shows the final frame with a short fade. Frames run only while something moves.
  */
-type Group = 'v' | 'a' | 'p' | 'f';
-interface Springs { x: Record<Group, number[]>; vel: Record<Group, number[]>; tg: Record<Group, number[]> }
-const z3 = () => [0, 0, 0];
+export type Group = 'v' | 'a' | 'p' | 'f';
+export interface Springs { x: Record<Group, number[]>; vel: Record<Group, number[]>; tg: Record<Group, number[]> }
+export const z3 = () => [0, 0, 0];
 
 /** One step of the springs by dt seconds (om: stiffness of values; focus is stiffer). True while anything still moves. */
 export function stepSprings(s: Springs, dt: number, om: number, now: number, start: number[]) {
@@ -34,7 +34,7 @@ function settled(s: Springs, g: Group, i: number) {
 }
 
 /** The scene at `now`: the springs' current values over the day's fixed parts. */
-function ridgeFrame(view: HeroView, kinds: Kind[], s: Springs, a: { r0: number; rDur: number }, now: number): RidgeState {
+export function ridgeFrame(view: HeroView, kinds: Kind[], s: Springs, a: { r0: number; rDur: number }, now: number): RidgeState {
   const rr = a.r0 < 0 ? 1 : outCubic((now - a.r0) / a.rDur);
   const base = staticRidgeState(view, t('homeHeroOf'), t('homeHeroRecovery'));
   return {

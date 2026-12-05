@@ -13,7 +13,7 @@ import { useHeroInput } from './data';
 import { heroView } from './model';
 import { PlainHero } from './plain';
 import { useMapPrefs } from './prefs';
-import { RidgeHero } from './ridge';
+import { RidgeMap } from './ridge-map';
 import { SwipeDays } from './swipe-days';
 import { skyTokens } from './tones';
 import { FadeUp } from './text-motion';
@@ -77,6 +77,9 @@ export function HomeHero({ scrollY, name }: { scrollY?: SharedValue<number>; nam
   const [shownDay, setShownDay] = useState(dayKey);
   if (shownDay !== dayKey) { setShownDay(dayKey); setSel(6); setFocus(-1); }
   const view = useMemo(() => heroView(input, sel), [input, sel]);
+  // Ridgeline walks along the whole week, so it draws every day at once.
+  const ridge = prefs.map && (prefs.style === 'ridge' || failed);
+  const week = useMemo(() => ridge ? [0, 1, 2, 3, 4, 5, 6].map(d => heroView(input, d)) : [], [ridge, input]);
   // Once setup has their first name, the greeting carries it.
   const greet = name?.trim() ? t('obaGreeting').replace('{greeting}', view.greeting).replace('{name}', name.trim()) : view.greeting;
   const sky = useMemo(() => skyTokens(c, mode), [c, mode]);
@@ -112,8 +115,8 @@ export function HomeHero({ scrollY, name }: { scrollY?: SharedValue<number>; nam
   const style = !prefs.map ? 'plain' : prefs.style === 'ridge' ? 'ridge' : failed ? 'ridge' : 'aurora';
   const map = style === 'plain' ? <SwipeDays sel={sel} swipe={swipe} reduceMotion={reduceMotion} onSwipeDay={select}>
       <PlainHero view={view} colors={c} reduceMotion={reduceMotion} onReveal={input.hide ? revealNumbers : undefined} /></SwipeDays>
-    : style === 'ridge' ? <SwipeDays sel={sel} swipe={swipe} reduceMotion={reduceMotion} onSwipeDay={select}>
-      <RidgeHero view={view} width={winW} colors={c} mode={mode} reduceMotion={reduceMotion} calm={calm} labels={prefs.labels} glow={prefs.glow} onPeak={reveal} /></SwipeDays>
+    : style === 'ridge' ? <RidgeMap view={view} days={week} width={winW} colors={c} mode={mode} reduceMotion={reduceMotion} calm={calm} labels={prefs.labels} glow={prefs.glow}
+      swipe={swipe} onSwipeDay={select} onPeak={reveal} />
     : <AuroraHero view={view} width={winW} colors={c} mode={mode} sky={sky} reduceMotion={reduceMotion} calm={calm} paused={paused}
       animate={touched && !reduceMotion} levels={LEVELS[prefs.detail]} glow={prefs.glow} labels={prefs.labels}
       scrollY={scrollY} swipe={swipe} onSwipeDay={select} focus={focus} onFocus={pi => { setTouched(true); setFocus(pi); reveal(pi); }} onTouch={() => setTouched(true)} onFail={() => setFailed(true)} />;
