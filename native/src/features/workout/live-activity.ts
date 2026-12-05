@@ -177,7 +177,8 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
         }
       } else if (event.type === 'rest') {
         const timer = store.timer();
-        if (timer && !timer.ended && event.end != null && event.length != null && timer.endAt > Date.now()) {
+        // Judged at the press: JavaScript may only run once the first end has passed, while the moved end has not.
+        if (timer && !timer.ended && event.end != null && event.length != null && timer.endAt > event.at) {
           store.updateTimer({ endAt: event.end, duration: Math.max(15, Math.round(event.length)), ended: false, restChanged: true });
         }
       } else if (event.type === 'skip') {
@@ -236,14 +237,15 @@ export class WorkoutActivity {
     if (!active) {
       if (this.last === NONE) return;
       const was = this.shown ? this.repo.get('sessions', this.shown) : undefined;
-      this.shown = null;
-      this.last = NONE;
       if (was && was.deleted_at === null && was.data.finished_at != null) {
         await native.finish(JSON.stringify(workoutActivityState(store, was, this.palette)), SUMMARY_SECONDS);
       } else {
         // Discarded, or nothing under way since the app opened: end any activity a previous run left.
         await native.sync('{}', null);
       }
+      // Only once it worked: a refusal is tried again on the next change.
+      this.shown = null;
+      this.last = NONE;
       return;
     }
     const attributes = JSON.stringify({ sessionId: active.id, labels: activityLabels() } satisfies ActivityAttributes);

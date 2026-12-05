@@ -122,6 +122,13 @@ describe('the widget’s buttons', () => {
     const { endAt, duration } = store.timer()!;
     applyActivityEvents(store, [{ type: 'rest', at: NOW, end: endAt + 15_000, length: duration + 15 }]);
     expect(store.timer()).toMatchObject({ endAt: endAt + 15_000, duration: duration + 15 });
+    // JavaScript ran only after the first end had passed: the press came before it, so the new end still counts.
+    const later = store.timer()!.endAt;
+    jest.setSystemTime(endAt + 5_000);
+    applyActivityEvents(store, [{ type: 'rest', at: later - 10_000, end: later + 15_000, length: duration + 30 }]);
+    expect(store.timer()).toMatchObject({ endAt: later + 15_000 });
+    applyActivityEvents(store, [{ type: 'rest', at: later + 20_000, end: later + 99_000, length: duration + 99 }]);
+    expect(store.timer()).toMatchObject({ endAt: later + 15_000 });
     applyActivityEvents(store, [{ type: 'skip', at: NOW }]);
     expect(store.timer()).toBeNull();
   });
@@ -193,6 +200,19 @@ describe('watching', () => {
     discardSession(store, session.id);
     await flush();
     expect(mockNative.finish).not.toHaveBeenCalled();
+    expect(lastSync().state).toBeNull();
+  });
+  test('an end the phone refused is tried again on the next change', async () => {
+    const { repo, store, session } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    mockNative.sync.mockImplementationOnce(async () => { throw new Error('refused'); });
+    discardSession(store, session.id);
+    await flush();
+    const calls = mockNative.sync.mock.calls.length;
+    repo.localSave('unrelated', 1);
+    await flush();
+    expect(mockNative.sync.mock.calls.length).toBe(calls + 1);
     expect(lastSync().state).toBeNull();
   });
   test('another account or signing out ends it', async () => {

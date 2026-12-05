@@ -29,8 +29,10 @@ public class InsightLiveActivityModule: Module {
 
     /// Shows the workout, or ends the activity when `state` is null. Returns shown, updated, ended, pending or off.
     AsyncFunction("sync") { (attributes: String, state: String?) async throws -> String in
+      // No workout: nothing to decode, end what a previous run left (a finished workout's summary stays).
+      guard let state else { await WorkoutActivityStore.shared.endAll(keepSummary: true); return "ended" }
       let decoded = try Self.decode(WorkoutActivityAttributes.self, attributes)
-      let content = try state.map { try Self.decode(WorkoutActivityAttributes.ContentState.self, $0) }
+      let content = try Self.decode(WorkoutActivityAttributes.ContentState.self, state)
       return await WorkoutActivityStore.shared.sync(attributes: decoded, state: content).rawValue
     }
 
