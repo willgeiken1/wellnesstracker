@@ -1,7 +1,7 @@
 import { heroLayout } from '../src/features/home/hero/layout';
-import { CHANGE, ENT, GLINT, HeroMotion, SWEEP } from '../src/features/home/hero/motion';
+import { CHANGE, ENT, GLINT, HeroMotion, SWEEP, lookOf, shiftLook } from '../src/features/home/hero/motion';
 import { canGo, swipeDir, swipeDrag, swipeLean, swipeTarget } from '../src/features/home/hero/day-swipe';
-import { layerFor, pagerDrag, pagerFade, pagerGo, pagerRest, pagerTo, pagerVisit, put, restStrip, slideLean, type Pager } from '../src/features/home/hero/day-pager';
+import { layerFor, pagerDrag, pagerGo, pagerRest, pagerTo, pagerVisit, put, restStrip, shiftPose, slideLean, type Pager } from '../src/features/home/hero/day-pager';
 import { heroView, type HeroDayIn, type HeroInput } from '../src/features/home/hero/model';
 import { HERO_DEFAULT_GOALS, heroInput, lastWeek, trainingMinutes } from '../src/features/home/hero/data';
 import { MAP_DEFAULTS, readMapPrefs } from '../src/features/home/hero/prefs';
@@ -145,43 +145,67 @@ describe('the Aurora clock', () => {
     m.start(day, 0, true);
     expect(m.frame(10).busy).toBe(false);
   });
-  test('a new day eases the arcs and numbers in 620 ms; its goals glint once the strip settles', () => {
+  test('a new day turns with the map (Shift): the limb follows the blend and the day lands lit once the strip settles', () => {
     const m = new HeroMotion(393, { reduceMotion: false });
     m.start(day, 0, true, 6);
+    const before = m.frame(990).f;
     m.setDay({ values: [1, 1, 1], rest: false }, true, 1000, 5, true);
-    const mid = m.frame(1000 + CHANGE / 2);
-    expect(mid.busy).toBe(true);
-    expect(mid.f.fill[0]).toBeGreaterThan(0.4);
-    expect(mid.f.fill[0]).toBeLessThan(1);
-    expect(mid.f.lit).toEqual([0, 0, 0]);
-    expect(mid.f.yaw).toBe(0);
-    // Eased in, but the strip is still moving: nothing lights yet.
-    const eased = m.frame(1000 + CHANGE + 1);
-    expect(eased.f.fill).toEqual([1, 1, 1]);
-    expect(eased.f.values).toEqual([1, 1, 1]);
-    expect(eased.busy).toBe(false);
-    // A strip settling on another day lights nothing; on this one, the glints and then the light along the limb.
+    // Until the strip moves, the limb holds what it showed: no jump to the new day, and no easing of its own.
+    const held = m.frame(1000);
+    expect(held.f.values).toEqual(before.values);
+    expect(held.f.fill).toEqual(before.fill);
+    expect(held.f.lit).toEqual(before.lit);
+    expect(held.busy).toBe(false);
+    const A = lookOf([0.4, 0.62, 1]), B = lookOf([1, 1, 1]);
+    m.setShift(shiftLook(A, B, 0.5, 5));
+    const mid = m.frame(1100).f;
+    expect(mid.values).toEqual([0.7, 0.81, 1]);
+    expect(mid.fill).toEqual([0.7, 0.81, 1]);
+    // the shown day's light fades out over the first 65% of the way and the next day's in over the last 65%
+    expect(mid.lit[2]).toBeCloseTo(2 * 0.135184, 5);
+    expect(mid.lit[0]).toBeCloseTo(0.135184, 5);
+    m.setShift(shiftLook(A, B, 1, 5));
+    expect(m.frame(1200).f.lit).toEqual([1, 1, 1]);
+    // the map comes to rest on the day: what it showed stays, and a strip settling on another day lights nothing
+    m.setShift(null);
+    expect(m.frame(1210).f.fill).toEqual([1, 1, 1]);
     m.settle(4, 1700);
     expect(m.frame(1710).busy).toBe(false);
+    // on this one, the lights stay on (no glint: they came up with the map) and the light runs along the limb
     m.settle(5, 1720);
     let t = 1720, r = m.frame(t);
     expect(r.busy).toBe(true);
-    while (r.busy && t < 6000) { t += 16; r = m.frame(t); if (r.f.joinGlint > 0) expect(r.f.join).toBeGreaterThan(0); }
-    expect(t).toBeLessThan(1720 + 320 + SWEEP + GLINT + 100);
+    while (r.busy && t < 6000) { t += 16; r = m.frame(t); expect(r.f.ign).toEqual([0, 0, 0]); if (r.f.joinGlint > 0) expect(r.f.join).toBeGreaterThan(0); }
+    expect(t).toBeLessThan(1720 + 320 + SWEEP + 100);
     expect(r.f.join).toBe(1e4);
     expect(r.f.lit).toEqual([1, 1, 1]);
   });
-  test('a change in the middle of another eases on from what is on screen instead of snapping', () => {
+  test('a new day picked mid change turns on from what is on screen instead of snapping', () => {
     const m = new HeroMotion(393, { reduceMotion: false });
     m.start(day, 0, true);
     m.setDay({ values: [1, 1, 1], rest: false }, true, 1000, 5, true);
+    m.setShift(shiftLook(lookOf([0.4, 0.62, 1]), lookOf([1, 1, 1]), 0.3, 5));
     const before = m.frame(1200).f;
     m.setDay({ values: [0.2, 0.3, 0.4], rest: false }, true, 1200, 4, true);
     const after = m.frame(1200).f;
     expect(after.fill).toEqual(before.fill);
-    expect(after.values.map(v => v.toFixed(5))).toEqual(before.values.map(v => v.toFixed(5)));
-    const end = m.frame(1200 + CHANGE + 1).f;
-    expect(end.fill).toEqual([0.2, 0.3, 0.4]);
+    expect(after.values).toEqual(before.values);
+  });
+  test('a change that swaps at once is not undone when the map stops turning', () => {
+    const m = new HeroMotion(393, { reduceMotion: false });
+    m.start(day, 0, true, 6);
+    m.setDay({ values: [1, 1, 1], rest: false }, true, 1000, 5, true);
+    m.setShift(shiftLook(lookOf([0.4, 0.62, 1]), lookOf([1, 1, 1]), 0.4, 5));
+    m.setDay({ values: [0.2, 0.3, 0.4], rest: false }, false, 1100, 3);
+    m.setShift(null);
+    expect(m.frame(1110).f.fill).toEqual([0.2, 0.3, 0.4]);
+    expect(m.frame(1120).f.values).toEqual([0.2, 0.3, 0.4]);
+  });
+  test('a rest day leaves its Training arc empty and marks it resting', () => {
+    expect(lookOf([0, 0.5, 1.2])).toEqual({ values: [0, 0.5, 1.2], fill: [0, 0.5, 1], met: [0, 0, 1], rest: [1, 0, 0] });
+    const s = shiftLook(lookOf([0, 0.5, 1.2]), lookOf([1, 0.5, 0.2]), 0.25, 4);
+    expect(s.rest[0]).toBe(0.75);
+    expect(shiftLook(lookOf([1, 1, 0]), lookOf([0, 0, 1]), 0, 1).lit).toEqual([1, 1, 0]);
   });
   test('new data for the shown day glints once it has eased in, with no strip to wait for', () => {
     const m = new HeroMotion(393, { reduceMotion: false });
@@ -202,14 +226,20 @@ describe('the Aurora clock', () => {
     expect(swipeDrag(-100, 3)).toBe(-100);
     expect(swipeLean(-60)).toEqual({ x: -21, opacity: expect.closeTo(1 - 60 / 180, 5) });
     expect(swipeLean(-400).opacity).toBe(0.45);
-    // Slide (Aurora): the words move 60% of the way and fade to 30% at most.
-    expect(slideLean(-60)).toEqual({ x: -36, opacity: expect.closeTo(1 - 60 / 180, 5) });
-    expect(slideLean(-400).opacity).toBe(0.3);
+    // Shift (Aurora): the words move 12% of the way and fade to 40% at most.
+    expect(slideLean(-60)).toEqual({ x: expect.closeTo(-7.2, 5), opacity: expect.closeTo(1 - 60 / 180, 5) });
+    expect(slideLean(-400).opacity).toBe(0.4);
   });
-  test('the day pager: a day sits 62% of the width to the side, fading as it goes; three layers at most', () => {
-    expect(pagerFade(0)).toBe(1);
-    expect(pagerFade(0.5)).toBeCloseTo(Math.pow(0.5, 1.25), 5);
-    expect(pagerFade(-1)).toBe(0);
+  test('the day pager: the map between two days is their blend, eased around each day; three layers at most', () => {
+    expect(shiftPose(restStrip(6), 0, 1)).toMatchObject({ a: 6, b: 6, active: false, draw: 6 });
+    const two = { vsel: -1, day: 5, layers: [{ v: 0, day: 6 }, { v: -1, day: 5 }] };
+    // the pair runs from the earlier place to the later one; halfway the blend needs its own picture
+    expect(shiftPose(two, -0.5, 1)).toMatchObject({ a: 5, b: 6, e: 0.5, active: true, draw: -1, k: '5/-1>6/-1' });
+    expect(shiftPose(two, -0.25, 1).e).toBeCloseTo(0.84375, 6);
+    // at either day the day's own picture shows, while the limb still follows the pair
+    expect(shiftPose(two, 0, 1)).toMatchObject({ e: 1, active: true, draw: 6 });
+    expect(shiftPose(two, -1, 1)).toMatchObject({ e: 0, active: true, draw: 5 });
+    expect(shiftPose(two, -1.2, 1)).toMatchObject({ a: 5, b: 5, active: false, draw: 5 });
     let s = restStrip(6);
     s = layerFor(s, -0.3, -1, 5);
     expect(s.layers).toEqual([{ v: 0, day: 6 }, { v: -1, day: 5 }]);
@@ -219,7 +249,7 @@ describe('the Aurora clock', () => {
     s = layerFor(s, -1.8, -3, 3);
     expect(s.layers).toEqual([{ v: -3, day: 3 }, { v: -1, day: 5 }, { v: -2, day: 4 }]);
   });
-  test('a day that takes a place still in view cross-fades from the day it replaces', () => {
+  test('a day that takes a place still in view turns from the day it replaces', () => {
     // On day 6, tap day 2 (one place left), then day 5 while the strip is still at -0.2: day 5 takes place 0, where day 6 still shows.
     let s = restStrip(6);
     s = { ...layerFor(s, 0, -1, 2), vsel: -1, day: 2 };
@@ -230,6 +260,10 @@ describe('the Aurora clock', () => {
     expect(layerFor(n, -0.2, 0, 4, 0.8).layers[0]).toEqual({ v: 0, day: 4, was: 5 });
     // a place out of view is simply replaced
     expect(layerFor(s, -1, 0, 5).layers[0]).toEqual({ v: 0, day: 5 });
+    // at rest on that place, the map turns from day 6 into day 5 as the swap runs; mid move, the pair carries it
+    expect(shiftPose({ vsel: 0, day: 5, layers: [{ v: 0, day: 5, was: 6 }] }, 0, 0.3)).toMatchObject({ a: 6, b: 5, e: 0.3, active: true, draw: -1 });
+    expect(shiftPose(n, -0.2, 0.4)).toMatchObject({ a: 2, b: 5, bw: 6, bt: 0.4, active: true, draw: -1 });
+    expect(shiftPose(n, -0.2, 1)).toMatchObject({ a: 2, b: 5, bw: -1 });
   });
   test('taps faster than the strip can follow never leave it crossing an empty place', () => {
     // On day 6, tap 5, 4 and 3 while the strip has only reached -0.1: 4 and then 3 take the place one beyond (-1), each
@@ -239,8 +273,8 @@ describe('the Aurora clock', () => {
     expect(p.strip.value).toEqual({ vsel: -1, day: 4, layers: [{ v: 0, day: 6 }, { v: -1, day: 4, was: 5 }] });
     pagerTo(p, -1, 3);
     expect(p.strip.value).toEqual({ vsel: -1, day: 3, layers: [{ v: 0, day: 6 }, { v: -1, day: 3, was: 4 }] });
-    // every point from where the strip stands to where it is going is in view of some day
-    for (let x = -0.1; x >= -1; x -= 0.05) expect(Math.max(...p.strip.value.layers.map(l => pagerFade(l.v - x)))).toBeGreaterThan(0.2);
+    // every point from where the strip stands to where it is going lies between two days, so the map keeps turning
+    for (let x = -0.1; x > -1; x -= 0.05) expect(shiftPose(p.strip.value, x, 1)).toMatchObject({ a: 3, b: 6, active: true });
   });
   test('without motion a new day swaps at once', () => {
     const m = new HeroMotion(393, { reduceMotion: true });
@@ -328,9 +362,9 @@ describe('Ridgeline', () => {
   });
 });
 
-// Regression: the swipe's gesture handlers call these on the UI thread, where a plain function throws on device
-// (jest runs them on the JS thread, so only the worklet tag shows it).
-test('the swipe and pager helpers the gestures call are worklets', () => {
-  for (const fn of [swipeDir, canGo, swipeDrag, swipeLean, swipeTarget, put, pagerFade, slideLean, layerFor, pagerRest, pagerDrag, pagerTo, pagerGo, pagerVisit])
+// Regression: the swipe's gesture handlers and the map's picture call these on the UI thread, where a plain function throws on
+// device (jest runs them on the JS thread, so only the worklet tag shows it).
+test('the swipe and pager helpers the gestures and the map call are worklets', () => {
+  for (const fn of [swipeDir, canGo, swipeDrag, swipeLean, swipeTarget, put, shiftPose, slideLean, layerFor, pagerRest, pagerDrag, pagerTo, pagerGo, pagerVisit])
     expect([fn.name, (fn as { __workletHash?: number }).__workletHash]).toEqual([fn.name, expect.any(Number)]);
 });

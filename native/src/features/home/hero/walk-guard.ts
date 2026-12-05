@@ -9,7 +9,8 @@
  *   and shows Ridgeline's still picture of the day instead, and so does any error the walk reports;
  * - a new update is new code, so the walk gets a fresh try.
  *
- * Decided once per launch, so leaving Home and coming back keeps the same choice.
+ * Decided once per launch, so leaving Home and coming back keeps the same choice. Aurora's Shift keeps its own mark the same way
+ * (aurora-map.tsx), and a launch it stops opens on Ridgeline.
  */
 export const WALK_KEY = 'insightMapWalk';
 /** How long the walk runs before its launch counts as fine. */
@@ -18,57 +19,72 @@ export type WalkState = 'starting' | 'ok' | 'off';
 export interface WalkMark { run: string; state: WalkState }
 export interface WalkStore { localGet<T>(key: string): T | undefined; localSave(key: string, value: unknown): void }
 
-let session: { run: string; on: boolean; settled: boolean; write: WalkState | null } | null = null;
-
-function read(store: WalkStore): WalkMark | null {
-  try {
-    const m = store.localGet<WalkMark>(WALK_KEY);
-    return m && typeof m === 'object' && typeof m.run === 'string' ? m : null;
-  } catch { return null; }
-}
-function save(store: WalkStore, mark: WalkMark) {
-  try { store.localSave(WALK_KEY, mark); return true; } catch { return false; }
-}
-
-/** Whether this launch draws the walk. Only reads, so Home can ask while it renders; walkStart keeps the mark. */
-export function walkAllowed(store: WalkStore, run: string): boolean {
-  if (session && session.run === run) return session.on;
-  const mark = read(store);
-  if (mark && mark.run === run && mark.state !== 'ok') session = { run, on: false, settled: true, write: mark.state === 'starting' ? 'off' : null };
-  else session = { run, on: true, settled: false, write: 'starting' };
-  return session.on;
+/** The launch-mark rules above, kept under one key: Ridgeline's walk and Aurora's Shift each have their own. */
+export interface LaunchGuard {
+  /** Whether this launch draws it. Only reads, so Home can ask while it renders; `start` keeps the mark. */
+  allowed(store: WalkStore, run: string): boolean;
+  /**
+   * Keeps this launch's mark, before anything draws: starting, or off after a launch that never settled. False when it must not
+   * draw: only a mark that was kept can catch a failed launch, so without one the still picture shows.
+   */
+  start(store: WalkStore, run: string): boolean;
+  /** It has run long enough on this launch: later launches may draw it too. */
+  settled(store: WalkStore, run: string): void;
+  /** It reported an error: the still picture for the rest of this launch and for later launches of the same code. */
+  failed(store: WalkStore, run: string): void;
+  /** Test hook: forget this launch's choice. */
+  reset(): void;
 }
 
-/**
- * Keeps this launch's mark, before the walk draws anything: starting, or off after a launch that never settled. False when the
- * walk must not draw: only a mark that was kept can catch a failed launch, so without one the still picture shows.
- */
-export function walkStart(store: WalkStore, run: string): boolean {
-  if (!session || session.run !== run) walkAllowed(store, run);
-  const s = session!;
-  if (s.write) {
-    const kept = save(store, { run, state: s.write });
-    if (s.write === 'starting' && !kept) { s.on = false; s.settled = true; }
-    s.write = null;
-  }
-  return s.on;
+export function launchGuard(key: string): LaunchGuard {
+  let session: { run: string; on: boolean; settled: boolean; write: WalkState | null } | null = null;
+  const read = (store: WalkStore): WalkMark | null => {
+    try {
+      const m = store.localGet<WalkMark>(key);
+      return m && typeof m === 'object' && typeof m.run === 'string' ? m : null;
+    } catch { return null; }
+  };
+  const save = (store: WalkStore, mark: WalkMark) => { try { store.localSave(key, mark); return true; } catch { return false; } };
+  const g: LaunchGuard = {
+    allowed(store, run) {
+      if (session && session.run === run) return session.on;
+      const mark = read(store);
+      if (mark && mark.run === run && mark.state !== 'ok') session = { run, on: false, settled: true, write: mark.state === 'starting' ? 'off' : null };
+      else session = { run, on: true, settled: false, write: 'starting' };
+      return session.on;
+    },
+    start(store, run) {
+      if (!session || session.run !== run) g.allowed(store, run);
+      const s = session!;
+      if (s.write) {
+        const kept = save(store, { run, state: s.write });
+        if (s.write === 'starting' && !kept) { s.on = false; s.settled = true; }
+        s.write = null;
+      }
+      return s.on;
+    },
+    settled(store, run) {
+      if (!session || session.run !== run || !session.on || session.settled) return;
+      session.settled = true;
+      save(store, { run, state: 'ok' });
+    },
+    failed(store, run) {
+      session = { run, on: false, settled: true, write: null };
+      save(store, { run, state: 'off' });
+    },
+    reset() { session = null; },
+  };
+  return g;
 }
 
-/** The walk has run long enough on this launch: later launches may draw it too. */
-export function walkSettled(store: WalkStore, run: string) {
-  if (!session || session.run !== run || !session.on || session.settled) return;
-  session.settled = true;
-  save(store, { run, state: 'ok' });
-}
+/** Ridgeline's walk. */
+export const walkGuard = launchGuard(WALK_KEY);
+export const walkAllowed = walkGuard.allowed, walkStart = walkGuard.start, walkSettled = walkGuard.settled, walkFailed = walkGuard.failed;
+export const resetWalkSession = walkGuard.reset;
 
-/** The walk reported an error: the still picture for the rest of this launch and for later launches of the same code. */
-export function walkFailed(store: WalkStore, run: string) {
-  session = { run, on: false, settled: true, write: null };
-  save(store, { run, state: 'off' });
-}
-
-/** Test hook: forget this launch's choice. */
-export function resetWalkSession() { session = null; }
+/** Aurora's Shift: the same catch, under its own mark, so a launch it stops opens on Ridgeline instead. */
+export const AURORA_KEY = 'insightMapAurora';
+export const auroraGuard = launchGuard(AURORA_KEY);
 
 /** The update this launch runs ('embedded' for the code the build shipped with). */
 export function currentRun(): string {
