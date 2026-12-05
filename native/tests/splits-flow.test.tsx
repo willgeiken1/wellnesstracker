@@ -230,6 +230,22 @@ describe('the Change menu', () => {
     expect(v.days[v.now.focus].name).toBe('Upper B');
     expect(v.days[v.now.then[0]].name).toBe('Upper A');
   });
+  test('Change next never offers a rest day, and a rest day is never swapped in', async () => {
+    jest.useFakeTimers();
+    const store = await chooseUpperLower();
+    store.addRestDay();
+    const rest = store.view()!.days.findIndex(d => d.rest);
+    expect(rest).toBeGreaterThan(0);
+    swapSheet(mockRepository as never, true, true);
+    jest.runAllTimers();
+    expect(lastSheet().actions.map(a => a.label)).not.toContain('');
+    swapSheet(mockRepository as never, false, true);
+    jest.runAllTimers();
+    expect(lastSheet().actions.map(a => a.label)).toEqual(['Lower A', 'Upper B', 'Lower B']);
+    const before = JSON.stringify(store.view()!.state);
+    store.swap(rest)();
+    expect(JSON.stringify(store.view()!.state)).toBe(before);
+  });
   test('Freestyle starts an empty workout that never moves the split', async () => {
     const store = await chooseUpperLower();
     splitMenu(mockRepository as never, true);

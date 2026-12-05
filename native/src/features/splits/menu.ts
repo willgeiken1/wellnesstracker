@@ -51,7 +51,7 @@ export function swapSheet(repo: Repository, forNext: boolean, reduceMotion: bool
   const store = new SplitStore(repo), v = store.view();
   if (!v) return;
   const cur = forNext ? nextIndex(v) : v.now.focus, curName = v.days[cur]?.name ?? '';
-  const actions: SheetAction[] = v.days.filter(d => d.index !== cur).map(d => ({ label: d.name, run: () => {
+  const actions: SheetAction[] = v.days.filter(d => d.index !== cur && !d.rest).map(d => ({ label: d.name, run: () => {
     const undo = store.swap(d.index);
     toastUndo(tr(forNext ? 'splitToastSwapNext' : 'splitToastSwap', { to: d.name, name: curName }), undo);
   } }));

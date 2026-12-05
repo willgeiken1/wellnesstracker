@@ -268,6 +268,8 @@ export class SplitStore {
   /** Do another day today: the day it replaces waits and comes next. While today's is going or done, it changes the next session. */
   swap(to: number, now = new Date()) {
     const v = this.view(now);
+    // A rest day is never picked to train: it has no workout.
+    if (v?.days[to]?.rest) return () => {};
     if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_def, s) => swapNext(s, to), now);
     return this.change((def, s, today) => swapToday(def, s, today, to), now);
   }
