@@ -1,0 +1,169 @@
+// scripts/deploy-ios-plan.sh decides what the Deploy iOS workflow does. Native builds wait for "Build now".
+// Runs the real script against a throwaway git repo with stand-ins for eas and gh.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const script = path.join(root, 'scripts/deploy-ios-plan.sh');
+const workflow = readFileSync(path.join(root, '.github/workflows/deploy-ios.yml'), 'utf8');
+
+const EAS = `#!/bin/bash
+echo "$*" >> "$STATE/eas-calls"
+case "$1" in
+  fingerprint:generate) echo "{\\"hash\\":\\"$FP_HASH\\"}" ;;
+  build:list)
+    if [[ " $* " == *" --status finished "* ]]; then echo "$LAST_JSON"; exit 0; fi
+    n=$(cat "$STATE/lists" 2>/dev/null || echo 0); echo $((n + 1)) > "$STATE/lists"
+    if [ "$n" -eq 0 ]; then echo "$BUILDS_JSON"; else echo "\${BUILDS_JSON_LATER:-$BUILDS_JSON}"; fi ;;
+  build:view) echo "{\\"status\\":\\"$VIEW_STATUS\\"}" ;;
+  *) exit 1 ;;
+esac
+`;
+// Answers the "Build now runs still going" question with the next number in $STARTING (comma separated), then 0.
+const GH = `#!/bin/bash
+n=$(cat "$STATE/gh" 2>/dev/null || echo 0); echo $((n + 1)) > "$STATE/gh"
+IFS=, read -ra seq <<<"\${STARTING:-0}"
+echo "\${seq[$n]:-0}"
+`;
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+
+function setup() {
+  const dir = mkdtempSync(path.join(tmpdir(), 'deploy-ios-plan-'));
+  const repo = path.join(dir, 'repo');
+  const bin = path.join(dir, 'bin');
+  mkdirSync(path.join(repo, 'native/src'), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'eas'), EAS, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'gh'), GH, { mode: 0o755 });
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 't@example.com');
+  git(repo, 'config', 'user.name', 't');
+  writeFileSync(path.join(repo, 'native/app.json'), '{}');
+  writeFileSync(path.join(repo, 'native/src/a.ts'), '1');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'Last build (#1)');
+  const built = git(repo, 'rev-parse', 'HEAD');
+  writeFileSync(path.join(repo, 'native/src/a.ts'), '2');
+  git(repo, 'commit', '-qam', 'Code-only fix (#2)');
+  writeFileSync(path.join(repo, 'native/app.json'), '{"x":1}');
+  git(repo, 'commit', '-qam', 'Live Activity widget (#3)');
+  return { dir, repo, bin, built };
+}
+
+function run(env) {
+  const ctx = setup();
+  const out = path.join(ctx.dir, 'out');
+  const summary = path.join(ctx.dir, 'summary');
+  writeFileSync(out, '');
+  writeFileSync(summary, '');
+  const last = [{ id: 'build-7', gitCommitHash: ctx.built, appBuildVersion: '7', completedAt: '2026-12-04T02:18:00Z', status: 'FINISHED' }];
+  try {
+    const result = spawnSync('bash', [script], {
+      cwd: path.join(ctx.repo, 'native'),
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        EAS_BIN: path.join(ctx.bin, 'eas'),
+        GH_BIN: path.join(ctx.bin, 'gh'),
+        STATE: ctx.dir,
+        GITHUB_OUTPUT: out,
+        GITHUB_STEP_SUMMARY: summary,
+        GITHUB_REPOSITORY: 'o/r',
+        POLL_SECONDS: '0',
+        FP_HASH: 'fp-new',
+        LAST_JSON: JSON.stringify(last),
+        BUILDS_JSON: '[]',
+        VIEW_STATUS: 'FINISHED',
+        ...env,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const action = /action=(\w+)/.exec(readFileSync(out, 'utf8'))?.[1];
+    return { action, summary: readFileSync(summary, 'utf8'), calls: readFileSync(path.join(ctx.dir, 'eas-calls'), 'utf8'), stdout: result.stdout };
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+  }
+}
+
+const finishedBuild = JSON.stringify([{ id: 'b1', status: 'FINISHED' }]);
+const runningBuild = JSON.stringify([{ id: 'b2', status: 'IN_PROGRESS' }]);
+
+test('a merge whose native code already has a build publishes an update', () => {
+  const r = run({ EVENT: 'push', BUILDS_JSON: finishedBuild });
+  assert.equal(r.action, 'update');
+  assert.match(r.summary, /Published as an update/);
+});
+
+test('a merge with new native code builds nothing, publishes nothing, and lists what waits', () => {
+  const r = run({ EVENT: 'push' });
+  assert.equal(r.action, 'none');
+  assert.match(r.summary, /Waiting for the next build/);
+  assert.match(r.summary, /Merged since that build \(2\)/);
+  assert.match(r.summary, /- ⚙️ Live Activity widget \(#3\)/);
+  assert.match(r.summary, /- Code-only fix \(#2\)/);
+  assert.doesNotMatch(r.summary, /Last build \(#1\)/);
+  assert.match(r.stdout, /::notice title=Waiting for Build now::/);
+});
+
+test('a merge waits for a running build with its native code, then publishes an update', () => {
+  assert.equal(run({ EVENT: 'push', BUILDS_JSON: runningBuild, VIEW_STATUS: 'FINISHED' }).action, 'update');
+});
+
+test('a merge whose build failed waits for the next Build now instead of building again', () => {
+  const r = run({ EVENT: 'push', BUILDS_JSON: runningBuild, VIEW_STATUS: 'ERRORED' });
+  assert.equal(r.action, 'none');
+  assert.match(r.summary, /ended as ERRORED/);
+});
+
+test('a merge landing while Build now is starting waits for it, then ships with that build', () => {
+  const r = run({ EVENT: 'push', STARTING: '1,1,0', BUILDS_JSON: '[]', BUILDS_JSON_LATER: runningBuild, VIEW_STATUS: 'FINISHED' });
+  assert.equal(r.action, 'update');
+});
+
+test('a merge with nothing starting does not wait or look twice', () => {
+  const r = run({ EVENT: 'push', STARTING: '0' });
+  assert.equal(r.action, 'none');
+  assert.equal(r.calls.match(/--fingerprint-hash/g).length, 1);
+});
+
+test('Build now builds when native changes are waiting', () => {
+  const r = run({ EVENT: 'workflow_dispatch', MODE: 'build' });
+  assert.equal(r.action, 'build');
+  assert.match(r.summary, /Building now/);
+  assert.match(r.summary, /build 7/);
+  assert.match(r.summary, /Merged since that build \(2\)/);
+});
+
+test('Build now spends no build when nothing native is waiting or one is already running', () => {
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'build', BUILDS_JSON: finishedBuild }).action, 'none');
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'build', BUILDS_JSON: runningBuild }).action, 'none');
+});
+
+test('Build now with force builds anyway', () => {
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'build', FORCE: 'true', BUILDS_JSON: finishedBuild }).action, 'build');
+});
+
+test('check mode only reports', () => {
+  const r = run({ EVENT: 'workflow_dispatch', MODE: 'check' });
+  assert.equal(r.action, 'none');
+  assert.match(r.summary, /Merged since that build \(2\)/);
+  // An empty mode (a merge has no inputs) never builds.
+  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: '' }).action, 'none');
+});
+
+test('the workflow builds only on a Build now run and keeps those runs out of the merge queue', () => {
+  assert.match(workflow, /run: bash \.\.\/scripts\/deploy-ios-plan\.sh/);
+  assert.match(workflow, /if: steps\.plan\.outputs\.action == 'build'/);
+  assert.match(workflow, /if: steps\.plan\.outputs\.action == 'update'/);
+  assert.match(workflow, /options: \[check, build\]\n\s+default: check/);
+  assert.match(workflow, /'deploy-ios-build' \|\| 'deploy-ios-production'/);
+  assert.match(workflow, /- 'scripts\/deploy-ios-plan\.sh'/);
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.match(workflow, /actions: read/);
+});

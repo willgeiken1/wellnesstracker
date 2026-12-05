@@ -1,12 +1,17 @@
 name: Deploy iOS
 
-# When a change to the app merges to main:
-# - native code changed (no build with this fingerprint yet): start a production build on EAS and send it to TestFlight;
-# - only JavaScript changed: publish an over-the-air update to the production channel.
-# Same result as the old Expo-hosted workflow (native/.eas/workflows/deploy-production.yml), but the fingerprint,
-# the build lookup and the update export run here on GitHub's free runner (public repo), so a merge uses no
-# Expo CI/CD minutes. A build still uses one EAS build; its TestFlight upload runs on EAS Submit (--auto-submit).
+# Native builds wait for "Build now", so several native changes share one of the 15 free builds a month.
+# - A merge to main whose native code already has a TestFlight build (fingerprint match) publishes an over-the-air
+#   update to the production channel, as before.
+# - A merge that changes native code builds nothing and publishes nothing: an update from it would need native code no
+#   installed app has. It waits on main, and so does every merge after it, until a "Build now" run.
+# - "Build now" (Run workflow, mode build) builds main as it is then and sends it to TestFlight: everything merged since
+#   the last build, in one build. Each Build now is Will's OK for that one build (AGENTS.md, no paid EAS builds).
+# - Mode check lists what is waiting without building. Every run's summary lists the merges since the last build.
+# The fingerprint, the build lookup and the update export run on GitHub's free runner (public repo), so nothing here
+# uses Expo CI/CD minutes. A build still uses one EAS build; its TestFlight upload runs on EAS Submit (--auto-submit).
 # Needs the EXPO_TOKEN repository secret (an Expo access token). Without it the job skips with a green result.
+# The decision and the summary are in scripts/deploy-ios-plan.sh (tests/deploy-ios-plan.test.mjs).
 
 on:
   push:
@@ -16,6 +21,7 @@ on:
       # The app also bundles the shared importer.
       - 'supabase/functions/_shared/**'
       - '.github/workflows/deploy-ios.yml'
+      - 'scripts/deploy-ios-plan.sh'
       # Not part of the app: docs, design notes, UI test flows, tests.
       - '!native/docs/**'
       - '!native/design/**'
@@ -24,23 +30,30 @@ on:
       - '!native/**/*.md'
   workflow_dispatch:
     inputs:
-      build:
-        description: 'Build a new TestFlight version even if the native code did not change'
+      mode:
+        description: 'build: send everything merged so far to TestFlight (uses one of the 15 monthly builds). check: only list what is waiting.'
+        type: choice
+        options: [check, build]
+        default: check
+      force:
+        description: 'With build: build even if a build with this native code already exists'
         type: boolean
         default: false
 
-# One deploy at a time. A newer merge waits; GitHub keeps only the newest waiting run, which is safe because it
-# deploys everything the skipped one had.
+# Merges deploy one at a time; a newer merge waits, and GitHub keeps only the newest waiting one, which is safe because
+# it deploys everything the skipped one had. Build now runs have their own group, so a merge never cancels one.
 concurrency:
-  group: deploy-ios-production
+  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-ios-build' || 'deploy-ios-production' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
+  # A merge looks for a Build now run that is still starting (scripts/deploy-ios-plan.sh).
+  actions: read
 
 jobs:
   deploy:
-    name: Build for TestFlight or publish an update
+    name: Publish an update, or build for TestFlight on Build now
     # Manual runs from other branches would ship that branch to production.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -72,6 +85,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The summary lists the merges since the last build.
+          fetch-depth: 0
 
       - name: Install Node
         if: steps.gate.outputs.present == 'true'
@@ -86,36 +101,16 @@ jobs:
         if: steps.gate.outputs.present == 'true'
         run: npm ci
 
-      - name: Fingerprint native code and look for a build with it
+      - name: Fingerprint native code and decide
         id: plan
         if: steps.gate.outputs.present == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.build }}
-        run: |
-          set -euo pipefail
-          hash=$(npx --yes "$EAS_CLI" fingerprint:generate --platform ios --build-profile production --json --non-interactive | jq -r '.hash // empty')
-          if [ -z "$hash" ]; then echo "::error::No fingerprint"; exit 1; fi
-          eas() { npx --yes "$EAS_CLI" "$@"; }
-          builds=$(eas build:list --platform ios --build-profile production --fingerprint-hash "$hash" --limit 50 --json --non-interactive)
-          finished=$(jq '[.[] | select(.status == "FINISHED")] | length' <<<"$builds")
-          # A build still queued or running: wait for it, so two quick merges don't build twice, and if it fails
-          # or is canceled this deploy builds a replacement instead of publishing an update nothing can receive.
-          pending=$(jq -r '[.[] | select(.status == "NEW" or .status == "IN_QUEUE" or .status == "IN_PROGRESS")][0].id // empty' <<<"$builds")
-          if [ "$finished" -eq 0 ] && [ -n "$pending" ]; then
-            echo "Waiting for build $pending with this fingerprint."
-            while :; do
-              status=$(eas build:view "$pending" --json | jq -r '.status')
-              case "$status" in
-                FINISHED) finished=1; break ;;
-                NEW|IN_QUEUE|IN_PROGRESS) sleep 60 ;;
-                *) echo "Build $pending ended as $status."; break ;;
-              esac
-            done
-          fi
-          if [ "$FORCE_BUILD" = "true" ] || [ "$finished" -eq 0 ]; then action=build; else action=update; fi
-          echo "action=$action" >> "$GITHUB_OUTPUT"
-          echo "Fingerprint \`$hash\`: $finished finished build(s), so: $action." >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.mode }}
+          FORCE: ${{ inputs.force }}
+        run: bash ../scripts/deploy-ios-plan.sh
 
       - name: Build and send to TestFlight
         if: steps.plan.outputs.action == 'build'
