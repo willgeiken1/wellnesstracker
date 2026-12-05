@@ -16,13 +16,14 @@ export function lastLogs(workout: WorkoutStore, names: readonly string[]): Map<s
   for (const s of workout.history()) {
     for (const e of workout.entries(s.id)) {
       const name = String(e.data.exercise);
-      if (!want.has(name) || out.has(name) || workout.skipped(e.id)) continue;
-      const sets = workout.sets(e.id).filter(x => x.data.tag !== 'warmup' && Number(x.data.reps) > 0);
+      if (!want.has(name) || out.has(name)) continue;
+      // working() reads a warm-up where it is kept: on the set once synced columns are on, in the saved drafts before.
+      const sets = workout.working(e).filter(x => !x.warmup && x.reps > 0);
       if (!sets.length) continue;
-      const reps = sets.map(x => Number(x.data.reps)), count = new Map<number, number>();
+      const reps = sets.map(x => x.reps), count = new Map<number, number>();
       for (const r of reps) count.set(r, (count.get(r) ?? 0) + 1);
       const common = [...count.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
-      const top = Math.max(...sets.map(x => Number(x.data.weight_kg) || 0));
+      const top = Math.max(...sets.map(x => x.weight || 0));
       out.set(name, { sets: sets.length, reps: common, weight: top > 0 ? displayWeight(top, unit) : 0, unit });
     }
     if (out.size === want.size) break;

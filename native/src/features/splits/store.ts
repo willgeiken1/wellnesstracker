@@ -487,12 +487,12 @@ export class SplitStore {
     rows[index] = { exercise: exercise.trim(), target_sets: rows[index].target_sets, target_reps: 10, rep_min: 8, rep_max: 12, superset_group: rows[index].superset_group };
     return this.saveRows(routineId, rows);
   }
-  /** Put a row back as it was, with its own sets and reps, in place of the exercise at `index`. */
+  /** Put a row back as it was, in place of the exercise at `index`: its own sets and reps, and its own id, so what is kept
+   * by row (one side at a time, the workouts made from it) comes back with it. */
   restoreExercise(routineId: string, index: number, row: TemplateExercise): Undo {
     const rows = this.rowsOf(routineId);
     if (!rows[index]) return () => {};
-    const { id: _id, ...r } = row;
-    rows[index] = r;
+    rows[index] = row.id && !rows.some((r, i) => i !== index && r.id === row.id) ? row : { ...row, id: undefined };
     return this.saveRows(routineId, rows);
   }
   /** Take an exercise out of a day. */

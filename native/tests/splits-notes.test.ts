@@ -21,15 +21,16 @@ const exercises = (store: SplitStore, id: string) => store.rowsOf(id).map(r => r
 
 test('Today only after keeping a swap puts the row back with its own sets and reps', async () => {
   const { repo, store, routineId, session } = await day();
+  store.workout.saveTemplate(store.dayName(routineId), store.rowsOf(routineId).map((r, i) => i === 0 ? { ...r, target_sets: 5, rep_min: 3, rep_max: 5, target_reps: 5 } : r), routineId);
   const first = store.rowsOf(routineId)[0];
-  store.workout.saveTemplate(store.dayName(routineId), store.rowsOf(routineId).map(({ id: _id, ...r }, i) => i === 0 ? { ...r, target_sets: 5, rep_min: 3, rep_max: 5, target_reps: 5 } : r), routineId);
   const entry = store.workout.entries(session.id).find(e => e.data.exercise === first.exercise)!;
   const r = store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
   noteSwap(repo, session.id, entry.id, r.id, first.exercise);
   chooseNote(repo, session.id, r.id, 'split');
   expect(exercises(store, routineId)[0]).toBe('Dumbbell Bench Press');
   chooseNote(repo, session.id, r.id, 'today');
-  expect(store.rowsOf(routineId)[0]).toMatchObject({ exercise: first.exercise, target_sets: 5, rep_min: 3, rep_max: 5 });
+  // The same row comes back, so what is kept by row (one side at a time) comes with it.
+  expect(store.rowsOf(routineId)[0]).toMatchObject({ id: first.id, exercise: first.exercise, target_sets: 5, rep_min: 3, rep_max: 5 });
 }, 60000);
 
 test('keeping an exercise the day already has changes nothing, so Today only removes nothing', async () => {
