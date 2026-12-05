@@ -23,6 +23,8 @@ import { SheetHost } from '../primitives';
 import { tr, trCount } from '../tr';
 import { useWorkout } from '../use-workout';
 import { useRestLiveActivity } from '../live-activity';
+import { dropNote, splitDayOf, splitNotes } from '../../splits/notes';
+import { SplitStrip } from '../../splits/strip';
 import { RestBar, JumpStrip, StatusCard, TopBar } from './chrome';
 import { FocusMode } from './focus';
 import { barFor, checkSet, deleteSet, exLabel, SET_FIELDS, type SetField, discardSession, loggerView, noteOpenKey, plateText, removeExercise, rpeKey, type ExerciseView, type SetView } from './model';
@@ -74,6 +76,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const insets = useSafeAreaInsets(), col = useLoggerColors(), { reduceMotion } = useTheme(), glide = useLayoutMotion();
   const past = store.pastMode(session.id), editing = session.data.finished_at != null;
   const view = loggerView(store, session);
+  // An exercise added or swapped in a split day's workout is for today; its card offers to keep it in the day.
+  const splitDay = editing ? null : splitDayOf(store.repo, session.id), notes = splitDay ? splitNotes(store.repo, session.id) : {};
   const [xo, setXo] = useState<string | null | 'none'>(null);
   const [openSet, setOpenSet] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -160,7 +164,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     { label: tr('trainingExHistory'), run: () => trainingNav.exercise(e.name) },
     { label: e.note == null ? tr('trainingAddNote') : tr('trainingRemoveNote'), run: () => e.note == null ? store.repo.localSave(noteOpenKey(e.entry.id), true) : saveNote(e, null) },
     ...(past ? [] : [{ label: tr('trainingRestFor'), run: () => trainingNav.rest(e.entry.id) }]),
-    { label: tr('trainingReplace'), run: () => trainingNav.picker({ mode: 'replace', entry: e.entry.id }) },
+    { label: tr('sxSwapExercise'), run: () => trainingNav.picker({ mode: 'replace', entry: e.entry.id }) },
     // Its own bar, plate step, unit and notes, kept for every workout with this exercise.
     { label: setupLabel(store.preferences().exercise(e.name).equipment), run: () => setSetup({ name: e.name, title: setupLabel(store.preferences().exercise(e.name).equipment) }) },
     // Each side on its own row is set before any set is saved, as before, so a saved set never changes shape.
@@ -170,8 +174,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     { label: tr('trainingReorderTitle'), run: () => setReorder(true) },
     { label: tr('trainingRemoveExercise'), destructive: true, run: () => run(() => {
       glide();
-      const undo = removeExercise(store, e.entry.id);
-      showToast(tr('trainingRemoved', { name: e.label }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(undo) } });
+      const undo = removeExercise(store, e.entry.id), back = dropNote(store.repo, session.id, e.entry.id);
+      showToast(tr('trainingRemoved', { name: e.label }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(() => { undo(); back(); }) } });
     }) },
   ] });
   /** Pick a partner to alternate sets with: they join one superset, of three at most (a partner's own pair comes along when it fits). */
@@ -237,6 +241,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
           const h = handlers(e);
           return <View key={e.entry.id} testID={`logger-card-${ei}`} onLayout={ev => { cardY.current[e.entry.id] = ev.nativeEvent.layout.y; }}
             style={{ marginTop: 12, borderRadius: 20, overflow: 'hidden', backgroundColor: col.k.cardBg, boxShadow: col.k.cardEdge }}>
+            {splitDay && notes[e.entry.id] ? <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={notes[e.entry.id]} /> : null}
             <ExerciseHeader e={e} ei={ei} open={open} current={cu} col={col} onToggle={() => toggle(e.entry.id)} onMore={() => exerciseMore(e)} />
             {open && <View>
               {e.note != null && <NoteField value={e.note} name={e.label} col={col} onSave={text => saveNote(e, text)} />}
