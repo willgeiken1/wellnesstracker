@@ -43,9 +43,9 @@ on:
 
 # Merges deploy one at a time; a newer merge waits, and GitHub keeps only the newest waiting one, which is safe because
 # it deploys everything the skipped one had. Manual runs get a group per mode and branch, so neither a merge nor a
-# check run can cancel a waiting Build now. Manual update runs share the merges' group, since they publish too.
+# check run can cancel a waiting Build now. Manual update runs on main share the merges' group, since they publish too.
 concurrency:
-  group: ${{ (github.event_name != 'workflow_dispatch' || inputs.mode == 'update') && 'deploy-ios-production' || format('deploy-ios-{0}-{1}', inputs.mode, github.ref) }}
+  group: ${{ (github.event_name != 'workflow_dispatch' || inputs.mode == 'update') && github.ref == 'refs/heads/main' && 'deploy-ios-production' || format('deploy-ios-{0}-{1}', inputs.mode, github.ref) }}
   cancel-in-progress: false
 
 permissions:

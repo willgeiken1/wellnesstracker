@@ -50,7 +50,8 @@ lookup
 # A "Build now" run registers its build on EAS a few minutes after it starts. A merge that lands in that gap finds no
 # build for its native code yet and would wait for the next "Build now" by mistake, so it waits for that run to finish
 # (at most 30 minutes) and then looks again.
-if [ "$publishing" = "true" ] && [ "$finished" -eq 0 ] && [ -z "$pending" ]; then
+# A manual run skips this: it would count itself.
+if [ "$EVENT" = "push" ] && [ "$finished" -eq 0 ] && [ -z "$pending" ]; then
   waited=false
   for _ in $(seq 1 30); do
     # Only runs on main can build; a check run also counts, which only delays this merge a little.

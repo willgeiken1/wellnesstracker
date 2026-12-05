@@ -141,7 +141,10 @@ test('a merge that cannot check for a starting Build now says so', () => {
 test('a manual update run publishes like a merge, and never builds', () => {
   assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'update', BUILDS_JSON: finishedBuild }).action, 'update');
   assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'update', BUILDS_JSON: runningBuild, VIEW_STATUS: 'FINISHED' }).action, 'update');
-  assert.equal(run({ EVENT: 'workflow_dispatch', MODE: 'update' }).action, 'none');
+  // It does not count itself as a starting Build now and wait.
+  const r = run({ EVENT: 'workflow_dispatch', MODE: 'update', STARTING: '1,1,1' });
+  assert.equal(r.action, 'none');
+  assert.doesNotMatch(r.stdout, /Waiting for a Build now run/);
 });
 
 test('a merge landing while Build now is starting waits for it, then ships with that build', () => {
@@ -186,7 +189,7 @@ test('the workflow builds only on a Build now run and keeps those runs out of th
   assert.match(workflow, /if: steps\.plan\.outputs\.action == 'update'/);
   assert.match(workflow, /options: \[check, build, update\]\n\s+default: check/);
   // A merge or a check run never shares a group with a waiting Build now, so neither can cancel it.
-  assert.match(workflow, /group: \$\{\{ \(github\.event_name != 'workflow_dispatch' \|\| inputs\.mode == 'update'\) && 'deploy-ios-production' \|\| format\('deploy-ios-\{0\}-\{1\}', inputs\.mode, github\.ref\) \}\}/);
+  assert.match(workflow, /group: \$\{\{ \(github\.event_name != 'workflow_dispatch' \|\| inputs\.mode == 'update'\) && github\.ref == 'refs\/heads\/main' && 'deploy-ios-production' \|\| format\('deploy-ios-\{0\}-\{1\}', inputs\.mode, github\.ref\) \}\}/);
   assert.match(workflow, /- 'scripts\/deploy-ios-plan\.sh'/);
   assert.match(workflow, /fetch-depth: 0/);
   assert.match(workflow, /actions: read/);
