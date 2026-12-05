@@ -65,3 +65,31 @@ test("removing an exercise drops its note, and the removal's Undo brings the not
   back();
   expect(splitNotes(repo, session.id)[e.id]).toEqual({ kind: 'add', choice: 'today' });
 }, 60000);
+
+test('one side at a time set after keeping a swap is kept on the day, and Today only links back to the old row', async () => {
+  const { repo, store, routineId, session } = await day();
+  const first = store.rowsOf(routineId)[0];
+  const entry = store.workout.entries(session.id).find(e => e.data.exercise === first.exercise)!;
+  const r = store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
+  noteSwap(repo, session.id, entry.id, r.id, first.exercise);
+  chooseNote(repo, session.id, r.id, 'split');
+  store.workout.setUnilateral(r.id, true);
+  const kept = store.rowsOf(routineId)[0];
+  expect(kept.exercise).toBe('Dumbbell Bench Press');
+  expect(repo.localGet(`routineUnilateral:${kept.id}`)).toBe(true);
+  chooseNote(repo, session.id, r.id, 'today');
+  expect(repo.localGet(`routineExercise:${r.id}`)).toBe(first.id);
+}, 60000);
+
+test('an exercise added today and kept, then Today only, links to nothing in the day', async () => {
+  const { repo, store, routineId, session } = await day();
+  const e = store.workout.addExercise(session.id, 'Cable Fly', 3);
+  noteAdd(repo, session.id, e.id);
+  chooseNote(repo, session.id, e.id, 'split');
+  const row = store.rowsOf(routineId).find(x => x.exercise === 'Cable Fly')!;
+  store.workout.setUnilateral(e.id, true);
+  expect(repo.localGet(`routineUnilateral:${row.id}`)).toBe(true);
+  chooseNote(repo, session.id, e.id, 'today');
+  expect(store.rowsOf(routineId).some(x => x.exercise === 'Cable Fly')).toBe(false);
+  expect(repo.localGet(`routineExercise:${e.id}`)).toBeNull();
+}, 60000);

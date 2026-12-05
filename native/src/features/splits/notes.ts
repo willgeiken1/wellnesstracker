@@ -11,7 +11,10 @@ import { SplitStore } from './store';
  * What keeping it in the day changed, so Today only puts back exactly that: an exercise added to the day (it wasn't
  * there), or a row swapped (the row as it was, with its own sets and reps). Nothing, when the day already had it.
  */
-export type SplitKept = { op: 'add'; name: string } | { op: 'swap'; name: string; row: TemplateExercise } | { op: 'none' };
+export type SplitKept = ({ op: 'add'; name: string } | { op: 'swap'; name: string; row: TemplateExercise } | { op: 'none' }) & {
+  /** The day's row the workout's exercise was linked to before keeping (what one side at a time is saved on). */
+  link?: string | null;
+};
 export interface SplitNote { kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept }
 const key = (sessionId: string) => `splitNote:${sessionId}`;
 
@@ -45,7 +48,10 @@ export function noteSwap(repo: Repository, sessionId: string, oldEntryId: string
   const day = splitDayOf(repo, sessionId);
   if (!day) return;
   const notes = splitNotes(repo, sessionId), old = notes[oldEntryId];
-  if (old?.choice === 'split') undoKept(repo, day.routineId, old.kept);
+  if (old?.choice === 'split') {
+    undoKept(repo, day.routineId, old.kept);
+    unlink(repo, day.routineId, newEntryId, old.kept);
+  }
   delete notes[oldEntryId];
   notes[newEntryId] = old?.kind === 'add' ? { kind: 'add', choice: 'today' } : { kind: 'swap', from: old?.from ?? from, choice: 'today' };
   save(repo, sessionId, notes);
@@ -70,6 +76,23 @@ function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefin
   else store.restoreExercise(routineId, at, kept.row);
 }
 
+const linkKey = (entryId: string) => `routineExercise:${entryId}`;
+/** Link the workout's exercise to the day's row it now is, so a setting made in the workout (one side at a time) is kept
+ * on that row. */
+function link(repo: Repository, routineId: string, entryId: string, name: string) {
+  const row = new SplitStore(repo).rowsOf(routineId).find(r => r.exercise === name);
+  if (row?.id) repo.localSave(linkKey(entryId), row.id);
+}
+/** Put back the link from before keeping. With none recorded (an exercise added today), the day's row of the same
+ * name if there is just one, as the workout would find it. */
+function unlink(repo: Repository, routineId: string, entryId: string, kept: SplitKept | undefined) {
+  if (!kept) return;
+  if (kept.link !== undefined) { repo.localSave(linkKey(entryId), kept.link); return; }
+  const name = String(repo.get('entries', entryId)?.data.exercise ?? '');
+  const rows = new SplitStore(repo).rowsOf(routineId).filter(r => r.exercise === name);
+  repo.localSave(linkKey(entryId), rows.length === 1 ? rows[0].id ?? null : null);
+}
+
 /** Today only, or keep it in the split day: adds it to the day, or makes the swap there too. */
 export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split') {
   const day = splitDayOf(repo, sessionId), notes = splitNotes(repo, sessionId), note = notes[entryId];
@@ -79,14 +102,18 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
   repo.atomic(() => {
     if (choice === 'today') {
       undoKept(repo, day.routineId, note.kept);
+      unlink(repo, day.routineId, entryId, note.kept);
       save(repo, sessionId, { ...notes, [entryId]: { kind: note.kind, ...(note.from ? { from: note.from } : {}), choice } });
       return;
     }
     const rows = store.rowsOf(day.routineId), at = note.kind === 'swap' ? rows.findIndex(r => r.exercise === note.from) : -1;
+    const before = repo.localGet<string | null>(linkKey(entryId));
     let kept: SplitKept;
     if (rows.some(r => r.exercise === name)) kept = { op: 'none' };
     else if (at >= 0) { kept = { op: 'swap', name, row: rows[at] }; store.swapExercise(day.routineId, at, name); }
     else { kept = { op: 'add', name }; store.addExercises(day.routineId, [name]); }
+    if (before !== undefined) kept.link = before;
+    link(repo, day.routineId, entryId, name);
     save(repo, sessionId, { ...notes, [entryId]: { ...note, choice, kept } });
   });
 }
