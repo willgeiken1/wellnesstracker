@@ -269,6 +269,15 @@ export class SplitStore {
     if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_def, s) => swapNext(s, to), now);
     return this.change((def, s, today) => swapToday(def, s, today, to), now);
   }
+  /** Pick the day to train: in Rotate in order the order carries on from it; with set weekdays it is today's only. */
+  pickDay(to: number, now = new Date()) {
+    const def = this.def();
+    if (!def?.days[to] || def.days[to].rest) return () => {};
+    if (def.mode === 'weekdays') return this.swap(to, now);
+    const v = this.view(now);
+    if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_d, s) => swapNext(s, to), now);
+    return this.change((_d, s, today) => ({ ...s, ptr: to, carry: null, swap: null, skipped: false, day: today }), now);
+  }
   /** Skip today's day: it waits and is the next session. */
   skip(now = new Date()) { return this.change((def, s, today) => skipToday(def, s, today), now); }
   /** Train today on a rest day, after a skip or after today's day is done. */
