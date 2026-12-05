@@ -37,6 +37,8 @@ function useLibrary(): Ex[] {
     }).sort((a, b) => a.label.localeCompare(b.label));
   }, [store]);
 }
+/** A new exercise's name from the search, its first letter capitalised. */
+const newName = (q: string) => q.trim().replace(/^./, c => c.toLocaleUpperCase());
 const matches = (e: Ex, q: string) => e.label.toLowerCase().includes(q) || e.mName.toLowerCase().startsWith(q);
 
 function SheetFrame({ title, right, q, setQ, placeholder, items, render, onCreate, testID }: {
@@ -77,7 +79,7 @@ export function SplitSwapSheet({ routine, index, entry }: { routine?: string; in
   if (ql) {
     const r = others.filter(e => matches(e, ql));
     items = r.length ? [{ kind: 'group', key: 'r', title: tr('sxResults'), rows: r }] : [{ kind: 'note', key: 'none', text: tr('sxNothingCalled', { q: q.trim() }) }];
-    if (!lib.some(e => e.label.toLowerCase() === ql)) items.push({ kind: 'create', key: 'new', name: q.trim().replace(/^./, c => c.toUpperCase()) });
+    if (!lib.some(e => e.label.toLowerCase() === ql)) items.push({ kind: 'create', key: 'new', name: newName(q) });
   } else {
     const a = others.filter(e => e.m === me.m && e.eq === me.eq), b = others.filter(e => e.m === me.m && e.eq !== me.eq);
     items = [
@@ -132,7 +134,7 @@ export function SplitAddSheet({ routine, session }: { routine?: string; session?
     const rows = list.filter(e => e.m === m);
     return rows.length ? [{ kind: 'group' as const, key: m ?? 'other', title: (m ?? tr('trainingOther')) + (m && pri.includes(m) ? ` · ${tr('sxInThisDay')}` : ''), rows }] : [];
   });
-  if (ql && !lib.some(e => e.label.toLowerCase() === ql)) items.push({ kind: 'create', key: 'new', name: q.trim().replace(/^./, c => c.toUpperCase()) });
+  if (ql && !lib.some(e => e.label.toLowerCase() === ql)) items.push({ kind: 'create', key: 'new', name: newName(q) });
   const pick = (n: string) => {
     if (routine) {
       if (!split) return;
