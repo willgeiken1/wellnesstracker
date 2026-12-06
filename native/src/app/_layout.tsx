@@ -85,10 +85,10 @@ function ResumeSetup() {
   },[auth.ready,auth.session,auth.repository,auth.initialPullComplete,pullRevision]);
   return null;
 }
-/** Sends this phone's earlier look picks and Home map choices to the account once a pull allows it. */
+/** Sends this phone's look picks and Home map choices to the account once its first pull since launch has finished. */
 function SyncedPicks() {
   const auth = useAuth(), pullRevision = useSyncPullRevision();
-  return <SyncedPicksSeed repository={auth.repository} pullRevision={pullRevision} />;
+  return <SyncedPicksSeed repository={auth.repository} pulled={!!auth.session && !!auth.initialPullComplete} pullRevision={pullRevision} />;
 }
 function Application() {
   const auth = useAuth();

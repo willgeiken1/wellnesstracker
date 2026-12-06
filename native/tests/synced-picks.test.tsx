@@ -6,12 +6,14 @@ import { accentExtras, accentPair, parseAppearance, withAccentPair } from '../sr
 import type { Row } from '../src/data/rows';
 import { loadMapPrefs, MAP_DEFAULTS, MAP_PREFS_KEY, useMapPrefs } from '../src/features/home/hero/prefs';
 import { DEFAULT_PREFS, loadSettingsPrefs, SETTINGS_PREFS_KEY, useSettingsPrefs } from '../src/features/settings/prefs';
-import { formatLa, formatMap, readLa, readMap, seedSyncedPicks } from '../src/features/settings/synced-picks';
+import { formatLa, formatMap, noteSettingsPulled, PICKS_WAITING_KEY, readLa, readMap, seedSyncedPicks } from '../src/features/settings/synced-picks';
 import { phonePicks } from '../src/features/settings/synced-picks-seed';
 import { activityLook } from '../src/features/workout/live-looks';
 
 /** A phone's store: local choices, the settings rows that sync, and the repository's gate for sending choices. */
-function fakeRepo(local: Record<string, unknown> = {}, accent?: string, promote = true, owner = '7f1c0a52-0000-4000-8000-00000000000a') {
+let accounts = 0;
+function fakeRepo(local: Record<string, unknown> = {}, accent?: string, pulled = true, owner = `account-${++accounts}`) {
+  if (pulled) noteSettingsPulled(owner);
   const data = { ...local };
   let rows: Row[] = accent === undefined ? [] : [{ table: 'settings', owner_id: 'u', id: '00000000-0000-4000-8000-000000000001', updated_at: 1, deleted_at: null, device_id: 'd', data: { theme_override: 'dark', accent, rest_seconds: 90 } }];
   const listeners = new Set<() => void>();
@@ -26,7 +28,6 @@ function fakeRepo(local: Record<string, unknown> = {}, accent?: string, promote 
       notify();
     }),
     subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
-    canPromotePreferences: () => promote,
     owner,
     get accent() { return rows.at(-1)?.data.accent; },
     get row() { return rows.at(-1); },
@@ -113,9 +114,9 @@ describe('the choices follow the account', () => {
     expect(result.current[0].style).toBe('ridge');
   });
 
-  test('earlier choices made on this phone go to an account that has none, once a pull allows it', () => {
+  test('earlier choices made on this phone go to an account that has none, once its settings have come down', () => {
     const local = { [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } }, [MAP_PREFS_KEY]: { ...MAP_DEFAULTS, style: 'ridge' } };
-    const waiting = fakeRepo(local, 'aurora', false);
+    const waiting = fakeRepo(local, undefined, false);
     seedSyncedPicks(waiting, phonePicks(waiting));
     expect(waiting.save).not.toHaveBeenCalled();
     const ready = fakeRepo(local, 'aurora');
@@ -144,18 +145,21 @@ describe('the choices follow the account', () => {
     }
   });
 
-  test('a pick before the first pull stays on the phone, then goes to the account once the pull allows', async () => {
-    let promote = false;
-    const repo = fakeRepo({}, undefined);
-    repo.canPromotePreferences = () => promote;
+  test('a pick before the first pull stays on the phone, then goes to the account after it, over the account’s older one', async () => {
+    const repo = fakeRepo({}, undefined, false);
     mockRepository = repo;
     const { result } = await renderHook(() => useSettingsPrefs());
-    await act(() => result.current[1]('look.la.ridge', 2));
-    expect(result.current[0].look.la.ridge).toBe(2);
+    await act(() => result.current[1]('look.la.ridge', 4));
     expect(repo.save).not.toHaveBeenCalled();
-    promote = true;
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: true });
+    // The pull brings the account's row with older picks; the pick made while waiting is the newest and wins, though it
+    // equals the defaults.
+    repo.save('settings', { theme_override: 'light', accent: 'aurora;black=1;la=0,0,0' }, '00000000-0000-4000-8000-000000000001');
+    noteSettingsPulled(repo.owner);
     seedSyncedPicks(repo, phonePicks(repo));
-    expect(repo.accent).toBe(withAccentPair(undefined, 'la', '2,1,4'));
+    expect(repo.accent).toBe('aurora;black=1;la=4,1,4');
+    expect(repo.row?.data.theme_override).toBe('light');
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: false });
   });
 
   test('saving another setting keeps this phone’s own picks, not the account’s', async () => {
