@@ -351,11 +351,12 @@ struct LookPeaks: View {
       }
     }
     .frame(width: CGFloat(max(1, of) * 16 + 2), height: 16, alignment: .topLeading)
-    .accessibilityHidden(true)
+    // One element: the card names it "Set 3 of 4" where it is placed.
+    .accessibilityElement(children: .ignore)
   }
 }
 
-/// A tick rail: logged sets in coral, the next one tall and white (Goal tick).
+/// A tick rail: logged sets in the training colour, the next one tall and white (Goal tick).
 struct LookTicks: View {
   let done: Int
   let of: Int
@@ -369,7 +370,8 @@ struct LookTicks: View {
       }
     }
     .fixedSize()
-    .accessibilityHidden(true)
+    // One element: the card names it "Set 3 of 4" where it is placed.
+    .accessibilityElement(children: .ignore)
   }
 }
 
@@ -493,13 +495,15 @@ struct LookRing<Inner: View>: View {
   @ViewBuilder var inner: () -> Inner
   var body: some View {
     ZStack {
-      Circle().stroke(Color(workoutHex: "#2C2C2F"), lineWidth: line).padding(line / 2)
       if let rest {
+        // The system draws this ring and its own track at a line width of its choosing, which no modifier sets, so no
+        // track of ours goes under it: two tracks of different widths would show as a double edge.
         ProgressView(timerInterval: rest.restStartDate...rest.restEndDate, countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
           .progressViewStyle(.circular)
           .tint(color)
           .frame(width: size, height: size)
       } else {
+        Circle().stroke(Color(workoutHex: "#2C2C2F"), lineWidth: line).padding(line / 2)
         Circle().trim(from: 0, to: CGFloat(max(0, min(1, share))))
           .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
           .rotationEffect(.degrees(-90))

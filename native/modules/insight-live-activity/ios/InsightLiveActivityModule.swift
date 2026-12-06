@@ -42,8 +42,10 @@ public class InsightLiveActivityModule: Module {
       await WorkoutActivityStore.shared.finish(state: content, after: seconds)
     }
 
-    AsyncFunction("end") { () async in
+    /// Ends every workout activity (signing out, another account) and takes back the rest alert it scheduled.
+    AsyncFunction("end") { (alertId: String?) async in
       await WorkoutActivityStore.shared.endAll()
+      if let alertId { WorkoutActivityStore.cancelAlert(alertId) }
     }
 
     /// The button changes waiting to be saved, oldest first, as JSON. They stay queued until `ackActions`.

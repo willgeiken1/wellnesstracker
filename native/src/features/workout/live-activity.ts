@@ -50,7 +50,8 @@ interface NativeLiveActivity {
   isEnabled(): boolean;
   sync(attributes: string, state: string | null): Promise<string>;
   finish(state: string, seconds: number): Promise<void>;
-  end(): Promise<void>;
+  /** Ends every workout activity and takes back the rest alert with this id, if one is waiting. */
+  end(alertId?: string): Promise<void>;
   /** The queued button changes, oldest first; they stay queued until ackActions. */
   peekActions(): string;
   ackActions(count: number): void;
@@ -280,6 +281,8 @@ export class WorkoutActivity {
    * Saves the button changes waiting in the queue, oldest first, each in its own transaction. A press leaves the queue
    * only once its save went through, so a write that fails keeps it, and the presses after it, for the next try rather
    * than losing sets the Lock Screen already showed as logged. One that fails PRESS_TRIES times in a row is dropped.
+   * Any press taken from the queue sends the workout again on the next round, even one that changed nothing here (the
+   * set was already logged or deleted in the app): the card had already moved on, so it is put back in step.
    */
   drain() {
     if (!this.native) return;
@@ -287,11 +290,16 @@ export class WorkoutActivity {
     try { events = JSON.parse(this.native.peekActions()) as ActivityEvent[]; } catch { events = []; }
     if (!Array.isArray(events) || !events.length) return;
     const store = new WorkoutStore(this.repo);
-    for (const event of events) {
-      try { this.repo.atomic(() => applyActivityEvents(store, [event])); }
-      catch (error) { if (++this.fails < PRESS_TRIES) throw error; }
-      this.fails = 0;
-      this.native.ackActions(1);
+    try {
+      for (const event of events) {
+        try { this.repo.atomic(() => applyActivityEvents(store, [event])); }
+        catch (error) { if (++this.fails < PRESS_TRIES) throw error; }
+        this.fails = 0;
+        this.native.ackActions(1);
+      }
+    } finally {
+      // A press kept for another try has still moved the card on: it is sent again too.
+      if (this.last !== NONE) this.last = null;
     }
   }
 
@@ -304,9 +312,13 @@ export class WorkoutActivity {
     this.disposed = true;
     this.again = false;
     if (this.busy) await this.running;
+    // Presses still queued belong to this account: they are saved to its workout (which is kept) before the next
+    // account's activity could read the queue. One that will not save stays queued.
+    try { this.drain(); } catch { /* Kept for another try. */ }
     this.shown = null;
     this.last = null;
-    try { await this.native?.end(); } catch { /* Already gone. */ }
+    // The rest alert the widget scheduled for this workout goes too.
+    try { await this.native?.end(REST_ALERT_ID); } catch { /* Already gone. */ }
   }
 
   private async step() {

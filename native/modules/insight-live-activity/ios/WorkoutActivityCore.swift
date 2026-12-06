@@ -114,6 +114,11 @@ public actor WorkoutActivityStore {
     }
   }
 
+  /// Takes back a waiting rest alert, as when the account that scheduled it signs out.
+  public static func cancelAlert(_ id: String) {
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+  }
+
   /// The rest alert the app keeps (REMINDER_ID_PREFIX + "rest"): moved with the rest the widget started, moved or skipped.
   private static func alert(_ state: WorkoutActivityAttributes.ContentState, now: Double) {
     guard let alert = state.alert else { return }

@@ -356,9 +356,9 @@ struct WorkoutBody: View {
           name(s, p, ready: ready)
           Spacer(minLength: 8)
           if look.set == .peaks && s.num > 0 {
-            LookPeaks(done: done, of: of, lit: !ready, p: p).accessibilityLabel(workoutSetText(s, labels))
+            LookPeaks(done: done, of: of, lit: !ready, p: p).accessibilityElement(children: .ignore).accessibilityLabel(workoutSetText(s, labels))
           } else if look.set == .ticks && s.num > 0 {
-            LookTicks(done: done, of: of, p: p).accessibilityLabel(workoutSetText(s, labels))
+            LookTicks(done: done, of: of, p: p).accessibilityElement(children: .ignore).accessibilityLabel(workoutSetText(s, labels))
           } else {
             chip(s, p)
           }

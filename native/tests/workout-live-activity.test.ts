@@ -44,9 +44,10 @@ beforeEach(() => {
 });
 afterEach(() => { stopWatchingWorkoutActivity(); jest.useRealTimers(); jest.restoreAllMocks(); });
 
-/** A made-up workout: a squat with two sets filled in and a lunge after it. */
-function workout() {
+/** A made-up workout: a squat with two sets filled in and a lunge after it. `offset` rows first give it other ids. */
+function workout(offset = 0) {
   const repo = memoryRepository(), store = new WorkoutStore(repo);
+  for (let i = 0; i < offset; i++) repo.remove('sets', repo.save('sets', {}).id);
   const session = store.start(undefined, NOW - 600_000);
   const squat = store.addExercise(session.id, 'Squat', 2), lunge = store.addExercise(session.id, 'Dumbbell Walking Lunge', 1);
   for (const i of [0, 1]) store.editDraft(squat.id, i, { weight: '135', reps: '5' });
@@ -286,6 +287,23 @@ describe('watching', () => {
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
     expect(lastSync().state).toMatchObject({ phase: 'rest', sets: 1 });
   });
+  test('a press that changes nothing here still puts the card back in step with the app', async () => {
+    const { repo, store, session, squat } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    // The second set is deleted in the app, and a Log for it pressed on the Lock Screen arrives after.
+    store.removeSet(squat.id, 1);
+    await flush();
+    const shown = lastSync().state, calls = mockNative.sync.mock.calls.length;
+    queue([{ type: 'log', entryId: squat.id, index: 1, weight: 135, reps: 5, sessionId: session.id, at: NOW }]);
+    mockNative.addListener.mock.calls[0][1]();
+    await flush();
+    // Nothing was saved, so the state is the same, yet it is sent again: the card had moved on to a rest.
+    expect(mockQueue).toHaveLength(0);
+    expect(store.timer()).toBeFalsy();
+    expect(mockNative.sync.mock.calls.length).toBe(calls + 1);
+    expect(lastSync().state).toEqual(shown);
+  });
   test('a save that fails keeps the presses for the next try', async () => {
     const { repo, store, session, squat } = workout();
     watchWorkoutActivity(repo, 'orchidEvening');
@@ -445,6 +463,33 @@ describe('watching', () => {
     await flush();
     expect(mockNative.end).toHaveBeenCalledTimes(1);
     expect(lastSync().state).toMatchObject({ set: { weight: 140 } });
+  });
+  test('presses still queued at sign-out are saved to that account’s workout, and its rest alert is taken back', async () => {
+    const { repo, store, session, squat } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    queue([{ type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW }]);
+    await stopWatchingWorkoutActivity();
+    expect(mockQueue).toHaveLength(0);
+    expect(store.drafts(squat.id)[1]).toMatchObject({ weight: '145', reps: '4' });
+    expect(mockNative.end).toHaveBeenCalledWith('insight-reminder-rest');
+    // The workout is kept.
+    expect(store.active()?.id).toBe(session.id);
+  });
+  test('a press left from another account is never saved into the next one', async () => {
+    const a = workout();
+    // A press from account A that only reaches the queue once A has signed out.
+    watchWorkoutActivity(a.repo, 'orchidEvening');
+    await flush();
+    await stopWatchingWorkoutActivity();
+    queue([{ type: 'draft', entryId: a.squat.id, index: 0, weight: 999, reps: 9, sessionId: a.session.id, at: NOW }]);
+    // B's workout has ids of its own, as every account's rows do.
+    const b = workout(10);
+    expect(b.session.id).not.toBe(a.session.id);
+    watchWorkoutActivity(b.repo, 'orchidEvening');
+    await flush();
+    expect(b.store.drafts(b.squat.id)[0]).toMatchObject({ weight: '135', reps: '5' });
+    expect(lastSync().state).toMatchObject({ phase: 'lift', set: { weight: 135, reps: 5 } });
   });
   test('signing out while a sync is under way ends it for good, and keeps the workout', async () => {
     const { repo, store, session, squat } = workout();
