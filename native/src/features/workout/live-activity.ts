@@ -250,17 +250,27 @@ export class WorkoutActivity {
   private again = false;
   /** Failed saves of the press at the front of the queue in a row. */
   private fails = 0;
+  /** Ended (signed out, another account): it makes no more native calls. */
+  private disposed = false;
+  /** The round of syncs under way, which end() waits for so that its end is the last call. */
+  private running: Promise<void> | null = null;
 
-  constructor(readonly repo: Repository, public palette: Palette, private readonly native: NativeLiveActivity | null = liveActivitiesSupported() ? nativeModule() : null) {}
+  /**
+   * `after`: the previous account's activity ending, which this one waits for before its first call, so that end can
+   * never take down the activity this one shows.
+   */
+  constructor(readonly repo: Repository, public palette: Palette, private readonly native: NativeLiveActivity | null = liveActivitiesSupported() ? nativeModule() : null,
+    private after: Promise<void> | null = null) {}
 
   /** Safe to call on every change: saves waiting button changes first, then shows the workout if it changed. */
   sync() {
-    if (!this.native) return;
+    if (!this.native || this.disposed) return;
     if (this.busy) { this.again = true; return; }
     this.busy = true;
-    void (async () => {
+    this.running = (async () => {
       try {
-        do { this.again = false; await this.step(); } while (this.again);
+        if (this.after) { await this.after; this.after = null; }
+        do { this.again = false; if (this.disposed) return; await this.step(); } while (this.again && !this.disposed);
       } catch { /* Live Activities off, or the system refused: the app works the same without one. */ }
       finally { this.busy = false; }
     })();
@@ -285,8 +295,15 @@ export class WorkoutActivity {
     }
   }
 
-  /** Ends the activity whatever the workout says (signing out, another account). */
+  /**
+   * Ends the activity whatever the workout says (signing out, another account), for good: a sync still under way finishes
+   * first, nothing waiting runs after it, and no change wakes it again, so a signed-out account's workout is never shown
+   * again. The workout itself is left as it is.
+   */
   async end() {
+    this.disposed = true;
+    this.again = false;
+    if (this.busy) await this.running;
     this.shown = null;
     this.last = null;
     try { await this.native?.end(); } catch { /* Already gone. */ }
@@ -294,6 +311,7 @@ export class WorkoutActivity {
 
   private async step() {
     const native = this.native!;
+    if (this.disposed) return;
     this.drain();
     // The workout under way (a workout logged after the fact is never active).
     const store = new WorkoutStore(this.repo), active = store.active();
@@ -323,7 +341,7 @@ export class WorkoutActivity {
   }
 }
 
-let current: { activity: WorkoutActivity; detach: () => void } | null = null;
+let current: { activity: WorkoutActivity; detach: () => Promise<void> } | null = null;
 
 /**
  * Follows the workouts of this repository from now on, for as long as the app runs; a different repository (another
@@ -335,23 +353,23 @@ export function watchWorkoutActivity(repo: Repository, palette: Palette) {
     current.activity.sync();
     return current.activity;
   }
-  stopWatchingWorkoutActivity();
+  const ending = stopWatchingWorkoutActivity();
   const native = liveActivitiesSupported() ? nativeModule() : null;
   if (!native) return null;
-  const activity = new WorkoutActivity(repo, palette, native);
+  const activity = new WorkoutActivity(repo, palette, native, ending);
   const unsubscribe = repo.subscribe(() => activity.sync());
   const app = AppState.addEventListener('change', (s: AppStateStatus) => { if (s === 'active') activity.sync(); });
   const buttons = native.addListener('onAction', () => activity.sync());
-  current = { activity, detach: () => { unsubscribe(); app.remove(); buttons.remove(); void activity.end(); } };
+  current = { activity, detach: () => { unsubscribe(); app.remove(); buttons.remove(); return activity.end(); } };
   activity.sync();
   return activity;
 }
 
-/** Stops following and ends any open activity. */
-export function stopWatchingWorkoutActivity() {
+/** Stops following and ends any open activity; the promise settles once it has ended. */
+export function stopWatchingWorkoutActivity(): Promise<void> | null {
   const was = current;
   current = null;
-  was?.detach();
+  return was ? was.detach() : null;
 }
 
 /** Mounted once at the app's root. */

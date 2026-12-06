@@ -413,8 +413,40 @@ describe('watching', () => {
     const b = workout();
     watchWorkoutActivity(b.repo, 'orchidEvening');
     expect(mockNative.end).toHaveBeenCalledTimes(1);
-    stopWatchingWorkoutActivity();
+    await flush();
+    // The new account's workout shows only once the old one has ended.
+    expect(mockNative.end.mock.invocationCallOrder[0]).toBeLessThan(mockNative.sync.mock.invocationCallOrder[mockNative.sync.mock.calls.length - 1]);
+    expect(lastSync().attributes.sessionId).toBe(b.session.id);
+    await stopWatchingWorkoutActivity();
     expect(mockNative.end).toHaveBeenCalledTimes(2);
+  });
+  test('signing out while a sync is under way ends it for good, and keeps the workout', async () => {
+    const { repo, store, session, squat } = workout();
+    let release: (v: string) => void = () => {};
+    mockNative.sync.mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; }));
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    expect(mockNative.sync).toHaveBeenCalledTimes(1);
+    // A change while the first sync is under way would start another round once it is done.
+    store.editDraft(squat.id, 0, { weight: '140' });
+    const ended = stopWatchingWorkoutActivity();
+    await flush();
+    // The end waits for the sync under way, so it is the last call the phone gets.
+    expect(mockNative.end).not.toHaveBeenCalled();
+    release('shown');
+    await ended;
+    await flush();
+    expect(mockNative.sync).toHaveBeenCalledTimes(1);
+    expect(mockNative.end).toHaveBeenCalledTimes(1);
+    expect(mockNative.end.mock.invocationCallOrder[0]).toBeGreaterThan(mockNative.sync.mock.invocationCallOrder[0]);
+    // Later changes and button presses wake nothing for the signed-out account.
+    store.editDraft(squat.id, 0, { weight: '150' });
+    await flush();
+    expect(mockNative.sync).toHaveBeenCalledTimes(1);
+    expect(mockNative.finish).not.toHaveBeenCalled();
+    // The workout is still on the phone.
+    expect(store.active()?.id).toBe(session.id);
+    expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '150' });
   });
 });
 
