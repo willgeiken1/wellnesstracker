@@ -1,6 +1,6 @@
 import { createTheme, type Palette } from '@/design/tokens';
 import type { MessageKey } from '@/i18n/en';
-import { MAP_PREFS_KEY, readMapPrefs, type MapPrefs } from '@/features/home/hero/prefs';
+import { loadMapPrefs, type MapPrefs } from '@/features/home/hero/prefs';
 import { loadSettingsPrefs, type PrefsStorage } from '@/features/settings/prefs-model';
 
 /*
@@ -68,11 +68,9 @@ export function lookPick(la: Partial<Record<LookCase, unknown>> | undefined, kin
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 5 ? v : LOOK_DEFAULTS[kind];
 }
 
-/** The look the Live Activity draws now, from this phone's map and settings choices. */
+/** The look the Live Activity draws now, from the map and settings choices (the account's when it has them). */
 export function activityLook(storage: PrefsStorage | null | undefined): { kind: LookCase; pick: number } {
-  let map: MapPrefs;
-  try { map = readMapPrefs(storage?.localGet<unknown>(MAP_PREFS_KEY)); } catch { map = readMapPrefs(undefined); }
-  const kind = lookCase(map);
+  const kind = lookCase(loadMapPrefs(storage));
   return { kind, pick: lookPick(loadSettingsPrefs(storage).look.la, kind) };
 }
 

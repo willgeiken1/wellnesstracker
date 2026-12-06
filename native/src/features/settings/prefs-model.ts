@@ -1,9 +1,12 @@
+import { shownLa } from './synced-picks';
+
 /* The settings choices without React or the account: plain reads and writes, so data code and server tests can use them
  * without loading the app. The hook that redraws screens is in ./prefs. */
 
 /**
  * Settings choices that have no column of their own yet: units, targets, reminders, privacy, workout and look
  * (density, app icon and the Live Activity looks). Saved on this phone with the owner's other local settings under `settings-prefs`.
+ * The Live Activity look picks also follow the account (./synced-picks), and the account's win when it has them.
  * Choices only: never a health value. Theme, palette and true black live in the theme provider.
  */
 export const SETTINGS_PREFS_KEY = 'settings-prefs';
@@ -113,10 +116,19 @@ const cache = new WeakMap<PrefsStorage, { key: string; prefs: SettingsPrefs }>()
 export function snapshot(storage: PrefsStorage): SettingsPrefs {
   let raw: unknown;
   try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
-  const prefs = readSettingsPrefs(raw), key = JSON.stringify(prefs), hit = cache.get(storage);
+  const prefs = readSettingsPrefs(raw);
+  prefs.look.la = shownLa(storage, prefs.look.la);
+  const key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.key === key) return hit.prefs;
   cache.set(storage, { key, prefs });
   return prefs;
+}
+/** This phone's own saved choices, without the account's look picks: what a save writes back, so a save of another
+ * setting never turns the account's picks into this phone's own copy. */
+export function phoneSettingsPrefs(storage: PrefsStorage): SettingsPrefs {
+  let raw: unknown;
+  try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
+  return readSettingsPrefs(raw);
 }
 export function loadSettingsPrefs(storage: PrefsStorage | null | undefined): SettingsPrefs { return snapshot(storage ?? memoryStore); }
 

@@ -27,6 +27,7 @@ import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { AuthProvider, useAuth } from '../auth/provider';
 import { useSyncPullRevision } from '../core/sync-state';
+import { SyncedPicksSeed } from '@/features/settings/synced-picks-seed';
 import { LocalDataRecovery } from '../auth/screens';
 import { setAndroidCopy, t } from '@/i18n/en';
 import { OnboardingDraftProvider } from '../features/onboarding/screen';
@@ -84,6 +85,11 @@ function ResumeSetup() {
   },[auth.ready,auth.session,auth.repository,auth.initialPullComplete,pullRevision]);
   return null;
 }
+/** Sends this phone's look picks and Home map choices to the account once its first pull since launch has finished. */
+function SyncedPicks() {
+  const auth = useAuth(), pullRevision = useSyncPullRevision();
+  return <SyncedPicksSeed repository={auth.repository} pulled={!!auth.session && !!auth.initialPullComplete} pullRevision={pullRevision} />;
+}
 function Application() {
   const auth = useAuth();
   return <ThemeProvider key={auth.session?.user.id ?? (auth.demo ? 'demo' : 'guest')} repository={auth.repository}>
@@ -97,6 +103,7 @@ function Application() {
     {auth.demoTransferError&&<><ThemedText accessibilityRole="alert">{t('demoTransferFailed')}</ThemedText><Button label={t('tryAgain')} onPress={()=>auth.retryDemoTransfer?.()}/></>}
     {auth.ready && <NavigationShell access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} signedIn={!!auth.session} />}
     {auth.ready && <WorkoutLiveActivity />}
+    {auth.ready && <SyncedPicks />}
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}
     {auth.ready && <ReminderSync repository={auth.repository} />}
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
