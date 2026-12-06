@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Tappable } from '@/components/tappable';
 import { tokens } from '@/design/tokens';
 import type { LookCase, LookColors } from '@/features/workout/live-looks';
 import { st } from './copy';
@@ -83,23 +84,23 @@ export function LiveTry({ mode, kind, pick, C, unit, clock, reduceMotion, onClos
             <View style={{ width: 62, height: 62, borderRadius: 15, backgroundColor: i === 5 ? C.tr : 'rgba(255,255,255,0.13)' }} />
           </View>)}
         </View>
-        {open ? <Pressable accessibilityRole="button" accessibilityLabel={st('settingsLiveIslandClose')} onPress={() => setOpen(false)}
-          style={({ pressed }) => ({ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: `rgba(0,0,0,${pressed ? 0.42 : 0.35})` })} /> : null}
+        {open ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={st('settingsLiveIslandClose')} onPress={() => setOpen(false)}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.35)' }} /> : null}
         <View style={{ position: 'absolute', top: Math.max(11, insets.top - 48), left: 0, right: 0, alignItems: 'center' }}>
           {open ? <View accessibilityLabel={st('settingsLiveExpandedLabel')}><IslandExpanded kind={kind} pick={pick} sample={s} C={C} onAct={act} width={islW} /></View>
-            : <Pressable accessibilityRole="button" accessibilityLabel={st('settingsLiveIslandLabel')} onLongPress={() => setOpen(true)} onPress={onClose} delayLongPress={380}
+            : <Tappable dim={reduceMotion ? 'fill' : 'none'} accessibilityRole="button" accessibilityLabel={st('settingsLiveIslandLabel')} onLongPress={() => setOpen(true)} onPress={onClose} delayLongPress={380}
               accessibilityActions={[{ name: 'activate' }, { name: 'longpress' }]}
               onAccessibilityAction={e => (e.nativeEvent.actionName === 'longpress' ? setOpen(true) : onClose())}
-              style={({ pressed }) => (pressed ? (reduceMotion ? { opacity: 0.8 } : { transform: [{ scale: 1.04 }] }) : null)}>
+              style={({ pressed }) => (pressed && !reduceMotion ? { transform: [{ scale: 1.04 }] } : null)}>
               <IslandPill kind={kind} sample={s} C={C} gap={126} height={37} />
-            </Pressable>}
+            </Tappable>}
         </View>
         {!open ? <Text allowFontScaling={false} style={{ position: 'absolute', top: Math.max(11, insets.top - 48) + 55, left: 24, right: 24, textAlign: 'center', fontFamily: B, fontSize: 13, lineHeight: 17, color: 'rgba(255,255,255,0.72)' }}>{st('settingsLiveIslandTip')}</Text> : null}
       </>}
-      <Pressable accessibilityRole="button" accessibilityLabel={st('settingsDone')} onPress={onClose} hitSlop={8}
-        style={({ pressed }) => ({ position: 'absolute', right: 16, bottom: insets.bottom + 8, minWidth: 64, minHeight: 44, borderRadius: 22, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: `rgba(255,255,255,${pressed ? 0.26 : 0.16})` })}>
+      <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={st('settingsDone')} onPress={onClose} hitSlop={8}
+        style={{ position: 'absolute', right: 16, bottom: insets.bottom + 8, minWidth: 64, minHeight: 44, borderRadius: 22, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.16)' }}>
         <Text allowFontScaling={false} style={{ fontFamily: H, fontSize: 15, color: '#FFFFFF' }}>{st('settingsDone')}</Text>
-      </Pressable>
+      </Tappable>
     </View>
   </Modal>;
 }
