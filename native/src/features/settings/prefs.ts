@@ -30,7 +30,10 @@ export function useSettingsPrefs(): [SettingsPrefs, (path: string, value: unknow
       // A Live Activity look pick is made against the picks on screen (the account's), and also goes to the account.
       if (pick) next.look.la = withPref(snapshot(storage), path, value).look.la;
       storage.localSave(SETTINGS_PREFS_KEY, next);
-      if (pick) saveSyncedPair(storage, 'la', formatLa(next.look.la));
+      if (pick) {
+        const key = path.slice('look.la.'.length) as keyof typeof next.look.la;
+        saveSyncedPair(storage, 'la', formatLa(next.look.la), path === 'look.la' ? next.look.la : { [key]: next.look.la[key] });
+      }
     } catch { /* not kept: the screen stays as last saved */ }
   }, [storage]);
   return [prefs, set];

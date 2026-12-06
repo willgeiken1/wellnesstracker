@@ -1,4 +1,4 @@
-import { readLa, syncedPair } from './synced-picks';
+import { shownLa } from './synced-picks';
 
 /* The settings choices without React or the account: plain reads and writes, so data code and server tests can use them
  * without loading the app. The hook that redraws screens is in ./prefs. */
@@ -117,7 +117,7 @@ export function snapshot(storage: PrefsStorage): SettingsPrefs {
   let raw: unknown;
   try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
   const prefs = readSettingsPrefs(raw);
-  prefs.look.la = readLa(syncedPair(storage, 'la'), prefs.look.la);
+  prefs.look.la = shownLa(storage, prefs.look.la);
   const key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.key === key) return hit.prefs;
   cache.set(storage, { key, prefs });

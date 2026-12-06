@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useAuth } from '@/auth/provider';
 import { useAwayStore } from '@/features/shell/scene-away';
-import { formatMap, readMap, saveSyncedPair, syncedPair } from '@/features/settings/synced-picks';
+import { formatMap, saveSyncedPair, shownMapOver, syncedPair } from '@/features/settings/synced-picks';
 
 /**
  * Insight map: every choice about the Home hero, kept on this phone with the person's other local settings and following
@@ -44,7 +44,7 @@ const cache = new WeakMap<Storage, { raw: string; prefs: MapPrefs }>();
 function snapshot(storage: Storage): MapPrefs {
   let raw: unknown;
   try { raw = storage.localGet<unknown>(MAP_PREFS_KEY); } catch { raw = undefined; }
-  const prefs = readMapPrefs({ ...(raw && typeof raw === 'object' ? raw : {}), ...readMap(syncedPair(storage, 'map')) }), key = JSON.stringify(prefs), hit = cache.get(storage);
+  const prefs = readMapPrefs({ ...(raw && typeof raw === 'object' ? raw : {}), ...shownMapOver(storage) }), key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.raw === key) return hit.prefs;
   cache.set(storage, { raw: key, prefs });
   return prefs;
@@ -61,7 +61,9 @@ export function useMapPrefs(): [MapPrefs, (patch: Partial<MapPrefs> | null) => v
   const set = useCallback((patch: Partial<MapPrefs> | null) => {
     // null resets every choice to its default.
     const next = patch === null ? { ...MAP_DEFAULTS } : readMapPrefs({ ...snapshot(storage), ...patch });
-    try { storage.localSave(MAP_PREFS_KEY, next); saveSyncedPair(storage, 'map', formatMap(next, syncedPair(storage, 'map'))); } catch { /* not kept: Home keeps the last saved choices */ }
+    // What this change touched, kept on its own while the account's settings have not come down yet.
+    const touched = patch === null ? next : Object.fromEntries(Object.keys(patch).filter(k => k in next).map(k => [k, next[k as keyof MapPrefs]]));
+    try { storage.localSave(MAP_PREFS_KEY, next); saveSyncedPair(storage, 'map', formatMap(next, syncedPair(storage, 'map')), touched); } catch { /* not kept: Home keeps the last saved choices */ }
   }, [storage]);
   return [prefs, set];
 }

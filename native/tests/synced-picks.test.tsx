@@ -145,21 +145,36 @@ describe('the choices follow the account', () => {
     }
   });
 
-  test('a pick before the first pull stays on the phone, then goes to the account after it, over the account’s older one', async () => {
+  test('a pick before the first pull stays on the phone, then goes to the account after it, changing only that pick', async () => {
     const repo = fakeRepo({}, undefined, false);
     mockRepository = repo;
     const { result } = await renderHook(() => useSettingsPrefs());
     await act(() => result.current[1]('look.la.ridge', 4));
     expect(repo.save).not.toHaveBeenCalled();
-    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: true });
-    // The pull brings the account's row with older picks; the pick made while waiting is the newest and wins, though it
-    // equals the defaults.
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: { ridge: 4 } });
+    // The pull brings the account's row with its own picks; the pick made while waiting is the newest and wins, though
+    // it equals the default, and the account's other picks stay.
     repo.save('settings', { theme_override: 'light', accent: 'aurora;black=1;la=0,0,0' }, '00000000-0000-4000-8000-000000000001');
+    expect(result.current[0].look.la).toEqual({ ridge: 4, aurora: 0, basic: 0 });
     noteSettingsPulled(repo.owner);
     seedSyncedPicks(repo, phonePicks(repo));
-    expect(repo.accent).toBe('aurora;black=1;la=4,1,4');
+    expect(repo.accent).toBe('aurora;black=1;la=4,0,0');
     expect(repo.row?.data.theme_override).toBe('light');
-    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: false });
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({});
+  });
+
+  test('a Home map change before the first pull changes only that choice in the account after it', async () => {
+    const repo = fakeRepo({}, undefined, false);
+    mockRepository = repo;
+    const { result } = await renderHook(() => useMapPrefs());
+    await act(() => result.current[1]({ week: false }));
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ map: { week: false } });
+    repo.save('settings', { theme_override: 'dark', accent: 'aurora;map=1,1,ridge,2,1,1,full,1,1' }, '00000000-0000-4000-8000-000000000001');
+    noteSettingsPulled(repo.owner);
+    seedSyncedPicks(repo, phonePicks(repo));
+    expect(repo.accent).toBe('aurora;map=1,1,ridge,2,1,1,full,1,0');
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({});
   });
 
   test('saving another setting keeps this phone’s own picks, not the account’s', async () => {
