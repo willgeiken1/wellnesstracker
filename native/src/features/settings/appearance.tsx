@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, G, Path, Polygon, Rect, SvgXml } from 'react-native-svg';
 import { router } from 'expo-router';
@@ -114,8 +114,7 @@ function LookCard() {
   const theme = override === 'system' ? st('settingsLookSystemNow', { now }) : now;
   const map = homeMapOf(m), line2 = m.hero ? st('settingsLookOnHome', { map: homeMapName(map) }) : st('settingsLookNoMap');
   const look = st(LOOKS[live.kind][live.pick].name);
-  const pictured = m.hero ? map : 'plain';
-  const art = useMemo(() => homeMapArt(pictured, colors, mode), [pictured, colors, mode]);
+  const art = homeMapArt(m.hero ? map : 'plain', colors, mode);
   return <View testID="appearance-look" accessible accessibilityLabel={st('settingsLookAria', { palette: p.name, theme, map: line2, look })}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingLeft: 12, paddingRight: 14, marginTop: 4, marginBottom: 2,
       backgroundColor: k.cardBg, borderRadius: 20, boxShadow: k.cardEdge }}>
