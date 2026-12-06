@@ -1,7 +1,8 @@
 import AppIntents
 import Foundation
 #if canImport(InsightLiveActivity)
-import InsightLiveActivity
+// Internal, as Expo's generated ExpoModulesProvider imports it: Swift refuses two different implicit levels.
+internal import InsightLiveActivity
 #endif
 
 // The Live Activity's buttons. This file is in both the app and the widget extension: the widget draws the buttons,
