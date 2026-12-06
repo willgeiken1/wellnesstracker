@@ -154,7 +154,7 @@ describe('the choices follow the account', () => {
     expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: { ridge: 4 } });
     // The pull brings the account's row with its own picks; the pick made while waiting is the newest and wins, though
     // it equals the default, and the account's other picks stay.
-    repo.save('settings', { theme_override: 'light', accent: 'aurora;black=1;la=0,0,0' }, '00000000-0000-4000-8000-000000000001');
+    await act(() => { repo.save('settings', { theme_override: 'light', accent: 'aurora;black=1;la=0,0,0' }, '00000000-0000-4000-8000-000000000001'); });
     expect(result.current[0].look.la).toEqual({ ridge: 4, aurora: 0, basic: 0 });
     noteSettingsPulled(repo.owner);
     seedSyncedPicks(repo, phonePicks(repo));
