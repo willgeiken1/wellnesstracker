@@ -114,7 +114,8 @@ function LookCard() {
   const theme = override === 'system' ? st('settingsLookSystemNow', { now }) : now;
   const map = homeMapOf(m), line2 = m.hero ? st('settingsLookOnHome', { map: homeMapName(map) }) : st('settingsLookNoMap');
   const look = st(LOOKS[live.kind][live.pick].name);
-  const art = useMemo(() => homeMapArt(m.hero ? map : 'plain', colors, mode), [m.hero, map, colors, mode]);
+  const pictured = m.hero ? map : 'plain';
+  const art = useMemo(() => homeMapArt(pictured, colors, mode), [pictured, colors, mode]);
   return <View testID="appearance-look" accessible accessibilityLabel={st('settingsLookAria', { palette: p.name, theme, map: line2, look })}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingLeft: 12, paddingRight: 14, marginTop: 4, marginBottom: 2,
       backgroundColor: k.cardBg, borderRadius: 20, boxShadow: k.cardEdge }}>
