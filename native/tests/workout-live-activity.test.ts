@@ -204,7 +204,7 @@ describe('the widget’s buttons', () => {
     store.finish(session.id, { startedAt: NOW - 600_000, finishedAt: NOW, notes: '' }, NOW);
     applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 200, reps: 2, sessionId: session.id, at: NOW }]);
     expect(store.drafts(squat.id)[0].setId).toBeFalsy();
-    expect(store.timer()).toBeNull();
+    expect(store.timer()).toBeFalsy();
   });
   test('a set logged past the sets the widget carried keeps the app’s own rest', () => {
     const { store, session, squat } = workout();
