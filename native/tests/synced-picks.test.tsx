@@ -79,33 +79,33 @@ describe('the choices follow the account', () => {
     expect(activityLook(repo)).toEqual({ kind: 'ridge', pick: 0 });
   });
 
-  test('picking a look saves it on the phone and to the account, keeping the other settings', () => {
+  test('picking a look saves it on the phone and to the account, keeping the other settings', async () => {
     mockRepository = fakeRepo({}, 'sunset;black=1');
-    const { result } = renderHook(() => useSettingsPrefs());
-    act(() => result.current[1]('look.la.aurora', 3));
+    const { result } = await renderHook(() => useSettingsPrefs());
+    await act(() => result.current[1]('look.la.aurora', 3));
     expect(result.current[0].look.la.aurora).toBe(3);
     expect(mockRepository.accent).toBe('sunset;black=1;la=4,3,4');
     expect(mockRepository.row?.data).toMatchObject({ theme_override: 'dark', rest_seconds: 90 });
     // Other settings stay on the phone only.
-    act(() => result.current[1]('units.weight', 'kg'));
+    await act(() => result.current[1]('units.weight', 'kg'));
     expect(mockRepository.save).toHaveBeenCalledTimes(1);
   });
 
-  test('a Home map change, and Reset, go to the account too', () => {
+  test('a Home map change, and Reset, go to the account too', async () => {
     mockRepository = fakeRepo({}, 'aurora');
-    const { result } = renderHook(() => useMapPrefs());
-    act(() => result.current[1]({ style: 'ridge', glow: 0.5 }));
+    const { result } = await renderHook(() => useMapPrefs());
+    await act(() => result.current[1]({ style: 'ridge', glow: 0.5 }));
     expect(mockRepository.accent).toBe('aurora;map=1,1,ridge,1,1,0.5,full,1,1');
-    act(() => result.current[1](null));
+    await act(() => result.current[1](null));
     expect(mockRepository.accent).toBe(`aurora;map=${formatMap(MAP_DEFAULTS)}`);
     expect(result.current[0]).toEqual(MAP_DEFAULTS);
   });
 
-  test('a choice from another device redraws this one', () => {
+  test('a choice from another device redraws this one', async () => {
     mockRepository = fakeRepo({}, 'aurora');
-    const { result } = renderHook(() => useMapPrefs());
+    const { result } = await renderHook(() => useMapPrefs());
     expect(result.current[0].style).toBe('aurora');
-    act(() => { mockRepository!.save('settings', { ...mockRepository!.row!.data, accent: 'aurora;map=1,1,ridge,1,1,1,full,1,1' }, mockRepository!.row!.id); });
+    await act(() => { mockRepository!.save('settings', { ...mockRepository!.row!.data, accent: 'aurora;map=1,1,ridge,1,1,1,full,1,1' }, mockRepository!.row!.id); });
     expect(result.current[0].style).toBe('ridge');
   });
 
