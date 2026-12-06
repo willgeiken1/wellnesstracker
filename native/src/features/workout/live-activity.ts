@@ -28,6 +28,21 @@ export const WORKOUT_ACTIVITY_LINK = 'workout/start';
 export const SUMMARY_SECONDS = 15 * 60;
 /** Upcoming sets carried in the activity, so the buttons can move on without the app. */
 const PLAN_LENGTH = 6;
+/**
+ * ActivityKit refuses an update whose state encodes to more than 4 KB. The state is built to stay within this many bytes
+ * of JSON, which leaves room for the encoder's own differences: sets that would go past it wait in the app (`more`), and a
+ * name longer than a line of the card is cut, so a custom exercise with a long name in any script still fits.
+ */
+export const STATE_BYTES = 3072;
+const NAME_MAX = 48, SHORT_MAX = 20;
+/** Bytes `s` takes as UTF-8. */
+export function utf8Bytes(s: string) {
+  let n = 0;
+  for (const ch of s) { const c = ch.codePointAt(0)!; n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; }
+  return n;
+}
+/** `s` cut to `max` characters, with an ellipsis where it was cut. */
+const clip = (s: string, max: number) => { const cs = Array.from(s); return cs.length > max ? `${cs.slice(0, max - 1).join('').trimEnd()}…` : s; };
 /** The rest reminder's id: notifier's REMINDER_ID_PREFIX + 'rest'. Spelled out so launch code never loads the notifications module. */
 const REST_ALERT_ID = 'insight-reminder-rest';
 
@@ -138,7 +153,7 @@ function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): Activ
 
 function activitySet(e: ExerciseView, s: SetView, rest: number): ActivitySet {
   const set: ActivitySet = {
-    entryId: e.entry.id, index: s.index, name: e.label, short: e.label.split(/\s+/)[0] ?? e.label,
+    entryId: e.entry.id, index: s.index, name: clip(e.label, NAME_MAX), short: clip(e.label.split(/\s+/)[0] || e.label, SHORT_MAX),
     num: s.num, of: e.total, weight: num(s.draft.weight || s.weightHint), reps: Math.round(num(s.draft.reps || s.repsHint)),
     unit: e.unit, rest,
   };
@@ -158,8 +173,8 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
   const timer = store.timer();
   const resting = !finished && pending.length > 0 && timer != null && timer.sessionId === session.id && !timer.ended;
   const rem = loadSettingsPrefs(store.repo).rem;
-  return {
-    title: String(session.data.name ?? t('workoutName')),
+  const state: ActivityState = {
+    title: clip(String(session.data.name ?? t('workoutName')), NAME_MAX),
     startedAt: Number(session.data.started_at),
     phase: finished ? 'fin' : pending.length === 0 ? 'all' : resting ? 'rest' : 'lift',
     set: pending[0] ?? null,
@@ -173,6 +188,9 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
     alert: rem.rest ? { id: REST_ALERT_ID, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,
     look: activityLook(store.repo),
   };
+  // Sets past what fits in an update wait in the app, as the ones past PLAN_LENGTH do.
+  while (state.plan.length > 0 && utf8Bytes(JSON.stringify(state)) > STATE_BYTES) { state.plan = state.plan.slice(0, -1); state.more = true; }
+  return state;
 }
 
 /**

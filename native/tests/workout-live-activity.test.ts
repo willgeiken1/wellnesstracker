@@ -4,7 +4,7 @@ import { discardSession } from '../src/features/workout/logger/model';
 import { restFootKey } from '../src/features/workout/sheets/rest';
 import { tr } from '../src/features/workout/tr';
 import {
-  SUMMARY_SECONDS, WorkoutActivity, activityColors, applyActivityEvents, liveActivitiesSupported, stopWatchingWorkoutActivity,
+  STATE_BYTES, SUMMARY_SECONDS, WorkoutActivity, activityColors, activityLabels, utf8Bytes, applyActivityEvents, liveActivitiesSupported, stopWatchingWorkoutActivity,
   watchWorkoutActivity, workoutActivityState, type ActivityAttributes, type ActivityEvent, type ActivityState,
 } from '../src/features/workout/live-activity';
 import { MAP_DEFAULTS, MAP_PREFS_KEY } from '../src/features/home/hero/prefs';
@@ -131,6 +131,28 @@ describe('what it shows', () => {
     const state = workoutActivityState(store, row(), 'orchidEvening', NOW);
     expect(state.plan).toHaveLength(6);
     expect(state.more).toBe(true);
+  });
+  test('stays inside ActivityKit’s 4 KB with long custom names in any script, leaving the sets that do not fit to the app', () => {
+    const repo = memoryRepository(), store = new WorkoutStore(repo);
+    const session = store.start(undefined, NOW - 600_000);
+    // 100-character custom names with no spaces, in a script that takes three bytes a character, and one in emoji (four).
+    const cjk = (from: number) => Array.from({ length: 100 }, (_, i) => String.fromCodePoint(from + i)).join('');
+    for (const name of [cjk(0x4E00), cjk(0x5E00), Array.from({ length: 100 }, (_, i) => String.fromCodePoint(0x1F300 + i)).join('')]) {
+      store.addExercise(session.id, name, 4);
+    }
+    const state = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening', NOW);
+    const attributes = JSON.stringify({ sessionId: session.id, labels: activityLabels() } satisfies ActivityAttributes);
+    expect(utf8Bytes(JSON.stringify(state))).toBeLessThanOrEqual(STATE_BYTES);
+    expect(utf8Bytes(attributes) + utf8Bytes(JSON.stringify(state))).toBeLessThan(4096);
+    // The set to log is always there; the sets that did not fit wait in the app.
+    expect(state.set).not.toBeNull();
+    expect(state.plan.length).toBeGreaterThan(0);
+    expect(state.more).toBe(true);
+    // A name longer than a line of the card is cut with an ellipsis.
+    expect(Array.from(state.set!.name)).toHaveLength(48);
+    expect(state.set!.name.endsWith('…')).toBe(true);
+    expect(Array.from(state.set!.short).length).toBeLessThanOrEqual(20);
+    expect(utf8Bytes('aé中🌀')).toBe(1 + 2 + 3 + 4);
   });
   test('a one-side-at-a-time set carries its right side, so the widget counts both', () => {
     const { store, session, lunge } = workout();
