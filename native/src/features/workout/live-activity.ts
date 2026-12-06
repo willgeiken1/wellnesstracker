@@ -190,12 +190,12 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
           const e = loggerView(store, session).exercises.find(x => x.entry.id === event.entryId);
           const s = e?.sets[event.index];
           if (!e || !s || s.done || checkSet(store, e, s, event.at) !== 'done') continue;
-          // The rest the widget started, so it matches the countdown the person saw (a +15s on the rest before may
-          // since have become this exercise's rest).
+          // The rest the widget started, so the app matches the countdown the person saw: a +15s on the rest before may
+          // since have become this exercise's rest, and after the last set it carried the widget started none.
           const setId = store.drafts(event.entryId)[event.index]?.setId, timer = store.timer();
-          if (event.length && setId && timer && timer.setId === setId && !timer.ended && timer.duration !== event.length) {
-            store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });
-          }
+          if (event.length == null || !setId || !timer || timer.setId !== setId || timer.ended) continue;
+          if (event.length <= 0) store.skipTimer();
+          else if (timer.duration !== event.length) store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });
         }
       } else if (event.type === 'rest') {
         const timer = store.timer();

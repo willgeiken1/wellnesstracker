@@ -168,6 +168,14 @@ describe('the widget’s buttons', () => {
     expect(store.timer()).toMatchObject({ endAt: NOW + seconds * 1000, duration: seconds, setId: store.drafts(squat.id)[0].setId });
     expect(store.rest('Squat').seconds).toBe(seconds + 15);
   });
+  test('a set logged with no rest on the widget starts none in the app', () => {
+    const { store, session, squat } = workout();
+    const seconds = store.rest('Squat').seconds;
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW, length: 0 }]);
+    expect(store.drafts(squat.id)[0].setId).toBeTruthy();
+    expect(store.timer()).toBeNull();
+    expect(store.rest('Squat').seconds).toBe(seconds);
+  });
   test('a press from another workout or account changes nothing here', () => {
     const { store, session, squat } = workout();
     store.toggleDone(squat.id, 0, NOW);
