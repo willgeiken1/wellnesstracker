@@ -1,9 +1,11 @@
 import { useCallback } from 'react';
 import { useAuth } from '@/auth/provider';
 import { useAwayStore } from '@/features/shell/scene-away';
+import { formatMap, readMap, saveSyncedPair, syncedPair } from '@/features/settings/synced-picks';
 
 /**
- * Insight map: every choice about the Home hero, kept on this phone with the person's other local settings.
+ * Insight map: every choice about the Home hero, kept on this phone with the person's other local settings and following
+ * the account like the theme (features/settings/synced-picks); the account's choices win when it has them.
  * hero: the whole hero (off leaves the greeting); map: the artwork (off keeps the numbers); style: aurora or ridge;
  * detail 0..2 (contour count); labels: values on the map; glow 0..1; motion full or calm (calm skips the opening build);
  * lines: the faint isobars behind Home; week: This week. Settings, Appearance, Insight map edits these.
@@ -42,11 +44,14 @@ const cache = new WeakMap<Storage, { raw: string; prefs: MapPrefs }>();
 function snapshot(storage: Storage): MapPrefs {
   let raw: unknown;
   try { raw = storage.localGet<unknown>(MAP_PREFS_KEY); } catch { raw = undefined; }
-  const prefs = readMapPrefs(raw), key = JSON.stringify(prefs), hit = cache.get(storage);
+  const prefs = readMapPrefs({ ...(raw && typeof raw === 'object' ? raw : {}), ...readMap(syncedPair(storage, 'map')) }), key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.raw === key) return hit.prefs;
   cache.set(storage, { raw: key, prefs });
   return prefs;
 }
+
+/** The Insight map choices outside React (the Live Activity reads them): the account's when it has them, else this phone's. */
+export function loadMapPrefs(storage: Storage | null | undefined): MapPrefs { return snapshot(storage ?? memoryStore); }
 
 /** The Insight map choices and a way to change them; changes save at once and Home follows. */
 export function useMapPrefs(): [MapPrefs, (patch: Partial<MapPrefs> | null) => void] {
@@ -56,7 +61,7 @@ export function useMapPrefs(): [MapPrefs, (patch: Partial<MapPrefs> | null) => v
   const set = useCallback((patch: Partial<MapPrefs> | null) => {
     // null resets every choice to its default.
     const next = patch === null ? { ...MAP_DEFAULTS } : readMapPrefs({ ...snapshot(storage), ...patch });
-    try { storage.localSave(MAP_PREFS_KEY, next); } catch { /* not kept: Home keeps the last saved choices */ }
+    try { storage.localSave(MAP_PREFS_KEY, next); saveSyncedPair(storage, 'map', formatMap(next)); } catch { /* not kept: Home keeps the last saved choices */ }
   }, [storage]);
   return [prefs, set];
 }

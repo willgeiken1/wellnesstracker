@@ -1,0 +1,130 @@
+import { act, renderHook } from '@testing-library/react-native';
+import { accentExtras, accentPair, parseAppearance, withAccentPair } from '../src/design/looks';
+import type { Row } from '../src/data/rows';
+import { loadMapPrefs, MAP_DEFAULTS, MAP_PREFS_KEY, useMapPrefs } from '../src/features/home/hero/prefs';
+import { loadSettingsPrefs, SETTINGS_PREFS_KEY, useSettingsPrefs } from '../src/features/settings/prefs';
+import { formatLa, formatMap, readLa, readMap, seedSyncedPicks } from '../src/features/settings/synced-picks';
+import { phonePicks } from '../src/features/settings/synced-picks-seed';
+import { activityLook } from '../src/features/workout/live-looks';
+
+/** A phone's store: local choices, the settings rows that sync, and the repository's gate for sending choices. */
+function fakeRepo(local: Record<string, unknown> = {}, accent?: string, promote = true) {
+  const data = { ...local };
+  let rows: Row[] = accent === undefined ? [] : [{ table: 'settings', owner_id: 'u', id: '00000000-0000-4000-8000-000000000001', updated_at: 1, deleted_at: null, device_id: 'd', data: { theme_override: 'dark', accent, rest_seconds: 90 } }];
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach(l => l());
+  return {
+    localGet: <T,>(key: string) => data[key] as T,
+    localSave: jest.fn((key: string, value: unknown) => { data[key] = value; notify(); }),
+    list: () => rows.map(r => ({ ...r, data: { ...r.data } })),
+    save: jest.fn((_t: 'settings', d: Row['data'], id = '00000000-0000-4000-8000-000000000009') => {
+      const prev = rows.find(r => r.id === id);
+      rows = [...rows.filter(r => r.id !== id), { table: 'settings', owner_id: 'u', id, updated_at: (prev?.updated_at ?? 0) + 1, deleted_at: null, device_id: 'd', data: d }];
+      notify();
+    }),
+    subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    canPromotePreferences: () => promote,
+    get accent() { return rows.at(-1)?.data.accent; },
+    get row() { return rows.at(-1); },
+  };
+}
+let mockRepository: ReturnType<typeof fakeRepo> | null = null;
+jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ repository: mockRepository }) }));
+
+describe('extra pairs in the accent line', () => {
+  test('set, read and replace one pair; the palette and looks read the same', () => {
+    const base = 'aurora;ring=glass;black=1';
+    const withLa = withAccentPair(base, 'la', '2,3,0');
+    expect(withLa).toBe('aurora;ring=glass;black=1;la=2,3,0');
+    expect(accentPair(withLa, 'la')).toBe('2,3,0');
+    expect(withAccentPair(withLa, 'la', '1,1,1')).toBe('aurora;ring=glass;black=1;la=1,1,1');
+    expect(parseAppearance(withLa)).toEqual(parseAppearance(base));
+  });
+  test('with no saved accent it starts from the default palette', () => {
+    const line = withAccentPair(undefined, 'map', '1,1,ridge,1,1,1,full,1,1');
+    expect(parseAppearance(line)).toEqual(parseAppearance(undefined));
+    expect(accentPair(line, 'map')).toBe('1,1,ridge,1,1,1,full,1,1');
+  });
+  test('a change of looks keeps the picks and map but not old look pairs or true black', () => {
+    expect(accentExtras('aurora;ring=glass;black=1;la=2,3,0;map=1,0,ridge,2,1,0.5,calm,1,0')).toBe(';la=2,3,0;map=1,0,ridge,2,1,0.5,calm,1,0');
+    expect(accentExtras('aurora')).toBe('');
+    expect(accentExtras(null)).toBe('');
+  });
+});
+
+describe('reading the account’s line', () => {
+  test('look picks: each readable pick wins, the rest stay the phone’s', () => {
+    const phone = { ridge: 4, aurora: 1, basic: 4 };
+    expect(readLa('0,2,3', phone)).toEqual({ ridge: 0, aurora: 2, basic: 3 });
+    expect(readLa('9,x,', phone)).toEqual(phone);
+    expect(readLa(undefined, phone)).toEqual(phone);
+    expect(formatLa({ ridge: 0, aurora: 2, basic: 3 })).toBe('0,2,3');
+  });
+  test('Home map: written and read back the same, glow with its decimals', () => {
+    const m = { ...MAP_DEFAULTS, map: false, style: 'ridge' as const, detail: 2 as const, glow: 0.35, motion: 'calm' as const, week: false };
+    expect(formatMap(m)).toBe('1,0,ridge,2,1,0.35,calm,1,0');
+    expect({ ...MAP_DEFAULTS, ...readMap(formatMap(m)) }).toEqual(m);
+    expect(readMap(undefined)).toBeUndefined();
+  });
+});
+
+describe('the choices follow the account', () => {
+  beforeEach(() => { mockRepository = null; });
+
+  test('the account’s picks and map win over this phone’s, and the Live Activity uses them', () => {
+    const repo = fakeRepo({ [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 4, aurora: 1, basic: 4 } } }, [MAP_PREFS_KEY]: { ...MAP_DEFAULTS, style: 'aurora' } },
+      'aurora;la=0,3,2;map=1,1,ridge,1,1,1,full,1,1');
+    expect(loadSettingsPrefs(repo).look.la).toEqual({ ridge: 0, aurora: 3, basic: 2 });
+    expect(loadMapPrefs(repo).style).toBe('ridge');
+    expect(activityLook(repo)).toEqual({ kind: 'ridge', pick: 0 });
+  });
+
+  test('picking a look saves it on the phone and to the account, keeping the other settings', () => {
+    mockRepository = fakeRepo({}, 'sunset;black=1');
+    const { result } = renderHook(() => useSettingsPrefs());
+    act(() => result.current[1]('look.la.aurora', 3));
+    expect(result.current[0].look.la.aurora).toBe(3);
+    expect(mockRepository.accent).toBe('sunset;black=1;la=4,3,4');
+    expect(mockRepository.row?.data).toMatchObject({ theme_override: 'dark', rest_seconds: 90 });
+    // Other settings stay on the phone only.
+    act(() => result.current[1]('units.weight', 'kg'));
+    expect(mockRepository.save).toHaveBeenCalledTimes(1);
+  });
+
+  test('a Home map change, and Reset, go to the account too', () => {
+    mockRepository = fakeRepo({}, 'aurora');
+    const { result } = renderHook(() => useMapPrefs());
+    act(() => result.current[1]({ style: 'ridge', glow: 0.5 }));
+    expect(mockRepository.accent).toBe('aurora;map=1,1,ridge,1,1,0.5,full,1,1');
+    act(() => result.current[1](null));
+    expect(mockRepository.accent).toBe(`aurora;map=${formatMap(MAP_DEFAULTS)}`);
+    expect(result.current[0]).toEqual(MAP_DEFAULTS);
+  });
+
+  test('a choice from another device redraws this one', () => {
+    mockRepository = fakeRepo({}, 'aurora');
+    const { result } = renderHook(() => useMapPrefs());
+    expect(result.current[0].style).toBe('aurora');
+    act(() => { mockRepository!.save('settings', { ...mockRepository!.row!.data, accent: 'aurora;map=1,1,ridge,1,1,1,full,1,1' }, mockRepository!.row!.id); });
+    expect(result.current[0].style).toBe('ridge');
+  });
+
+  test('earlier choices made on this phone go to an account that has none, once a pull allows it', () => {
+    const local = { [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } }, [MAP_PREFS_KEY]: { ...MAP_DEFAULTS, style: 'ridge' } };
+    const waiting = fakeRepo(local, 'aurora', false);
+    seedSyncedPicks(waiting, phonePicks(waiting));
+    expect(waiting.save).not.toHaveBeenCalled();
+    const ready = fakeRepo(local, 'aurora');
+    seedSyncedPicks(ready, phonePicks(ready));
+    expect(ready.accent).toBe(`aurora;la=1,2,0;map=${formatMap({ ...MAP_DEFAULTS, style: 'ridge' })}`);
+  });
+
+  test('an account that already has them keeps its own, and a phone with nothing saved sends nothing', () => {
+    const synced = fakeRepo({ [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } }, [MAP_PREFS_KEY]: MAP_DEFAULTS }, 'aurora;la=3,3,3;map=1,1,ridge,1,1,1,full,1,1');
+    seedSyncedPicks(synced, phonePicks(synced));
+    expect(synced.save).not.toHaveBeenCalled();
+    const fresh = fakeRepo({ [SETTINGS_PREFS_KEY]: { units: { weight: 'kg' } } }, 'aurora');
+    seedSyncedPicks(fresh, phonePicks(fresh));
+    expect(fresh.save).not.toHaveBeenCalled();
+  });
+});

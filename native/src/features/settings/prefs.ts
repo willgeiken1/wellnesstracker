@@ -3,6 +3,7 @@ import { useAuth } from '@/auth/provider';
 import { useAwayStore } from '@/features/shell/scene-away';
 import { useUnitOverride, withUnits } from './unit-override';
 import { memoryStore, snapshot, withPref, SETTINGS_PREFS_KEY, type PrefsStorage, type SettingsPrefs } from './prefs-model';
+import { formatLa, saveSyncedPair } from './synced-picks';
 
 export * from './prefs-model';
 
@@ -22,7 +23,12 @@ export function useSettingsPrefs(): [SettingsPrefs, (path: string, value: unknow
   const own = useUnitOverride();
   const prefs = useMemo(() => withUnits(saved, own), [saved, own]);
   const set = useCallback((path: string, value: unknown) => {
-    try { storage.localSave(SETTINGS_PREFS_KEY, withPref(snapshot(storage), path, value)); } catch { /* not kept: the screen stays as last saved */ }
+    try {
+      const next = withPref(snapshot(storage), path, value);
+      storage.localSave(SETTINGS_PREFS_KEY, next);
+      // A Live Activity look pick also goes to the account, so the person's other devices follow.
+      if (path === 'look.la' || path.startsWith('look.la.')) saveSyncedPair(storage, 'la', formatLa(next.look.la));
+    } catch { /* not kept: the screen stays as last saved */ }
   }, [storage]);
   return [prefs, set];
 }

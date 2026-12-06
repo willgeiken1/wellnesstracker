@@ -1,9 +1,12 @@
+import { readLa, syncedPair } from './synced-picks';
+
 /* The settings choices without React or the account: plain reads and writes, so data code and server tests can use them
  * without loading the app. The hook that redraws screens is in ./prefs. */
 
 /**
  * Settings choices that have no column of their own yet: units, targets, reminders, privacy, workout and look
  * (density, app icon and the Live Activity looks). Saved on this phone with the owner's other local settings under `settings-prefs`.
+ * The Live Activity look picks also follow the account (./synced-picks), and the account's win when it has them.
  * Choices only: never a health value. Theme, palette and true black live in the theme provider.
  */
 export const SETTINGS_PREFS_KEY = 'settings-prefs';
@@ -113,7 +116,9 @@ const cache = new WeakMap<PrefsStorage, { key: string; prefs: SettingsPrefs }>()
 export function snapshot(storage: PrefsStorage): SettingsPrefs {
   let raw: unknown;
   try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
-  const prefs = readSettingsPrefs(raw), key = JSON.stringify(prefs), hit = cache.get(storage);
+  const prefs = readSettingsPrefs(raw);
+  prefs.look.la = readLa(syncedPair(storage, 'la'), prefs.look.la);
+  const key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.key === key) return hit.prefs;
   cache.set(storage, { key, prefs });
   return prefs;
