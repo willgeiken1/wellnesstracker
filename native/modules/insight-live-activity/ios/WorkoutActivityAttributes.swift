@@ -76,6 +76,21 @@ public struct WorkoutActivityColors: Codable, Hashable, Sendable {
   public var success: String
   public var accent: String
   public var accent2: String
+  /// The Dark food and sleep colours, for the Ridgeline's pillar gradient.
+  public var food: String?
+  public var sleep: String?
+  /// The Aurora's airglow: the accent lit (air), and sleep leaning to the accent (air2).
+  public var air: String?
+  public var air2: String?
+  /// The globe's night side, for Night tint.
+  public var night: String?
+}
+
+/// The person's Live Activity look (Settings, Appearance, Live Activity): the Home map's case ("ridge", "aurora" or
+/// "basic") and their pick of its five looks, 0 to 4.
+public struct WorkoutActivityLook: Codable, Hashable, Sendable {
+  public var kind: String
+  public var pick: Int
 }
 
 /// The words the widget shows, in the app's language. `{n}`, `{of}` and `{unit}` are filled in by the widget.
@@ -154,6 +169,8 @@ public struct WorkoutActivityAttributes: Codable, Hashable, Sendable {
     public var finishedAt: Double?
     public var colors: WorkoutActivityColors
     public var alert: WorkoutActivityAlert?
+    /// The look to draw; a state without one (an older app) draws the default.
+    public var look: WorkoutActivityLook?
 
     /// A rest is counting down at `now`.
     public func resting(_ now: Double) -> Bool { phase == .rest && (restEnd ?? 0) > now }

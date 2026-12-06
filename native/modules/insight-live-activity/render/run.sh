@@ -21,5 +21,6 @@ sim=(xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator)
 
 # The views, drawn on the Mac.
 xcrun swiftc -O -module-name Render -target "$(uname -m)-apple-macos14.0" -o "$work/render" \
-  "$here/ios/WorkoutActivityAttributes.swift" "$here/widget/WorkoutActivityViews.swift" "$here/render/main.swift"
+  "$here/ios/WorkoutActivityAttributes.swift" "$here/widget/WorkoutActivityViews.swift" "$here/widget/WorkoutLooks.swift" \
+  "$here/render/main.swift"
 "$work/render" "$fonts" "$out"

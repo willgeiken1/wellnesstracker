@@ -7,6 +7,8 @@ import {
   SUMMARY_SECONDS, WorkoutActivity, activityColors, applyActivityEvents, liveActivitiesSupported, stopWatchingWorkoutActivity,
   watchWorkoutActivity, workoutActivityState, type ActivityAttributes, type ActivityEvent, type ActivityState,
 } from '../src/features/workout/live-activity';
+import { MAP_DEFAULTS, MAP_PREFS_KEY } from '../src/features/home/hero/prefs';
+import { DEFAULT_PREFS, SETTINGS_PREFS_KEY } from '../src/features/settings/prefs-model';
 import { memoryRepository } from './workout-repository';
 
 /** The widget's queue of button changes (WorkoutActivityQueue). */
@@ -71,6 +73,33 @@ describe('support', () => {
   test('the colours are the palette drawn dark', () => {
     const c = activityColors('orchidEvening');
     for (const value of Object.values(c)) expect(value).toMatch(/^#[0-9A-F]{6}$/i);
+    // The looks also draw in food, sleep, the airglow pair and the globe's night.
+    for (const key of ['food', 'sleep', 'air', 'air2', 'night']) expect(c).toHaveProperty(key);
+  });
+});
+
+describe('the look', () => {
+  test('follows the Home map, with the pick saved for that map in Settings', () => {
+    const { repo, store, session } = workout();
+    const look = () => workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening', NOW).look;
+    expect(look()).toEqual({ kind: 'aurora', pick: 1 });
+    repo.localSave(MAP_PREFS_KEY, { ...MAP_DEFAULTS, style: 'ridge' });
+    expect(look()).toEqual({ kind: 'ridge', pick: 4 });
+    repo.localSave(SETTINGS_PREFS_KEY, { ...DEFAULT_PREFS, look: { ...DEFAULT_PREFS.look, la: { ridge: 2, aurora: 0, basic: 3 } } });
+    expect(look()).toEqual({ kind: 'ridge', pick: 2 });
+    repo.localSave(MAP_PREFS_KEY, { ...MAP_DEFAULTS, hero: false });
+    expect(look()).toEqual({ kind: 'basic', pick: 3 });
+  });
+  test('a new pick reaches the workout under way', async () => {
+    const { repo } = workout();
+    watchWorkoutActivity(repo, 'orchidEvening');
+    await flush();
+    expect(lastSync().state!.look).toEqual({ kind: 'aurora', pick: 1 });
+    const calls = mockNative.sync.mock.calls.length;
+    repo.localSave(SETTINGS_PREFS_KEY, { ...DEFAULT_PREFS, look: { ...DEFAULT_PREFS.look, la: { ...DEFAULT_PREFS.look.la, aurora: 4 } } });
+    await flush();
+    expect(mockNative.sync.mock.calls.length).toBe(calls + 1);
+    expect(lastSync().state!.look).toEqual({ kind: 'aurora', pick: 4 });
   });
 });
 

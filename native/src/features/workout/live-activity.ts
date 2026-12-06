@@ -10,6 +10,7 @@ import { createTheme, type Palette } from '@/design/tokens';
 import { useTheme } from '@/design/theme-provider';
 import { t } from '@/i18n/en';
 import { loadSettingsPrefs } from '@/features/settings/prefs-model';
+import { activityLook, lookColors, type LookCase } from './live-looks';
 import { checkSet, loggerView, type ExerciseView, type LoggerView, type SetView } from './logger/model';
 
 /*
@@ -60,12 +61,16 @@ export interface ActivitySet {
 export interface ActivityColors {
   card: string; field: string; track: string; text: string; muted: string; training: string; onTraining: string;
   success: string; accent: string; accent2: string;
+  /** The Ridgeline's pillar colours, the Aurora's airglow and the globe's night side, for the looks (live-looks.ts). */
+  food: string; sleep: string; air: string; air2: string; night: string;
 }
 export interface ActivityState {
   title: string; startedAt: number; phase: 'lift' | 'rest' | 'all' | 'fin';
   set: ActivitySet | null; plan: ActivitySet[]; more: boolean; restEnd: number | null; restLength: number;
   sets: number; total: number; volume: number; unit: string; finishedAt: number | null;
   colors: ActivityColors; alert: { id: string; title: string; body: string } | null;
+  /** The look picked in Settings, Appearance, Live Activity for the Home map as set. */
+  look: { kind: LookCase; pick: number };
 }
 export interface ActivityAttributes { sessionId: string; labels: Record<string, string> }
 /** One change a widget button made (WorkoutActivityEvent in Swift). */
@@ -90,10 +95,11 @@ export function activityLabels(): Record<string, string> {
 
 /** The person's palette as drawn on a dark surface: the Lock Screen card and the Dynamic Island are dark. */
 export function activityColors(palette: Palette): ActivityColors {
-  const c = createTheme('dark', palette);
+  const c = createTheme('dark', palette), L = lookColors(palette);
   return {
-    card: c.surface, field: c['surface-2'], track: c['hair-2'], text: c.text, muted: c['text-muted'], training: c.training,
+    card: L.card, field: c['surface-2'], track: c['hair-2'], text: c.text, muted: c['text-muted'], training: c.training,
     onTraining: '#111111', success: c.success, accent: c.accent, accent2: c['accent-2'],
+    food: L.fo, sleep: L.sl, air: L.air, air2: L.air2, night: L.night,
   };
 }
 
@@ -165,6 +171,7 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
     finishedAt: finished ? Number(session.data.finished_at) : null,
     colors: activityColors(palette),
     alert: rem.rest ? { id: REST_ALERT_ID, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,
+    look: activityLook(store.repo),
   };
 }
 

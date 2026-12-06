@@ -21,7 +21,7 @@ for file in (try? FileManager.default.contentsOfDirectory(at: fonts, includingPr
   var error: Unmanaged<CFError>?
   if !CTFontManagerRegisterFontsForURL(file as CFURL, .process, &error) { print("font failed: \(file.lastPathComponent)") }
 }
-for name in ["PlusJakartaSans-SemiBold", "PlusJakartaSans-Bold"] {
+for name in ["PlusJakartaSans-SemiBold", "PlusJakartaSans-Bold", "PlusJakartaSans-ExtraBold"] {
   guard NSFont(name: name, size: 12) != nil else { fatalError("Missing font \(name)") }
 }
 
@@ -32,8 +32,10 @@ let labels = WorkoutActivityLabels(
   moreHint: "Open Insight to keep logging", time: "Time", sets: "Sets", setsCount: "{n} sets",
   lifted: "{unit} lifted", reps: "reps", done: "Done", log: "Log set", lessWeight: "Less weight",
   moreWeight: "More weight", fewerReps: "Fewer reps", moreReps: "More reps")
-let colors = WorkoutActivityColors(card: "#1D1E1F", field: "#2B2C2D", track: "#3E3F41", text: "#F3F3F4", muted: "#ACADAF",
-  training: "#F38F81", onTraining: "#111111", success: "#7FD492", accent: "#D693D8", accent2: "#FBA587")
+// Orchid evening drawn dark, as activityColors in live-activity.ts gives it.
+let colors = WorkoutActivityColors(card: "#141516", field: "#2B2C2D", track: "#3E3F41", text: "#F3F3F4", muted: "#ACADAF",
+  training: "#F38F81", onTraining: "#111111", success: "#7FD492", accent: "#D693D8", accent2: "#FBA587",
+  food: "#F6C454", sleep: "#898CEC", air: "#E2B3E4", air2: "#A68FE5", night: "#19192A")
 let attributes = WorkoutActivityAttributes(sessionId: "s1", labels: labels)
 let now = Date().timeIntervalSince1970 * 1000
 func set(_ name: String, _ short: String, _ num: Int, _ of: Int, _ w: Double, _ r: Int) -> WorkoutActivitySet {
@@ -67,40 +69,59 @@ let moments: [(String, WorkoutState, Bool)] = [("lift", lift, false), ("rest", r
 
 let wallpaper = LinearGradient(colors: [Color(red: 0.25, green: 0.13, blue: 0.27), Color(red: 0.07, green: 0.06, blue: 0.09)], startPoint: .top, endPoint: .bottom)
 
+/// Every look: the Home map's case and the pick, named as in Settings.
+let looks: [(String, WorkoutActivityLook)] = [
+  ("ridge1-horizon", .init(kind: "ridge", pick: 0)), ("ridge2-summits", .init(kind: "ridge", pick: 1)),
+  ("ridge3-ranges", .init(kind: "ridge", pick: 2)), ("ridge4-goaltick", .init(kind: "ridge", pick: 3)),
+  ("ridge5-rule", .init(kind: "ridge", pick: 4)),
+  ("aurora1-limb", .init(kind: "aurora", pick: 0)), ("aurora2-edge", .init(kind: "aurora", pick: 1)),
+  ("aurora3-gauge", .init(kind: "aurora", pick: 2)), ("aurora4-contours", .init(kind: "aurora", pick: 3)),
+  ("aurora5-night", .init(kind: "aurora", pick: 4)),
+  ("basic1-classic", .init(kind: "basic", pick: 0)), ("basic2-ring", .init(kind: "basic", pick: 1)),
+  ("basic3-big", .init(kind: "basic", pick: 2)), ("basic4-segments", .init(kind: "basic", pick: 3)),
+  ("basic5-accent", .init(kind: "basic", pick: 4)),
+]
+
 @MainActor func render() {
-  for (name, state, stale) in moments {
-    let p = WorkoutPalette(state.colors)
-    // Lock Screen: 360 points wide on a 6.1 inch iPhone, at most 160 tall.
-    let card = WorkoutLockView(attributes: attributes, state: state, stale: stale, now: Date())
-      .frame(width: 360, alignment: .leading)
-      .background(p.card.opacity(0.94), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    save(card, "lock-\(name)", maxHeight: 160)
-    save(card.padding(16).background(wallpaper), "lock-\(name)-wall")
-    // Expanded Dynamic Island: 371 wide, at most 160 tall.
-    let expanded = VStack(spacing: 0) {
-      HStack { WorkoutExpandedLeading(state: state, stale: stale); Spacer(); WorkoutExpandedTrailing(state: state) }
-        .padding(.bottom, 8)
-      WorkoutExpandedBottom(attributes: attributes, state: state, stale: stale)
+  for (lookName, look) in looks {
+    for (name, base, stale) in moments {
+      var state = base
+      state.look = look
+      let p = WorkoutPalette(state.colors)
+      // Lock Screen: 360 points wide on a 6.1 inch iPhone, at most 160 tall.
+      let card = WorkoutLockView(attributes: attributes, state: state, stale: stale, now: Date())
+        .frame(width: 360, alignment: .leading)
+        .background(p.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+      save(card, "lock-\(lookName)-\(name)", maxHeight: 160)
+      if name == "lift" || name == "rest" { save(card.padding(16).background(wallpaper), "lock-\(lookName)-\(name)-wall") }
+      // Expanded Dynamic Island: 371 wide, at most 160 tall.
+      let expanded = VStack(spacing: 0) {
+        HStack { WorkoutExpandedLeading(state: state, stale: stale); Spacer(); WorkoutExpandedTrailing(state: state) }
+          .padding(.bottom, 8)
+        WorkoutExpandedBottom(attributes: attributes, state: state, stale: stale)
+      }
+        .padding(EdgeInsets(top: 10, leading: 20, bottom: 14, trailing: 20))
+        .frame(width: 371, alignment: .leading)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
+      save(expanded, "island-expanded-\(lookName)-\(name)", maxHeight: 160)
+      // Compact and minimal differ only by the Home map's case: draw them for each case's first look.
+      guard look.pick == 0 else { continue }
+      let compact = HStack(spacing: 0) {
+        WorkoutCompactLeading(attributes: attributes, state: state, stale: stale)
+        Spacer(minLength: 126)
+        WorkoutCompactTrailing(attributes: attributes, state: state, stale: stale)
+      }
+        .padding(.leading, 12).padding(.trailing, 12)
+        .frame(height: 37)
+        .fixedSize()
+        .background(Color.black, in: Capsule())
+      save(compact.padding(12).background(wallpaper), "island-compact-\(look.kind)-\(name)")
+      let minimal = WorkoutMinimal(attributes: attributes, state: state, stale: stale)
+        .frame(width: 37, height: 37)
+        .background(Color.black, in: Circle())
+      save(minimal.padding(12).background(wallpaper), "island-minimal-\(look.kind)-\(name)")
     }
-      .padding(EdgeInsets(top: 10, leading: 20, bottom: 14, trailing: 20))
-      .frame(width: 371, alignment: .leading)
-      .background(Color.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
-    save(expanded, "island-expanded-\(name)", maxHeight: 160)
-    // Compact: either side of the camera, 37 tall.
-    let compact = HStack(spacing: 0) {
-      WorkoutCompactLeading(attributes: attributes, state: state, stale: stale)
-      Spacer(minLength: 126)
-      WorkoutCompactTrailing(attributes: attributes, state: state, stale: stale)
-    }
-      .padding(.leading, 12).padding(.trailing, 12)
-      .frame(height: 37)
-      .fixedSize()
-      .background(Color.black, in: Capsule())
-    save(compact.padding(12).background(wallpaper), "island-compact-\(name)")
-    let minimal = WorkoutMinimal(attributes: attributes, state: state, stale: stale)
-      .frame(width: 37, height: 37)
-      .background(Color.black, in: Circle())
-    save(minimal.padding(12).background(wallpaper), "island-minimal-\(name)")
   }
 }
 

@@ -121,7 +121,8 @@ jobs:
           fonts="$RUNNER_TEMP/live-activity-fonts"
           mkdir -p "$fonts"
           cp node_modules/@expo-google-fonts/plus-jakarta-sans/600SemiBold/PlusJakartaSans_600SemiBold.ttf \
-             node_modules/@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf "$fonts/"
+             node_modules/@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf \
+             node_modules/@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf "$fonts/"
           bash modules/insight-live-activity/render/run.sh "$fonts" "$RUNNER_TEMP/live-activity-views"
       - name: Upload the drawn views
         if: always()

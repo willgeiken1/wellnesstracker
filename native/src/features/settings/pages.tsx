@@ -226,7 +226,7 @@ export function ConnectionsPage({ limited = false }: { limited?: boolean }) {
           accessibilityLabel={`${n}, ${st('settingsComingLaterLower')}. ${on ? st('settingsLaterOnA11y') : st('settingsLaterOffA11y')}`}
           right={on ? <Badge label={st('settingsOnTheList')} color="success" /> : <View style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center', backgroundColor: alpha(k.c.accent, 0.16) }}>
             <KitText weight={700} size={13.5} tracking={-0.01} color="accent">{st('settingsTellMe')}</KitText></View>}
-          onPress={() => { set(`later.${n}`, !on); showToast(!on ? st('settingsLaterToast', { n }) : st('settingsLaterOffToast', { n })); }} />;
+          onPress={() => set(`later.${n}`, !on)} />;
       })}
     </List>
   </SetPage>;
@@ -285,7 +285,7 @@ export function AccountPage() {
       <H>{st('settingsSync')}</H>
       <List>
         <ListRow title={st('settingsSyncAcross')} sub={p.sync.on ? st('settingsSyncAcrossOn') : st('settingsSyncAcrossOff')} toggle={p.sync.on}
-          onToggle={v => { set('sync.on', v); showToast(v ? st('settingsSyncOnToast') : st('settingsSyncOffToast'), { color: v ? 'success' : 'warning' }); }} />
+          onToggle={v => set('sync.on', v)} />
         <ListRow title={st('settingsSyncNow')} chevron={false} onPress={() => { if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; } void syncAndSay({ syncNow: auth.syncNow, ...sync }); }} />
       </List>
     </> : null}
@@ -392,7 +392,7 @@ export function PrivacyPage({ crash, analytics, ai }: { crash?: ReactNode; analy
       <ListRow icon="faceid" color="success" title={st('settingsFaceIdLock')} sub={st('settingsFaceIdLockSub')} toggle={lockOn} onToggle={toggleLock} />
       {lockOn ? <PickRow title={st('settingsRequireFaceId')} value={p.priv.after} options={after} onPick={v => set('priv.after', v)} /> : null}
       <ListRow icon="blur" color="recovery" title={st('settingsBlur')} sub={st('settingsBlurSub')} toggle={p.priv.blur}
-        onToggle={v => { set('priv.blur', v); showToast(v ? st('settingsBlurOnToast') : st('settingsBlurOffToast')); }} />
+        onToggle={v => set('priv.blur', v)} />
       <ListRow icon="eyeoff" color="accent-2" title={st('settingsHideNumbers')} sub={st('settingsHideNumbersSub')} toggle={p.priv.hide} onToggle={v => set('priv.hide', v)} />
     </List>
     {lastKg != null ? <Panel style={{ marginTop: 12 }}><HidePreview text={p.priv.hide ? `••• ${p.units.weight}` : wt(lastKg * KG, p)} /></Panel> : null}

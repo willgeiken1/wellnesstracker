@@ -1,14 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { Icon, KitText, List, ListFooter, SegmentedControl, Tappable, useKit } from '@/components/kit';
 import { useTheme } from '@/design/theme-provider';
-import { useMapPrefs, type MapPrefs, type MapStyle } from '@/features/home/hero/prefs';
+import { MAP_DEFAULTS, useMapPrefs, type MapPrefs, type MapStyle } from '@/features/home/hero/prefs';
 import { ridgeColors, ridgeScene, type RidgeState } from '@/features/home/hero/ridge-scene';
 import { tones } from '@/features/home/hero/tones';
-import { showToast } from '@/features/shell/toast';
 import { st } from './copy';
-import { Gap, H, ListRow, Panel } from './ui';
+import { Cl, H, ListRow, Panel } from './ui';
 
 const f1 = (n: number) => String(Math.round(n * 10) / 10);
 
@@ -55,28 +54,41 @@ export function ridgePreview(c: Record<string, string>, mode: 'dark' | 'light') 
   return `<svg viewBox="0 44 ${W} 262" preserveAspectRatio="xMidYMid slice"><rect x="0" y="0" width="${W}" height="${H}" fill="${K.bg}"/>${scene}</svg>`;
 }
 
-const STYLES: { id: MapStyle; name: 'settingsMapAurora' | 'settingsMapRidge'; line: 'settingsMapAuroraLine' | 'settingsMapRidgeLine'; draw: typeof auroraPreview }[] = [
-  { id: 'aurora', name: 'settingsMapAurora', line: 'settingsMapAuroraLine', draw: auroraPreview },
-  { id: 'ridge', name: 'settingsMapRidge', line: 'settingsMapRidgeLine', draw: ridgePreview },
-];
+/** The Numbers only option's picture (mockup `plainArt`): the day score and the three pillar bars, no artwork. */
+export function plainPreview(c: Record<string, string>) {
+  const fill = [0.8, 0.62, 0.9];
+  const bars = (['training', 'food', 'sleep'] as const).map((k, i) => {
+    const x = 9 + i * 26;
+    return `<rect x="${x}" y="42" width="22" height="3.5" rx="1.75" fill="${c.text}" fill-opacity=".1"/><rect x="${x}" y="42" width="${(22 * fill[i]).toFixed(1)}" height="3.5" rx="1.75" fill="${c[k]}"/>`;
+  }).join('');
+  return `<svg viewBox="0 0 92 60" preserveAspectRatio="xMidYMid slice"><rect width="92" height="60" fill="${c['surface-2']}"/>` +
+    `<text x="9" y="31" font-family="PlusJakartaSans_700Bold" font-size="22" letter-spacing="-1" fill="${c.text}">82</text>` +
+    `<text x="39" y="31" font-family="PlusJakartaSans_600SemiBold" font-size="7" fill="${c['text-muted']}">${esc(st('settingsMapPlainToday'))}</text>${bars}</svg>`;
+}
+const esc = (v: string) => v.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
 
-/** `.ms-opt`: a 92 x 60 pt picture of the style, its name and line, and a round check. */
-function StyleOption({ id, name, line, xml, selected, first, onPress }: { id: MapStyle; name: string; line: string; xml: string; selected: boolean; first: boolean; onPress: () => void }) {
+/** What Home shows at the top: one of the two maps, or the numbers alone. */
+export type HomeMap = MapStyle | 'plain';
+const MAPS: { id: HomeMap; name: 'settingsMapAurora' | 'settingsMapRidge' | 'settingsMapNumbers' }[] = [
+  { id: 'aurora', name: 'settingsMapAurora' }, { id: 'ridge', name: 'settingsMapRidge' }, { id: 'plain', name: 'settingsMapNumbers' },
+];
+export const homeMapOf = (m: Pick<MapPrefs, 'map' | 'style'>): HomeMap => (m.map ? m.style : 'plain');
+export const homeMapName = (id: HomeMap) => st(MAPS.find(x => x.id === id)!.name);
+/** The picture of a Home map option, in the current palette and look. */
+export function homeMapArt(id: HomeMap, c: Record<string, string>, mode: 'dark' | 'light') {
+  return id === 'aurora' ? auroraPreview(c, mode) : id === 'ridge' ? ridgePreview(c, mode) : plainPreview(c);
+}
+
+/** `.st-maps button`: the picture (92 by 60 in proportion), its name under it, a ring round the one in use. */
+function MapCard({ id, name, xml, selected, dim, onPress }: { id: HomeMap; name: string; xml: string; selected: boolean; dim: boolean; onPress: () => void }) {
   const k = useKit();
-  return <Tappable dim="fill" testID={`appearance-map-style-${id}`} accessibilityRole="radio" accessibilityLabel={`${name}. ${line}`} accessibilityState={{ checked: selected }}
-    onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, paddingVertical: 10, paddingLeft: 12, paddingRight: 16 }}>
-    {!first && <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, left: 0, height: 1, backgroundColor: k.c.hair }} />}
-    <View style={{ width: 92, height: 60, borderRadius: 12, overflow: 'hidden', boxShadow: `0px 0px 0px ${selected ? 2 : 1}px ${selected ? k.c.accent : k.c['hair-2']}` }}>
-      <SvgXml xml={xml} width={92} height={60} />
+  return <Tappable dim="none" testID={`appearance-map-pick-${id}`} accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{ checked: selected }}
+    onPress={onPress} style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 8, borderRadius: 14 }}>
+    <View style={{ width: '100%', aspectRatio: 92 / 60, borderRadius: 12, overflow: 'hidden', opacity: dim ? 0.45 : 1,
+      boxShadow: selected ? `0px 0px 0px 2.5px ${k.cardBg}, 0px 0px 0px 4.5px ${k.c.accent}` : `0px 0px 0px 1px ${k.c['hair-2']}` }}>
+      <SvgXml xml={xml} width="100%" height="100%" />
     </View>
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <KitText weight={600} size={15.5} lineHeight={1.25}>{name}</KitText>
-      <KitText weight={500} size={13} lineHeight={1.3} color="text-muted" style={{ marginTop: 2 }}>{line}</KitText>
-    </View>
-    <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: selected ? k.c.accent : 'transparent', boxShadow: selected ? undefined : `inset 0px 0px 0px 1.5px ${k.c['hair-2']}` }}>
-      {selected ? <Icon name="check" size={14} color={k.c['on-accent']} /> : null}
-    </View>
+    <KitText weight={selected ? 700 : 600} size={13.5} color={selected ? 'text' : 'text-muted'} style={{ textAlign: 'center' }}>{name}</KitText>
   </Tappable>;
 }
 
@@ -85,35 +97,46 @@ function Seg<T extends string>({ title, sub, value, options, onChange }: { title
 }
 
 const DETAIL = [0, 1, 2] as const, GLOW = [0, 0.5, 1] as const;
+const DETAIL_NAMES = ['settingsMapLight', 'settingsMapMedium', 'settingsMapRich'] as const;
 const nearest = <T extends number>(list: readonly T[], v: number) => list.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
 
-/** Appearance › Home: the Insight map on Home. Show it or not, the artwork or numbers only, its style, and how it draws.
- * Every change saves at once and Home follows (features/home/hero/prefs). */
-export function MapSection() {
+/**
+ * Appearance › Home map: the two maps and Numbers only as pictures, Show on Home, and the fine-tuning folded under Map
+ * details. Every change saves at once and Home follows (features/home/hero/prefs); the Live Activity's looks follow it too.
+ * `onPick` tells the page a map was picked (the Live Activity section stops peeking at another map's looks).
+ */
+export function MapSection({ onPick }: { onPick?: () => void }) {
+  const k = useKit();
   const { colors, mode } = useTheme();
   const [m, set] = useMapPrefs();
-  const xml = useMemo(() => Object.fromEntries(STYLES.map(s => [s.id, s.draw(colors, mode)])) as Record<MapStyle, string>, [colors, mode]);
+  const [more, setMore] = useState(false);
+  const now = homeMapOf(m);
+  const xml = useMemo(() => Object.fromEntries(MAPS.map(x => [x.id, homeMapArt(x.id, colors, mode)])) as Record<HomeMap, string>,
+    [colors, mode]);
+  const pick = (id: HomeMap) => {
+    set(id === 'plain' ? { map: false, hero: true } : { map: true, style: id, hero: true });
+    onPick?.();
+  };
   const tog = (title: string, key: keyof MapPrefs, sub?: string) =>
     <ListRow key={key} testID={`appearance-map-${key}`} title={title} sub={sub} toggle={m[key] as boolean} onToggle={v => set({ [key]: v })} />;
+  const detailsValue = m.map ? st('settingsMapDetailValue', { detail: st(DETAIL_NAMES[m.detail]) }) : st(m.motion === 'calm' ? 'settingsMapCalm' : 'settingsMapFullMotion');
+  const foot = m.hero ? `${st(now === 'plain' ? 'settingsMapFootPlain' : 'settingsMapFootMaps')} ${st('settingsMapFootFollows')}` : st('settingsMapFootOff');
   return <>
-    <H>{st('settingsMapHome')}</H>
-    <List>{tog(st('settingsMapHero'), 'hero', st(m.hero ? 'settingsMapHeroOn' : 'settingsMapHeroOff'))}</List>
-    {!m.hero ? <ListFooter>{st('settingsMapOffFoot')}</ListFooter> : <>
-      <Gap />
-      <List>{tog(st('settingsMapMap'), 'map', st(m.map ? 'settingsMapMapOn' : 'settingsMapMapOff'))}</List>
-      {m.map ? <>
-        <H>{st('settingsMapStyle')}</H>
-        <Panel testID="appearance-map-styles">
-          <View accessibilityRole="radiogroup" accessibilityLabel={st('settingsMapStyle')}>
-            {STYLES.map((s, i) => <StyleOption key={s.id} id={s.id} name={st(s.name)} line={st(s.line)} xml={xml[s.id]} first={i === 0}
-              selected={m.style === s.id} onPress={() => set({ style: s.id })} />)}
-          </View>
-        </Panel>
-      </> : null}
-      <Gap />
-      <List footer={(m.map ? st('settingsMapSameNumbers') + ' ' : '') + st('settingsMapReduceMotion')}>
+    <H>{st('settingsHomeMap')}</H>
+    <Panel testID="appearance-map-styles">
+      <View accessibilityRole="radiogroup" accessibilityLabel={st('settingsHomeMap')} style={{ flexDirection: 'row', gap: 10, paddingTop: 14, paddingHorizontal: 12, paddingBottom: 12 }}>
+        {MAPS.map(x => <MapCard key={x.id} id={x.id} name={st(x.name)} xml={xml[x.id]} selected={now === x.id} dim={!m.hero} onPress={() => pick(x.id)} />)}
+      </View>
+      <Cl>{tog(st('settingsMapShow'), 'hero', st(m.hero ? 'settingsMapShowOn' : 'settingsMapHeroOff'))}</Cl>
+      {m.hero ? <Cl><ListRow testID="appearance-map-details" title={st('settingsMapDetails')} value={detailsValue} expanded={more} chevron={false}
+        accessibilityLabel={`${st('settingsMapDetails')}, ${detailsValue}`} onPress={() => setMore(v => !v)}
+        right={<View style={{ marginHorizontal: -4, transform: [{ rotate: more ? '90deg' : '0deg' }] }}><Icon name="chevron-right" size={16} color={k.c.ghost} /></View>} /></Cl> : null}
+    </Panel>
+    <ListFooter>{foot}</ListFooter>
+    {m.hero && more ? <View style={{ marginTop: 12 }}>
+      <List testID="appearance-map-detail-rows" footer={st('settingsMapReduceMotion')}>
         {m.map ? <Seg title={st('settingsMapDetail')} value={String(m.detail) as '0' | '1' | '2'} onChange={v => set({ detail: Number(v) as 0 | 1 | 2 })}
-          options={DETAIL.map(v => ({ value: String(v) as '0' | '1' | '2', label: st((['settingsMapLight', 'settingsMapMedium', 'settingsMapRich'] as const)[v]) }))} /> : null}
+          options={DETAIL.map(v => ({ value: String(v) as '0' | '1' | '2', label: st(DETAIL_NAMES[v]) }))} /> : null}
         {m.map ? <Seg title={st('settingsMapGlow')} value={String(nearest(GLOW, m.glow))} onChange={v => set({ glow: Number(v) })}
           options={GLOW.map((v, i) => ({ value: String(v), label: st((['settingsMapOff', 'settingsMapSoft', 'settingsMapFull'] as const)[i]) }))} /> : null}
         <Seg title={st('settingsMapMotion')} sub={st(m.motion === 'calm' ? 'settingsMapCalmSub' : 'settingsMapFullSub')} value={m.motion} onChange={v => set({ motion: v })}
@@ -121,13 +144,9 @@ export function MapSection() {
         {m.map ? tog(st('settingsMapLabels'), 'labels') : null}
         {tog(st('settingsMapLines'), 'lines')}
         {tog(st('settingsMapWeek'), 'week')}
+        <ListRow testID="appearance-map-reset" title={st('settingsMapResetDetails')} chevron={false}
+          onPress={() => set({ ...MAP_DEFAULTS, hero: m.hero, map: m.map, style: m.style })} />
       </List>
-      <Gap />
-      <List>
-        <ListRow testID="appearance-map-reset" title={st('settingsMapReset')} chevron={false}
-          onPress={() => { set(null); showToast(st('settingsMapResetToast')); }} />
-      </List>
-    </>}
+    </View> : null}
   </>;
 }
-

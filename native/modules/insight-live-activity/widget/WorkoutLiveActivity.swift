@@ -19,7 +19,7 @@ struct WorkoutLiveActivity: Widget {
     ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
       let p = WorkoutPalette(context.state.colors)
       WorkoutLockView(attributes: context.attributes, state: context.state, stale: context.isStale)
-        .activityBackgroundTint(p.card.opacity(0.94))
+        .activityBackgroundTint(p.card)
         .activitySystemActionForegroundColor(p.text)
         .widgetURL(workoutLink)
     } dynamicIsland: { context in

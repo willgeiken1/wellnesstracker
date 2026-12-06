@@ -19,13 +19,14 @@ const MODULE = path.join(__dirname, '..', 'modules', 'insight-live-activity');
 const SWIFT = [
   path.join(MODULE, 'ios', 'WorkoutActivityAttributes.swift'),
   path.join(MODULE, 'widget', 'WorkoutActivityViews.swift'),
+  path.join(MODULE, 'widget', 'WorkoutLooks.swift'),
   path.join(MODULE, 'widget', 'WorkoutLiveActivity.swift'),
   path.join(MODULE, 'widget', 'WorkoutButton.swift'),
   path.join(MODULE, 'widget', 'WorkoutIntents.swift'),
 ];
 /** Also compiled into the app, so the system can run the buttons there. */
 const APP_SWIFT = ['WorkoutIntents.swift'];
-const FONTS = ['600SemiBold', '700Bold'].map(weight => ({ dir: weight, file: `PlusJakartaSans_${weight}.ttf` }));
+const FONTS = ['600SemiBold', '700Bold', '800ExtraBold'].map(weight => ({ dir: weight, file: `PlusJakartaSans_${weight}.ttf` }));
 
 function fontPath({ dir, file }) {
   return path.join(path.dirname(require.resolve('@expo-google-fonts/plus-jakarta-sans/package.json')), dir, file);
