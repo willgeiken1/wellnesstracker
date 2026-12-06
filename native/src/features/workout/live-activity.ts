@@ -171,44 +171,47 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
 /**
  * Saves what the widget's buttons did, oldest first, as the logger would: weight and reps typed into the set, the set
  * checked off at the moment Log was pressed (which starts its rest from then), the rest moved or skipped. A change that
- * no longer fits (the set was already logged or deleted in the app, the rest already over) is dropped.
+ * no longer fits (the set was already logged or deleted in the app, the rest already over) is dropped. A write that
+ * fails throws, so the caller keeps the press queued.
  */
 export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]) {
   for (const event of events) {
-    try {
-      if (event.type === 'draft' || event.type === 'log') {
-        if (!event.entryId || event.index == null) continue;
-        const entry = store.repo.get('entries', event.entryId);
-        const draft = store.drafts(event.entryId)[event.index];
-        if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(event.entryId)) continue;
-        const session = store.repo.get('sessions', String(entry.data.session_id));
-        if (!session || session.id !== event.sessionId || session.data.finished_at != null) continue;
-        if (event.weight != null && event.reps != null) {
-          store.editDraft(event.entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
-        }
-        if (event.type === 'log') {
-          const e = loggerView(store, session).exercises.find(x => x.entry.id === event.entryId);
-          const s = e?.sets[event.index];
-          if (!e || !s || s.done || checkSet(store, e, s, event.at) !== 'done') continue;
-          // The rest the widget started, so the app matches the countdown the person saw: a +15s on the rest before may
-          // since have become this exercise's rest, and after the last set it carried the widget started none.
-          const setId = store.drafts(event.entryId)[event.index]?.setId, timer = store.timer();
-          if (event.length == null || !setId || !timer || timer.setId !== setId || timer.ended) continue;
-          if (event.length <= 0) store.skipTimer();
-          else if (timer.duration !== event.length) store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });
-        }
-      } else if (event.type === 'rest') {
-        const timer = store.timer();
-        // Judged at the press: JavaScript may only run once the first end has passed, while the moved end has not.
-        if (timer && timer.sessionId === event.sessionId && !timer.ended && event.end != null && event.length != null && timer.endAt > event.at) {
-          store.updateTimer({ endAt: event.end, duration: Math.max(15, Math.round(event.length)), ended: false, restChanged: true });
-        }
-      } else if (event.type === 'skip') {
-        if (store.timer()?.sessionId === event.sessionId) store.skipTimer();
+    if (event.type === 'draft' || event.type === 'log') {
+      if (!event.entryId || event.index == null) continue;
+      const entry = store.repo.get('entries', event.entryId);
+      const draft = store.drafts(event.entryId)[event.index];
+      if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(event.entryId)) continue;
+      const session = store.repo.get('sessions', String(entry.data.session_id));
+      if (!session || session.id !== event.sessionId || session.data.finished_at != null) continue;
+      if (event.weight != null && event.reps != null) {
+        store.editDraft(event.entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
       }
-    } catch { /* One stale change never stops the rest. */ }
+      if (event.type === 'log') {
+        const e = loggerView(store, session).exercises.find(x => x.entry.id === event.entryId);
+        const s = e?.sets[event.index];
+        if (!e || !s || s.done || checkSet(store, e, s, event.at) !== 'done') continue;
+        // The rest the widget started, so the app matches the countdown the person saw: a +15s on the rest before may
+        // since have become this exercise's rest, and after the last set it carried the widget started none. No length (its
+        // carried sets ran out with more waiting in the app): the app's own rest stands.
+        const setId = store.drafts(event.entryId)[event.index]?.setId, timer = store.timer();
+        if (event.length == null || !setId || !timer || timer.setId !== setId || timer.ended) continue;
+        if (event.length <= 0) store.skipTimer();
+        else if (timer.duration !== event.length) store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });
+      }
+    } else if (event.type === 'rest') {
+      const timer = store.timer();
+      // Judged at the press: JavaScript may only run once the first end has passed, while the moved end has not.
+      if (timer && timer.sessionId === event.sessionId && !timer.ended && event.end != null && event.length != null && timer.endAt > event.at) {
+        store.updateTimer({ endAt: event.end, duration: Math.max(15, Math.round(event.length)), ended: false, restChanged: true });
+      }
+    } else if (event.type === 'skip') {
+      if (store.timer()?.sessionId === event.sessionId) store.skipTimer();
+    }
   }
 }
+
+/** Tries a press that will not save gets before it is dropped, so it cannot hold up the presses after it for good. */
+const PRESS_TRIES = 3;
 
 /** `last` when no workout is shown and any old activity has been ended or finished. */
 const NONE = 'none';
@@ -220,6 +223,8 @@ export class WorkoutActivity {
   private last: string | null = null;
   private busy = false;
   private again = false;
+  /** Failed saves of the press at the front of the queue in a row. */
+  private fails = 0;
 
   constructor(readonly repo: Repository, public palette: Palette, private readonly native: NativeLiveActivity | null = liveActivitiesSupported() ? nativeModule() : null) {}
 
@@ -237,16 +242,22 @@ export class WorkoutActivity {
   }
 
   /**
-   * Saves the button changes waiting in the queue. They leave the queue only once the save went through, so a write
-   * that fails keeps them for the next try rather than losing sets the Lock Screen already showed as logged.
+   * Saves the button changes waiting in the queue, oldest first, each in its own transaction. A press leaves the queue
+   * only once its save went through, so a write that fails keeps it, and the presses after it, for the next try rather
+   * than losing sets the Lock Screen already showed as logged. One that fails PRESS_TRIES times in a row is dropped.
    */
   drain() {
     if (!this.native) return;
     let events: ActivityEvent[] = [];
     try { events = JSON.parse(this.native.peekActions()) as ActivityEvent[]; } catch { events = []; }
     if (!Array.isArray(events) || !events.length) return;
-    this.repo.atomic(() => applyActivityEvents(new WorkoutStore(this.repo), events));
-    this.native.ackActions(events.length);
+    const store = new WorkoutStore(this.repo);
+    for (const event of events) {
+      try { this.repo.atomic(() => applyActivityEvents(store, [event])); }
+      catch (error) { if (++this.fails < PRESS_TRIES) throw error; }
+      this.fails = 0;
+      this.native.ackActions(1);
+    }
   }
 
   /** Ends the activity whatever the workout says (signing out, another account). */

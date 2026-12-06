@@ -199,6 +199,19 @@ describe('the widget’s buttons', () => {
     applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 999, reps: 9, sessionId: session.id, at: NOW }, { type: 'log', entryId: 'gone', index: 0, sessionId: session.id, at: NOW }]);
     expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '135', reps: '5', setId });
   });
+  test('a press for a workout already finished changes nothing', () => {
+    const { store, session, squat } = workout();
+    store.finish(session.id, { startedAt: NOW - 600_000, finishedAt: NOW, notes: '' }, NOW);
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 200, reps: 2, sessionId: session.id, at: NOW }]);
+    expect(store.drafts(squat.id)[0].setId).toBeFalsy();
+    expect(store.timer()).toBeNull();
+  });
+  test('a set logged past the sets the widget carried keeps the app’s own rest', () => {
+    const { store, session, squat } = workout();
+    const seconds = store.rest('Squat').seconds;
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW }]);
+    expect(store.timer()).toMatchObject({ endAt: NOW + seconds * 1000, duration: seconds });
+  });
 });
 
 describe('watching', () => {
@@ -252,6 +265,42 @@ describe('watching', () => {
     new WorkoutActivity(repo, 'orchidEvening', mockNative as never).drain();
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
     expect(mockQueue).toEqual([{ type: 'skip', at: NOW + 1 }]);
+  });
+  test('a write that fails inside a press keeps it, and the presses after it, for the next try', () => {
+    const { repo, store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    queue([{ type: 'skip', sessionId: session.id, at: NOW }, { type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW }]);
+    const save = repo.localSave.bind(repo);
+    const spy = jest.spyOn(repo, 'localSave').mockImplementation((key: string, value: unknown) => {
+      if (key === 'timer') throw new Error('disk full');
+      return save(key, value);
+    });
+    const activity = new WorkoutActivity(repo, 'orchidEvening', mockNative as never);
+    expect(() => activity.drain()).toThrow('disk full');
+    expect(mockQueue).toHaveLength(2);
+    expect(store.timer()).not.toBeNull();
+    spy.mockImplementation(save);
+    activity.drain();
+    expect(store.timer()).toBeNull();
+    expect(store.drafts(squat.id)[1]).toMatchObject({ weight: '145', reps: '4' });
+    expect(mockQueue).toHaveLength(0);
+  });
+  test('a press that never saves is dropped after three tries, so the ones after it still go through', () => {
+    const { repo, store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    queue([{ type: 'skip', sessionId: session.id, at: NOW }, { type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW }]);
+    const save = repo.localSave.bind(repo);
+    jest.spyOn(repo, 'localSave').mockImplementation((key: string, value: unknown) => {
+      if (key === 'timer') throw new Error('disk full');
+      return save(key, value);
+    });
+    const activity = new WorkoutActivity(repo, 'orchidEvening', mockNative as never);
+    expect(() => activity.drain()).toThrow();
+    expect(() => activity.drain()).toThrow();
+    expect(mockQueue).toHaveLength(2);
+    activity.drain();
+    expect(mockQueue).toHaveLength(0);
+    expect(store.drafts(squat.id)[1]).toMatchObject({ weight: '145', reps: '4' });
   });
   test('a press while it was syncing is saved on the next round', async () => {
     const { repo, store, session, squat } = workout();

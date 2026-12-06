@@ -115,7 +115,7 @@ func checkButtons() {
   var cut = lift
   cut.plan = []
   cut.more = true
-  _ = cut.apply(.log, now: now)
+  check(cut.apply(.log, now: now).first?.length == nil, "past the carried sets the app's own rest stands")
   check(cut.set == nil && WorkoutMoment(cut, stale: false, now: Date()) == .more, "a cut-short plan says the next set is in the app")
   check(cut.sets == lift.sets + 1, "logging counts the set")
   // Lifted total: both sides of a one-side-at-a-time set, the right side's own numbers when it has them.
@@ -136,6 +136,27 @@ func checkButtons() {
   lastLog.plan = []
   check(lastLog.apply(.log, now: now).first?.length == 0, "no rest started after the last carried set")
   check(plain.volume == lift.volume + 185 * 8, "one side for a normal set")
+  // A warm-up is logged but counts toward neither sets nor the lifted total.
+  var warm = lift
+  warm.set = set("Bench press", "Bench", 0, 4, 95, 10)
+  _ = warm.apply(.log, now: now)
+  check(warm.sets == lift.sets && warm.volume == lift.volume, "a warm-up counts toward nothing")
+  // The steppers move the set by its step and stay in bounds; they never log it.
+  var up = lift
+  let drafted = up.apply(.weight(1), now: now)
+  check(up.set!.weight == 190 && up.sets == lift.sets && drafted.first?.type == "draft", "+ weight is one 5 lb step")
+  var fewer = lift
+  fewer.set!.reps = 0
+  _ = fewer.apply(.reps(-1), now: now)
+  check(fewer.set!.reps == 0 && fewer.apply(.log, now: now).isEmpty, "reps stop at 0, and a set of 0 does not log")
+  // +15s moves the end and the length; Skip ends the rest; neither works outside a rest.
+  var longer = plain
+  let end = longer.restEnd!
+  let moved = longer.apply(.addRest(15), now: now)
+  check(longer.restEnd == end + 15_000 && longer.restLength == 105 && moved.first?.type == "rest", "+15s adds 15 seconds")
+  check(longer.apply(.skip, now: now).first?.type == "skip" && longer.phase == .lift && longer.restEnd == nil, "Skip ends the rest")
+  var still = lift
+  check(still.apply(.addRest(15), now: now).isEmpty && still.apply(.skip, now: now).isEmpty, "no rest, nothing to move or skip")
   print("Button checks passed")
 }
 

@@ -183,7 +183,8 @@ public struct WorkoutActivityAttributes: Codable, Hashable, Sendable {
           volume += WorkoutActivityMath.volume(s, to: unit)
         }
         var logged = WorkoutActivityEvent(type: "log", entryId: s.entryId, index: s.index, weight: s.weight, reps: s.reps, at: now)
-        logged.length = plan.isEmpty ? 0 : s.rest
+        // The rest it starts, for the app to match. Past the sets it carries with more waiting, the app's own rest stands.
+        logged.length = plan.isEmpty ? (more == true ? nil : 0) : s.rest
         if let next = plan.first {
           plan.removeFirst()
           set = next
