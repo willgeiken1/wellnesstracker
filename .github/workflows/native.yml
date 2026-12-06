@@ -84,3 +84,81 @@ jobs:
           grep -Eq '^# fail 0$' "$RUNNER_TEMP/release-plist-tests.tap"
           grep -Eq '^# skipped 0$' "$RUNNER_TEMP/release-plist-tests.tap"
           grep -Eq '^# todo 0$' "$RUNNER_TEMP/release-plist-tests.tap"
+
+  live-activity:
+    name: Live Activity views and app build
+    # The Lock Screen and Dynamic Island workout (native/modules/insight-live-activity). Public repo: macOS minutes are
+    # free. Draws every view to PNGs at true point size (the "live-activity-views" artifact) to compare with the mockup,
+    # and, when the widget, its plugin or the dependencies change, builds the whole app for the simulator.
+    if: github.event.repository.private == false
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: native
+    env:
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: native/package-lock.json
+      - run: npm ci
+      - name: Type-check the widget and draw its views
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          fonts="$RUNNER_TEMP/live-activity-fonts"
+          mkdir -p "$fonts"
+          cp node_modules/@expo-google-fonts/plus-jakarta-sans/600SemiBold/PlusJakartaSans_600SemiBold.ttf \
+             node_modules/@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf \
+             node_modules/@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf "$fonts/"
+          bash modules/insight-live-activity/render/run.sh "$fonts" "$RUNNER_TEMP/live-activity-views"
+      - name: Upload the drawn views
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: live-activity-views
+          path: ${{ runner.temp }}/live-activity-views
+          if-no-files-found: warn
+      - name: Did the widget change?
+        id: changed
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "app=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD -- modules/insight-live-activity plugins/withWorkoutLiveActivity.js package-lock.json app.json app.config.js | grep -q .; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Prebuild the iPhone app
+        if: steps.changed.outputs.app == 'true'
+        run: npx expo prebuild --platform ios --no-install --clean
+      - name: Install pods
+        if: steps.changed.outputs.app == 'true'
+        working-directory: native/ios
+        run: pod install
+      - name: Build the app and the widget for the simulator
+        if: steps.changed.outputs.app == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ios
+          workspace="$(ls -d *.xcworkspace | head -1)"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+          test -d "$(find ~/Library/Developer/Xcode/DerivedData -maxdepth 8 -path '*Debug-iphonesimulator/*.app/PlugIns/LiveActivity.appex' | head -1)"

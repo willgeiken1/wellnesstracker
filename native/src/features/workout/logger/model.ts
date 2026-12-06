@@ -170,8 +170,9 @@ export function exerciseLines(e: ExerciseView) {
 }
 
 export type CheckResult = 'done' | 'undone' | 'invalid';
-/** Check a set off (filling blank fields from last time) or uncheck it. A checked set keeps last time's RPE unless one was picked. */
-export function checkSet(store: WorkoutStore, e: ExerciseView, s: SetView): CheckResult {
+/** Check a set off (filling blank fields from last time) or uncheck it. A checked set keeps last time's RPE unless one was picked.
+ * `now` is when it was checked off: the Lock Screen's Log button can be saved a moment after it was pressed. */
+export function checkSet(store: WorkoutStore, e: ExerciseView, s: SetView, now = Date.now()): CheckResult {
   const entryId = e.entry.id;
   if (s.done) { store.toggleDone(entryId, s.index); return 'undone'; }
   const weight = s.draft.weight || s.weightHint, reps = s.draft.reps || s.repsHint;
@@ -182,7 +183,7 @@ export function checkSet(store: WorkoutStore, e: ExerciseView, s: SetView): Chec
   if (store.isUnilateral(entryId)) { patch.rightWeight = s.draft.rightWeight || weight; patch.rightReps = s.draft.rightReps || reps; }
   if (Object.keys(patch).length) store.editDraft(entryId, s.index, patch);
   if (s.rpe == null && s.lastRpe != null) store.repo.localSave(rpeKey(entryId, s.index), s.lastRpe);
-  return store.toggleDone(entryId, s.index) ? 'done' : 'undone';
+  return store.toggleDone(entryId, s.index, now) ? 'done' : 'undone';
 }
 
 /** Remove a set and give back a way to put it back exactly (its saved row, its draft and its RPE). */

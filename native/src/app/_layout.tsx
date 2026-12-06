@@ -31,7 +31,7 @@ import { LocalDataRecovery } from '../auth/screens';
 import { setAndroidCopy, t } from '@/i18n/en';
 import { OnboardingDraftProvider } from '../features/onboarding/screen';
 import { PrivacyCover } from '@/features/privacy-lock/cover';
-import { useRestLiveActivity } from '@/features/workout/live-activity';
+import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
 import { ReminderSync } from '@/features/reminders/sync';
 import { LaunchOverlay } from '@/features/onboarding/launch';
 
@@ -73,8 +73,8 @@ export function NavigationShell({ access = false, signedIn = false }: {access?: 
     </Stack>
   </NavigationThemeProvider>;
 }
-/** Keeps the Lock Screen rest timer in step from launch, so a rest that ended while the app was closed doesn't linger. */
-function RestLiveActivity() { useRestLiveActivity(); return null; }
+/** Keeps the workout on the Lock Screen and in the Dynamic Island in step from launch, and saves what its buttons did. */
+function WorkoutLiveActivity() { useWorkoutLiveActivity(); return null; }
 /** Resumes an interrupted first setup (including email confirmation on restart) once a pull has come down. Its own small
  * part: every finished sync counts here, and Application above it would otherwise redraw the whole app each time. */
 function ResumeSetup() {
@@ -96,7 +96,7 @@ function Application() {
     <TelemetryRuntime userId={auth.session?.user.id} />
     {auth.demoTransferError&&<><ThemedText accessibilityRole="alert">{t('demoTransferFailed')}</ThemedText><Button label={t('tryAgain')} onPress={()=>auth.retryDemoTransfer?.()}/></>}
     {auth.ready && <NavigationShell access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} signedIn={!!auth.session} />}
-    {auth.ready && <RestLiveActivity />}
+    {auth.ready && <WorkoutLiveActivity />}
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}
     {auth.ready && <ReminderSync repository={auth.repository} />}
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
