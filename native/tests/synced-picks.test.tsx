@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from 'react';
-import { act, renderHook } from '@testing-library/react-native';
+import { act, render, renderHook } from '@testing-library/react-native';
 import type { Repository } from '../src/data/repository';
 import { ThemeProvider, useTheme } from '../src/design/theme-provider';
 import { accentExtras, accentPair, parseAppearance, withAccentPair } from '../src/design/looks';
@@ -7,7 +7,7 @@ import type { Row } from '../src/data/rows';
 import { loadMapPrefs, MAP_DEFAULTS, MAP_PREFS_KEY, useMapPrefs } from '../src/features/home/hero/prefs';
 import { DEFAULT_PREFS, loadSettingsPrefs, SETTINGS_PREFS_KEY, useSettingsPrefs } from '../src/features/settings/prefs';
 import { formatLa, formatMap, noteSettingsPulled, PICKS_WAITING_KEY, readLa, readMap, seedSyncedPicks } from '../src/features/settings/synced-picks';
-import { phonePicks } from '../src/features/settings/synced-picks-seed';
+import { phonePicks, SyncedPicksSeed } from '../src/features/settings/synced-picks-seed';
 import { activityLook } from '../src/features/workout/live-looks';
 
 /** A phone's store: local choices, the settings rows that sync, and the repository's gate for sending choices. */
@@ -175,6 +175,28 @@ describe('the choices follow the account', () => {
     seedSyncedPicks(repo, phonePicks(repo));
     expect(repo.accent).toBe('aurora;map=1,1,ridge,2,1,1,full,1,0');
     expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({});
+  });
+
+  test('after the sync stops (a sign-out, then signing in again) a pick waits for the new sync’s first pull', async () => {
+    const repo = fakeRepo({}, 'aurora;la=0,0,0');
+    mockRepository = repo;
+    await render(<SyncedPicksSeed repository={repo} pulled={false} pullRevision={0} />);
+    const { result } = await renderHook(() => useSettingsPrefs());
+    await act(() => result.current[1]('look.la.basic', 2));
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(repo.localGet(PICKS_WAITING_KEY)).toEqual({ la: { basic: 2 } });
+    await render(<SyncedPicksSeed repository={repo} pulled pullRevision={1} />);
+    expect(repo.accent).toBe('aurora;la=0,0,2');
+  });
+
+  test('this phone’s own copy goes to the account once, not again after an older app drops the line', () => {
+    const repo = fakeRepo({ [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } } }, 'aurora');
+    seedSyncedPicks(repo, phonePicks(repo));
+    expect(repo.accent).toBe('aurora;la=1,2,0');
+    repo.save('settings', { ...repo.row!.data, accent: 'sunset' }, repo.row!.id);
+    repo.save.mockClear();
+    seedSyncedPicks(repo, phonePicks(repo));
+    expect(repo.save).not.toHaveBeenCalled();
   });
 
   test('saving another setting keeps this phone’s own picks, not the account’s', async () => {

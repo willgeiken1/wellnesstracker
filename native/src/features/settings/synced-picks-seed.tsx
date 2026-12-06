@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { MAP_DEFAULTS, MAP_PREFS_KEY, readMapPrefs } from '@/features/home/hero/prefs';
 import { DEFAULT_PREFS, readSettingsPrefs, SETTINGS_PREFS_KEY } from './prefs-model';
-import { noteSettingsPulled, seedSyncedPicks } from './synced-picks';
+import { forgetSettingsPulled, noteSettingsPulled, seedSyncedPicks } from './synced-picks';
 
 interface PhoneStore { localGet<T>(key: string): T | undefined }
 
@@ -22,7 +22,9 @@ export function phonePicks(store: PhoneStore) {
 export function SyncedPicksSeed({ repository, pulled, pullRevision }: { repository: unknown; pulled: boolean; pullRevision: number }) {
   useEffect(() => {
     const store = repository as (PhoneStore & { owner?: string }) | null;
-    if (!pulled || !store || typeof store.localGet !== 'function') return;
+    if (!store || typeof store.localGet !== 'function') return;
+    // Until the sync running now has pulled (or while Sync is off), choices wait on the phone.
+    if (!pulled) { forgetSettingsPulled(store.owner); return; }
     noteSettingsPulled(store.owner);
     try { seedSyncedPicks(repository, phonePicks(store)); } catch { /* tried again after the next pull */ }
   }, [repository, pulled, pullRevision]);

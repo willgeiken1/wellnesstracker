@@ -3,9 +3,12 @@
  * keeps its own copy too, which is what a guest, example data, a phone that has not synced yet and an older save read.
  * Known limits, as for the theme: the settings row is one row, so two devices changing different choices before either
  * syncs keep the later device's whole line; and an app from before these synced drops the pairs when it changes the
- * theme, after which each phone shows its own copy again until the next pick or map change. */
+ * theme, after which each phone shows its own copy again until the next pick or map change. A theme or palette change
+ * saves the whole line as this phone has it, so one made before this phone has pulled another device's newer pick or map
+ * choice sends the older one back, as it already does for the theme itself. */
 import { accentPair, withAccentPair } from '@/design/looks';
 import { compareRows, type Row } from '@/data/rows';
+import { dropWhenOwnerChanges } from '@/core/session-memory';
 
 type LaPicks = { ridge: number; aurora: number; basic: number };
 const LA_KEYS = ['ridge', 'aurora', 'basic'] as const;
@@ -25,16 +28,23 @@ interface RowStore {
 /** Choices made on this phone before the account's settings came down, kept as just what changed (`{ ridge: 2 }`,
  * `{ week: false }`) so that sending them later changes only those and keeps the account's other choices. */
 export const PICKS_WAITING_KEY = 'syncedPicksWaiting';
+/** Which of the two the account has had from this phone or held already: this phone's own copy goes to an account at
+ * most once, so a line an older app dropped is not filled again later from this phone's older copy. */
+export const PICKS_SEEDED_KEY = 'syncedPicksSeeded';
 type Patch = Record<string, unknown>;
 type Waiting = { la?: Patch; map?: Patch };
-/* The accounts whose settings have come down since the app opened (the sync engine's first pull, passed in by
- * SyncedPicksSeed). Kept for the app's life only: each launch waits for its own first pull again, because a settings
- * row on the phone before then may be stale or one this phone made, and must not take a choice in the account's place. */
+/* The accounts whose settings have come down in the sync that runs now (its first pull, passed in by SyncedPicksSeed).
+ * Forgotten when that sync stops (sign-out, Sync turned off, a new sync after signing in again) and when the phone's
+ * owner changes, so each sync waits for its own first pull: a settings row on the phone before then may be stale, and
+ * a whole-row save made from it would send the stale theme and choices back over another device's newer ones. */
 const pulled = new Set<string>();
-/** Notes that this account's first pull since launch has finished, so its settings row on the phone is the account's. */
+/** Notes that this account's first pull in the sync running now has finished, so its settings row is the account's. */
 export function noteSettingsPulled(owner: string | undefined) { if (owner) pulled.add(owner); }
-/** Test hook: forget which accounts have pulled. */
+/** Notes that this account's sync stopped or has not pulled yet: choices wait on the phone again until it has. */
+export function forgetSettingsPulled(owner: string | undefined) { if (owner) pulled.delete(owner); }
+/** Forgets every account's pull (the phone's owner changed; also a test hook). */
 export function resetSettingsPulled() { pulled.clear(); }
+dropWhenOwnerChanges('synced-picks-pulled', resetSettingsPulled);
 export const isRowStore = (store: unknown): store is RowStore =>
   !!store && typeof (store as RowStore).list === 'function' && typeof (store as RowStore).save === 'function';
 
@@ -133,9 +143,14 @@ export function readMap(saved: string | undefined): Record<string, unknown> | un
  * Nothing is cleared. */
 export function seedSyncedPicks(store: unknown, phone: { la: LaPicks; laChosen: boolean; map: MapChoices; mapChosen: boolean }) {
   if (!mayGoToAccount(store)) return;
+  let seeded: { la?: unknown; map?: unknown } | undefined;
+  try { seeded = store.localGet?.<{ la?: unknown; map?: unknown }>(PICKS_SEEDED_KEY); } catch { seeded = undefined; }
+  const done = { la: seeded?.la === true, map: seeded?.map === true };
   const la = waitingPatch(store, 'la'), map = waitingPatch(store, 'map');
   if (la) saveSyncedPair(store, 'la', formatLa(shownLa(store, phone.la)), la);
-  else if (phone.laChosen && syncedPair(store, 'la') === undefined) saveSyncedPair(store, 'la', formatLa(phone.la), phone.la);
+  else if (!done.la && phone.laChosen && syncedPair(store, 'la') === undefined) saveSyncedPair(store, 'la', formatLa(phone.la), phone.la);
   if (map) saveSyncedPair(store, 'map', formatMap({ ...phone.map, ...shownMapOver(store) } as MapChoices, syncedPair(store, 'map')), map);
-  else if (phone.mapChosen && syncedPair(store, 'map') === undefined) saveSyncedPair(store, 'map', formatMap(phone.map), phone.map);
+  else if (!done.map && phone.mapChosen && syncedPair(store, 'map') === undefined) saveSyncedPair(store, 'map', formatMap(phone.map), phone.map);
+  const now = { la: done.la || syncedPair(store, 'la') !== undefined, map: done.map || syncedPair(store, 'map') !== undefined };
+  if (now.la !== done.la || now.map !== done.map) try { store.localSave?.(PICKS_SEEDED_KEY, now); } catch { /* seeded again next pull */ }
 }
