@@ -61,7 +61,7 @@ export function useMapPrefs(): [MapPrefs, (patch: Partial<MapPrefs> | null) => v
   const set = useCallback((patch: Partial<MapPrefs> | null) => {
     // null resets every choice to its default.
     const next = patch === null ? { ...MAP_DEFAULTS } : readMapPrefs({ ...snapshot(storage), ...patch });
-    try { storage.localSave(MAP_PREFS_KEY, next); saveSyncedPair(storage, 'map', formatMap(next)); } catch { /* not kept: Home keeps the last saved choices */ }
+    try { storage.localSave(MAP_PREFS_KEY, next); saveSyncedPair(storage, 'map', formatMap(next, syncedPair(storage, 'map'))); } catch { /* not kept: Home keeps the last saved choices */ }
   }, [storage]);
   return [prefs, set];
 }

@@ -1,14 +1,17 @@
+import type { PropsWithChildren } from 'react';
 import { act, renderHook } from '@testing-library/react-native';
+import type { Repository } from '../src/data/repository';
+import { ThemeProvider, useTheme } from '../src/design/theme-provider';
 import { accentExtras, accentPair, parseAppearance, withAccentPair } from '../src/design/looks';
 import type { Row } from '../src/data/rows';
 import { loadMapPrefs, MAP_DEFAULTS, MAP_PREFS_KEY, useMapPrefs } from '../src/features/home/hero/prefs';
-import { loadSettingsPrefs, SETTINGS_PREFS_KEY, useSettingsPrefs } from '../src/features/settings/prefs';
+import { DEFAULT_PREFS, loadSettingsPrefs, SETTINGS_PREFS_KEY, useSettingsPrefs } from '../src/features/settings/prefs';
 import { formatLa, formatMap, readLa, readMap, seedSyncedPicks } from '../src/features/settings/synced-picks';
 import { phonePicks } from '../src/features/settings/synced-picks-seed';
 import { activityLook } from '../src/features/workout/live-looks';
 
 /** A phone's store: local choices, the settings rows that sync, and the repository's gate for sending choices. */
-function fakeRepo(local: Record<string, unknown> = {}, accent?: string, promote = true) {
+function fakeRepo(local: Record<string, unknown> = {}, accent?: string, promote = true, owner = '7f1c0a52-0000-4000-8000-00000000000a') {
   const data = { ...local };
   let rows: Row[] = accent === undefined ? [] : [{ table: 'settings', owner_id: 'u', id: '00000000-0000-4000-8000-000000000001', updated_at: 1, deleted_at: null, device_id: 'd', data: { theme_override: 'dark', accent, rest_seconds: 90 } }];
   const listeners = new Set<() => void>();
@@ -24,6 +27,7 @@ function fakeRepo(local: Record<string, unknown> = {}, accent?: string, promote 
     }),
     subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
     canPromotePreferences: () => promote,
+    owner,
     get accent() { return rows.at(-1)?.data.accent; },
     get row() { return rows.at(-1); },
   };
@@ -119,12 +123,65 @@ describe('the choices follow the account', () => {
     expect(ready.accent).toBe(`aurora;la=1,2,0;map=${formatMap({ ...MAP_DEFAULTS, style: 'ridge' })}`);
   });
 
-  test('an account that already has them keeps its own, and a phone with nothing saved sends nothing', () => {
+  test('an account that already has them keeps its own, and a phone that never chose sends nothing', () => {
     const synced = fakeRepo({ [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } }, [MAP_PREFS_KEY]: MAP_DEFAULTS }, 'aurora;la=3,3,3;map=1,1,ridge,1,1,1,full,1,1');
     seedSyncedPicks(synced, phonePicks(synced));
     expect(synced.save).not.toHaveBeenCalled();
-    const fresh = fakeRepo({ [SETTINGS_PREFS_KEY]: { units: { weight: 'kg' } } }, 'aurora');
-    seedSyncedPicks(fresh, phonePicks(fresh));
-    expect(fresh.save).not.toHaveBeenCalled();
+    // Every save of the settings writes the whole set, so a phone that only changed its units still holds the default picks.
+    const untouched = fakeRepo({ [SETTINGS_PREFS_KEY]: { ...DEFAULT_PREFS, units: { ...DEFAULT_PREFS.units, weight: 'kg' } }, [MAP_PREFS_KEY]: MAP_DEFAULTS }, 'aurora');
+    seedSyncedPicks(untouched, phonePicks(untouched));
+    expect(untouched.save).not.toHaveBeenCalled();
+  });
+
+  test('a guest and example data keep their picks on the phone and never write a settings row', async () => {
+    for (const owner of ['guest', 'demo']) {
+      mockRepository = fakeRepo({ [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } } }, undefined, true, owner);
+      seedSyncedPicks(mockRepository, phonePicks(mockRepository));
+      const { result } = await renderHook(() => useSettingsPrefs());
+      await act(() => result.current[1]('look.la.basic', 2));
+      expect(result.current[0].look.la).toEqual({ ridge: 1, aurora: 2, basic: 2 });
+      expect(mockRepository.save).not.toHaveBeenCalled();
+    }
+  });
+
+  test('a pick before the first pull stays on the phone, then goes to the account once the pull allows', async () => {
+    let promote = false;
+    const repo = fakeRepo({}, undefined);
+    repo.canPromotePreferences = () => promote;
+    mockRepository = repo;
+    const { result } = await renderHook(() => useSettingsPrefs());
+    await act(() => result.current[1]('look.la.ridge', 2));
+    expect(result.current[0].look.la.ridge).toBe(2);
+    expect(repo.save).not.toHaveBeenCalled();
+    promote = true;
+    seedSyncedPicks(repo, phonePicks(repo));
+    expect(repo.accent).toBe(withAccentPair(undefined, 'la', '2,1,4'));
+  });
+
+  test('saving another setting keeps this phone’s own picks, not the account’s', async () => {
+    mockRepository = fakeRepo({ [SETTINGS_PREFS_KEY]: { look: { la: { ridge: 1, aurora: 2, basic: 0 } } } }, 'aurora;la=3,3,3');
+    const { result } = await renderHook(() => useSettingsPrefs());
+    expect(result.current[0].look.la).toEqual({ ridge: 3, aurora: 3, basic: 3 });
+    await act(() => result.current[1]('units.weight', 'kg'));
+    expect((mockRepository.localGet<{ look: { la: unknown } }>(SETTINGS_PREFS_KEY)).look.la).toEqual({ ridge: 1, aurora: 2, basic: 0 });
+  });
+
+  test('a Home map field written by a newer app is kept when this app saves the map', async () => {
+    mockRepository = fakeRepo({}, 'aurora;map=1,1,ridge,1,1,1,full,1,1,7,x');
+    const { result } = await renderHook(() => useMapPrefs());
+    await act(() => result.current[1]({ week: false }));
+    expect(mockRepository.accent).toBe('aurora;map=1,1,ridge,1,1,1,full,1,0,7,x');
+  });
+
+  test('changing the theme, palette or true black keeps the picks and map in the account', async () => {
+    const repo = fakeRepo({}, 'aurora;la=0,3,2;map=1,1,ridge,1,1,1,full,1,1');
+    const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider repository={repo as unknown as Repository}>{children}</ThemeProvider>;
+    const { result } = await renderHook(useTheme, { wrapper });
+    await act(() => result.current.setTrueBlack(true));
+    await act(() => result.current.setOverride('light'));
+    expect(accentPair(repo.accent, 'la')).toBe('0,3,2');
+    expect(accentPair(repo.accent, 'map')).toBe('1,1,ridge,1,1,1,full,1,1');
+    expect(String(repo.accent).split(';')).toContain('black=1');
+    expect(repo.row?.data.theme_override).toBe('light');
   });
 });

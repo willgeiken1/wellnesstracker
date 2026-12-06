@@ -6,7 +6,7 @@ import { WorkoutStore, type Draft } from '../../data/workout/store';
 import { PlanStore } from '../plans/store';
 import { SplitStore, weeklyTarget } from '../splits/store';
 import { entryVolume, entryVolumeKg } from './volume';
-import { loadSettingsPrefs, SETTINGS_PREFS_KEY, withPref } from '../settings/prefs-model';
+import { loadSettingsPrefs, phoneSettingsPrefs, SETTINGS_PREFS_KEY, withPref } from '../settings/prefs-model';
 
 /** The ten muscle groups the Training tab counts, and the library muscles each one gathers. */
 export const MUSCLE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core'] as const;
@@ -102,7 +102,7 @@ export class TrainingData {
 
   /** The daily training goal in minutes: the one set in Settings, so Training, Home and Settings agree. */
   goalMin() { return loadSettingsPrefs(this.repo).goals.train; }
-  setGoalMin(min: number) { this.repo.localSave(SETTINGS_PREFS_KEY, withPref(loadSettingsPrefs(this.repo), 'goals.train', Math.max(10, Math.min(180, Math.round(min))))); }
+  setGoalMin(min: number) { this.repo.localSave(SETTINGS_PREFS_KEY, withPref(phoneSettingsPrefs(this.repo), 'goals.train', Math.max(10, Math.min(180, Math.round(min))))); }
   planName() { return this.repo.localGet<string>('plans:name') || ''; }
 
   live(): LiveView | null {

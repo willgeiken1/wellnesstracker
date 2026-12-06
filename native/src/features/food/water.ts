@@ -1,6 +1,6 @@
 import type { Repository } from '../../data/repository';
 import { shiftDay } from './model';
-import { loadSettingsPrefs, SETTINGS_PREFS_KEY, withPref } from '../settings/prefs-model';
+import { phoneSettingsPrefs, SETTINGS_PREFS_KEY, withPref } from '../settings/prefs-model';
 
 /**
  * Water on the phone: the person's containers (one tap each), their unit, their goal and the drinks of each day.
@@ -82,7 +82,7 @@ export function setContainers(repo: Repository, containers: Container[], unit?: 
 }
 /** One water unit for the app: the water logger's and Settings, Units' are kept the same, whichever changes it. */
 export function setWaterUnit(repo: Repository, unit: WaterUnit) {
-  const s = readWater(repo), pref = unit === 'ml' ? 'ml' : 'floz', prefs = loadSettingsPrefs(repo);
+  const s = readWater(repo), pref = unit === 'ml' ? 'ml' : 'floz', prefs = phoneSettingsPrefs(repo);
   repo.atomic(() => {
     if (s.unit !== unit) write(repo, { ...s, unit });
     if (prefs.units.water !== pref) repo.localSave(SETTINGS_PREFS_KEY, withPref(prefs, 'units.water', pref));

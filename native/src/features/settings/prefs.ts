@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useAuth } from '@/auth/provider';
 import { useAwayStore } from '@/features/shell/scene-away';
 import { useUnitOverride, withUnits } from './unit-override';
-import { memoryStore, snapshot, withPref, SETTINGS_PREFS_KEY, type PrefsStorage, type SettingsPrefs } from './prefs-model';
+import { memoryStore, phoneSettingsPrefs, snapshot, withPref, SETTINGS_PREFS_KEY, type PrefsStorage, type SettingsPrefs } from './prefs-model';
 import { formatLa, saveSyncedPair } from './synced-picks';
 
 export * from './prefs-model';
@@ -24,10 +24,13 @@ export function useSettingsPrefs(): [SettingsPrefs, (path: string, value: unknow
   const prefs = useMemo(() => withUnits(saved, own), [saved, own]);
   const set = useCallback((path: string, value: unknown) => {
     try {
-      const next = withPref(snapshot(storage), path, value);
+      // The phone's own copy changes by this one value; the account's picks shown on screen are not copied into it.
+      const pick = path === 'look.la' || path.startsWith('look.la.');
+      const next = withPref(phoneSettingsPrefs(storage), path, value);
+      // A Live Activity look pick is made against the picks on screen (the account's), and also goes to the account.
+      if (pick) next.look.la = withPref(snapshot(storage), path, value).look.la;
       storage.localSave(SETTINGS_PREFS_KEY, next);
-      // A Live Activity look pick also goes to the account, so the person's other devices follow.
-      if (path === 'look.la' || path.startsWith('look.la.')) saveSyncedPair(storage, 'la', formatLa(next.look.la));
+      if (pick) saveSyncedPair(storage, 'la', formatLa(next.look.la));
     } catch { /* not kept: the screen stays as last saved */ }
   }, [storage]);
   return [prefs, set];

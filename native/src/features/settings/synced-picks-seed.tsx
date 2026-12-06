@@ -1,17 +1,19 @@
 import { useEffect } from 'react';
-import { MAP_PREFS_KEY, readMapPrefs } from '@/features/home/hero/prefs';
-import { readSettingsPrefs, SETTINGS_PREFS_KEY } from './prefs-model';
+import { MAP_DEFAULTS, MAP_PREFS_KEY, readMapPrefs } from '@/features/home/hero/prefs';
+import { DEFAULT_PREFS, readSettingsPrefs, SETTINGS_PREFS_KEY } from './prefs-model';
 import { seedSyncedPicks } from './synced-picks';
 
 interface PhoneStore { localGet<T>(key: string): T | undefined }
 
-/** The look picks and Home map choices this phone saved before they followed the account, if it saved any. */
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The look picks and Home map choices this phone holds that someone chose. Every save of the settings writes the
+ * whole set, defaults included, so a set that still equals the defaults is not a choice and is left out. */
 export function phonePicks(store: PhoneStore) {
   let prefs: unknown, map: unknown;
   try { prefs = store.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { prefs = undefined; }
   try { map = store.localGet<unknown>(MAP_PREFS_KEY); } catch { map = undefined; }
-  const savedLa = !!prefs && typeof prefs === 'object' && !!(prefs as { look?: { la?: unknown } }).look?.la;
-  return { la: savedLa ? readSettingsPrefs(prefs).look.la : undefined, map: map !== undefined ? readMapPrefs(map) : undefined };
+  const la = readSettingsPrefs(prefs).look.la, m = readMapPrefs(map);
+  return { la: same(la, DEFAULT_PREFS.look.la) ? undefined : la, map: same(m, MAP_DEFAULTS) ? undefined : m };
 }
 
 /** Sends this phone's earlier look picks and Home map choices to an account that has none yet, once a pull allows it
