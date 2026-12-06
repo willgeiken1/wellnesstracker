@@ -420,6 +420,32 @@ describe('watching', () => {
     await stopWatchingWorkoutActivity();
     expect(mockNative.end).toHaveBeenCalledTimes(2);
   });
+  test('an account that signs in while the last one is still ending waits for that end, so its own activity stays', async () => {
+    const a = workout();
+    let release: (v: string) => void = () => {};
+    mockNative.sync.mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; }));
+    watchWorkoutActivity(a.repo, 'orchidEvening');
+    await flush();
+    // A signs out with its sync still under way, and B signs in before it is done.
+    stopWatchingWorkoutActivity();
+    const b = workout();
+    watchWorkoutActivity(b.repo, 'orchidEvening');
+    await flush();
+    expect(mockNative.sync).toHaveBeenCalledTimes(1);
+    expect(mockNative.end).not.toHaveBeenCalled();
+    release('shown');
+    await flush();
+    await flush();
+    // A's end comes first, then B's workout shows, and nothing ends it after.
+    expect(mockNative.end).toHaveBeenCalledTimes(1);
+    expect(mockNative.sync).toHaveBeenCalledTimes(2);
+    expect(mockNative.end.mock.invocationCallOrder[0]).toBeLessThan(mockNative.sync.mock.invocationCallOrder[1]);
+    expect(lastSync().state).toMatchObject({ phase: 'lift' });
+    b.store.editDraft(b.squat.id, 0, { weight: '140' });
+    await flush();
+    expect(mockNative.end).toHaveBeenCalledTimes(1);
+    expect(lastSync().state).toMatchObject({ set: { weight: 140 } });
+  });
   test('signing out while a sync is under way ends it for good, and keeps the workout', async () => {
     const { repo, store, session, squat } = workout();
     let release: (v: string) => void = () => {};

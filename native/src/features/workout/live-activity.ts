@@ -342,6 +342,11 @@ export class WorkoutActivity {
 }
 
 let current: { activity: WorkoutActivity; detach: () => Promise<void> } | null = null;
+/**
+ * The last account's activity still ending (its end waits for a sync under way), kept apart from `current` so that a
+ * watcher started after a sign-out, when there is no current one, still waits for it and is never ended by it.
+ */
+let ending: Promise<void> | null = null;
 
 /**
  * Follows the workouts of this repository from now on, for as long as the app runs; a different repository (another
@@ -365,11 +370,17 @@ export function watchWorkoutActivity(repo: Repository, palette: Palette) {
   return activity;
 }
 
-/** Stops following and ends any open activity; the promise settles once it has ended. */
+/** Stops following and ends any open activity; the promise settles once every activity stopped so far has ended. */
 export function stopWatchingWorkoutActivity(): Promise<void> | null {
   const was = current;
   current = null;
-  return was ? was.detach() : null;
+  if (was) {
+    const prev = ending, ended = was.detach();
+    const all: Promise<void> = prev ? Promise.all([prev, ended]).then(() => undefined) : ended;
+    ending = all;
+    void all.then(() => { if (ending === all) ending = null; });
+  }
+  return ending;
 }
 
 /** Mounted once at the app's root. */
