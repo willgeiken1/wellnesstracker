@@ -11,7 +11,7 @@ import { showToast } from '@/features/shell/toast';
 import { trainingNav } from '../workout/nav';
 import { Page } from '../workout/screens/page';
 import { tr, trCount } from '../workout/tr';
-import { APage, useSheetState } from './a-page';
+import { APage, useRevealer, useSheetState } from './a-page';
 import { useNewSplitSheet, useWeekdaySheet, Tick } from './a-sheets';
 import { SortList, type AItem } from './a-list';
 import { ABtn, Bdg, Foot, Grp, Hair, NameField, Sec, Seg, Stp, Tag, useA } from './a-ui';
@@ -54,7 +54,7 @@ type Open = { t: 'wday'; wd: number } | { t: 'new' } | null;
 
 function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: React.ReactNode }) {
   const a = useA(), rotate = v.def.mode === 'rotate', up = upIndex(v);
-  const sh = useSheetState<NonNullable<Open>>(), open = sh.cur, close = sh.close, setOpen = sh.show;
+  const sh = useSheetState<NonNullable<Open>>(), open = sh.cur, close = sh.close, setOpen = sh.show, reveal = useRevealer();
   const wday = useWeekdaySheet(open?.t === 'wday' ? open.wd : null, store, v, close);
   const newSplit = useNewSplitSheet(open?.t === 'new', store, close);
   const sheet = wday ?? newSplit;
@@ -93,7 +93,8 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
   const today = weekdayOfToday(v.today), names = weekdayNames();
   const splits = store.splits();
 
-  return <APage testID="split-screen" nav={nav} sheet={sheet} open={sh.open} onCloseSheet={close} onClosed={sh.closed}>
+  return <APage testID="split-screen" nav={nav} sheet={sheet} open={sh.open} onCloseSheet={close} onClosed={sh.closed}
+    reveal={reveal} focus={sh.open && open?.t === 'wday' ? `wd:${open.wd}` : undefined}>
     <NameField value={v.def.name} sub={runLine(v.def)} label={tr('saSplitName')} testID="split-name"
       onCommit={name => safely(() => store.rename(name))} />
 
@@ -112,7 +113,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
     <Sec title={tr('sxHowItRuns')} />
     <Grp style={{ padding: 8 }}>
       <Seg value={v.def.mode} label={tr('sxHowItRuns')} testID="split-mode" onChange={m => safely(() => store.setMode(m))}
-        options={[{ value: 'rotate', label: tr('saRotate'), icon: 'repeat' }, { value: 'weekdays', label: tr('sxSetWeekdays'), icon: 'cal' }]} />
+        options={[{ value: 'rotate', label: tr('saRotate'), icon: 'loop' }, { value: 'weekdays', label: tr('sxSetWeekdays'), icon: 'cal' }]} />
       {rotate ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingRight: 6, paddingBottom: 6, paddingLeft: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <KitText weight={700} size={15}>{tr('saSessions')}</KitText>
@@ -127,7 +128,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
         const di = v.def.week[k] ?? -1, d = di >= 0 ? v.days[di] : undefined, on = !!d && !d.rest, sel = sh.open && open?.t === 'wday' && open.wd === k;
         const val = on ? d!.name : tr('sxRestName');
         return <Tappable key={k} dim="none" accessibilityRole="button" accessibilityLabel={`${w}, ${val}${k === today ? `, ${tr('saToday')}` : ''}`}
-          accessibilityState={sel ? { selected: true } : undefined} onPress={() => setOpen({ t: 'wday', wd: k })} testID={`sx-wd-${k}`}
+          accessibilityState={sel ? { selected: true } : undefined} onPress={() => setOpen({ t: 'wday', wd: k })} testID={`sx-wd-${k}`} ref={reveal.ref(`wd:${k}`)}
           style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16,
             backgroundColor: sel ? mix(a.accent, a.card, 0.13) : pressed ? mix(a.text, a.card, 0.05) : 'transparent' })}>
           {k ? <Hair left={16} /> : null}

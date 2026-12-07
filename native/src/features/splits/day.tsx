@@ -9,7 +9,7 @@ import { alpha, mix } from '@/components/kit-style';
 import { exLabel } from '../workout/logger/model';
 import { Page } from '../workout/screens/page';
 import { tr, trCount } from '../workout/tr';
-import { APage, useSheetState } from './a-page';
+import { APage, useRevealer, useSheetState } from './a-page';
 import { useAddSheet, useSwapSheet } from './a-sheets';
 import { SortList, type AItem } from './a-list';
 import { ABtn, Foot, Grp, Hair, NameField, Sec, Toggle, lastLine, useA } from './a-ui';
@@ -38,7 +38,7 @@ type Sheet = { t: 'swap'; index: number } | { t: 'add' } | null;
 
 function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day: SplitView['days'][number]; nav: React.ReactNode }) {
   const a = useA(), routineId = day.routineId, index = day.index;
-  const sh = useSheetState<NonNullable<Sheet>>(), sheet = sh.cur, setSheet = sh.show, close = sh.close;
+  const sh = useSheetState<NonNullable<Sheet>>(), sheet = sh.cur, setSheet = sh.show, close = sh.close, reveal = useRevealer();
   const [expanded, setExpanded] = useState<string | null>(null);
   const swapping = sh.open && sheet?.t === 'swap';
   const swap = useSwapSheet(sheet?.t === 'swap' ? { routineId, index: sheet.index } : null, store, close);
@@ -62,7 +62,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
       label: tr('saExpand', { name: label, sub: one ? `${line}, ${tr('saOneSideTag')}` : line }),
       // With Swap open, another exercise becomes what it swaps; otherwise a tap opens the exercise's settings.
       onPress: () => { if (swapping) setSheet({ t: 'swap', index: i }); else setExpanded(open ? null : key); },
-      content: <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 66, paddingVertical: 9, paddingLeft: 4, paddingRight: 10 }}>
+      content: <View ref={reveal.ref(`ex:${i}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 66, paddingVertical: 9, paddingLeft: 4, paddingRight: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
           <KitText weight={700} size={15.5} lineHeight={1.25}>{label}</KitText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 }}>
@@ -102,7 +102,8 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
     undoToast(tr('saDeleted', { name }), undo);
   };
 
-  return <APage testID="split-day" nav={nav} sheet={swap ?? add} open={sh.open} onCloseSheet={close} onClosed={sh.closed}>
+  return <APage testID="split-day" nav={nav} sheet={swap ?? add} open={sh.open} onCloseSheet={close} onClosed={sh.closed}
+    reveal={reveal} focus={swapping && sheet?.t === 'swap' ? `ex:${sheet.index}` : undefined}>
     <NameField value={name} sub={sub} label={tr('saDayName')} testID="split-day-name" editable={own}
       onCommit={x => safely(() => store.renameDay(index, x))} />
     {day.rest ? <View style={{ marginTop: 24 }}><Grp>
@@ -123,7 +124,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
           <KitText weight={700} size={15}>{tr('sxNoExercisesYet')}</KitText>
           <KitText weight={500} size={13} color="text-muted" style={{ textAlign: 'center' }}>{tr('saNoExBody')}</KitText>
         </View></Grp>}
-      <ABtn kind="card" icon="plus" label={tr('sxAddExercise')} onPress={() => setSheet({ t: 'add' })} testID={`split-add-exercise-${index}`} style={{ marginTop: 10 }} />
+      <ABtn kind="addx" icon="plus" label={tr('sxAddExercise')} onPress={() => setSheet({ t: 'add' })} testID={`split-add-exercise-${index}`} style={{ marginTop: 10 }} />
       <Foot>{tr('saFootDay')}</Foot>
     </>}
 

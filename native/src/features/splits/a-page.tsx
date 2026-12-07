@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UnderBar } from '@/components/blur-bar';
 import { ShellToast } from '@/features/shell/toast';
@@ -11,14 +11,41 @@ import { useA } from './a-ui';
  * sheet over everything. While a sheet rests at half the page keeps that much room at its end (`--hid`), so every row
  * can still be scrolled up above it and tapped.
  */
-export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, testID }: {
-  nav: ReactNode; children: ReactNode; sheet: SheetSpec | null; open: boolean; onCloseSheet: () => void; onClosed: () => void; testID?: string;
+/** A drawn row, as a ref gives it: enough to find where it is on screen. */
+type Node = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+/** Rows a half sheet can be about: `ref(key)` on each, and APage scrolls the one named by `focus` into view above the sheet. */
+export interface Revealer { ref: (key: string) => (node: Node | null) => void; get: (key: string) => Node | undefined }
+export function useRevealer(): Revealer {
+  const [r] = useState(() => {
+    const nodes = new Map<string, Node>();
+    return { ref: (key: string) => (node: Node | null) => { if (node) nodes.set(key, node); else nodes.delete(key); }, get: (key: string) => nodes.get(key) };
+  });
+  return r;
+}
+
+export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reveal, focus, testID }: {
+  nav: ReactNode; children: ReactNode; sheet: SheetSpec | null; open: boolean; onCloseSheet: () => void; onClosed: () => void;
+  /** The row the open sheet is about (a key given to `reveal.ref`): kept in view above a half sheet, as the mockup does. */
+  reveal?: Revealer; focus?: string; testID?: string;
 }) {
-  const a = useA(), insets = useSafeAreaInsets();
+  const a = useA(), insets = useSafeAreaInsets(), { height: winH } = useWindowDimensions();
   const [room, setRoom] = useState(0);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null), y = useRef(0);
+  // With a half sheet up, the row it is about scrolls up just clear of it (or down from under the bar).
+  useEffect(() => {
+    const node = focus && room ? reveal?.get(focus) : undefined;
+    if (!node) return;
+    const id = setTimeout(() => node.measureInWindow((_x, top, _w, h) => {
+      const low = winH - room - 16, high = insets.top + 64;
+      const by = top + h > low ? top + h - low : top < high ? top - high : 0;
+      if (by) scroll.current?.scrollTo({ y: Math.max(0, y.current + by), animated: !a.k.reduceMotion });
+    }), 60);
+    return () => clearTimeout(id);
+  }, [focus, room, winH, insets.top, a.k.reduceMotion, reveal]);
   return <View style={{ flex: 1, backgroundColor: a.bg }}>
     <UnderBar bar={nav}>{top =>
-      <ScrollView testID={testID} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets scrollIndicatorInsets={{ top }}
+      <ScrollView ref={scroll} testID={testID} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets scrollIndicatorInsets={{ top }}
+        onScroll={e => { y.current = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top + 8, paddingBottom: Math.max(insets.bottom + 34, room ? room + 20 : 0) }}>
         {children}
       </ScrollView>}
