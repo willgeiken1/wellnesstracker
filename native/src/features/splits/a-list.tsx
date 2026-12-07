@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, FadeIn, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Icon, type IconName } from '@/components/icon';
+import { Tappable } from '@/components/tappable';
 import { KitText } from '@/components/themed-text';
 import { alpha, mix } from '@/components/kit-style';
 import { tr } from '../workout/tr';
@@ -33,6 +34,11 @@ export interface AItem {
   selected?: boolean;
   /** What the handle says to VoiceOver (it reads Reorder {name}). */
   name: string;
+  /** In Manage: shown in place of `content`, with Move earlier, Move later and a named Remove beside it. */
+  manage?: ReactNode;
+  /** The action Manage's Remove runs (by id). */
+  removeId?: string;
+  /** Given the row's VoiceOver element, so a sheet can keep it in view and give focus back to it. */
   testID?: string;
 }
 
@@ -46,8 +52,10 @@ export function dropAt(at: number, dy: number, heights: readonly number[]): numb
   return i;
 }
 
-export function SortList({ items, inset, onMove, testID }: {
+export function SortList({ items, inset, onMove, testID, managing }: {
   items: AItem[];
+  /** Manage: every row shows Move earlier, Move later and Remove as buttons, so nothing needs a gesture. */
+  managing?: boolean;
   /** Where the hairline between rows starts. */
   inset: number;
   onMove: (from: number, to: number) => void;
@@ -64,7 +72,7 @@ export function SortList({ items, inset, onMove, testID }: {
     {items.map((item, idx) => {
       const dragging = drag?.key === item.key;
       const shift = !drag || dragging || at < 0 ? 0 : at < idx && idx <= over ? -hs[at] : over <= idx && idx < at ? hs[at] : 0;
-      return <Row key={item.key} item={item} first={idx === 0} inset={inset} open={open === item.key} anyOpen={open !== null}
+      return <Row key={item.key} item={item} first={idx === 0} last={idx === items.length - 1} managing={!!managing} inset={inset} open={open === item.key} anyOpen={open !== null}
         dragging={dragging} shift={shift} anyDrag={!!drag}
         onHeight={h => setHeights(m => m[item.key] === h ? m : { ...m, [item.key]: h })}
         onOpen={() => setOpen(item.key)} onClose={() => setOpen(o => o === item.key ? null : o)} onCloseAll={() => setOpen(null)}
@@ -77,8 +85,8 @@ export function SortList({ items, inset, onMove, testID }: {
   </View>;
 }
 
-function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHeight, onOpen, onClose, onCloseAll, onDragStart, onDrag, onDrop, onCancel, onStep }: {
-  item: AItem; first: boolean; inset: number; open: boolean; anyOpen: boolean; dragging: boolean; shift: number; anyDrag: boolean;
+function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shift, anyDrag, onHeight, onOpen, onClose, onCloseAll, onDragStart, onDrag, onDrop, onCancel, onStep }: {
+  item: AItem; first: boolean; last: boolean; managing: boolean; inset: number; open: boolean; anyOpen: boolean; dragging: boolean; shift: number; anyDrag: boolean;
   onHeight: (h: number) => void; onOpen: () => void; onClose: () => void; onCloseAll: () => void;
   onDragStart: () => void; onDrag: (dy: number) => void; onDrop: (dy: number) => void; onCancel: () => void; onStep: (d: -1 | 1) => void;
 }) {
@@ -94,7 +102,7 @@ function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHe
   useEffect(() => { lifted.set(withTiming(dragging ? 1 : 0, { duration: t240 })); }, [dragging]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runFull = () => { const act = item.actions[n - 1]; onCloseAll(); act?.run(); };
-  const swipe = Gesture.Pan().activeOffsetX([-12, 12]).failOffsetY([-10, 10]).enabled(n > 0 && !anyDrag)
+  const swipe = Gesture.Pan().activeOffsetX([-12, 12]).failOffsetY([-10, 10]).enabled(n > 0 && !anyDrag && !managing)
     .onBegin(() => { base.set(x.get()); })
     .onUpdate(e => {
       const v = Math.max(-width.get(), Math.min(0, base.get() + e.translationX));
@@ -111,7 +119,7 @@ function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHe
     if (!ok) return;
     // With a row swiped open, a tap anywhere closes it first, as iOS lists do.
     if (anyOpen) { onCloseAll(); return; }
-    item.onPress?.();
+    if (!managing) item.onPress?.();
   });
   const dragGesture = (hold: number) => Gesture.Pan().activateAfterLongPress(hold).minDistance(hold ? 0 : 2).enabled(!anyOpen || hold === 0)
     .onStart(() => { y.set(0); runOnJS(onDragStart)(); })
@@ -130,9 +138,10 @@ function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHe
   return <Animated.View onLayout={e => { width.set(e.nativeEvent.layout.width); onHeight(e.nativeEvent.layout.height); }} testID={item.testID}
     style={[{ zIndex: dragging ? 6 : 0, backgroundColor: a.card }, dragging ? { borderRadius: 16, overflow: 'hidden', boxShadow: a.lift } : null, move]}>
     {!first && !anyDrag ? <Hair left={inset} /> : null}
+    {managing ? <ManageRow item={item} first={first} last={last} onStep={onStep} grip={grip} /> :
     <View style={{ overflow: 'hidden' }} accessible accessibilityRole={item.onPress ? 'button' : undefined} accessibilityLabel={item.label} accessibilityState={item.selected ? { selected: true } : undefined}
     accessibilityActions={[...(item.onPress ? [{ name: 'activate' as const }] : []), ...item.actions.map(act => ({ name: act.id, label: act.label })),
-      { name: 'moveUp', label: tr('sxMoveUp') }, { name: 'moveDown', label: tr('sxMoveDown') }]}
+      ...(first ? [] : [{ name: 'moveUp', label: tr('saMoveEarlier') }]), ...(last ? [] : [{ name: 'moveDown', label: tr('saMoveLater') }])]}
     onAccessibilityAction={e => {
       const name = e.nativeEvent.actionName;
       if (name === 'activate') item.onPress?.();
@@ -165,9 +174,38 @@ function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHe
           <View style={{ flex: 1, minWidth: 0 }}>{item.content}</View>
         </Animated.View>
       </GestureDetector>
-    </View>
+    </View>}
     {item.below ? <Animated.View entering={rm ? undefined : FadeIn.duration(260)} style={{ backgroundColor: fill }}>{item.below}</Animated.View> : null}
   </Animated.View>;
+}
+
+/**
+ * A row in Manage (split-editor-final `.mng`): the handle still drags, and Move earlier, Move later and a named Remove sit
+ * on the row as buttons of 44 pt, so moving and removing never need a gesture. Each says which day it acts on.
+ */
+function ManageRow({ item, first, last, onStep, grip }: { item: AItem; first: boolean; last: boolean; onStep: (d: -1 | 1) => void; grip: ReturnType<typeof Gesture.Pan> }) {
+  const a = useA(), remove = item.actions.find(x => x.id === item.removeId);
+  const arrow = (d: -1 | 1, off: boolean) => <Tappable dim="fill" disabled={off} accessibilityRole="button"
+    accessibilityLabel={tr(d < 0 ? 'saMoveNameEarlier' : 'saMoveNameLater', { name: item.name })} accessibilityState={off ? { disabled: true } : undefined}
+    onPress={() => onStep(d)} testID={item.testID ? `${item.testID}-${d < 0 ? 'up' : 'down'}` : undefined}
+    style={{ width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.3 : 1 }}>
+    <View style={{ transform: [{ rotate: d < 0 ? '180deg' : '0deg' }] }}><Icon name="down" size={19} color={a.text} /></View>
+  </Tappable>;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingRight: 6, backgroundColor: a.card }}>
+    <GestureDetector gesture={grip}>
+      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.75 }}>
+        <Grip color={a.muted} />
+      </View>
+    </GestureDetector>
+    <View style={{ flex: 1, minWidth: 0 }}>{item.manage ?? item.content}</View>
+    {arrow(-1, first)}
+    {arrow(1, last)}
+    {remove ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('saRemoveName', { name: item.name })} onPress={remove.run}
+      testID={item.testID ? `${item.testID}-remove` : undefined}
+      style={{ minHeight: 44, paddingHorizontal: 12, marginLeft: 4, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(a.danger, 0.12) }}>
+      <KitText weight={700} size={14} style={{ color: mix(a.danger, a.text, 0.72) }}>{tr('saRemove')}</KitText>
+    </Tappable> : null}
+  </View>;
 }
 
 /** The drag handle (`.grip`): three short lines, as the mockup draws it. */

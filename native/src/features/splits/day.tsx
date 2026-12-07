@@ -40,6 +40,8 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
   const a = useA(), routineId = day.routineId, index = day.index;
   const sh = useSheetState<NonNullable<Sheet>>(), sheet = sh.cur, setSheet = sh.show, close = sh.close, reveal = useRevealer();
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Manage: Move earlier, Move later and Remove on every exercise as buttons (drag and swipe stay as shortcuts).
+  const [managing, setManaging] = useState(false);
   const swapping = sh.open && sheet?.t === 'swap';
   const swap = useSwapSheet(sheet?.t === 'swap' ? { routineId, index: sheet.index } : null, store, close);
   const add = useAddSheet(sheet?.t === 'add' ? { routineId } : null, store, close);
@@ -58,7 +60,10 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
     const doSwap = () => setSheet({ t: 'swap', index: i });
     const doRemove = () => { if (open) setExpanded(null); undoToast(tr('saRemovedName', { name: label }), safely(() => store.removeExercise(routineId, i))); };
     return {
-      key, testID: `split-ex-${i}`, name: label, selected: sel,
+      key, testID: `split-ex-${i}`, name: label, selected: sel, removeId: 'del',
+      manage: <View ref={reveal.ref(`ex:${i}`)} style={{ minHeight: 60, justifyContent: 'center', paddingVertical: 8, paddingLeft: 4, paddingRight: 4 }}>
+        <KitText weight={700} size={15.5} lineHeight={1.25}>{label}</KitText>
+      </View>,
       label: tr('saExpand', { name: label, sub: one ? `${line}, ${tr('saOneSideTag')}` : line }),
       // With Swap open, another exercise becomes what it swaps; otherwise a tap opens the exercise's settings.
       onPress: () => { if (swapping) setSheet({ t: 'swap', index: i }); else setExpanded(open ? null : key); },
@@ -99,11 +104,12 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
   const remove = () => {
     const undo = safely(() => store.removeDay(index));
     router.back();
-    undoToast(tr('saDeleted', { name }), undo);
+    undoToast(tr('saRemovedName', { name }), undo);
   };
 
   return <APage testID="split-day" nav={nav} sheet={swap ?? add} open={sh.open} onCloseSheet={close} onClosed={sh.closed}
-    reveal={reveal} focus={swapping && sheet?.t === 'swap' ? `ex:${sheet.index}` : undefined}>
+    reveal={reveal} focus={swapping && sheet?.t === 'swap' ? `ex:${sheet.index}` : undefined}
+    opener={sheet?.t === 'swap' ? `ex:${sheet.index}` : sheet?.t === 'add' ? 'add' : undefined}>
     <NameField value={name} sub={sub} label={tr('saDayName')} testID="split-day-name" editable={own}
       onCommit={x => safely(() => store.renameDay(index, x))} />
     {day.rest ? <View style={{ marginTop: 24 }}><Grp>
@@ -118,20 +124,23 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
           style={{ height: 46, paddingHorizontal: 18, marginTop: 10 }} />
       </View>
     </Grp></View> : <>
-      <Sec title={tr('sxExercises')} hint={names.length > 1 ? tr('saHoldToReorder') : undefined} />
-      {names.length ? <Grp><SortList items={items} inset={52} testID="split-exercises" onMove={(from, to) => safely(() => store.moveExercise(routineId, from, to))} /></Grp>
+      <Sec title={tr('sxExercises')} action={names.length ? { label: tr(managing ? 'saManageDone' : 'saManage'), a11y: tr(managing ? 'saManageDone' : 'saManage'),
+        onPress: () => { close(); setExpanded(null); setManaging(m => !m); }, testID: 'split-ex-manage', on: managing } : undefined} />
+      {names.length ? <Grp><SortList items={items} inset={52} testID="split-exercises" managing={managing} onMove={(from, to) => safely(() => store.moveExercise(routineId, from, to))} /></Grp>
         : <Grp><View style={{ paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', gap: 4 }}>
           <KitText weight={700} size={15}>{tr('sxNoExercisesYet')}</KitText>
           <KitText weight={500} size={13} color="text-muted" style={{ textAlign: 'center' }}>{tr('saNoExBody')}</KitText>
         </View></Grp>}
-      <ABtn kind="addx" icon="plus" label={tr('sxAddExercise')} onPress={() => setSheet({ t: 'add' })} testID={`split-add-exercise-${index}`} style={{ marginTop: 10 }} />
+      <View ref={reveal.ref('add')} style={{ marginTop: 10 }}>
+        <ABtn kind="addx" icon="plus" label={tr('sxAddExercise')} onPress={() => setSheet({ t: 'add' })} testID={`split-add-exercise-${index}`} />
+      </View>
       <Foot>{tr('saFootDay')}</Foot>
     </>}
 
     <Sec title={tr('saThisDay')} />
     <Grp>
       <View style={{ paddingHorizontal: 16 }}>
-        <Toggle title={tr('sxRestDay')} sub={tr('saRestDaySub')} value={day.rest} onChange={setRest} testID="split-rest-toggle" />
+        <Toggle title={tr('saMakeRest')} sub={tr('saRestDaySub')} value={day.rest} onChange={setRest} testID="split-rest-toggle" />
       </View>
       {day.rest ? null : <Tappable dim="row" accessibilityRole="button" accessibilityLabel={tr('sxDuplicateDay')} testID="split-dup-day"
         onPress={() => undoToast(tr('sxDuplicated', { name }), safely(() => store.duplicateDay(index, tr('sxCopyName', { name }))))}
@@ -140,11 +149,14 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
         <Icon name="copy" size={19} color={a.muted} />
         <KitText weight={700} size={15}>{tr('sxDuplicateDay')}</KitText>
       </Tappable>}
-      <Tappable dim="row" accessibilityRole="button" accessibilityLabel={tr('saDeleteName', { name })} onPress={remove} testID="split-remove-day"
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 16 }}>
+      <Tappable dim="row" accessibilityRole="button" accessibilityLabel={tr('saRemoveFromSplit', { name })} accessibilityHint={tr('saRemoveDaySub')} onPress={remove} testID="split-remove-day"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingVertical: 8, paddingHorizontal: 16 }}>
         <Hair left={16} />
         <Icon name="trash" size={19} color={a.danger} />
-        <KitText weight={700} size={15} style={{ color: a.danger, flexShrink: 1 }}>{tr('saDeleteName', { name })}</KitText>
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <KitText weight={700} size={15} style={{ color: a.danger }}>{tr('saRemoveFromSplit', { name })}</KitText>
+          <KitText weight={500} size={12.5} lineHeight={1.35} color="text-muted">{tr('saRemoveDaySub')}</KitText>
+        </View>
       </Tappable>
     </Grp>
     {!day.rest && names.length && !live ? <ABtn kind="go" icon="play" label={tr('sxStartDay', { name })} testID="split-day-start" style={{ marginTop: 20 }}

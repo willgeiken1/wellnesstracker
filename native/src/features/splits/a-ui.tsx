@@ -53,10 +53,17 @@ export function useA() {
 export type APalette = ReturnType<typeof useA>;
 
 /** A section's heading (`.sec`): small capitals, with a hint on the right. */
-export function Sec({ title, hint, first }: { title: string; hint?: string; first?: boolean }) {
-  return <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, paddingTop: first ? 4 : 24, paddingBottom: 8, paddingHorizontal: 6 }}>
+export function Sec({ title, hint, first, action }: { title: string; hint?: string; first?: boolean;
+  /** A quiet text button at the heading's right (Manage), in place of the hint. */
+  action?: { label: string; a11y: string; onPress: () => void; testID?: string; on?: boolean } }) {
+  const a = useA();
+  return <View style={{ flexDirection: 'row', alignItems: action ? 'center' : 'baseline', justifyContent: 'space-between', gap: 12, paddingTop: first ? 4 : action ? 14 : 24,
+    paddingBottom: action ? 0 : 8, paddingHorizontal: 6 }}>
     <KitText weight={700} size={12.5} lineHeight={1.3} tracking={0.06} color="text-muted" accessibilityRole="header" style={capitals}>{title}</KitText>
-    {hint ? <KitText weight={600} size={12.5} color="text-muted" style={{ flexShrink: 1, textAlign: 'right' }}>{hint}</KitText> : null}
+    {action ? <Tappable dim="text" accessibilityRole="button" accessibilityLabel={action.a11y} onPress={action.onPress} testID={action.testID}
+      style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, marginRight: -8, alignItems: 'center', justifyContent: 'center' }}>
+      <KitText weight={700} size={15} style={{ color: a.accent }}>{action.label}</KitText>
+    </Tappable> : hint ? <KitText weight={600} size={12.5} color="text-muted" style={{ flexShrink: 1, textAlign: 'right' }}>{hint}</KitText> : null}
   </View>;
 }
 /** Small muted text under a block (`.foot`). */
