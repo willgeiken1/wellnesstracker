@@ -1,0 +1,151 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { PropsWithChildren } from 'react';
+import { router } from 'expo-router';
+import { ThemeProvider } from '../src/design/theme-provider';
+import { WorkoutStore } from '../src/data/workout/store';
+import ExercisePickerRoute from '../src/app/training/picker';
+import { actionSheet } from '../src/features/workout/action-sheet';
+import { memoryRepository } from './workout-repository';
+
+/*
+ * Swapping an exercise while logging, through the route the workout opens (training/picker, mode replace). Nothing
+ * logged: it swaps at once. Something logged: it asks, and the answer holds only for the sets it showed.
+ */
+let mockRepository: ReturnType<typeof memoryRepository>;
+let mockParams: Record<string, string>;
+jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ pending: 0, syncStatus: 'idle', demo: false, repository: mockRepository }) }));
+jest.mock('expo-router', () => ({ Stack: { Screen: () => null }, router: { back: jest.fn(), push: jest.fn(), canGoBack: () => true },
+  useIsFocused: () => true, useLocalSearchParams: () => mockParams }));
+jest.mock('../src/features/workout/action-sheet', () => ({ actionSheet: jest.fn() }));
+jest.mock('../src/features/shell/toast', () => ({ showToast: jest.fn(), ShellToast: () => null }));
+
+const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider>{children}</ThemeProvider>;
+const choice = jest.mocked(actionSheet);
+beforeEach(() => jest.clearAllMocks());
+
+function sample() {
+  mockRepository = memoryRepository();
+  const store = new WorkoutStore(mockRepository);
+  const routine = store.saveTemplate('Legs', [{ exercise: 'Squat', target_sets: 2, target_reps: 6 }]);
+  const session = store.start(routine.id);
+  const old = store.entries(session.id)[0];
+  mockParams = { mode: 'replace', entry: old.id };
+  return { store, routine, session, old };
+}
+async function pick() {
+  await render(<ExercisePickerRoute />, { wrapper });
+  await fireEvent.changeText(screen.getByTestId('split-picker-search'), 'Leg Press');
+  await fireEvent.press(screen.getAllByTestId(/^split-swap-.*Leg Press/i)[0]);
+}
+const answer = async (which: string) => {
+  const matched = choice.mock.calls.at(-1)?.[0].actions.find(a => a.label === which);
+  if (!matched) throw Error('Missing choice: ' + which);
+  await act(async () => { matched.run(); });
+};
+function log(store: WorkoutStore, e: string, at: number) {
+  store.editDraft(e, at, { weight: '70' });
+  store.editDraft(e, at, { reps: '6' });
+  store.toggleDone(e, at);
+}
+
+test('nothing logged: the picker swaps at once, with no question, no old effort carried and the routine untouched', async () => {
+  const { store, routine, session, old } = sample();
+  mockRepository.localSave(`rpe:${old.id}:0`, 6);
+  await pick();
+  expect(choice).not.toHaveBeenCalled();
+  expect(store.entries(session.id)).toEqual([expect.objectContaining({ id: old.id, data: expect.objectContaining({ exercise: expect.stringMatching(/Leg Press/i) }) })]);
+  expect(mockRepository.localGet(`rpe:${old.id}:0`)).toBeNull();
+  expect(store.templateExercises(routine.id)[0].data.exercise).toBe('Squat');
+  expect(router.back).toHaveBeenCalledTimes(1);
+});
+
+test('one logged set, the second: the picker asks; Keep leaves that set, its numbers and its effort on Squat', async () => {
+  const { store, routine, session, old } = sample();
+  mockRepository.localSave(`rpe:${old.id}:0`, 6);
+  mockRepository.localSave(`rpe:${old.id}:1`, 8);
+  log(store, old.id, 1);
+  const set = { ...store.sets(old.id)[0], data: { ...store.sets(old.id)[0].data } };
+  await pick();
+  const asked = choice.mock.calls.at(-1)![0];
+  expect(asked.title).toBe('Keep your logged sets?');
+  expect(asked.message).toMatch(/^You logged 1 set of Squat\. Keep it there and start .*Leg Press.* fresh, in this workout only\.$/i);
+  expect(asked.cancel).toBe('Cancel');
+  expect(asked.actions.map(a => [a.label, !!a.destructive])).toEqual([['Keep logged sets', false], ['Discard 1 logged set', true]]);
+  // Nothing has changed while the question is up, and the sheet stays open behind it.
+  expect(store.entries(session.id)).toHaveLength(1);
+  expect(router.back).not.toHaveBeenCalled();
+  await answer('Keep logged sets');
+  const reopened = new WorkoutStore(mockRepository), [prior, replacement] = reopened.entries(session.id);
+  expect(prior.id).toBe(old.id);
+  expect(prior.data.exercise).toBe('Squat');
+  expect(reopened.sets(prior.id)[0]).toMatchObject({ id: set.id, data: { ...set.data, position: 0 } });
+  expect(mockRepository.localGet(`rpe:${old.id}:0`)).toBe(8);
+  expect(mockRepository.localGet(`rpe:${old.id}:1`)).toBeNull();
+  expect(replacement.id).not.toBe(old.id);
+  expect(replacement.data.exercise).toMatch(/Leg Press/i);
+  expect(reopened.sets(replacement.id)).toHaveLength(0);
+  expect(mockRepository.localGet(`rpe:${replacement.id}:0`)).toBeUndefined();
+  expect(reopened.templateExercises(routine.id)[0].data.exercise).toBe('Squat');
+  expect(router.back).toHaveBeenCalledTimes(1);
+});
+
+test('Discard removes only this exercise’s logged sets, and no others', async () => {
+  const { store, routine, session, old } = sample();
+  const other = store.addExercise(session.id, 'Bench Press', 2);
+  log(store, old.id, 0);
+  log(store, other.id, 0);
+  await pick();
+  await answer('Discard 1 logged set');
+  expect(store.sets(old.id)).toHaveLength(0);
+  expect(store.entries(session.id).find(e => e.id === old.id)!.data.exercise).toMatch(/Leg Press/i);
+  expect(store.sets(other.id)).toHaveLength(1);
+  expect(store.templateExercises(routine.id)[0].data.exercise).toBe('Squat');
+});
+
+test('Cancel writes nothing', async () => {
+  const { store, session, old } = sample();
+  log(store, old.id, 0);
+  const before = mockRepository.getRevision(), sets = store.sets(old.id);
+  await pick();
+  // The system sheet's Cancel runs none of the actions.
+  expect(mockRepository.getRevision()).toBe(before);
+  expect(store.sets(old.id)).toEqual(sets);
+  expect(store.entries(session.id)).toHaveLength(1);
+  expect(router.back).not.toHaveBeenCalled();
+});
+
+test('a stale Discard refuses to touch a set logged after the question was asked', async () => {
+  const { store, routine, session, old } = sample();
+  log(store, old.id, 0);
+  await pick();
+  await act(async () => { log(store, old.id, 1); });
+  await answer('Discard 1 logged set');
+  expect(store.sets(old.id)).toHaveLength(2);
+  expect(store.entries(session.id)).toHaveLength(1);
+  expect(store.entries(session.id)[0].data.exercise).toBe('Squat');
+  expect(store.templateExercises(routine.id)[0].data.exercise).toBe('Squat');
+  expect(router.back).not.toHaveBeenCalled();
+});
+
+test('a stale Keep refuses too: the answer covers only the sets the question showed', async () => {
+  const { store, session, old } = sample();
+  log(store, old.id, 0);
+  await pick();
+  await act(async () => { log(store, old.id, 1); });
+  await answer('Keep logged sets');
+  expect(store.entries(session.id)).toHaveLength(1);
+  expect(store.entries(session.id)[0].data.exercise).toBe('Squat');
+  expect(store.sets(old.id)).toHaveLength(2);
+  expect(router.back).not.toHaveBeenCalled();
+});
+
+test('a finished workout’s correction is unchanged: no question, the sets move with the name', async () => {
+  const { store, session, old } = sample();
+  log(store, old.id, 0);
+  const started = Number(session.data.started_at);
+  store.finish(session.id, { startedAt: started, finishedAt: started + 60_000, notes: '' }, started + 120_000);
+  await pick();
+  expect(choice).not.toHaveBeenCalled();
+  expect(store.entries(session.id)).toHaveLength(1);
+  expect(store.sets(old.id)).toHaveLength(1);
+});
