@@ -193,6 +193,18 @@ export function checkSet(store: WorkoutStore, e: ExerciseView, s: SetView, now =
   return store.toggleDone(entryId, s.index, now) ? 'done' : 'undone';
 }
 
+/** Put warm-ups ahead of the working sets, moving each set's RPE along with it so a rating stays on its own set. */
+export function addWarmups(store: WorkoutStore, entryId: string, count: number) {
+  const repo = store.repo, before = store.drafts(entryId).length;
+  const rpes = Array.from({ length: before }, (_, i) => repo.localGet<number>(rpeKey(entryId, i)) ?? null);
+  repo.atomic(() => {
+    store.prependWarmups(entryId, count);
+    const added = store.drafts(entryId).length - before;
+    if (added <= 0) return;
+    for (let i = 0; i < added; i++) repo.localSave(rpeKey(entryId, i), null);
+    rpes.forEach((v, i) => repo.localSave(rpeKey(entryId, i + added), v));
+  });
+}
 /** Remove a set and give back a way to put it back exactly (its saved row, its draft and its RPE). Undo slots the set back
  * in its place around the sets as they are by then, so whatever was typed or logged in the meantime is kept. */
 export function deleteSet(store: WorkoutStore, entryId: string, index: number) {

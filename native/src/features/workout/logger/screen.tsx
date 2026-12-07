@@ -33,7 +33,7 @@ import { DetailsSheet, StretchView } from './details';
 import { Glyph } from './glyph';
 import { Keypad, nextField, padValue, type PadKey, type PadState } from './keypad';
 import { readWorkoutLook, type WkRest } from './look';
-import { barFor, checkSet, deleteSet, discardSession, exerciseDetails, focusAfterLog, loggerView, nextIn, nextUnfinished, noteOpenKey, plateText, removeExercise,
+import { addWarmups, barFor, checkSet, deleteSet, discardSession, exerciseDetails, focusAfterLog, loggerView, nextIn, nextUnfinished, noteOpenKey, plateText, removeExercise,
   rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
 import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type NavProps } from './navs';
 import { RailNav } from './rail';
@@ -306,7 +306,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     rpe: (e, s, v) => store.repo.localSave(rpeKey(e.entry.id, s.index), s.rpe === v ? null : v),
     more: e => { tuck(); exerciseMore(e); },
     addSet: e => { tuck(); run(() => { glide(); store.addSet(e.entry.id); }); },
-    warm: e => { tuck(); run(() => { glide(); store.prependWarmups(e.entry.id, warmCount(prefs.work.warmN)); }); },
+    warm: e => { tuck(); run(() => { glide(); addWarmups(store, e.entry.id, warmCount(prefs.work.warmN)); }); },
     note: (e, text) => saveNote(e, text),
     info: e => { tuck(); setStretch(e.entry.id); },
   };

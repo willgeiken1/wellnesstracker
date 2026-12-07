@@ -6,7 +6,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
 import { TrainingLogger } from '../src/features/workout/logger/screen';
-import { barFor, checkSet, deleteSet, discardSession, exerciseDetails, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
+import { addWarmups, barFor, checkSet, deleteSet, discardSession, exerciseDetails, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
 import { DEFAULT_PREFS, SETTINGS_PREFS_KEY, withPref } from '../src/features/settings/prefs';
 import { memoryRepository } from './workout-repository';
 
@@ -32,6 +32,17 @@ function sample() {
 }
 
 describe('logger model', () => {
+  test('warm-ups put ahead of the working sets move each RPE with its own set', () => {
+    const { store, squat } = sample();
+    mockRepository.localSave(rpeKey(squat.id, 0), 8);
+    addWarmups(store, squat.id, 2);
+    expect(store.drafts(squat.id).length).toBe(4);
+    expect(mockRepository.localGet(rpeKey(squat.id, 0))).toBeNull();
+    expect(mockRepository.localGet(rpeKey(squat.id, 2))).toBe(8);
+    // Adding warm-ups a second time changes nothing, ratings included.
+    addWarmups(store, squat.id, 2);
+    expect(mockRepository.localGet(rpeKey(squat.id, 2))).toBe(8);
+  });
   test("a one-side set counts by its weaker side in today's details, as earlier workouts do", () => {
     const { store, session, squat } = sample();
     store.setUnilateral(squat.id, true);
