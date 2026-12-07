@@ -1,0 +1,33 @@
+# Will's rule (Nov 15, 2026; Dec 7): no AI credit in any PR title, description, commit message or commit author.
+# Fails the PR's checks on any hit. Same pattern as tools/ai-credit.re in willgeiken1/Second-Brain; keep the two in step.
+name: No AI credit
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Title, description and commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RE: 'co-authored-by:.*(claude|anthropic|cursor|codex|copilot|openai|chatgpt|gpt|grok|gemini|devin)|generated (with|by) .*(claude|cursor|codex|copilot|chatgpt|gpt|grok|gemini|ai\b)|claude code|claude\.ai/code|anthropic\.com|cursoragent|🤖'
+          WHO: 'claude|anthropic|cursor|codex|copilot|openai|chatgpt|grok|gemini|devin'
+        run: |
+          hits=0; hit(){ echo "::error::AI credit: $*"; hits=$((hits+1)); }
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          jq -r .title <<<"$pr" | grep -q -i -E "$RE" && hit "title"
+          jq -r '.body // ""' <<<"$pr" | grep -q -i -E "$RE" && hit "description"
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100")
+          for i in $(seq 0 $(( $(jq length <<<"$commits") - 1 ))); do
+            c=$(jq ".[$i]" <<<"$commits"); sha=$(jq -r '.sha[0:7]' <<<"$c")
+            jq -r .commit.message <<<"$c" | grep -q -i -E "$RE" && hit "commit $sha message"
+            jq -r '.commit.author.name+" "+.commit.author.email+" "+.commit.committer.name+" "+.commit.committer.email' <<<"$c" | grep -q -i -E "$WHO" && hit "commit $sha author"
+          done
+          [ "$hits" -eq 0 ] && echo "No AI credit in title, description or $(jq length <<<"$commits") commit(s)"
+          [ "$hits" -eq 0 ]
