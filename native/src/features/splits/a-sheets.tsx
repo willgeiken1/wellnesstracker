@@ -8,6 +8,7 @@ import { SurfaceContext, alpha, capitals, font, mix } from '@/components/kit-sty
 import { Tappable } from '@/components/tappable';
 import { useSelectionHaptic } from '@/components/selection-haptic';
 import { showToast } from '@/features/shell/toast';
+import { actionSheet } from '../workout/action-sheet';
 import { equipmentName, muscleGroup, type MuscleGroup } from '../workout/training-data';
 import { exLabel } from '../workout/logger/model';
 import { tr, trCount } from '../workout/tr';
@@ -15,7 +16,7 @@ import { useWorkout } from '../workout/use-workout';
 import { ABtn, Bdg, lastLine, useA } from './a-ui';
 import { SheetTitle, type SheetSpec } from './a-sheet';
 import { lastLogs, type LastLog } from './last';
-import { noteAdd, noteSwap, splitDayOf } from './notes';
+import { noteAdd, swapInWorkout } from './notes';
 import { SPLIT_PRESETS, presetSizes, sizedPreset } from './presets';
 import { exercisesOf, type SplitStore, type SplitView } from './store';
 import { safely, undoToast, weekdayNames } from './ui';
@@ -174,15 +175,27 @@ export function useSwapSheet(target: SwapTarget | null, store: SplitStore | null
   const dayName = 'routineId' in target && store ? store.dayName(target.routineId) : '';
   const pick = (n: string) => {
     if (row) {
-      const day = splitDayOf(repo, sessionId);
-      // A split day's workout changes today only, and its card offers the day. Another template's workout swaps there too.
-      const next = safely(() => repo.atomic(() => {
-        const r = workout.replaceExercise(row.id, n, day || !row.data.session_id || !repo.get('sessions', sessionId)?.data.routine_id ? 'swap' : 'replace');
-        if (day) noteSwap(repo, sessionId, row.id, r.id, cur);
-        return r;
-      }));
-      close();
-      if (next && !day) showToast(tr('trainingReplacedWith', { name: exLabel(n) }), { color: 'training' });
+      const session = repo.get('sessions', sessionId);
+      if (!session || session.deleted_at !== null || row.deleted_at !== null) return;
+      // While logging, the swap is for this workout only. With sets logged it asks first: keep them on the exercise
+      // they were done on, or throw them away. The answer is pinned to the sets it showed.
+      const going = session.data.finished_at == null, loggedSetIds = workout.sets(row.id).map(x => x.id);
+      const swap = (keepLogged: boolean) => {
+        const next = safely(() => swapInWorkout(repo, workout, row.id, n, going ? { sourceExercise: cur, loggedSetIds, keepLogged } : undefined));
+        if (!next) return;
+        close();
+        if (!next.day) showToast(tr('trainingReplacedWith', { name: exLabel(n) }), { color: 'training' });
+      };
+      if (!going || loggedSetIds.length === 0) swap(true);
+      else actionSheet({
+        title: tr('sxSwapLoggedTitle'),
+        message: trCount('sxSwapLoggedBody', loggedSetIds.length, { from: exLabel(cur), to: exLabel(n) }),
+        cancel: tr('sxCancel'),
+        actions: [
+          { label: tr('sxSwapKeepLogged'), run: () => swap(true) },
+          { label: trCount('sxSwapDiscardLogged', loggedSetIds.length), destructive: true, run: () => swap(false) },
+        ],
+      });
       return;
     }
     if (!store || !('routineId' in target)) return;
@@ -257,7 +270,8 @@ export function useAddSheet(target: AddTarget | null, store: SplitStore | null, 
       undoToast(tr('saAddedName', { name: names.length === 1 ? exLabel(names[0]) : trCount('sxEx', names.length) }), undo);
       return;
     }
-    safely(() => repo.atomic(() => { for (const n of names) { const e = workout.addExercise(target.sessionId, n, 3); noteAdd(repo, target.sessionId, e.id); } }));
+    const batch = names.length > 1 ? `b${Date.now().toString(36)}` : undefined;
+    safely(() => repo.atomic(() => { for (const n of names) { const e = workout.addExercise(target.sessionId, n, 3); noteAdd(repo, target.sessionId, e.id, batch); } }));
     close();
   };
   const dayName = 'routineId' in target && store ? store.dayName(target.routineId) : '';

@@ -7,6 +7,14 @@ import { compareRows } from '../rows';
 // Preference storage still lives under features; moving it into data is a separate layering cleanup.
 import { WorkoutPreferences } from '../../features/workout/preferences';
 import { attribute, cardKey, detectPR, displayWeight, fromKg, localDay, shouldShowCard, suggestion, toKg, validateDate, validateSet, weekOf, type Unit, type WorkingSet } from '../../core/workout/rules';
+/** Effort is kept by set slot on this phone: the synced sets table has no column for it. */
+export const workoutRpeKey = (entryId: string, index: number) => `rpe:${entryId}:${index}`;
+/** What a swap while logging was asked with: the exercise and the exact logged sets the question showed. */
+export interface ActiveSwapChoice {
+  sourceExercise: string;
+  loggedSetIds: readonly string[];
+  keepLogged: boolean;
+}
 export interface Draft {
   weight: string;
   reps: string;
@@ -131,9 +139,16 @@ export class WorkoutStore {
     });
   }
   trainingHistory() { return this.history().filter(s => this.entries(s.id).some(e => this.working(e).some(s => !s.warmup && s.reps > 0))); }
-  replaceExercise(entryId: string, name: string, mode: 'swap' | 'replace' = 'replace') {
+  replaceExercise(entryId: string, name: string, mode: 'swap' | 'replace' = 'replace', choice?: ActiveSwapChoice) {
     const entry = this.repo.get('entries', entryId);
-    if (!entry || !name.trim() || !['swap','replace'].includes(mode)) throw Error('Invalid exercise.');
+    if (!entry || entry.deleted_at !== null || !name.trim() || !['swap','replace'].includes(mode)) throw Error('Invalid exercise.');
+    if (choice) {
+      // The answer holds only for what the question showed: the same exercise, still going, with the same logged sets.
+      const session = this.repo.get('sessions', String(entry.data.session_id)), logged = this.sets(entryId);
+      if (mode !== 'swap' || !session || session.deleted_at !== null || session.data.finished_at != null ||
+          entry.data.exercise !== choice.sourceExercise || logged.length !== choice.loggedSetIds.length ||
+          logged.some((set, i) => set.id !== choice.loggedSetIds[i])) throw Error('Workout changed. Reopen the swap.');
+    }
     this.beginEditing(String(entry.data.session_id));
     return this.repo.atomic(() => {
       const routine = this.routineExercise(entry);
@@ -154,11 +169,21 @@ export class WorkoutStore {
         return updated;
       }
       const drafts = this.drafts(entryId), completed = drafts.filter(d => d.setId), pending = drafts.filter(d => !d.setId);
-      if (!completed.length) {
+      // Effort sits by slot, so read it all before the logged sets are packed to the front.
+      const ratings = drafts.map((_, i) => this.repo.localGet<number | null>(workoutRpeKey(entryId, i)) ?? null);
+      const kept = ratings.filter((_, i) => !!drafts[i].setId);
+      if (choice && completed.length !== choice.loggedSetIds.length) throw Error('Workout changed. Reopen the swap.');
+      const discard = choice?.keepLogged === false && completed.length > 0;
+      if (!completed.length || discard) {
+        // Nothing logged (or the logged sets thrown away on request): the exercise itself changes, its slots start
+        // empty, and no effort typed for the old exercise carries over to the new one.
+        if (discard) for (const d of completed) this.repo.remove('sets', d.setId!);
+        ratings.forEach((r, i) => { if (r !== null) this.repo.localSave(workoutRpeKey(entryId, i), null); });
+        if (this.timer()?.entryId === entryId) this.skipTimer();
         const updated = this.repo.save('entries', {...entry.data, exercise: name.trim()}, entryId);
         this.repo.localSave(`unilateral:${entryId}`, false);
         this.repo.localSave(`repRange:${entryId}`, null);
-        this.repo.localSave(`draft:${entryId}`, pending.map(() => ({weight:'',reps:''})));
+        this.repo.localSave(`draft:${entryId}`, Array.from({ length: Math.max(1, drafts.length) }, () => ({weight:'',reps:''})));
         this.repo.localSave(`skipped:${entryId}`, false);
         return updated;
       }
@@ -172,6 +197,8 @@ export class WorkoutStore {
         const set = this.repo.get('sets', draft.setId!)!;
         this.repo.save('sets', {...set.data, position}, set.id);
       });
+      // Each logged set keeps its own effort in its new slot; the slots after them are cleared.
+      ratings.forEach((r, i) => { const next = kept[i] ?? null; if (next !== r) this.repo.localSave(workoutRpeKey(entryId, i), next); });
       this.repo.localSave(`draft:${entryId}`, completed);
       const entries = this.entries(String(entry.data.session_id)).filter(e => e.id !== replacement.id);
       entries.splice(entries.findIndex(e => e.id === entryId) + 1, 0, replacement);

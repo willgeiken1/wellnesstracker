@@ -1,5 +1,5 @@
 import type { Repository } from '@/data/repository';
-import type { TemplateExercise } from '@/data/workout/store';
+import type { ActiveSwapChoice, TemplateExercise, WorkoutStore } from '@/data/workout/store';
 import { SplitStore } from './store';
 
 /*
@@ -14,9 +14,15 @@ import { SplitStore } from './store';
 export type SplitKept = ({ op: 'add'; name: string } | { op: 'swap'; name: string; row: TemplateExercise } | { op: 'none' }) & {
   /** The day's row the workout's exercise was linked to before keeping (what one side at a time is saved on). */
   link?: string | null;
+  /** The day's row keeping made (by id), so Today only takes back that row and no other, even with names alike. */
+  rowId?: string;
 };
 export interface SplitNote {
   kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept;
+  /** The day's row the swapped exercise came from (by id), so saving the swap changes that row, never another of the same name. */
+  row?: string | null;
+  /** Exercises added together share one strip: it names how many and saves them all at once. */
+  batch?: string;
   /** Closed with its ×: kept for today only, and the strip stays out of the way for the rest of the workout. */
   dismissed?: true;
 }
@@ -38,27 +44,71 @@ export function splitDayOf(repo: Repository, sessionId: string): { routineId: st
   return { routineId, name: store.dayName(routineId) };
 }
 
-/** Note an exercise added to a split day's workout, for today only. */
-export function noteAdd(repo: Repository, sessionId: string, entryId: string) {
+/** Note an exercise added to a split day's workout, for today only (several added at once share a `batch`). */
+export function noteAdd(repo: Repository, sessionId: string, entryId: string, batch?: string) {
   if (!splitDayOf(repo, sessionId)) return;
-  save(repo, sessionId, { ...splitNotes(repo, sessionId), [entryId]: { kind: 'add', choice: 'today' } });
+  save(repo, sessionId, { ...splitNotes(repo, sessionId), [entryId]: { kind: 'add', choice: 'today', ...(batch ? { batch } : {}) } });
+}
+
+/** The entries whose notes go together: a batch added at once, or the one entry on its own. */
+export function batchOf(notes: Record<string, SplitNote>, entryId: string): string[] {
+  const b = notes[entryId]?.batch;
+  return b ? Object.keys(notes).filter(k => notes[k].batch === b) : [entryId];
+}
+
+/** The day's row a workout's exercise came from: the one it is linked to, or the one row of its name (as the logger finds it). */
+export function linkedRow(repo: Repository, entryId: string): string | null {
+  const entry = repo.get('entries', entryId), routineId = repo.get('sessions', String(entry?.data.session_id ?? ''))?.data.routine_id;
+  if (!entry || typeof routineId !== 'string') return null;
+  const rows = new SplitStore(repo).rowsOf(routineId), linked = repo.localGet<string | null>(linkKey(entryId));
+  if (linked !== undefined) return rows.some(r => r.id === linked) ? linked : null;
+  const same = rows.filter(r => r.exercise === entry.data.exercise);
+  return same.length === 1 ? same[0].id ?? null : null;
 }
 
 /**
  * Note a swap in a split day's workout, for today only. A swap of an exercise that was itself added or swapped today
  * carries its note on, and a change it had made to the day is put back first, so the day only changes on the new choice.
  */
-export function noteSwap(repo: Repository, sessionId: string, oldEntryId: string, newEntryId: string, from: string) {
+export function noteSwap(repo: Repository, sessionId: string, oldEntryId: string, newEntryId: string, from: string, row?: string | null) {
   const day = splitDayOf(repo, sessionId);
   if (!day) return;
   const notes = splitNotes(repo, sessionId), old = notes[oldEntryId];
-  if (old?.choice === 'split') {
-    undoKept(repo, day.routineId, old.kept);
-    unlink(repo, day.routineId, newEntryId, old.kept);
-  }
+  // The exercise swapped out keeps its logged sets under its own name; only the new one carries the note.
   delete notes[oldEntryId];
-  notes[newEntryId] = old?.kind === 'add' ? { kind: 'add', choice: 'today' } : { kind: 'swap', from: old?.from ?? from, choice: 'today' };
+  if (old?.choice === 'split') {
+    // Already saved to the day: that stays saved. This swap is for today only, in place of what the day now has.
+    const at = row ?? old.kept?.rowId ?? old.row;
+    notes[newEntryId] = { kind: 'swap', from, choice: 'today', ...(at !== undefined ? { row: at } : {}) };
+    save(repo, sessionId, notes);
+    return;
+  }
+  notes[newEntryId] = old?.kind === 'add' ? { kind: 'add', choice: 'today' }
+    : { kind: 'swap', from: old?.from ?? from, choice: 'today', ...(old?.kind === 'swap' && old.row !== undefined ? { row: old.row } : row !== undefined ? { row } : {}) };
   save(repo, sessionId, notes);
+}
+
+/**
+ * Swap an exercise in a workout from the Swap sheet. In a split day's workout it is for today only, and its line offers
+ * the day: sets already logged stay with the exercise they were logged on, under its own name, and the new one takes only
+ * the work still to do (the workout store's swap). Another template's workout swaps there too, as before.
+ */
+/**
+ * Swap an exercise in a workout. While it is going the swap is for this workout only, and `choice` pins it to the
+ * logged sets the person saw (kept on the old exercise, or thrown away). A finished workout's correction is unchanged.
+ */
+export function swapInWorkout(repo: Repository, workout: WorkoutStore, entryId: string, name: string, choice?: ActiveSwapChoice) {
+  const entry = repo.get('entries', entryId), sessionId = String(entry?.data.session_id ?? '');
+  const session = sessionId ? repo.get('sessions', sessionId) : undefined;
+  const day = splitDayOf(repo, sessionId), going = !!session && session.data.finished_at == null;
+  return repo.atomic(() => {
+    // The day's row it came from, read before the swap renames the exercise.
+    const from = day ? linkedRow(repo, entryId) : null, was = String(entry?.data.exercise ?? '');
+    const r = going ? workout.replaceExercise(entryId, name, 'swap', choice)
+      : workout.replaceExercise(entryId, name, day || !session?.data.routine_id ? 'swap' : 'replace');
+    if (day) noteSwap(repo, sessionId, entryId, r.id, was, from);
+    return { row: r, day };
+  });
 }
 
 /** Forget a removed exercise's note. Returns a function that puts it back, for the removal's Undo. A change already
@@ -71,20 +121,26 @@ export function dropNote(repo: Repository, sessionId: string, entryId: string): 
   return () => save(repo, sessionId, { ...splitNotes(repo, sessionId), [entryId]: note });
 }
 
-/** Put back what keeping it in the day changed: an added exercise out again, a swapped row as it was. */
-function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined) {
-  if (!kept || kept.op === 'none') return;
-  const store = new SplitStore(repo), at = store.rowsOf(routineId).findIndex(r => r.exercise === kept.name);
-  if (at < 0) return;
+/**
+ * Put back what keeping it in the day changed: the row it added out again, the row it swapped as it was. Only that row
+ * (by id), and only while it is still as keeping left it; false when it has been changed or removed since, which stays.
+ */
+function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined): boolean {
+  if (!kept || kept.op === 'none') return true;
+  const store = new SplitStore(repo), rows = store.rowsOf(routineId);
+  const at = kept.rowId ? rows.findIndex(r => r.id === kept.rowId) : rows.filter(r => r.exercise === kept.name).length === 1 ? rows.findIndex(r => r.exercise === kept.name) : -1;
+  if (at < 0 || rows[at].exercise !== kept.name) return false;
   if (kept.op === 'add') store.removeExercise(routineId, at);
   else store.restoreExercise(routineId, at, kept.row);
+  return true;
 }
 
 const linkKey = (entryId: string) => `routineExercise:${entryId}`;
 /** Link the workout's exercise to the day's row it now is, so a setting made in the workout (one side at a time) is kept
  * on that row. */
-function link(repo: Repository, routineId: string, entryId: string, name: string, fresh: boolean) {
-  const row = new SplitStore(repo).rowsOf(routineId).find(r => r.exercise === name);
+function link(repo: Repository, routineId: string, entryId: string, rowId: string | null, name: string, fresh: boolean) {
+  const rows = new SplitStore(repo).rowsOf(routineId);
+  const row = (rowId ? rows.find(r => r.id === rowId) : undefined) ?? (rows.filter(r => r.exercise === name).length === 1 ? rows.find(r => r.exercise === name) : undefined);
   if (!row?.id) return;
   repo.localSave(linkKey(entryId), row.id);
   // A row made just now by keeping takes the workout's one side at a time, so the next workout from the day starts the same.
@@ -100,34 +156,56 @@ function unlink(repo: Repository, routineId: string, entryId: string, kept: Spli
   repo.localSave(linkKey(entryId), rows.length === 1 ? rows[0].id ?? null : null);
 }
 
-/** Today only, or keep it in the split day: adds it to the day, or makes the swap there too. */
-export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split') {
-  const day = splitDayOf(repo, sessionId), notes = splitNotes(repo, sessionId), note = notes[entryId];
-  const name = String(repo.get('entries', entryId)?.data.exercise ?? '');
-  if (!day || !note || note.choice === choice || !name) return;
+/**
+ * Today only, or keep it in the split day: adds it to the day, or makes the swap there too (on the row it came from, by
+ * id). Exercises added together go together. Back to Today only takes out exactly what keeping changed; false when some
+ * of it was changed in the day since (that newer change stays, and so does the note's Updated).
+ */
+export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split'): boolean {
+  const day = splitDayOf(repo, sessionId), all = splitNotes(repo, sessionId);
+  if (!day || !all[entryId]) return false;
   const store = new SplitStore(repo);
+  let ok = true;
   repo.atomic(() => {
-    if (choice === 'today') {
-      undoKept(repo, day.routineId, note.kept);
-      unlink(repo, day.routineId, entryId, note.kept);
-      save(repo, sessionId, { ...notes, [entryId]: { kind: note.kind, ...(note.from ? { from: note.from } : {}), choice } });
-      return;
+    const notes = { ...all };
+    for (const id of batchOf(all, entryId)) {
+      const note = notes[id], name = String(repo.get('entries', id)?.data.exercise ?? '');
+      if (!note || note.choice === choice || !name) continue;
+      if (choice === 'today') {
+        if (!undoKept(repo, day.routineId, note.kept)) { ok = false; continue; }
+        unlink(repo, day.routineId, id, note.kept);
+        const { kept: _k, ...rest } = note;
+        notes[id] = { ...rest, choice };
+        continue;
+      }
+      const rows = store.rowsOf(day.routineId);
+      const at = note.kind !== 'swap' ? -1 : note.row ? rows.findIndex(r => r.id === note.row)
+        : note.row === undefined && rows.filter(r => r.exercise === note.from).length === 1 ? rows.findIndex(r => r.exercise === note.from) : -1;
+      const before = repo.localGet<string | null>(linkKey(id)), ids = new Set(rows.map(r => r.id));
+      let kept: SplitKept;
+      if (rows.some(r => r.exercise === name)) kept = { op: 'none' };
+      else if (at >= 0) { kept = { op: 'swap', name, row: rows[at] }; store.swapExercise(day.routineId, at, name); }
+      else { kept = { op: 'add', name }; store.addExercises(day.routineId, [name]); }
+      const made = store.rowsOf(day.routineId).find(r => r.exercise === name && !ids.has(r.id));
+      if (made?.id) kept.rowId = made.id;
+      if (before !== undefined) kept.link = before;
+      link(repo, day.routineId, id, made?.id ?? null, name, kept.op !== 'none');
+      notes[id] = { ...note, choice, kept };
     }
-    const rows = store.rowsOf(day.routineId), at = note.kind === 'swap' ? rows.findIndex(r => r.exercise === note.from) : -1;
-    const before = repo.localGet<string | null>(linkKey(entryId));
-    let kept: SplitKept;
-    if (rows.some(r => r.exercise === name)) kept = { op: 'none' };
-    else if (at >= 0) { kept = { op: 'swap', name, row: rows[at] }; store.swapExercise(day.routineId, at, name); }
-    else { kept = { op: 'add', name }; store.addExercises(day.routineId, [name]); }
-    if (before !== undefined) kept.link = before;
-    link(repo, day.routineId, entryId, name, kept.op !== 'none');
-    save(repo, sessionId, { ...notes, [entryId]: { ...note, choice, kept } });
+    save(repo, sessionId, notes);
   });
+  return ok;
 }
 
 /** Close a note's strip: the change stays for today only (nothing in the day changes) and the strip no longer shows. */
 export function dismissNote(repo: Repository, sessionId: string, entryId: string) {
-  const notes = splitNotes(repo, sessionId), note = notes[entryId];
-  if (!note || note.choice !== 'today' || note.dismissed) return;
-  save(repo, sessionId, { ...notes, [entryId]: { ...note, dismissed: true } });
+  const notes = { ...splitNotes(repo, sessionId) };
+  let changed = false;
+  for (const id of batchOf(notes, entryId)) {
+    const note = notes[id];
+    if (!note || note.choice !== 'today' || note.dismissed) continue;
+    notes[id] = { ...note, dismissed: true };
+    changed = true;
+  }
+  if (changed) save(repo, sessionId, notes);
 }
