@@ -18,7 +18,8 @@ import { lastLogs, type LastLog } from './last';
 import { noteAdd, noteSwap, splitDayOf } from './notes';
 import { SPLIT_PRESETS, presetSizes, sizedPreset } from './presets';
 import { exercisesOf, type SplitStore, type SplitView } from './store';
-import { dayMuscles, safely, undoToast, weekdayNames } from './ui';
+import { safely, undoToast, weekdayNames } from './ui';
+import { musLine } from './a-lines';
 
 /*
  * What the split editor's sheets hold, direction A (split-editor-final SHEETS): Swap, Add exercises, a weekday and New
@@ -26,7 +27,7 @@ import { dayMuscles, safely, undoToast, weekdayNames } from './ui';
  * (SheetPage). A split day's sheet changes the day; a workout's changes today only, and the workout then offers the day.
  */
 
-export interface Ex { name: string; label: string; m: MuscleGroup | null; mName: string; eq: string; last?: LastLog }
+export interface Ex { name: string; label: string; m: MuscleGroup | null; mName: string; eq: string; last?: LastLog; /** Place in the library, whose common lifts come first. */ rank?: number }
 
 /** The library with each exercise's muscle, equipment and last log, read once per sheet. */
 export function useLibrary(): Ex[] {
@@ -34,9 +35,9 @@ export function useLibrary(): Ex[] {
   return useMemo(() => {
     if (!store) return [];
     const lib = store.preferences().library(), last = lastLogs(store, lib.map(e => e.name));
-    return lib.map(e => {
+    return lib.map((e, rank) => {
       const m = muscleGroup(e.main);
-      return { name: e.name, label: exLabel(e.name), m, mName: m ?? tr('trainingOther'), eq: equipmentName(e.equipment), last: last.get(e.name) };
+      return { name: e.name, label: exLabel(e.name), m, mName: m ?? tr('trainingOther'), eq: equipmentName(e.equipment), last: last.get(e.name), rank };
     }).sort((a, b) => a.label.localeCompare(b.label));
   }, [store]);
 }
@@ -51,13 +52,19 @@ const filterLabel = (f: Filter) => f === 'All' ? tr('saAll') : f === 'Arms' ? tr
 const newName = (q: string) => q.trim().replace(/^./, c => c.toLocaleUpperCase());
 const matches = (e: Ex, q: string) => e.label.toLowerCase().includes(q) || e.mName.toLowerCase().includes(q) || e.eq.toLowerCase().includes(q);
 
-/** The closest swaps for an exercise (`suggest`): its muscle first, then its group's; same equipment and logged before rank higher. */
+/** The kind of movement an exercise is, from its name ("press", "fly", "row"), so a press is swapped for another press first. */
+const MOVES = ['press', 'fly', 'flye', 'row', 'curl', 'raise', 'squat', 'lunge', 'deadlift', 'pulldown', 'pull', 'pushdown', 'extension', 'dip', 'push', 'crossover', 'pullover', 'thrust', 'bridge', 'crunch'];
+const moveOf = (name: string) => { const w = name.toLowerCase().split(/[^a-z]+/); return MOVES.find(m => w.includes(m) || w.includes(`${m}s`)) ?? null; };
+
+/** The closest swaps for an exercise (`suggest`): its muscle first, then its group's; the same movement, lifts logged before and
+ * the same equipment rank higher, then the common lifts (the library lists them first) ahead of the rare ones. */
 export function suggest(lib: readonly Ex[], me: Pick<Ex, 'name' | 'm' | 'eq'>, excl: readonly string[]): Ex[] {
   const ok = (e: Ex) => e.name !== me.name && !excl.includes(e.name);
   let out = lib.filter(e => ok(e) && !!me.m && e.m === me.m);
   if (out.length < 5) out = out.concat(lib.filter(e => ok(e) && e.m !== me.m && !!me.m && groupOf(e.m) === groupOf(me.m)));
-  const score = (e: Ex) => (e.m === me.m ? 0 : 4) + (e.eq === me.eq ? 0 : 2) + (e.last ? 0 : 1);
-  return out.map((e, i) => ({ e, i })).sort((a, b) => score(a.e) - score(b.e) || a.i - b.i).slice(0, 6).map(x => x.e);
+  const move = moveOf(me.name);
+  const score = (e: Ex) => (e.m === me.m ? 0 : 8) + (move && moveOf(e.name) === move ? 0 : 2) + (e.last ? 0 : 2) + (e.eq === me.eq ? 0 : 1);
+  return out.map((e, i) => ({ e, i })).sort((a, b) => score(a.e) - score(b.e) || (a.e.rank ?? 1e6) - (b.e.rank ?? 1e6) || a.i - b.i).slice(0, 6).map(x => x.e);
 }
 
 /* ---------- pieces ---------- */
@@ -234,7 +241,9 @@ export function useAddSheet(target: AddTarget | null, store: SplitStore | null, 
   const repo = workout.repo;
   const have = 'routineId' in target ? (store ? store.rowsOf(target.routineId).map(r => r.exercise) : []) : workout.entries(target.sessionId).map(e => String(e.data.exercise));
   const ql = q.trim().toLowerCase();
-  const res = lib.filter(e => (f === 'All' || groupOf(e.m) === f) && (!ql || matches(e, ql)));
+  // What is in it already leads (ticked and greyed, so it reads as done), then what was logged, then the common lifts.
+  const order = (e: Ex) => (have.includes(e.name) ? 0 : 2e6) + (e.last ? 0 : 1e6) + (e.rank ?? 9e5);
+  const res = lib.filter(e => (f === 'All' || groupOf(e.m) === f) && (!ql || matches(e, ql))).sort((x, y) => order(x) - order(y));
   const extra = ql && !lib.some(e => e.label.toLowerCase() === ql) ? newName(q) : null;
   const made = sel.filter(n => !lib.some(e => e.name === n));
   const toggle = (n: string) => { haptic(); setSel(s => s.includes(n) ? s.filter(x => x !== n) : [...s, n]); };
@@ -292,7 +301,7 @@ export function useWeekdaySheet(wd: number | null, store: SplitStore, v: SplitVi
   const name = weekdayNames()[wd] ?? '', cur = v.def.week[wd] ?? -1;
   const train = v.days.filter(d => !d.rest);
   const set = (i: number) => { if (i !== cur) { haptic(); safely(() => store.setWeekday(wd, i)); } };
-  const opts = [...train.map((d, j) => ({ i: d.index, n: j + 1, title: d.name, sub: dayMuscles(store, d.exercises.map(e => e.name)).slice(0, 3).join(', ') || trCount('sxEx', d.exercises.length) })),
+  const opts = [...train.map((d, j) => ({ i: d.index, n: j + 1, title: d.name, sub: musLine(store, d.exercises.map(e => e.name)) || trCount('sxEx', d.exercises.length) })),
     { i: -1, n: 0, title: tr('sxRestName'), sub: tr('saNothingPlanned') }];
   return {
     kind: 'wday', half: 452, pass: true, target: `wd:${wd}`, label: name,
