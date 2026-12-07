@@ -14,6 +14,8 @@ import { SPLIT_PRESETS, dayKinds, type SplitPreset } from './presets';
 import { splitMenu } from './menu';
 import { SplitStore, type SplitView } from './store';
 import { restName, runLine, upIndex } from './a-lines';
+import { AIcon } from './a-ui';
+import { Tappable } from '@/components/tappable';
 import { weekdayNames, weekdayOfToday } from './ui';
 
 /** The split store and today's view, read again whenever the repository changes or the minute turns. */
@@ -162,7 +164,7 @@ function Tracker(p: TileRenderProps & { store: SplitStore; v: SplitView }) {
   const change = pill('swap', tr('saChangeToday'), tr('splitChangeLabel'), menu, 'split-change', size !== 'L');
   const icon = <View style={{ width: size === 'S' ? 34 : 42, height: size === 'S' ? 34 : 42, borderRadius: size === 'S' ? 11 : 13, alignItems: 'center', justifyContent: 'center',
     backgroundColor: alpha(accent, 0.15) }}>
-    <Icon name={rotate ? 'repeat' : 'cal'} size={size === 'S' ? 17 : 20} color={accent} />
+    <AIcon name={rotate ? 'loop' : 'cal'} size={size === 'S' ? 17 : 20} color={accent} />
   </View>;
   const eyebrow = <T w={700} s={11.5} lh={1.3} tr={0.06} c={c['text-muted']} style={capitals}>{tr('saYourSplit')}</T>;
   const name = <T w={700} s={size === 'S' ? 16 : 19} lh={1.2} tr={-0.01} c={c.text} lines={size === 'S' ? 2 : 1}>{v.def.name}</T>;
@@ -235,12 +237,15 @@ function Tracker(p: TileRenderProps & { store: SplitStore; v: SplitView }) {
       {size === 'M' ? change : null}
       {edit}
     </View>
+    {/* At L the track and its Then line sit in the middle of the room left above This week, not up against the header. */}
+    <View style={size === 'L' ? { flex: 1, justifyContent: 'center', paddingBottom: 6 } : undefined}>
     {track}
     {size === 'L' && rotate && v.days.length ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingLeft: 4 }}>
-      <Icon name="repeat" size={14} color={c['text-muted']} />
+      <AIcon name="loop" size={14} color={c['text-muted']} />
       <T w={600} s={12.5} lh={1.3} c={c['text-muted']} style={{ flex: 1 }}>{tr('saThenBack', { name: v.days[0].rest ? restName(v.days[0].name) : v.days[0].name })}</T>
     </View> : null}
-    {size === 'L' ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 'auto', paddingLeft: 4 }}>
+    </View>
+    {size === 'L' ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 }}>
       <View accessible accessibilityLabel={tr('saWeekDone', { done, target: v.week.target })} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
         <K colors={c} size={11.5} track={0.06}>{tr('splitThisWeek')}</K>
         <T w={700} s={13} lh={1.2} c={c.text} num>{tr('saWeekDone', { done, target: v.week.target }).replace(/ this week$/, '')}</T>
@@ -258,10 +263,10 @@ function Track({ c, gap, w, children }: { c: ThemeColors; gap: number; w: number
   </View>;
 }
 function StationButton({ label, a11y, onPress, testID, children }: { label: string; a11y: string; onPress?: () => void; testID?: string; children: React.ReactNode }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={a11y || label} onPress={onPress} testID={testID}
-    style={({ pressed }) => ({ flex: 1, flexBasis: 0, minWidth: 0, alignItems: 'center', gap: 6, paddingTop: 8, paddingBottom: 4, opacity: pressed ? 0.7 : 1 })}>
+  return <Tappable dim="tile" accessibilityRole="button" accessibilityLabel={a11y || label} onPress={onPress} testID={testID}
+    style={{ flex: 1, flexBasis: 0, minWidth: 0, alignItems: 'center', gap: 6, paddingTop: 8, paddingBottom: 4 }}>
     {children}
-  </Pressable>;
+  </Tappable>;
 }
 /** One station (`.st i`): the day's number, filled in Training's colour today, a moon on a ring for a rest day. */
 function Station({ n, on, rest, c, fill, px = 34 }: { n: number; on: boolean; rest: boolean; c: ThemeColors; fill: string; px?: number }) {
