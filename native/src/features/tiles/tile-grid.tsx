@@ -381,14 +381,16 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
 
   const title = def.title;
   const covered = useSyncExternalStore(def.cover?.subscribe ?? noSubscribe, () => def.cover?.covered() ?? false, () => def.cover?.covered() ?? false);
-  const tapLabel = covered && !editing ? def.cover!.label(title) : `${title}. ${editing ? t('tilesCustomize') : def.label ?? t('tilesOpen')}`;
+  const live = typeof def.label === 'object' ? def.label : null;
+  const label = useSyncExternalStore(live?.subscribe ?? noSubscribe, () => live ? live.get() : def.label as string | undefined, () => live ? live.get() : def.label as string | undefined);
+  const tapLabel = covered && !editing ? def.cover!.label(title) : `${title}. ${editing ? t('tilesCustomize') : label ?? t('tilesOpen')}`;
   const ok = sizesOf(def, entry.style), nx = ok[(ok.indexOf(entry.size) + 1) % ok.length];
   const rzLabel = ok.length > 1 ? fill(t('tilesResize'), { title, size: SIZE_WORD[entry.size], next: SIZE_WORD[nx] })
     : fill(t(cfg.variant === 'home' ? 'tilesResizeOnlyHome' : 'tilesResizeOnly'), { title, size: SIZE_WORD[entry.size] });
   const actions = editing
     ? [{ name: 'activate', label: t('tilesCustomize') }, { name: 'earlier', label: t('tilesMoveEarlier') }, { name: 'later', label: t('tilesMoveLater') },
       { name: 'resize', label: t('tilesResizeAction') }, { name: 'remove', label: t('tilesRemoveAction') }]
-    : [{ name: 'activate', label: covered ? t('tilesShowNumbers') : def.label ?? t('tilesOpen') }, { name: 'longpress', label: t(cfg.variant === 'home' ? 'tilesEditHome' : 'tilesEditPage') }];
+    : [{ name: 'activate', label: covered ? t('tilesShowNumbers') : label ?? t('tilesOpen') }, { name: 'longpress', label: t(cfg.variant === 'home' ? 'tilesEditHome' : 'tilesEditPage') }];
   const onAction = (e: AccessibilityActionEvent) => {
     switch (e.nativeEvent.actionName) {
       case 'activate': if (editing) p.onCustomize(id); else p.onOpen(id); break;
