@@ -555,6 +555,24 @@ export class SplitStore {
     return this.saveRows(routineId, [...rows, ...add]);
   }
 
+  /**
+   * Add a day at the end, with Undo: an empty training day (in Set weekdays it takes the first free weekday) or a rest
+   * day. Undo takes it out again and deletes the empty template it made.
+   */
+  addDayWithUndo(rest: boolean, name: string, now = new Date()): { index: number; undo: Undo } {
+    const before = this.snapshot();
+    let index = -1;
+    const created: string[] = [];
+    this.repo.atomic(() => {
+      if (rest) { index = this.addRestDay(now); return; }
+      index = this.addDay(name);
+      const def = this.def();
+      if (!def || index < 0) return;
+      created.push(def.days[index].routineId);
+      if (def.mode === 'weekdays') { const free = def.week.indexOf(-1); if (free >= 0) this.setWeekday(free, index); }
+    });
+    return { index, undo: index < 0 ? () => {} : () => this.restore(before, created) };
+  }
   /** A new empty day at the end of the split. */
   addDay(name: string): number {
     const def = this.def();
