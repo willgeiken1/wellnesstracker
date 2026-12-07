@@ -12,7 +12,7 @@ import { boxValue, type PadState } from './keypad';
 import type { WkRest } from './look';
 import { setMark, type ExerciseView, type LoggerView, type SetField, type SetView } from './model';
 import { Glyph } from './glyph';
-import { LT, NoteField, Pill, PrBadge, RpeRow, wr, type LoggerColors } from './parts';
+import { FIT_SCALE, LT, NoteField, Pill, PrBadge, RpeRow, wr, type LoggerColors } from './parts';
 import { RestInline, RestMini, useRestControls, type RestNow } from './rest';
 
 /** What a set row and its card can do, handed down from the screen. */
@@ -53,7 +53,8 @@ export function Box({ e, s, f, pad, target, col, onPress, testID, label, big }: 
     onPress={(ev: GestureResponderEvent) => onPress(ev.nativeEvent.pageY)}
     style={{ flex: 1, minWidth: 0, height: big ? 58 : 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3,
       backgroundColor: s.done && !on ? 'transparent' : col.field, boxShadow: ring }}>
-    <Text numberOfLines={1} style={{ flexShrink: 1 }}>
+    {/* A long number (101.25 kg) shrinks to fit the box on a narrow phone, never cut off. */}
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={FIT_SCALE} style={{ flexShrink: 1 }}>
       <Text style={[font(v.ghost ? 600 : 700, big ? 24 : 19), tabular, { color: v.ghost ? col.sug : s.done ? c['text-muted'] : c.text }]}>{v.text}</Text>
       <Text style={[font(600, 12), { color: c['text-muted'] }]}>{` ${weight ? e.unit : tr('trainingRepsUnit')}`}</Text>
     </Text>

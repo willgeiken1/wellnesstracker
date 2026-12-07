@@ -193,17 +193,26 @@ export function checkSet(store: WorkoutStore, e: ExerciseView, s: SetView, now =
   return store.toggleDone(entryId, s.index, now) ? 'done' : 'undone';
 }
 
-/** Remove a set and give back a way to put it back exactly (its saved row, its draft and its RPE). */
+/** Remove a set and give back a way to put it back exactly (its saved row, its draft and its RPE). Undo slots the set back
+ * in its place around the sets as they are by then, so whatever was typed or logged in the meantime is kept. */
 export function deleteSet(store: WorkoutStore, entryId: string, index: number) {
-  const repo = store.repo, drafts = store.drafts(entryId);
-  const rows = store.sets(entryId).map(r => ({ id: r.id, data: { ...r.data } }));
+  const repo = store.repo, drafts = store.drafts(entryId), removed = drafts[index];
+  const row = removed?.setId ? repo.get('sets', removed.setId) : undefined, saved = row ? { id: row.id, data: { ...row.data } } : null;
   const rpes = drafts.map((_, i) => repo.localGet<number>(rpeKey(entryId, i)) ?? null);
   store.removeSet(entryId, index);
   rpes.forEach((_, i) => repo.localSave(rpeKey(entryId, i), i < index ? rpes[i] : rpes[i + 1] ?? null));
   return () => repo.atomic(() => {
-    for (const r of rows) repo.save('sets', r.data, r.id);
-    repo.localSave(`draft:${entryId}`, drafts);
-    rpes.forEach((v, i) => repo.localSave(rpeKey(entryId, i), v));
+    if (!removed || repo.get('entries', entryId)?.deleted_at !== null) return;
+    const now = store.drafts(entryId), at = Math.min(index, now.length);
+    const nowRpes = now.map((_, i) => repo.localGet<number>(rpeKey(entryId, i)) ?? null);
+    const back = [...now.slice(0, at), { ...removed, setId: saved?.id }, ...now.slice(at)];
+    if (saved) repo.save('sets', { ...saved.data, position: at }, saved.id);
+    back.forEach((d, i) => {
+      const s = d.setId && d.setId !== saved?.id ? repo.get('sets', d.setId) : undefined;
+      if (s && Number(s.data.position) !== i) repo.save('sets', { ...s.data, position: i }, s.id);
+    });
+    repo.localSave(`draft:${entryId}`, back);
+    [...nowRpes.slice(0, at), rpes[index], ...nowRpes.slice(at)].forEach((v, i) => repo.localSave(rpeKey(entryId, i), v));
     store.recompute();
   });
 }

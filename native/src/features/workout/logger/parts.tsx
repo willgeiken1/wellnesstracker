@@ -26,11 +26,14 @@ export function useLoggerColors() {
 }
 export type LoggerColors = ReturnType<typeof useLoggerColors>;
 
-/** Text in an exact mockup style. */
-export function LT({ w, s, lh, tr: track, color, num, lines = 1, style, children }: {
-  w: 500 | 600 | 700; s: number; lh?: number; tr?: number; color: string; num?: boolean; lines?: number; style?: StyleProp<TextStyle>; children: React.ReactNode;
+/** How far a number that must stay on one line may shrink to fit its box, rather than end in an ellipsis. */
+export const FIT_SCALE = 0.5;
+/** Text in an exact mockup style. With `fit` it keeps to its lines by shrinking, never cut off. */
+export function LT({ w, s, lh, tr: track, color, num, lines = 1, fit, style, children }: {
+  w: 500 | 600 | 700; s: number; lh?: number; tr?: number; color: string; num?: boolean; lines?: number; fit?: boolean; style?: StyleProp<TextStyle>; children: React.ReactNode;
 }) {
-  return <Text numberOfLines={lines} style={[font(w, s, lh, track), { color }, num && tabular, style]}>{children}</Text>;
+  return <Text numberOfLines={lines} adjustsFontSizeToFit={fit || undefined} minimumFontScale={fit ? FIT_SCALE : undefined}
+    style={[font(w, s, lh, track), { color }, num && tabular, style]}>{children}</Text>;
 }
 
 /** A round pill button with an optional icon (`.ft button`, `.tgm button`, `.rmini button` and their kin). */
@@ -86,8 +89,9 @@ export function NoteField({ value, name, col, onSave }: { value: string; name: s
 }
 
 /** Numbers as the mockup prints them: up to one decimal, with thousands separators. */
+/** A number as logged: up to two decimals (101.25), trailing zeros dropped (102.5, 100). */
 export function num(n: number) {
-  return (Math.round(n * 10) / 10).toLocaleString('en-US');
+  return (Math.round(n * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 /** "185 × 8". */
 export const wr = (w: number, r: number) => `${num(w)} × ${r}`;

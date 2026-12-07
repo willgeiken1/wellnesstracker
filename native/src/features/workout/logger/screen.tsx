@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { View, useWindowDimensions, type ScrollView } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -88,15 +88,19 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const look = readWorkoutLook(prefs.look.wk);
   const insets = useSafeAreaInsets(), col = useLoggerColors(), { reduceMotion } = useTheme(), glide = useLayoutMotion(), { height: winH } = useWindowDimensions();
   const past = store.pastMode(session.id), editing = session.data.finished_at != null;
-  const view = loggerView(store, session);
+  // The store is a new read of the repository after every change, so the view is read again exactly when the data moves,
+  // and typing on the number pad (which only changes what this screen holds) never reads the whole workout again.
+  const view = useMemo(() => loggerView(store, session), [store, session]);
   // An exercise added or swapped in a split day's workout is for today; its card offers to keep it in the day.
-  const splitDay = editing ? null : splitDayOf(store.repo, session.id), notes = splitDay ? splitNotes(store.repo, session.id) : {};
+  const splitDay = useMemo(() => editing ? null : splitDayOf(store.repo, session.id), [store, session.id, editing]);
+  const notes = useMemo(() => splitDay ? splitNotes(store.repo, session.id) : {}, [store, session.id, splitDay]);
   const [focusId, setFocusId] = useState<string | null>(null), [reveal, setReveal] = useState(0);
   const [pad, setPad] = useState<PadState | null>(null), [padH, setPadH] = useState(PAD_GUESS);
   const [tagOpen, setTagOpen] = useState<string | null>(null), [flash, setFlash] = useState<{ id: string; index: number } | null>(null);
   const [reorder, setReorder] = useState(false), [finishSheet, setFinishSheet] = useState(false), [stretch, setStretch] = useState<string | null>(null);
   const [setup, setSetup] = useState<{ name: string; title: string } | null>(null), [barH, setBarH] = useState(88), [list, setList] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null), scrollY = useRef(0), timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const onScrollY = useCallback((y: number) => { scrollY.current = y; }, []);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => { timers.current.push(setTimeout(fn, ms)); };
   const run = (fn: () => void) => { try { fn(); } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); } };
@@ -130,13 +134,25 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     const value = p.buf.replace(/\.$/, '');
     if (value !== '') run(() => store.editDraft(p.entryId, p.index, { [p.field]: value }));
   };
-  const closePad = () => { commit(); setPad(null); };
-  const padAt = pad ? fresh(pad.entryId, pad.index) : null;
+  // The pad and its commit as of the last draw, for what runs outside a draw: an Undo on a toast, or leaving the screen.
+  const padRef = useRef<PadState | null>(null), commitRef = useRef(commit);
+  useEffect(() => { padRef.current = pad; commitRef.current = commit; });
+  const closePad = () => { commit(); padRef.current = null; setPad(null); };
+  /** Tuck the pad away as it stands now, even from a handler made several draws ago. */
+  const tuckLatest = () => { const p = padRef.current; if (!p) return; padRef.current = null; commitRef.current(p); setPad(null); };
+  // Leaving by any way (a swipe down, the system closing the screen) keeps what was typed, as long as the set is still there.
+  useEffect(() => () => {
+    const p = padRef.current;
+    if (p && store.repo.get('entries', p.entryId)?.deleted_at === null) commitRef.current(p);
+  }, [store.repo]);
+  const padEx = pad ? view.exercises.find(x => x.entry.id === pad.entryId) : undefined;
+  const padAt = padEx && pad && padEx.sets[pad.index] ? { e: padEx, s: padEx.sets[pad.index] } : null;
   const openBox = (e: ExerciseView, s: SetView, f: SetField, pageY: number) => {
     commit();
     setTagOpen(null);
     setPad({ entryId: e.entry.id, index: s.index, field: f, buf: '' });
-    // Keep the box in view above the pad, as a keyboard would.
+    // Keep the box in view above the pad, as a keyboard would. The offset is the scroller on screen now: it is reset
+    // whenever the scroller is a new one (another layout, or another exercise's page).
     const padTop = winH - padH, bottom = pageY + 40;
     if (bottom > padTop - 12) later(() => scroll.current?.scrollTo({ y: scrollY.current + bottom - padTop + 24, animated: !reduceMotion }), 30);
   };
@@ -204,8 +220,15 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const removeSet = (e: ExerciseView, s: SetView) => run(() => {
     glide(); setTagOpen(null);
     const undo = deleteSet(store, e.entry.id, s.index);
-    showToast(tr('trainingSetDeleted'), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(undo) } });
+    // The pad points at a set by its place, which Undo moves: what was typed is kept, then the pad goes.
+    showToast(tr('trainingSetDeleted'), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => { tuckLatest(); run(undo); } } });
   });
+  /** A logged set goes only after a confirmation; a set not logged yet goes at once, with Undo. */
+  const askRemoveSet = (e: ExerciseView, s: SetView) => {
+    if (!s.done) { removeSet(e, s); return; }
+    actionSheet({ title: s.warm ? tr('trainingWarmTitle', { name: e.label }) : tr('trainingSetTitle', { name: e.label, n: s.num }), message: tr('wkRemoveLoggedBody'),
+      actions: [{ label: tr('wkRemoveSet'), destructive: true, run: () => removeSet(e, s) }] });
+  };
   const exerciseMore = (e: ExerciseView) => actionSheet({ title: e.label, actions: [
     { label: tr('trainingExHistory'), run: () => trainingNav.exercise(e.name) },
     { label: e.note == null ? tr('trainingAddNote') : tr('trainingRemoveNote'), run: () => e.note == null ? store.repo.localSave(noteOpenKey(e.entry.id), true) : saveNote(e, null) },
@@ -221,7 +244,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     { label: tr('trainingRemoveExercise'), destructive: true, run: () => run(() => {
       glide();
       const undo = removeExercise(store, e.entry.id), back = dropNote(store.repo, session.id, e.entry.id);
-      showToast(tr('trainingRemoved', { name: e.label }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(() => { undo(); back(); }) } });
+      showToast(tr('trainingRemoved', { name: e.label }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => { tuckLatest(); run(() => { undo(); back(); }); } } });
     }) },
   ] });
   /** Pick a partner to alternate sets with: they join one superset, of three at most (a partner's own pair comes along when it fits). */
@@ -271,7 +294,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     num: (e, s) => { tuck(); glide(); setTagOpen(o => o === `${e.entry.id}:${s.index}` ? null : `${e.entry.id}:${s.index}`); },
     log: (e, s) => check(e, s),
     tag: (e, s, t) => { tuck(); tag(e, s, t); },
-    remove: (e, s) => { tuck(); removeSet(e, s); },
+    remove: (e, s) => { tuck(); askRemoveSet(e, s); },
     rpe: (e, s, v) => store.repo.localSave(rpeKey(e.entry.id, s.index), s.rpe === v ? null : v),
     more: e => { tuck(); exerciseMore(e); },
     addSet: e => { tuck(); run(() => { glide(); store.addSet(e.entry.id); }); },
@@ -303,16 +326,22 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const fold = (ei: number, next: boolean) => <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
     onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
 
-  // The details for the focused exercise, read again only when its sets change.
-  const feKey = fe ? `${fe.entry.id}|${fe.sets.map(s => `${s.draft.weight}x${s.draft.reps}${s.done ? '+' : ''}${s.warm ? 'w' : ''}`).join(',')}` : '';
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const details = useMemo(() => fe ? exerciseDetails(store, session, fe) : null, [store, session.id, feKey]);
+  // The details for the focused exercise and for the stretched one. Each exercise in the view is read again after any change
+  // to the workout or its setup (a swap, a new unit or step), so they follow it, and stay put while the pad types.
+  const details = useMemo(() => fe ? exerciseDetails(store, session, fe) : null, [store, session, fe]);
   const stretchEx = stretch ? view.exercises.find(e => e.entry.id === stretch) : undefined;
-  const stretchD = stretchEx ? (stretchEx.entry.id === fe?.entry.id && details ? details : exerciseDetails(store, session, stretchEx)) : null;
+  const stretchD = useMemo(() => !stretchEx ? null : stretchEx === fe && details ? details : exerciseDetails(store, session, stretchEx), [store, session, stretchEx, fe, details]);
   const sheetOn = look.info === 'sheet' && !!fe && !!details && !reorder;
-  const floatRest = restPlace === 'float' && !allDone;
+  // A rest that is running keeps its capsule, with its steps and Skip, even once every set is logged: it then sits under
+  // the all done card, the two stacked so neither covers the other.
+  const floatRest = restPlace === 'float';
   const stackBottom = sheetOn ? barH + 10 : Math.max(16, insets.bottom + 8);
-  const listBottom = (pad ? padH + 24 : 0) + (sheetOn ? barH : insets.bottom) + (allDone ? 170 : floatRest ? 96 : 40);
+  const stackH = (allDone ? 150 : 0) + (floatRest ? 74 : 0) + (allDone && floatRest ? 10 : 0);
+  const listBottom = (pad ? padH + 24 : 0) + (sheetOn ? barH : insets.bottom) + (allDone && floatRest ? 254 : allDone ? 170 : floatRest ? 96 : 40);
+  // The scroller on screen is a new one with another layout, back from reordering, or (one exercise at a time) another
+  // exercise: its offset starts again from the top. Swipe keeps one per page and reports the page in view itself.
+  const scroller = `${look.nav}|${reorder}|${look.nav === 'jump' || look.nav === 'pages' ? fe?.entry.id ?? '' : ''}`;
+  useEffect(() => { scrollY.current = 0; }, [scroller]);
 
   const footer = <View style={{ gap: 10, marginTop: 14 }}>
     {view.exercises.length === 0 && <View style={{ borderRadius: 20, padding: 16, backgroundColor: col.card, boxShadow: col.k.cardEdge, marginBottom: 6 }}>
@@ -324,21 +353,24 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       <View style={{ flex: 1 }}><Button label={tr('trainingDiscard')} full variant="destructive" icon="trash" onPress={() => { tuck(); discard(); }} /></View>
     </View> : <Button label={tr('trainingDiscardWorkout')} full variant="destructive" icon="trash" onPress={() => { tuck(); discard(); }} />}
   </View>;
-  const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => focusOn(view.exercises[i].entry.id), onBackground: tuck,
-    footer, bottom: listBottom, scroll, onScrollY: y => { scrollY.current = y; }, reveal, onList: () => { tuck(); setList(true); },
+  // Moving to another exercise tucks the pad away first, keeping what was typed: its set may no longer be on screen,
+  // and Log must never log a set that can't be seen.
+  const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => { tuck(); focusOn(view.exercises[i].entry.id); }, onBackground: tuck,
+    footer, bottom: listBottom, scroll, onScrollY, reveal, onList: () => { tuck(); setList(true); },
     rail: { acts, pad, tagOpen, flash, target, rest: inRow, info: look.info, plates: fe ? plates(fe) : null, strip, onFinish: finish } };
   const Nav = { list: ListNav, swipe: SwipeNav, jump: JumpNav, pages: PagesNav, rail: RailNav }[look.nav];
 
   return <View style={{ flex: 1, backgroundColor: col.c.bg }}>
     {awake(prefs) && <StayAwake />}
     {!past && <RestKeeper store={store} sessionId={session.id} />}
-    <Header name={name} store={store} session={session} past={past} restInHeader={restPlace === 'header'} col={col} top={insets.top} onFinish={finish} />
+    <Header name={name} store={store} session={session} past={past} restInHeader={restPlace === 'header'} col={col} top={insets.top} onFinish={finish}
+      onLeave={() => { tuck(); leaveLogger(); }} />
     <View style={{ flex: 1 }}>
       {reorder ? <Reorder store={store} exercises={view.exercises} col={col} bottom={insets.bottom} onDone={() => setReorder(false)} /> : <Nav {...nav} />}
-      {!reorder && (allDone || floatRest || sheetOn) && <BottomFade col={col} height={stackBottom + (allDone ? 150 : floatRest ? 74 : 0) + 22} />}
+      {!reorder && (allDone || floatRest || sheetOn) && <BottomFade col={col} height={stackBottom + stackH + 22} />}
       {!reorder && (allDone || floatRest) && <View pointerEvents="box-none" style={{ position: 'absolute', left: 14, right: 14, bottom: stackBottom, gap: 10 }}>
-        {allDone ? <AllDone name={name} startedAt={Number(session.data.started_at)} col={col} onAdd={addExercise} onFinish={finish} />
-          : <FloatRest store={store} sessionId={session.id} col={col} onExpand={() => trainingNav.rest(store.timer()?.entryId)} />}
+        {allDone && <AllDone name={name} startedAt={Number(session.data.started_at)} col={col} onAdd={addExercise} onFinish={finish} />}
+        {floatRest && <FloatRest store={store} sessionId={session.id} col={col} onExpand={() => trainingNav.rest(store.timer()?.entryId)} />}
       </View>}
     </View>
     {sheetOn && fe && details && <DetailsSheet e={fe} d={details} col={col} top={insets.top + 64} bottomInset={insets.bottom} onBar={setBarH} />}
@@ -351,12 +383,12 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     </>}
     {/* A toast (a record, an undo) sits just above whatever is at the bottom: the number pad, the rest capsule or the sheet's bar. */}
     <ShellToast bottom={Math.max(insets.bottom - 8, (pad ? Math.max(34, insets.bottom + 8) + padH
-      : reorder ? 0 : (allDone || floatRest || sheetOn) ? stackBottom + (allDone ? 150 : floatRest ? 74 : 0) : 0) + 10 - 92)} />
+      : reorder ? 0 : (allDone || floatRest || sheetOn) ? stackBottom + stackH : 0) + 10 - 92)} />
     <SheetHost visible={!!setup} onClose={() => setSetup(null)}>
       {setup && <SetupEditor store={store} name={setup.name} title={setup.title} onClose={() => setSetup(null)} />}
     </SheetHost>
     <SheetHost visible={list && look.nav === 'jump'} onClose={() => setList(false)}>
-      {list && <ExerciseList view={view} focus={focusIdx} col={col} onPick={i => { setList(false); glide(); setStretch(null); focusOn(view.exercises[i].entry.id); }}
+      {list && <ExerciseList view={view} focus={focusIdx} col={col} onPick={i => { tuck(); setList(false); glide(); setStretch(null); focusOn(view.exercises[i].entry.id); }}
         onAdd={() => { setList(false); addExercise(); }} onClose={() => setList(false)} />}
     </SheetHost>
     <SheetHost visible={finishSheet} onClose={() => setFinishSheet(false)}>
@@ -368,14 +400,14 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
 const awake = (prefs: ReturnType<typeof useSettingsPrefs>[0]) => prefs.work.awake;
 
 /** The header (`.nav`): back to Training, the workout's name and clock (or the rest countdown), and Finish. */
-function Header({ name, store, session, past, restInHeader, col, top, onFinish }: {
-  name: string; store: WorkoutStore; session: Row; past: boolean; restInHeader: boolean; col: LoggerColors; top: number; onFinish: () => void;
+function Header({ name, store, session, past, restInHeader, col, top, onFinish, onLeave }: {
+  name: string; store: WorkoutStore; session: Row; past: boolean; restInHeader: boolean; col: LoggerColors; top: number; onFinish: () => void; onLeave: () => void;
 }) {
   const { c } = col;
   return <View testID="logger-header" style={{ paddingTop: top }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4, paddingHorizontal: 12, paddingBottom: 10 }}>
       <View style={{ flex: 1, alignItems: 'flex-start' }}>
-        <Tappable dim="text" testID="logger-back" accessibilityRole="button" accessibilityLabel={tr('trainingMinimize')} onPress={leaveLogger}
+        <Tappable dim="text" testID="logger-back" accessibilityRole="button" accessibilityLabel={tr('trainingMinimize')} onPress={onLeave}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 2, height: 44, paddingRight: 6 }}>
           <Glyph name="down" size={20} color={c.accent} />
           <LT w={600} s={15} color={c.accent}>{tr('trainingTitle')}</LT>

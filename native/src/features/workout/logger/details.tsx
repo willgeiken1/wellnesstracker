@@ -27,7 +27,7 @@ export function DetailsContent({ e, d, col }: { e: ExerciseView; d: ExerciseDeta
   const { c, go } = col;
   const h4 = (text: string) => <LT w={700} s={13} lines={2} color={c['text-muted']} style={{ marginTop: 18, marginBottom: 8 }}>{text}</LT>;
   const tile = (value: string, label: string) => <View style={{ flex: 1, minWidth: 0, gap: 2, paddingVertical: 11, paddingHorizontal: 10, borderRadius: 14, backgroundColor: col.field }}>
-    <LT w={700} s={17} num color={c.text} style={{ flexShrink: 0 }}>{value}</LT>
+    <LT w={700} s={17} num fit color={c.text}>{value}</LT>
     <LT w={600} s={11.5} lines={2} color={c['text-muted']}>{label}</LT>
   </View>;
   return <View>
@@ -140,10 +140,12 @@ export function DetailsSheet({ e, d, col, top, bottomInset, onBar }: {
   const chev = useAnimatedStyle(() => ({ transform: [{ rotate: `${sheetProgress(pos.value, dv.value) * 180}deg` }] }));
   // Tucked away, only the bar shows: the details under it fade in as the sheet comes up.
   const body = useAnimatedStyle(() => ({ opacity: Math.min(1, sheetProgress(pos.value, dv.value) * 4) }));
-  const full = stop === 'full';
+  const full = stop === 'full', closed = stop === 'closed';
+  // Tucked away, the dim behind the sheet and the details under its bar are out of sight, so VoiceOver skips them too.
+  const hidden = closed ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const } : {};
   return <>
-    <Animated.View pointerEvents={stop === 'closed' ? 'none' : 'auto'} style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 19, backgroundColor: col.k.scrim }, dim]}>
-      <Tappable dim="none" accessibilityRole="button" accessibilityLabel={tr('wkCloseDetails')} onPress={() => settle('closed')} style={{ flex: 1 }} />
+    <Animated.View pointerEvents={closed ? 'none' : 'auto'} {...hidden} style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 19, backgroundColor: col.k.scrim }, dim]}>
+      <Tappable dim="none" accessible={!closed} accessibilityRole="button" accessibilityLabel={tr('wkCloseDetails')} onPress={() => settle('closed')} style={{ flex: 1 }} />
     </Animated.View>
     <GestureDetector gesture={pan}>
       <Animated.View testID="details-sheet" accessibilityLabel={tr('wkDetailsOf', { name: e.label })}
@@ -164,7 +166,7 @@ export function DetailsSheet({ e, d, col, top, bottomInset, onBar }: {
             <Animated.View style={chev}><Glyph name="up" size={18} weight={2.2} color={c['text-muted']} /></Animated.View>
           </Tappable>
         </View>
-        <Animated.View style={[{ flex: 1, marginTop: -14 }, body]}>
+        <Animated.View {...hidden} style={[{ flex: 1, marginTop: -14 }, body]}>
           <ScrollView simultaneousWith={pan} scrollEnabled={full} bounces={false} showsVerticalScrollIndicator={false} scrollEventThrottle={16}
             onScroll={ev => { scrollY.set(ev.nativeEvent.contentOffset.y); }} style={{ flex: 1 }}
             contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 + bottomInset }}>

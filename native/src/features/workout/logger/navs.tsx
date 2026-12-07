@@ -74,10 +74,13 @@ export function ListNav(p: NavProps) {
 
 /** Swipe sideways (`.deck`): one card per exercise, the next one's edge showing; dots on top say where you are. */
 export function SwipeNav(p: NavProps) {
-  const { view, focus, col, card, onFocus, onBackground, footer, bottom, scroll, reveal } = p;
+  const { view, focus, col, card, onFocus, onBackground, footer, bottom, scroll, onScrollY, reveal } = p;
   const { c, go } = col, { width } = useWindowDimensions(), { reduceMotion } = useTheme();
   const deck = useRef<Scroller>(null), pageW = Math.max(200, width - 32 - 26), step = pageW + 10;
   const n = view.exercises.length;
+  // Each page scrolls on its own; the screen is told the offset of the page in view, whenever that page changes too.
+  const offsets = useRef<Record<string, number>>({}), id = view.exercises[focus]?.entry.id;
+  useEffect(() => { if (id) onScrollY(offsets.current[id] ?? 0); }, [id, onScrollY]);
   useEffect(() => {
     deck.current?.scrollTo({ x: focus * step, animated: !reduceMotion && reveal > 0 });
   }, [focus, step, reveal, reduceMotion]);
@@ -93,7 +96,8 @@ export function SwipeNav(p: NavProps) {
       disableIntervalMomentum keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
       onMomentumScrollEnd={ev => { const i = Math.max(0, Math.min(n - 1, Math.round(ev.nativeEvent.contentOffset.x / step))); if (i !== focus) onFocus(i); }}>
       {view.exercises.map((e, ei) => <View key={e.entry.id} style={{ width: pageW }}>
-        <ScrollView ref={ei === focus ? scroll : undefined} {...scrollProps(p)} nestedScrollEnabled contentContainerStyle={{ paddingBottom: bottom }}>
+        <ScrollView ref={ei === focus ? scroll : undefined} {...scrollProps(p)} nestedScrollEnabled contentContainerStyle={{ paddingBottom: bottom }}
+          onScroll={ev => { const y = ev.nativeEvent.contentOffset.y; offsets.current[e.entry.id] = y; if (ei === focus) onScrollY(y); }}>
           <Back onPress={onBackground}>
             {card(ei, { solo: true })}
             <View style={{ height: 10 }} />

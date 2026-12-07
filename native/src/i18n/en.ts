@@ -1872,7 +1872,7 @@ export const en = {
   wkRestFoot: 'Rest starts the moment you log a set. Swipe home and it moves into the Dynamic Island, whichever you pick.',
   wkInfoFoot: 'Both hold your best set, estimated 1-rep max, a trend chart and the weight that would set a record.',
   wkEndFoot: 'Changes show right away, on a workout in progress too.',
-  wkLog: 'Log', wkRest: 'Rest', wkRestTime: 'Rest {time}', wkFailure: 'Failure', wkRemoveSet: 'Remove set', wkWarmups: 'Warm-ups', wkTagGroup: 'Tag this set',
+  wkLog: 'Log', wkRest: 'Rest', wkRestTime: 'Rest {time}', wkFailure: 'Failure', wkRemoveSet: 'Remove set', wkRemoveLoggedBody: 'This set is already logged. Removing it takes it out of this workout.', wkWarmups: 'Warm-ups', wkTagGroup: 'Tag this set',
   wkTagIt: '{label}. Tap to tag it', wkWarmTagged: '{label}, warm-up. Tap to tag it', wkFailTagged: '{label}, to failure. Tap to tag it',
   wkSetsLine: '{sets} · {set}', wkSetsBest: '{sets} · best {set}', wkSetsPart: '{done} of {sets} · {set}', wkSetsPartOnly: '{done} of {sets}',
   wkSumVol: '{vol} {unit}', wkAllLogged: 'Every set is logged', wkGoTo: 'Go to {name}',
