@@ -23,7 +23,10 @@ jobs:
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
           jq -r .title <<<"$pr" | grep -q -i -E "$RE" && hit "title"
           jq -r '.body // ""' <<<"$pr" | grep -q -i -E "$RE" && hit "description"
-          commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100")
+          # Every page (GitHub lists at most 250 commits per PR); fail closed if any are missing.
+          commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/commits?per_page=100" | jq -s 'add // []')
+          want=$(jq -r .commits <<<"$pr"); got=$(jq length <<<"$commits")
+          [ "$got" -lt "$want" ] && hit "$want commits but only $got could be read"
           for i in $(seq 0 $(( $(jq length <<<"$commits") - 1 ))); do
             c=$(jq ".[$i]" <<<"$commits"); sha=$(jq -r '.sha[0:7]' <<<"$c")
             jq -r .commit.message <<<"$c" | grep -q -i -E "$RE" && hit "commit $sha message"
