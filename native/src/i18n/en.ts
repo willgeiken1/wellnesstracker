@@ -1889,6 +1889,7 @@ export const en = {
   wkExOf: 'Exercise {n} of {total}', wkExOfMuscle: 'Exercise {n} of {total} · {muscle}', wkUpNext: 'Up next', wkNextColon: 'Next: ', wkLastExercise: 'Last exercise', wkNofM: '{n} of {total}',
   wkRailSet: 'Set {n} of {total} · rest {time}', wkSetsDone: '{sets} done', wkRailTotals: '{done}/{total} sets · {vol} {unit}', wkLogWR: 'Log {set}',
   wkWarm: 'Warm', wkFail: 'Fail', wkSetN: 'Set {n}', wkWarmUp: 'Warm-up', wkFailSet: 'Failure set', wkUndoSet: 'Undo {label}', wkSwipeHint: 'Exercises',
+  wkAllExercises: 'All exercises', wkExercisesTitle: 'Exercises', wkSwipeNext: 'Pull up past the end for the next exercise', wkPrevEx: 'Previous exercise',
 } as const;
 export type MessageKey = keyof typeof en;
 /** Android has no Apple Health in v1 (Health Connect comes in a later update), so copy that names it reads differently there. */

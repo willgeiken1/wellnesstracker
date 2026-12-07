@@ -31,10 +31,10 @@ export interface CardActs extends RowActs {
 /** Where the rest countdown sits in this card, if anywhere: on the Log button, or between sets. */
 export type RowRest = { store: WorkoutStore; sessionId: string; mode: WkRest } | null;
 
-const setLabel = (e: ExerciseView, s: SetView) => s.warm ? tr('trainingWarmSet', { name: e.label }) : tr(s.failure ? 'trainingSetFailure' : 'trainingSetLabel', { name: e.label, n: s.num });
+export const setLabel = (e: ExerciseView, s: SetView) => s.warm ? tr('trainingWarmSet', { name: e.label }) : tr(s.failure ? 'trainingSetFailure' : 'trainingSetLabel', { name: e.label, n: s.num });
 
 /** A soft wash of the training colour that fades out over .85 s when a set is logged (`.just`). */
-function Flash({ col, radius }: { col: LoggerColors; radius: number }) {
+export function Flash({ col, radius }: { col: LoggerColors; radius: number }) {
   const { reduceMotion } = useTheme(), o = useSharedValue(1);
   useEffect(() => { o.value = withTiming(0, { duration: reduceMotion ? 0 : 850 }); }, [o, reduceMotion]);
   const style = useAnimatedStyle(() => ({ opacity: o.value }));
@@ -42,7 +42,7 @@ function Flash({ col, radius }: { col: LoggerColors; radius: number }) {
 }
 
 /** A weight or reps box (`.pf`): its value, gray while it is last time, ringed while the number pad types into it. */
-function Box({ e, s, f, pad, target, col, onPress, testID, label, big }: {
+export function Box({ e, s, f, pad, target, col, onPress, testID, label, big }: {
   e: ExerciseView; s: SetView; f: SetField; pad: PadState | null; target: boolean; col: LoggerColors; onPress: (y: number) => void; testID: string; label: string; big?: boolean;
 }) {
   const { c, go } = col, on = !!pad && pad.entryId === e.entry.id && pad.index === s.index && pad.field === f;
@@ -70,8 +70,9 @@ function LogPill({ e, col, now, onPress, testID, label }: { e: ExerciseView; col
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       <Glyph name="check" size={18} weight={2.8} color={c['on-accent']} />
       {now ? <View>
-        <LT w={700} s={15} lh={1} color={c['on-accent']}>{tr('wkLog')}</LT>
-        <LT w={700} s={11} lh={1} num color={alpha(c['on-accent'], 0.85)} style={{ marginTop: 2 }}>{now.text}</LT>
+        {/* A little more than one line height, so the g of Log keeps its tail. */}
+        <LT w={700} s={15} lh={1.15} color={c['on-accent']}>{tr('wkLog')}</LT>
+        <LT w={700} s={11} lh={1.15} num color={alpha(c['on-accent'], 0.85)}>{now.text}</LT>
       </View> : <LT w={700} s={15} color={c['on-accent']}>{tr('wkLog')}</LT>}
     </View>
   </Tappable>;

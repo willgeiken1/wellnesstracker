@@ -333,7 +333,8 @@ describe('logger screen', () => {
       mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(now, path, value));
     });
     for (const [path, value] of [['look.wk.rest', 'log'], ['look.wk.rest', 'inline'], ['look.wk.rest', 'header'], ['look.wk.info', 'stretch'],
-      ['look.wk.info', 'sheet'], ['look.wk.rest', 'float'], ['look.wk.rest', 'nowhere']] as const) {
+      ['look.wk.info', 'sheet'], ['look.wk.rest', 'float'], ['look.wk.rest', 'nowhere'], ['look.wk.nav', 'swipe'], ['look.wk.nav', 'jump'],
+      ['look.wk.nav', 'pages'], ['look.wk.nav', 'rail'], ['look.wk.rest', 'inline'], ['look.wk.rest', 'log'], ['look.wk.nav', 'list']] as const) {
       await choose(path, value);
       expect(store.sets(squat.id)).toHaveLength(1);
       expect(screen.getByTestId('set-0-0-check').props.accessibilityState.checked).toBe(true);
@@ -345,6 +346,50 @@ describe('logger screen', () => {
     await fireEvent.press(screen.getByTestId('pad-log'));
     expect(store.sets(squat.id)).toHaveLength(2);
     expect(store.sets(squat.id)[1].data.reps).toBe(9);
+  });
+  test('each way of moving between exercises reaches the next one and logs from it', async () => {
+    const { store, squat, lunge } = sample();
+    const look = async (value: string) => act(async () => { mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(DEFAULT_PREFS, 'look.wk.nav', value)); });
+    await render(<TrainingLogger />, { wrapper });
+    await act(async () => {});
+    // Swipe sideways: a dot per exercise; the lunge's card is there to log from.
+    await look('swipe');
+    expect(screen.getByRole('tab', { name: 'Squat', selected: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Dumbbell walking lunge' }));
+    expect(screen.getByRole('tab', { name: 'Dumbbell walking lunge', selected: true })).toBeTruthy();
+    expect(screen.getByText('2 of 2')).toBeTruthy();
+    // Tap a list to jump: the whole list, then back to the squat.
+    await look('jump');
+    expect(screen.getByText('Exercise 2 of 2')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('logger-all-exercises'));
+    expect(screen.getByTestId('logger-exercise-list')).toBeTruthy();
+    await fireEvent.press(within(screen.getByTestId('logger-exercise-list')).getByRole('button', { name: /^Squat, / }));
+    expect(screen.getByText('Exercise 1 of 2')).toBeTruthy();
+    expect(screen.queryByTestId('logger-exercise-list')).toBeNull();
+    expect(screen.getByText('Up next')).toBeTruthy();
+    // The list is a sheet of its own, and Close puts it away without moving.
+    await fireEvent.press(screen.getByTestId('logger-all-exercises'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('logger-exercise-list')).toBeNull();
+    expect(screen.getByText('Exercise 1 of 2')).toBeTruthy();
+    // Swipe up for next: the page names the next exercise and moves to it.
+    await look('pages');
+    expect(screen.getByText(/^Exercise 1 of 2/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('logger-next-page'));
+    expect(screen.getByText(/^Exercise 2 of 2/)).toBeTruthy();
+    expect(screen.getByText('Last exercise')).toBeTruthy();
+    // Timeline: the lunge is open on the line; its wide Log button logs the set to do next.
+    await look('rail');
+    // The lunge has no history to suggest from, so its numbers are typed on the pad first.
+    await typeIn('Dumbbell walking lunge, set 1, weight in pounds', '40');
+    await typeIn('Dumbbell walking lunge, set 1, reps', '12');
+    await fireEvent.press(screen.getByTestId('set-1-0-check'));
+    expect(store.sets(lunge.id)).toHaveLength(1);
+    expect(store.sets(lunge.id)[0].data.reps).toBe(12);
+    await fireEvent.press(screen.getByTestId('exercise-0'));
+    await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    expect(store.sets(squat.id)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Finish workout' })).toBeTruthy();
   });
   test('Add exercise opens the picker for the workout on screen', async () => {
     const { session } = sample();

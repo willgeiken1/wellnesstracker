@@ -73,12 +73,12 @@ function Trend({ d, unit, col }: { d: ExerciseDetails; unit: string; col: Logger
   const line = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
   const today = d.trend[li].today;
   return <View accessible accessibilityRole="image" accessibilityLabel={tr('wkChartLabel', { a: Math.round(pts[0]), b: Math.round(pts[li]), unit })}>
-    <Svg width="100%" height={undefined} viewBox={`0 0 ${W} ${H}`} style={{ aspectRatio: W / H }}>
+    <Svg width="100%" height={undefined} viewBox={`0 0 ${W} ${H + 4}`} style={{ aspectRatio: W / (H + 4) }}>
       <Path d={`${line}L${X(li).toFixed(1)} ${H - 14}L${X(0)} ${H - 14}Z`} fill={alpha(c.accent, 0.14)} />
       <Path d={line} fill="none" stroke={c.accent} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
       {pts.map((v, i) => <Circle key={i} cx={X(i)} cy={Y(v)} r={i === li ? 4.5 : 3} fill={today && i === li ? go : c.bg} stroke={today && i === li ? c.bg : c.accent} strokeWidth={2} />)}
-      <SvgText x={X(0)} y={H - 1} fill={c['text-muted']} fontSize={11} fontWeight="600">{day(d.trend[0].at)}</SvgText>
-      <SvgText x={X(li)} y={H - 1} fill={c['text-muted']} fontSize={11} fontWeight="600" textAnchor="end">{today ? tr('wkToday') : day(d.trend[li].at)}</SvgText>
+      <SvgText x={X(0)} y={H - 1} fill={c['text-muted']} fontFamily={font(600, 11).fontFamily} fontSize={11}>{day(d.trend[0].at)}</SvgText>
+      <SvgText x={X(li)} y={H - 1} fill={c['text-muted']} fontFamily={font(600, 11).fontFamily} fontSize={11} textAnchor="end">{today ? tr('wkToday') : day(d.trend[li].at)}</SvgText>
     </Svg>
   </View>;
 }
@@ -138,6 +138,8 @@ export function DetailsSheet({ e, d, col, top, bottomInset, onBar }: {
   const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: pos.value }] }));
   const dim = useAnimatedStyle(() => ({ opacity: sheetProgress(pos.value, dv.value) }));
   const chev = useAnimatedStyle(() => ({ transform: [{ rotate: `${sheetProgress(pos.value, dv.value) * 180}deg` }] }));
+  // Tucked away, only the bar shows: the details under it fade in as the sheet comes up.
+  const body = useAnimatedStyle(() => ({ opacity: Math.min(1, sheetProgress(pos.value, dv.value) * 4) }));
   const full = stop === 'full';
   return <>
     <Animated.View pointerEvents={stop === 'closed' ? 'none' : 'auto'} style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 19, backgroundColor: col.k.scrim }, dim]}>
@@ -162,11 +164,13 @@ export function DetailsSheet({ e, d, col, top, bottomInset, onBar }: {
             <Animated.View style={chev}><Glyph name="up" size={18} weight={2.2} color={c['text-muted']} /></Animated.View>
           </Tappable>
         </View>
-        <ScrollView simultaneousWith={pan} scrollEnabled={full} bounces={false} showsVerticalScrollIndicator={false} scrollEventThrottle={16}
-          onScroll={ev => { scrollY.set(ev.nativeEvent.contentOffset.y); }} style={{ flex: 1, marginTop: -14 }}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 + bottomInset }}>
-          <DetailsContent e={e} d={d} col={col} />
-        </ScrollView>
+        <Animated.View style={[{ flex: 1, marginTop: -14 }, body]}>
+          <ScrollView simultaneousWith={pan} scrollEnabled={full} bounces={false} showsVerticalScrollIndicator={false} scrollEventThrottle={16}
+            onScroll={ev => { scrollY.set(ev.nativeEvent.contentOffset.y); }} style={{ flex: 1 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 + bottomInset }}>
+            <DetailsContent e={e} d={d} col={col} />
+          </ScrollView>
+        </Animated.View>
       </Animated.View>
     </GestureDetector>
   </>;
@@ -187,8 +191,9 @@ export function StretchView({ e, d, eyebrow, col, top, bottomInset, onClose }: {
     },
   });
   const follow = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
+  // In light the page colour is also the tiles' colour, so the stretched card is white, like the pull-up sheet.
   return <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(380)} testID="details-stretch" accessibilityViewIsModal accessibilityLabel={tr('wkDetailsOf', { name: e.label })}
-    style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 18, backgroundColor: c.bg, paddingTop: top }, follow]}>
+    style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 18, backgroundColor: col.dark ? c.bg : col.card, paddingTop: top }, follow]}>
     <GestureDetector gesture={pull}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingTop: 26, paddingHorizontal: 18, paddingBottom: 14 }}>
         <View style={{ position: 'absolute', top: 7, left: '50%', marginLeft: -18, width: 36, height: 5, borderRadius: 3, backgroundColor: c['hair-2'] }} />

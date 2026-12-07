@@ -35,7 +35,8 @@ import { Keypad, nextField, padValue, type PadKey, type PadState } from './keypa
 import { readWorkoutLook, type WkRest } from './look';
 import { barFor, checkSet, deleteSet, discardSession, exerciseDetails, focusAfterLog, loggerView, nextIn, nextUnfinished, noteOpenKey, plateText, removeExercise,
   rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
-import { BottomFade, ListNav, type NavProps } from './navs';
+import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type NavProps } from './navs';
+import { RailNav } from './rail';
 import { LT, type LoggerColors, useLoggerColors } from './parts';
 import { HeaderRest, RestCapsule, RestKeeper, useRestControls } from './rest';
 import { ExerciseCard, FoldLine, type CardActs } from './rows';
@@ -94,7 +95,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const [pad, setPad] = useState<PadState | null>(null), [padH, setPadH] = useState(PAD_GUESS);
   const [tagOpen, setTagOpen] = useState<string | null>(null), [flash, setFlash] = useState<{ id: string; index: number } | null>(null);
   const [reorder, setReorder] = useState(false), [finishSheet, setFinishSheet] = useState(false), [stretch, setStretch] = useState<string | null>(null);
-  const [setup, setSetup] = useState<{ name: string; title: string } | null>(null), [barH, setBarH] = useState(88);
+  const [setup, setSetup] = useState<{ name: string; title: string } | null>(null), [barH, setBarH] = useState(88), [list, setList] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null), scrollY = useRef(0), timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => { timers.current.push(setTimeout(fn, ms)); };
@@ -288,11 +289,17 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     const e = view.exercises[ei], focused = ei === focusIdx, t = focused ? target : -1;
     const tagIdx = tagOpen?.startsWith(`${e.entry.id}:`) ? Number(tagOpen.split(':')[1]) : null;
     return <ExerciseCard e={e} ei={ei} target={t} pad={pad} tagOpen={tagIdx} flash={flash?.id === e.entry.id ? flash.index : null}
-      plates={focused ? plates(e) : null} rest={focused && (restPlace === 'log' || restPlace === 'inline') ? { store, sessionId: session.id, mode: restPlace } : null}
+      plates={focused ? plates(e) : null} rest={focused ? inRow : null}
       info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} col={col} acts={acts}
-      strip={splitDay && notes[e.entry.id] ? <View style={{ marginHorizontal: -14, marginTop: -6, marginBottom: 10 }}>
-        <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={notes[e.entry.id]} /></View> : undefined} />;
+      strip={strip(ei, -14)} />;
   };
+  /** The split day's note on an exercise added or swapped in today, with Keep in the day. */
+  const strip = (ei: number, inset = 0) => {
+    const e = view.exercises[ei];
+    return splitDay && notes[e.entry.id] ? <View style={{ marginHorizontal: inset, marginTop: inset ? -6 : 0, marginBottom: 10 }}>
+      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={notes[e.entry.id]} /></View> : undefined;
+  };
+  const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
   const fold = (ei: number, next: boolean) => <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
     onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
 
@@ -318,14 +325,16 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     </View> : <Button label={tr('trainingDiscardWorkout')} full variant="destructive" icon="trash" onPress={() => { tuck(); discard(); }} />}
   </View>;
   const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => focusOn(view.exercises[i].entry.id), onBackground: tuck,
-    footer, bottom: listBottom, scroll, onScrollY: y => { scrollY.current = y; }, reveal };
+    footer, bottom: listBottom, scroll, onScrollY: y => { scrollY.current = y; }, reveal, onList: () => { tuck(); setList(true); },
+    rail: { acts, pad, tagOpen, flash, target, rest: inRow, info: look.info, plates: fe ? plates(fe) : null, strip, onFinish: finish } };
+  const Nav = { list: ListNav, swipe: SwipeNav, jump: JumpNav, pages: PagesNav, rail: RailNav }[look.nav];
 
   return <View style={{ flex: 1, backgroundColor: col.c.bg }}>
     {awake(prefs) && <StayAwake />}
     {!past && <RestKeeper store={store} sessionId={session.id} />}
     <Header name={name} store={store} session={session} past={past} restInHeader={restPlace === 'header'} col={col} top={insets.top} onFinish={finish} />
     <View style={{ flex: 1 }}>
-      {reorder ? <Reorder store={store} exercises={view.exercises} col={col} bottom={insets.bottom} onDone={() => setReorder(false)} /> : <ListNav {...nav} />}
+      {reorder ? <Reorder store={store} exercises={view.exercises} col={col} bottom={insets.bottom} onDone={() => setReorder(false)} /> : <Nav {...nav} />}
       {!reorder && (allDone || floatRest || sheetOn) && <BottomFade col={col} height={stackBottom + (allDone ? 150 : floatRest ? 74 : 0) + 22} />}
       {!reorder && (allDone || floatRest) && <View pointerEvents="box-none" style={{ position: 'absolute', left: 14, right: 14, bottom: stackBottom, gap: 10 }}>
         {allDone ? <AllDone name={name} startedAt={Number(session.data.started_at)} col={col} onAdd={addExercise} onFinish={finish} />
@@ -340,9 +349,15 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       <Keypad e={padAt.e} s={padAt.s} pad={pad} steps={steps} col={col} bottom={Math.max(34, insets.bottom + 8)} onKey={padKey} onField={padField} onStep={padStep}
         onLast={padLast} onNext={padNext} onLog={padLog} onClose={closePad} onHeight={setPadH} />
     </>}
-    <ShellToast bottom={Math.max(0, insets.bottom - 8)} />
+    {/* A toast (a record, an undo) sits just above whatever is at the bottom: the number pad, the rest capsule or the sheet's bar. */}
+    <ShellToast bottom={Math.max(insets.bottom - 8, (pad ? Math.max(34, insets.bottom + 8) + padH
+      : reorder ? 0 : (allDone || floatRest || sheetOn) ? stackBottom + (allDone ? 150 : floatRest ? 74 : 0) : 0) + 10 - 92)} />
     <SheetHost visible={!!setup} onClose={() => setSetup(null)}>
       {setup && <SetupEditor store={store} name={setup.name} title={setup.title} onClose={() => setSetup(null)} />}
+    </SheetHost>
+    <SheetHost visible={list && look.nav === 'jump'} onClose={() => setList(false)}>
+      {list && <ExerciseList view={view} focus={focusIdx} col={col} onPick={i => { setList(false); glide(); setStretch(null); focusOn(view.exercises[i].entry.id); }}
+        onAdd={() => { setList(false); addExercise(); }} onClose={() => setList(false)} />}
     </SheetHost>
     <SheetHost visible={finishSheet} onClose={() => setFinishSheet(false)}>
       {finishSheet && <FinishSheet store={store} session={session} onClose={() => setFinishSheet(false)} />}
