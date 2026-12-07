@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ScrollView, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ScrollView, View, findNodeHandle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UnderBar } from '@/components/blur-bar';
 import { ShellToast } from '@/features/shell/toast';
@@ -23,10 +23,12 @@ export function useRevealer(): Revealer {
   return r;
 }
 
-export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reveal, focus, testID }: {
+export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reveal, focus, opener, testID }: {
   nav: ReactNode; children: ReactNode; sheet: SheetSpec | null; open: boolean; onCloseSheet: () => void; onClosed: () => void;
   /** The row the open sheet is about (a key given to `reveal.ref`): kept in view above a half sheet, as the mockup does. */
-  reveal?: Revealer; focus?: string; testID?: string;
+  reveal?: Revealer; focus?: string;
+  /** What opened the sheet (a key given to `reveal.ref`): VoiceOver goes back to it when the sheet closes. */
+  opener?: string; testID?: string;
 }) {
   const a = useA(), insets = useSafeAreaInsets(), { height: winH } = useWindowDimensions();
   const [room, setRoom] = useState(0);
@@ -42,6 +44,20 @@ export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reve
     }), 60);
     return () => clearTimeout(id);
   }, [focus, room, winH, insets.top, a.k.reduceMotion, reveal]);
+  // When the sheet closes, VoiceOver goes back to what opened it (the row it was last about, after a retarget).
+  const from = useRef<string | undefined>(undefined);
+  useEffect(() => { if (open && opener) from.current = opener; }, [open, opener]);
+  useEffect(() => {
+    if (open || !from.current) return;
+    const key = from.current;
+    from.current = undefined;
+    const id = setTimeout(() => {
+      const node = reveal?.get(key) as unknown as Parameters<typeof findNodeHandle>[0] | undefined;
+      const handle = node ? findNodeHandle(node) : null;
+      if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
+    }, a.k.reduceMotion ? 50 : 480);
+    return () => clearTimeout(id);
+  }, [open, reveal, a.k.reduceMotion]);
   return <View style={{ flex: 1, backgroundColor: a.bg }}>
     <UnderBar bar={nav}>{top =>
       <ScrollView ref={scroll} testID={testID} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets scrollIndicatorInsets={{ top }}

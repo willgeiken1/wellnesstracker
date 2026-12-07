@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ScrollView, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -87,6 +87,13 @@ export function ASheet({ spec, open, onClose, onClosed, onDetent, testID }: {
 
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [shown?.target]);
+  // An open sheet that changes target in place says what it is about now (its title and list have already changed).
+  const said = useRef<string | null>(null);
+  useEffect(() => {
+    if (!kind || !shown) { said.current = null; return; }
+    if (said.current && said.current !== shown.target) AccessibilityInfo.announceForAccessibility(shown.label);
+    said.current = shown.target;
+  }, [kind, shown?.target]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const end = (to: Detent | 'closed') => {
     Haptics.selectionAsync().catch(() => {});
