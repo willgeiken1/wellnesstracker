@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, FadeIn, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -158,7 +159,7 @@ function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHe
           {item.selected ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: a.accent }} /> : null}
           <GestureDetector gesture={grip}>
             <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.75 }}>
-              <Icon name="rt-grip" size={20} color={a.muted} />
+              <Grip color={a.muted} />
             </View>
           </GestureDetector>
           <View style={{ flex: 1, minWidth: 0 }}>{item.content}</View>
@@ -167,6 +168,11 @@ function Row({ item, first, inset, open, anyOpen, dragging, shift, anyDrag, onHe
     </View>
     {item.below ? <Animated.View entering={rm ? undefined : FadeIn.duration(260)} style={{ backgroundColor: fill }}>{item.below}</Animated.View> : null}
   </Animated.View>;
+}
+
+/** The drag handle (`.grip`): three short lines, as the mockup draws it. */
+function Grip({ color }: { color: string }) {
+  return <Svg width={20} height={20} viewBox="0 0 24 24"><Path d="M5 8.5h14M5 12h14M5 15.5h14" stroke={color} strokeWidth={2} strokeLinecap="round" fill="none" /></Svg>;
 }
 
 /** A row's press tint, for rows that show their own (the mockup's `:active`). */

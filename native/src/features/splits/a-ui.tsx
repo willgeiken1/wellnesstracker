@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Icon, type IconName } from '@/components/icon';
 import { Switch } from '@/components/switch';
@@ -8,6 +9,16 @@ import { KitText } from '@/components/themed-text';
 import { alpha, capitals, font, mix, useKit } from '@/components/kit-style';
 import { useSelectionHaptic } from '@/components/selection-haptic';
 import { tr } from '../workout/tr';
+
+/** The editor's icons: the kit's, plus the mockup's loop (Rotate in order) and undo arrow. */
+export type AIconName = IconName | 'loop' | 'undo';
+const A_PATHS = { loop: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.75 4.25v4.5h-4.5', undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11' } as const;
+export function AIcon({ name, size, color }: { name: AIconName; size: number; color: string }) {
+  if (name !== 'loop' && name !== 'undo') return <Icon name={name} size={size} color={color} />;
+  return <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+    <Path d={A_PATHS[name]} stroke={color} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+  </Svg>;
+}
 
 /*
  * The split editor's building blocks, direction A (Refined list, split-editor-final): iOS inset lists at the workout
@@ -104,7 +115,7 @@ export function NameField({ value, sub, label, onCommit, testID, editable = true
 const SEG_EASE = Easing.bezier(0.3, 1.25, 0.4, 1);
 /** Rotate in order or Set weekdays (`.seg`): two choices on a track, the thumb sliding to the one chosen. */
 export function Seg<T extends string>({ value, options, label, onChange, testID }: {
-  value: T; options: readonly { value: T; label: string; icon: IconName }[]; label: string; onChange: (v: T) => void; testID?: string;
+  value: T; options: readonly { value: T; label: string; icon: AIconName }[]; label: string; onChange: (v: T) => void; testID?: string;
 }) {
   const a = useA(), haptic = useSelectionHaptic();
   const [w, setW] = useState(0), at = Math.max(0, options.findIndex(o => o.value === value));
@@ -121,7 +132,7 @@ export function Seg<T extends string>({ value, options, label, onChange, testID 
       return <Tappable key={o.value} dim={on ? 'none' : 'seg'} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={o.label}
         testID={testID ? `${testID}-${o.value}` : undefined} onPress={() => { if (!on) { haptic(); onChange(o.value); } }}
         style={{ flex: 1, minHeight: 44, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 8 }}>
-        <Icon name={o.icon} size={16} color={on ? a.text : a.muted} />
+        <AIcon name={o.icon} size={16} color={on ? a.text : a.muted} />
         <KitText weight={on ? 700 : 600} size={14} lineHeight={1.2} style={{ color: on ? a.text : a.muted, flexShrink: 1 }}>{o.label}</KitText>
       </Tappable>;
     })}

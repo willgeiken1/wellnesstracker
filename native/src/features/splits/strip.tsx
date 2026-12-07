@@ -8,7 +8,7 @@ import { Tappable } from '@/components/tappable';
 import type { Repository } from '@/data/repository';
 import { exLabel } from '../workout/logger/model';
 import { tr } from '../workout/tr';
-import { useA } from './a-ui';
+import { AIcon, useA } from './a-ui';
 import { chooseNote, dismissNote, type SplitNote } from './notes';
 import { safely } from './ui';
 
@@ -41,7 +41,7 @@ export function SplitStrip({ repo, sessionId, entryId, name, day, note }: { repo
       {kept ? <Tappable dim="text" accessibilityRole="button" accessibilityLabel={tr('sxUndo')} testID="split-strip-undo"
         onPress={() => safely(() => chooseNote(repo, sessionId, entryId, 'today'))}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 12 }}>
-        <Icon name="history" size={16} color={a.accent} />
+        <AIcon name="undo" size={16} color={a.accent} />
         <KitText weight={700} size={14} style={{ color: a.accent }}>{tr('sxUndo')}</KitText>
       </Tappable> : <Tappable dim="text" accessibilityRole="button" accessibilityLabel={tr('saKeepToday')} testID="split-strip-today"
         onPress={() => safely(() => dismissNote(repo, sessionId, entryId))}
