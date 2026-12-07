@@ -11,6 +11,7 @@ import {
   type Coverage, type ExerciseMuscles, type FinishedSplit, type SplitDayDef, type SplitDef, type SplitMode, type SplitState, type SplitToday, type WeekCell,
 } from './model';
 import { defaultWeek, splitPreset, suggestFor, type SplitPreset } from './presets';
+import { eq, merge3, mergeList } from './undo';
 
 /*
  * Where a split lives (local first, through the app's own repository):
@@ -44,7 +45,8 @@ export interface SplitView {
   week: { done: number; target: number; cells: WeekCell[] };
   coverage: Coverage[];
 }
-export type Undo = () => void;
+/** Takes a change back. False when it can't: what it changed has been changed again since, and that newer change stays. */
+export type Undo = () => void | false;
 
 export const exercisesOf = (e: readonly (readonly [string, number, number, number])[]): TemplateExercise[] =>
   e.map(([exercise, sets, lo, hi]) => ({ exercise, target_sets: sets, target_reps: hi, rep_min: lo, rep_max: hi }));
@@ -211,7 +213,7 @@ export class SplitStore {
       this.repo.localSave(STATE, def.mode === 'rotate' ? freshState(def, start, this.sequenceNow()) : freshState(def, 0, this.sequenceNow(), start > 0 ? start : null));
       this.project(def);
     });
-    return () => this.restore(before, created);
+    return this.undoer(before, created);
   }
   /** Keep the plan's days as they are and call them the split (the Split screen before one is chosen). */
   adoptPlan(name: string): Undo | null {
@@ -238,6 +240,54 @@ export class SplitStore {
       if (s.name !== null) this.repo.localSave('plans:name', s.name);
     });
   }
+  /** The Undo for a change made since `before` (call it once the change is written). */
+  private undoer(before: ReturnType<SplitStore['snapshot']>, created: string[]): Undo {
+    const after = this.snapshot(), made = created.map(id => ({ id, rows: this.rowsOf(id) }));
+    return () => this.undoFrom(before, after, made);
+  }
+  /**
+   * Take one change back. While nothing has changed since, everything goes back as it was. Otherwise only what the
+   * change did that still reads as it left it: a day it added comes out, a day it removed goes back in its place, a day
+   * it moved goes back, the weekdays and settings it changed go back, and every newer or unrelated edit stays.
+   * Templates the change made go only when nothing uses them and they are still as made (nothing added to them since).
+   */
+  private undoFrom(b: ReturnType<SplitStore['snapshot']>, a: ReturnType<SplitStore['snapshot']>, made: { id: string; rows: TemplateExercise[] }[]): void | false {
+    const c = this.snapshot();
+    const gone = (keep: (SplitDef | null)[]) => made.filter(m => {
+      const used = keep.some(d => d?.days.some(x => x.routineId === m.id)) || (this.repo.localGet<Saved[]>(LIBRARY) ?? []).some(x => x.def?.days?.some(d => d.routineId === m.id));
+      return !used && eq(this.rowsOf(m.id), m.rows) && !this.repo.list('sessions').some(s => s.data.routine_id === m.id);
+    }).map(m => m.id);
+    if (eq(c.def, a.def) && eq(c.state, a.state) && eq(c.library, a.library)) {
+      this.restore(b, []);
+      this.repo.atomic(() => { for (const id of gone([b.def])) this.workout.deleteTemplate(id); });
+      return;
+    }
+    const bid = b.def?.id, aid = a.def?.id;
+    if (!b.def || !a.def || !c.def || c.def.id !== aid) return false;
+    // Another split was chosen or switched to, and edited since: switch back (the edited one is kept in Your splits).
+    if (bid !== aid) {
+      if (!bid || !this.library().some(x => x.def.id === bid)) return false;
+      this.switchTo(bid);
+      return;
+    }
+    const days = mergeList(b.def.days, a.def.days, c.def.days, d => d.routineId);
+    const ids = (d: SplitDef) => (Array.isArray(d.week) ? d.week : []).map(w => d.days[w]?.routineId ?? null);
+    const wb = ids(b.def), wa = ids(a.def), wc = ids(c.def);
+    const week = Array.from({ length: 7 }, (_, i) => { const r = merge3(wb[i] ?? null, wa[i] ?? null, wc[i] ?? null); return r ? days.findIndex(d => d.routineId === r) : -1; });
+    const def: SplitDef = { ...c.def, name: merge3(b.def.name, a.def.name, c.def.name), mode: merge3(b.def.mode, a.def.mode, c.def.mode),
+      perWeek: merge3(b.def.perWeek, a.def.perWeek, c.def.perWeek), days, week };
+    // Where the split had got to goes back only while nothing has moved it on since; either way it follows its days.
+    const from = eq(c.state, a.state) ? { s: b.state, d: b.def } : { s: c.state, d: c.def };
+    const at = (i: number | null | undefined) => i == null || i < 0 ? -1 : days.findIndex(d => d.routineId === from.d.days[i]?.routineId);
+    const state = from.s ? { ...from.s, ptr: Math.max(0, at(from.s.ptr)), carry: at(from.s.carry) >= 0 ? at(from.s.carry) : null, swap: at(from.s.swap) >= 0 ? at(from.s.swap) : null } : undefined;
+    const library = mergeList(b.library ?? [], a.library ?? [], c.library ?? [], x => String(x.def?.id ?? ''));
+    if (eq(def, c.def) && eq(library, c.library ?? [])) return false;
+    this.repo.atomic(() => {
+      this.repo.localSave(LIBRARY, library);
+      this.write(def, state);
+      for (const id of gone([def])) this.workout.deleteTemplate(id);
+    });
+  }
   /** Keep the plan store in step with the split, so the Up next, This week and Plan days tiles read the same days. */
   private project(def: SplitDef) {
     const fixed = def.mode === 'weekdays';
@@ -260,9 +310,13 @@ export class SplitStore {
   private change(fn: (def: SplitDef, s: SplitState, today: string) => SplitState, now = new Date()): Undo {
     const def = this.def();
     if (!def) return () => {};
-    const today = localDay(now), prior = this.repo.localGet<SplitState>(STATE) ?? null, s = this.state(def, today);
-    this.repo.localSave(STATE, fn(def, s, today));
-    return () => this.repo.localSave(STATE, prior);
+    const today = localDay(now), prior = this.repo.localGet<SplitState>(STATE) ?? null, s = this.state(def, today), next = fn(def, s, today);
+    this.repo.localSave(STATE, next);
+    // Undo puts back where the split had got to, unless it has moved on since (a workout finished, another change).
+    return () => {
+      if (!eq(this.repo.localGet<SplitState>(STATE) ?? null, next)) return false;
+      this.repo.localSave(STATE, prior);
+    };
   }
 
   /* ---------- the Change menu ---------- */
@@ -401,16 +455,22 @@ export class SplitStore {
       this.repo.localSave(STATE, def ? cleanState(def, target.state ?? undefined) : target.state);
       if (def) this.project(def);
     });
-    return () => this.restore(before, []);
+    return this.undoer(before, []);
   }
 
   /** Delete a saved split (never the one in use). Its days' templates and every workout done with them stay; Undo puts it back. */
   removeSaved(id: string): Undo {
     const saved = this.library();
     if (!saved.some(x => x.def.id === id)) return () => {};
-    const raw = this.repo.localGet<Saved[]>(LIBRARY) ?? [];
-    this.repo.localSave(LIBRARY, saved.filter(x => x.def.id !== id));
-    return () => this.repo.localSave(LIBRARY, raw);
+    const raw = this.repo.localGet<Saved[]>(LIBRARY) ?? [], next = saved.filter(x => x.def.id !== id);
+    this.repo.localSave(LIBRARY, next);
+    const key = (x: Saved) => String(x.def?.id ?? '');
+    // Undo puts that split back where it was in the list; a split saved or deleted since stays as it is.
+    return () => {
+      const now = this.repo.localGet<Saved[]>(LIBRARY) ?? [];
+      if (now.some(x => x.def?.id === id)) return false;
+      this.repo.localSave(LIBRARY, mergeList(raw, next, now, key));
+    };
   }
 
   /* ---------- days ---------- */
@@ -430,7 +490,7 @@ export class SplitStore {
     const nextDef: SplitDef = { ...def, days: next, week };
     const state: SplitState = { ...s, ptr: n ? ptr : 0, carry: carry >= 0 ? carry : null, swap: swap >= 0 ? swap : null };
     this.write(nextDef, state);
-    return () => this.restore(before, []);
+    return this.undoer(before, []);
   }
   /** Take a day out of the split. Its template and every workout done with it stay (Undo puts the day back). */
   removeDay(index: number, now = new Date()): Undo {
@@ -469,7 +529,7 @@ export class SplitStore {
       days.splice(index + 1, 0, copy);
       this.reshape(days, now);
       const created = copy.rest ? [] : [copy.routineId];
-      undo = () => this.restore(before, created);
+      undo = this.undoer(before, created);
     });
     return undo;
   }
@@ -502,7 +562,7 @@ export class SplitStore {
         if (cur) this.write({ ...cur, week: cur.week.map(w => w === index ? -1 : w) });
       }
     });
-    return () => this.restore(before, created);
+    return this.undoer(before, created);
   }
   /** A day's exercises as rows to save back, with their ids and settings. */
   rowsOf(routineId: string): TemplateExercise[] {
@@ -510,12 +570,30 @@ export class SplitStore {
       target_reps: Number(e.data.target_reps) || 8, rep_min: (e.data.rep_min as number | null) ?? undefined, rep_max: (e.data.rep_max as number | null) ?? undefined,
       superset_group: (e.data.superset_group as string | null) ?? undefined }));
   }
-  private saveRows(routineId: string, rows: TemplateExercise[]): Undo {
-    const before = this.rowsOf(routineId), name = this.dayName(routineId);
+  private writeRows(routineId: string, rows: TemplateExercise[]) {
     const count = new Map<string, number>();
     for (const r of rows) if (r.superset_group) count.set(r.superset_group, (count.get(r.superset_group) ?? 0) + 1);
-    this.workout.saveTemplate(name, rows.map(r => r.superset_group && (count.get(r.superset_group) ?? 0) < 2 ? { ...r, superset_group: undefined } : r), routineId);
-    return () => this.workout.saveTemplate(name, before, routineId);
+    this.workout.saveTemplate(this.dayName(routineId), rows.map(r => r.superset_group && (count.get(r.superset_group) ?? 0) < 2 ? { ...r, superset_group: undefined } : r), routineId);
+  }
+  /**
+   * Save a day's rows, with an Undo that takes back this change alone (by row id): a row it added comes out, a row it
+   * took out or swapped goes back with its own id, an order it changed goes back. The day's name, and any row changed,
+   * added or removed since, stay as they are now. When a row this change made has been changed or removed since, Undo
+   * leaves the day alone (the newer change wins).
+   */
+  private saveRows(routineId: string, rows: TemplateExercise[]): Undo {
+    const before = this.rowsOf(routineId);
+    this.writeRows(routineId, rows);
+    const after = this.rowsOf(routineId), key = (r: TemplateExercise) => r.id ?? `name:${r.exercise}`;
+    const made = after.filter(r => !before.some(b => key(b) === key(r)));
+    return () => {
+      const now = this.rowsOf(routineId);
+      if (!this.repo.get('routines', routineId) || this.repo.get('routines', routineId)?.deleted_at !== null) return false;
+      if (made.some(m => !now.some(r => key(r) === key(m) && eq(r, m)))) return false;
+      const next = mergeList(before, after, now, key);
+      if (eq(next, now)) return false;
+      this.writeRows(routineId, next);
+    };
   }
   /** Move an exercise within a day. */
   moveExercise(routineId: string, from: number, to: number): Undo {
@@ -571,7 +649,7 @@ export class SplitStore {
       created.push(def.days[index].routineId);
       if (def.mode === 'weekdays') { const free = def.week.indexOf(-1); if (free >= 0) this.setWeekday(free, index); }
     });
-    return { index, undo: index < 0 ? () => {} : () => this.restore(before, created) };
+    return { index, undo: index < 0 ? () => {} : this.undoer(before, created) };
   }
   /** A new empty day at the end of the split. */
   addDay(name: string): number {
