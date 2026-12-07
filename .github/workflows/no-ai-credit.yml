@@ -1,5 +1,6 @@
 # Will's rule (Nov 15, 2026; Dec 7): no AI credit in any PR title, description, commit message or commit author.
 # Fails the PR's checks on any hit. Same pattern as tools/ai-credit.re in willgeiken1/Second-Brain; keep the two in step.
+# It only reports: it never merges or ships anything. The reviewer and Will decide.
 name: No AI credit
 on:
   pull_request:
@@ -9,6 +10,7 @@ permissions:
   pull-requests: read
 jobs:
   check:
+    name: No AI credit
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
