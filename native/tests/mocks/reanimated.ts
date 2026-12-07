@@ -34,6 +34,6 @@ export function gestureHandlerMock() {
   // The builder API (Gesture.Pan().onEnd(...)): every call returns the same chain, and nothing runs.
   const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
   const Gesture = new Proxy({}, { get: () => () => chain });
-  return { GestureDetector: ({ children }: { children: unknown }) => children, GestureHandlerRootView: RN.View,
-    usePanGesture: gesture, useTapGesture: gesture, useLongPressGesture: gesture, Gesture };
+  return { GestureDetector: ({ children }: { children: unknown }) => children, GestureHandlerRootView: RN.View, ScrollView: RN.ScrollView,
+    usePanGesture: gesture, useTapGesture: gesture, useLongPressGesture: gesture, useNativeGesture: gesture, Gesture };
 }
