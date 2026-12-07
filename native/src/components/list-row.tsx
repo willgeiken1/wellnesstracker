@@ -47,6 +47,7 @@ export type ListRowProps = {
   /** Anything else for the right side, such as a stepper or a badge. */ right?: ReactNode;
   /** The title in the danger colour (`.row.danger`). */ danger?: boolean;
   onPress?: () => void; disabled?: boolean; testID?: string; accessibilityLabel?: string; accessibilityHint?: string;
+  /** A row that opens and closes rows under it (Map details): told to VoiceOver as expanded or collapsed. */ expanded?: boolean;
 };
 
 /**
@@ -55,7 +56,7 @@ export type ListRowProps = {
  * highlight while held. Put rows in a List so the hairlines between them are drawn.
  */
 export function ListRow({ title, label, sub, icon, color, value, strong, chevron, toggle, onToggle, right, danger, onPress, disabled,
-  testID, accessibilityLabel, accessibilityHint }: ListRowProps) {
+  testID, accessibilityLabel, accessibilityHint, expanded }: ListRowProps) {
   const k = useKit();
   const place = useContext(RowPlace);
   const density = useRowDensity();
@@ -81,7 +82,7 @@ export function ListRow({ title, label, sub, icon, color, value, strong, chevron
   const rowStyle: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, ...ROW_DENSITY[density], paddingHorizontal: 16 };
   if (!onPress) return <View testID={testID} style={rowStyle}>{body}</View>;
   return <Pressable dim="none" testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? [name, sub, typeof value === 'string' ? value : undefined].filter(Boolean).join(', ')}
-    accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+    accessibilityHint={accessibilityHint} accessibilityState={expanded == null ? { disabled: !!disabled } : { disabled: !!disabled, expanded }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [rowStyle, pressed && { backgroundColor: k.tint(k.c.text, 0.07) }]}>
     {body}
   </Pressable>;

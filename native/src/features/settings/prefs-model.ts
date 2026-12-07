@@ -1,9 +1,12 @@
+import { shownLa } from './synced-picks';
+
 /* The settings choices without React or the account: plain reads and writes, so data code and server tests can use them
  * without loading the app. The hook that redraws screens is in ./prefs. */
 
 /**
  * Settings choices that have no column of their own yet: units, targets, reminders, privacy, workout and look
- * (density and app icon). Saved on this phone with the owner's other local settings under `settings-prefs`.
+ * (density, app icon and the Live Activity looks). Saved on this phone with the owner's other local settings under `settings-prefs`.
+ * The Live Activity look picks also follow the account (./synced-picks), and the account's win when it has them.
  * Choices only: never a health value. Theme, palette and true black live in the theme provider.
  */
 export const SETTINGS_PREFS_KEY = 'settings-prefs';
@@ -17,7 +20,9 @@ export const DEFAULT_PREFS = {
   units: { weight: 'lb' as 'lb' | 'kg', height: 'ftin' as 'ftin' | 'cm', energy: 'kcal' as 'kcal' | 'kJ', water: 'floz' as 'floz' | 'ml',
     distance: 'mi' as 'mi' | 'km', clock: '12' as '12' | '24', week: 'mon' as 'mon' | 'sun' | 'sat' },
   goals: { kcal: 2200, protein: 165, train: 60, sleep: 480, weight: 178, pace: 0.5 },
-  look: { density: 'balanced' as Density, icon: 'litPeaks' as AppIconId },
+  // la: the Live Activity look picked for each Home map case, 0 to 4 (Settings, Appearance, Live Activity). Each case keeps
+  // its own pick, so switching maps never loses one; a fresh install starts on Ridge rule, Airglow edge and Accent edge.
+  look: { density: 'balanced' as Density, icon: 'litPeaks' as AppIconId, la: { ridge: 4, aurora: 1, basic: 4 } },
   // Face ID lock starts off and is only turned on in Settings, Privacy (owner's decision).
   priv: { lock: false, after: '1', blur: true, hide: false, crash: true, analytics: false },
   // Every reminder starts off and is only turned on in Settings, Reminders, which is also the first time iOS is asked
@@ -69,6 +74,11 @@ export function readSettingsPrefs(saved: unknown): SettingsPrefs {
     out.rem = { ...DEFAULT_PREFS.rem };
   }
   out.rem.v = REM_VERSION;
+  // A look pick is one of five.
+  for (const k of ['ridge', 'aurora', 'basic'] as const) {
+    const pick = out.look.la[k];
+    if (!Number.isInteger(pick) || pick < 0 || pick > 4) out.look.la[k] = DEFAULT_PREFS.look.la[k];
+  }
   // Plates are open sets: a saved plate the defaults do not list is still kept.
   for (const set of ['plates', 'platesKg'] as const) {
     const from = isObj(saved) && isObj(saved.work) ? saved.work[set] : undefined;
@@ -106,10 +116,19 @@ const cache = new WeakMap<PrefsStorage, { key: string; prefs: SettingsPrefs }>()
 export function snapshot(storage: PrefsStorage): SettingsPrefs {
   let raw: unknown;
   try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
-  const prefs = readSettingsPrefs(raw), key = JSON.stringify(prefs), hit = cache.get(storage);
+  const prefs = readSettingsPrefs(raw);
+  prefs.look.la = shownLa(storage, prefs.look.la);
+  const key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.key === key) return hit.prefs;
   cache.set(storage, { key, prefs });
   return prefs;
+}
+/** This phone's own saved choices, without the account's look picks: what a save writes back, so a save of another
+ * setting never turns the account's picks into this phone's own copy. */
+export function phoneSettingsPrefs(storage: PrefsStorage): SettingsPrefs {
+  let raw: unknown;
+  try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
+  return readSettingsPrefs(raw);
 }
 export function loadSettingsPrefs(storage: PrefsStorage | null | undefined): SettingsPrefs { return snapshot(storage ?? memoryStore); }
 

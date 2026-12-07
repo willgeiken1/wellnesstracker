@@ -22,7 +22,6 @@ import { trainingNav } from '../nav';
 import { SheetHost } from '../primitives';
 import { tr, trCount } from '../tr';
 import { useWorkout } from '../use-workout';
-import { useRestLiveActivity } from '../live-activity';
 import { dropNote, splitDayOf, splitNotes } from '../../splits/notes';
 import { SplitStrip } from '../../splits/strip';
 import { RestBar, JumpStrip, StatusCard, TopBar } from './chrome';
@@ -42,8 +41,6 @@ export function TrainingLogger() {
   const { routine, id, day } = useLocalSearchParams<{ id?: string; day?: string; routine?: string }>();
   const [error, setError] = useState(false), [pastId, setPastId] = useState<string | null>(null), started = useRef(false);
   const col = useLoggerColors();
-  // The rest timer follows the person onto the Lock Screen and into the Dynamic Island.
-  useRestLiveActivity();
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
