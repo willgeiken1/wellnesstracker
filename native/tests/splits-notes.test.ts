@@ -93,3 +93,20 @@ test('an exercise added today and kept, then Today only, links to nothing in the
   expect(store.rowsOf(routineId).some(x => x.exercise === 'Cable Fly')).toBe(false);
   expect(repo.localGet(`routineExercise:${e.id}`)).toBeNull();
 }, 60000);
+
+test('one side at a time set before keeping goes with the exercise into the day, for a swap and an add', async () => {
+  const { repo, store, routineId, session } = await day();
+  const first = store.rowsOf(routineId)[0];
+  const entry = store.workout.entries(session.id).find(e => e.data.exercise === first.exercise)!;
+  const r = store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
+  noteSwap(repo, session.id, entry.id, r.id, first.exercise);
+  store.workout.setUnilateral(r.id, true);
+  chooseNote(repo, session.id, r.id, 'split');
+  expect(repo.localGet(`routineUnilateral:${store.rowsOf(routineId)[0].id}`)).toBe(true);
+  const e = store.workout.addExercise(session.id, 'Cable Fly', 3);
+  noteAdd(repo, session.id, e.id);
+  store.workout.setUnilateral(e.id, true);
+  chooseNote(repo, session.id, e.id, 'split');
+  const row = store.rowsOf(routineId).find(x => x.exercise === 'Cable Fly')!;
+  expect(repo.localGet(`routineUnilateral:${row.id}`)).toBe(true);
+}, 60000);

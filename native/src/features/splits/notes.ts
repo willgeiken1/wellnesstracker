@@ -79,9 +79,12 @@ function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefin
 const linkKey = (entryId: string) => `routineExercise:${entryId}`;
 /** Link the workout's exercise to the day's row it now is, so a setting made in the workout (one side at a time) is kept
  * on that row. */
-function link(repo: Repository, routineId: string, entryId: string, name: string) {
+function link(repo: Repository, routineId: string, entryId: string, name: string, fresh: boolean) {
   const row = new SplitStore(repo).rowsOf(routineId).find(r => r.exercise === name);
-  if (row?.id) repo.localSave(linkKey(entryId), row.id);
+  if (!row?.id) return;
+  repo.localSave(linkKey(entryId), row.id);
+  // A row made just now by keeping takes the workout's one side at a time, so the next workout from the day starts the same.
+  if (fresh && repo.localGet<boolean>(`unilateral:${entryId}`) === true) repo.localSave(`routineUnilateral:${row.id}`, true);
 }
 /** Put back the link from before keeping. With none recorded (an exercise added today), the day's row of the same
  * name if there is just one, as the workout would find it. */
@@ -113,7 +116,7 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
     else if (at >= 0) { kept = { op: 'swap', name, row: rows[at] }; store.swapExercise(day.routineId, at, name); }
     else { kept = { op: 'add', name }; store.addExercises(day.routineId, [name]); }
     if (before !== undefined) kept.link = before;
-    link(repo, day.routineId, entryId, name);
+    link(repo, day.routineId, entryId, name, kept.op !== 'none');
     save(repo, sessionId, { ...notes, [entryId]: { ...note, choice, kept } });
   });
 }
