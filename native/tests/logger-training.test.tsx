@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 import { ActionSheetIOS, Alert } from 'react-native';
 import { router } from 'expo-router';
@@ -6,7 +6,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
 import { TrainingLogger } from '../src/features/workout/logger/screen';
-import { barFor, checkSet, deleteSet, discardSession, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
+import { addWarmups, barFor, checkSet, deleteSet, discardSession, exerciseDetails, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
 import { DEFAULT_PREFS, SETTINGS_PREFS_KEY, withPref } from '../src/features/settings/prefs';
 import { memoryRepository } from './workout-repository';
 
@@ -32,6 +32,27 @@ function sample() {
 }
 
 describe('logger model', () => {
+  test('warm-ups put ahead of the working sets move each RPE with its own set', () => {
+    const { store, squat } = sample();
+    mockRepository.localSave(rpeKey(squat.id, 0), 8);
+    addWarmups(store, squat.id, 2);
+    expect(store.drafts(squat.id).length).toBe(4);
+    expect(mockRepository.localGet(rpeKey(squat.id, 0))).toBeNull();
+    expect(mockRepository.localGet(rpeKey(squat.id, 2))).toBe(8);
+    // Adding warm-ups a second time changes nothing, ratings included.
+    addWarmups(store, squat.id, 2);
+    expect(mockRepository.localGet(rpeKey(squat.id, 2))).toBe(8);
+  });
+  test("a one-side set counts by its weaker side in today's details, as earlier workouts do", () => {
+    const { store, session, squat } = sample();
+    store.setUnilateral(squat.id, true);
+    store.editDraft(squat.id, 0, { weight: '225', reps: '5', rightWeight: '185', rightReps: '5' });
+    store.toggleDone(squat.id, 0);
+    const e = loggerView(store, session).exercises.find(x => x.entry.id === squat.id)!;
+    const d = exerciseDetails(store, session, e);
+    const today = d.trend.find(t => t.today)!, before = d.trend.filter(t => !t.today).at(-1)!;
+    expect(today.v).toBeLessThan(before.v);
+  });
   test('library names read in sentence case and muscles name the main groups', () => {
     expect(exLabel('Romanian Deadlift')).toBe('Romanian deadlift');
     expect(exLabel('My Odd Lift')).toBe('My Odd Lift');
@@ -150,6 +171,14 @@ describe('logger model', () => {
   });
 });
 
+/** Tap a weight or reps box, then type digits on the number pad. */
+async function typeIn(label: string, digits: string) {
+  await fireEvent.press(screen.getByLabelText(label));
+  const pad = within(screen.getByTestId('number-pad'));
+  for (const d of digits) await fireEvent.press(pad.getByRole('button', { name: d }));
+}
+const padKey = (name: string) => within(screen.getByTestId('number-pad')).getByRole('button', { name });
+
 describe('logger screen', () => {
   test('a one-side-at-a-time exercise has its own right-side weight and reps, saved as typed', async () => {
     const { store, squat } = sample();
@@ -157,34 +186,39 @@ describe('logger screen', () => {
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
     expect(screen.getByLabelText('Squat, set 1, Left, weight in pounds')).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText('Squat, set 1, Left, weight in pounds'), '50');
-    await fireEvent.changeText(screen.getByLabelText('Squat, set 1, Left, reps'), '10');
-    await fireEvent.changeText(screen.getByLabelText('Squat, set 1, Right, weight in pounds'), '45');
-    await fireEvent.changeText(screen.getByLabelText('Squat, set 1, Right, reps'), '8');
+    // The pad stays open as focus moves from box to box; whatever was typed in the last box is kept when the set is logged.
+    await typeIn('Squat, set 1, Left, weight in pounds', '50');
+    await typeIn('Squat, set 1, Left, reps', '10');
+    await typeIn('Squat, set 1, Right, weight in pounds', '45');
+    await typeIn('Squat, set 1, Right, reps', '8');
+    expect(screen.getByTestId('number-pad')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('set-0-0-check'));
     const set = store.sets(squat.id)[0].data;
     expect(set.left_reps).toBe(10);
     expect(set.right_reps).toBe(8);
     expect(Number(set.right_weight_kg)).toBeLessThan(Number(set.left_weight_kg));
+    expect(screen.queryByTestId('number-pad')).toBeNull();
   });
-  test('focus mode logs a one-side exercise a side at a time, each with its own numbers', async () => {
+  test('the number pad logs a one-side exercise a side at a time, each with its own numbers', async () => {
     const { store, squat } = sample();
     store.setUnilateral(squat.id, true);
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
-    await fireEvent.press(screen.getByRole('button', { name: 'Focus mode: large text for the current set' }));
-    expect(screen.getByRole('tab', { name: 'Left', selected: true })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'More reps' }));
-    expect(screen.queryByRole('button', { name: 'Log set' })).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Right side next' }));
-    expect(screen.getByRole('tab', { name: 'Right', selected: true })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Fewer reps' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Fewer reps' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Log set' }));
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, Left, reps'));
+    expect(screen.getByTestId('pad-reps').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(padKey('Add 1'));
+    // From the left side's reps the pad moves on to the right side, not to logging.
+    await fireEvent.press(padKey('Right side'));
+    expect(screen.getByTestId('pad-rightWeight').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(padKey('Reps'));
+    expect(screen.getByTestId('pad-rightReps').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(padKey('Take off 1'));
+    await fireEvent.press(padKey('Take off 1'));
+    await fireEvent.press(screen.getByTestId('pad-log'));
     const set = store.sets(squat.id)[0].data;
     expect(set.left_reps).toBe(6);
     expect(set.right_reps).toBe(4);
-    expect(screen.getByRole('tab', { name: 'Left', selected: true })).toBeTruthy();
+    expect(screen.queryByTestId('number-pad')).toBeNull();
   });
   test('an exercise can be set to log each side on its own before any set is saved, and back', async () => {
     const { store, squat } = sample();
@@ -246,22 +280,24 @@ describe('logger screen', () => {
     store.editDraft(squat.id, 0, { weight: '200', reps: '5' }); store.toggleDone(squat.id, 0);
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
-    const reps = screen.getByLabelText('Squat, set 1, reps');
-    await fireEvent.changeText(reps, '7');
-    await fireEvent(reps, 'blur');
+    await typeIn('Squat, set 1, reps', '7');
+    await fireEvent.press(padKey('Close number pad'));
     await act(async () => {});
     expect(store.sets(squat.id)[0].data.reps).toBe(7);
-    expect(screen.getByLabelText('Squat, set 1, reps').props.value).toBe('7');
+    expect(screen.getByLabelText('Squat, set 1, reps').props.accessibilityValue.text).toBe('7');
   });
-  test('shows the top bar, jump strip, progress and the open exercise with its set cards', async () => {
+  test('shows the header, progress, the open exercise with its sets, and the next one folded', async () => {
     sample();
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
     expect(screen.getByRole('button', { name: 'Minimize workout, back to Training' })).toBeTruthy();
     expect(screen.getByTestId('finish-button')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Squat, up now' })).toBeTruthy();
-    expect(screen.getByText('of 4 sets')).toBeTruthy();
-    expect(screen.getByLabelText('Squat, set 1, weight in pounds').props.placeholder).toBe('230');
+    expect(screen.getByTestId('logger-card-0')).toBeTruthy();
+    expect(screen.getByTestId('exercise-1')).toBeTruthy();
+    expect(screen.getByText(/of 4 sets/)).toBeTruthy();
+    // Today's suggestion sits gray in the box until a number is typed.
+    expect(screen.getByLabelText('Squat, set 1, weight in pounds').props.accessibilityValue.text).toBe('230, suggested');
+    await fireEvent.press(screen.getByRole('button', { name: 'Set 1. Tap to tag it' }));
     expect(screen.getAllByRole('radio', { name: '8, last time' }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/AI/)).toBeNull();
   });
@@ -273,7 +309,7 @@ describe('logger screen', () => {
     expect(useKeepAwake).toHaveBeenCalledWith('workout');
     jest.mocked(useKeepAwake).mockClear();
     await act(async () => { mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(DEFAULT_PREFS, 'work.awake', false)); });
-    await fireEvent.press(screen.getByRole('button', { name: 'Squat, up now' }));
+    await fireEvent.press(screen.getByTestId('exercise-1'));
     expect(useKeepAwake).not.toHaveBeenCalled();
   });
   test('with Keep screen awake off, the logger never keeps the screen on', async () => {
@@ -291,7 +327,7 @@ describe('logger screen', () => {
     await fireEvent.press(screen.getByTestId('set-0-0-check'));
     expect(store.sets(squat.id)).toHaveLength(1);
     expect(screen.getByTestId('rest-bar')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Skip rest' }));
     expect(screen.queryByTestId('rest-bar')).toBeNull();
   });
   test('Finish with unchecked sets asks first, then saves and opens the summary', async () => {
@@ -307,11 +343,240 @@ describe('logger screen', () => {
     expect(router.replace).toHaveBeenCalledWith({ pathname: '/workout/summary', params: { id: session.id, just: '1' } });
     sheet.mockRestore(); alert.mockRestore();
   });
+  test('switching the workout screen choices mid-workout keeps every logged set and what is being typed', async () => {
+    const { store, squat } = sample();
+    await render(<TrainingLogger />, { wrapper });
+    await act(async () => {});
+    await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    await typeIn('Squat, set 2, reps', '9');
+    const choose = async (path: string, value: string) => act(async () => {
+      const now = mockRepository.localGet<typeof DEFAULT_PREFS>(SETTINGS_PREFS_KEY) ?? DEFAULT_PREFS;
+      mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(now, path, value));
+    });
+    for (const [path, value] of [['look.wk.rest', 'log'], ['look.wk.rest', 'inline'], ['look.wk.rest', 'header'], ['look.wk.info', 'stretch'],
+      ['look.wk.info', 'sheet'], ['look.wk.rest', 'float'], ['look.wk.rest', 'nowhere'], ['look.wk.nav', 'swipe'], ['look.wk.nav', 'jump'],
+      ['look.wk.nav', 'pages'], ['look.wk.nav', 'rail'], ['look.wk.rest', 'inline'], ['look.wk.rest', 'log'], ['look.wk.nav', 'list']] as const) {
+      await choose(path, value);
+      expect(store.sets(squat.id)).toHaveLength(1);
+      expect(screen.getByTestId('set-0-0-check').props.accessibilityState.checked).toBe(true);
+      expect(screen.getByTestId('rest-bar')).toBeTruthy();
+      expect(screen.getByTestId('number-pad')).toBeTruthy();
+      // The pull-up sheet is there unless the card stretches open instead.
+      expect(screen.queryByTestId('details-sheet') !== null).toBe(value !== 'stretch');
+    }
+    await fireEvent.press(screen.getByTestId('pad-log'));
+    expect(store.sets(squat.id)).toHaveLength(2);
+    expect(store.sets(squat.id)[1].data.reps).toBe(9);
+  });
+  test('each way of moving between exercises reaches the next one and logs from it', async () => {
+    const { store, squat, lunge } = sample();
+    const look = async (value: string) => act(async () => { mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(DEFAULT_PREFS, 'look.wk.nav', value)); });
+    await render(<TrainingLogger />, { wrapper });
+    await act(async () => {});
+    // Swipe sideways: a dot per exercise; the lunge's card is there to log from.
+    await look('swipe');
+    expect(screen.getByRole('tab', { name: 'Squat', selected: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Dumbbell walking lunge' }));
+    expect(screen.getByRole('tab', { name: 'Dumbbell walking lunge', selected: true })).toBeTruthy();
+    expect(screen.getByText('2 of 2')).toBeTruthy();
+    // Tap a list to jump: the whole list, then back to the squat.
+    await look('jump');
+    expect(screen.getByText('Exercise 2 of 2')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('logger-all-exercises'));
+    expect(screen.getByTestId('logger-exercise-list')).toBeTruthy();
+    await fireEvent.press(within(screen.getByTestId('logger-exercise-list')).getByRole('button', { name: /^Squat, / }));
+    expect(screen.getByText('Exercise 1 of 2')).toBeTruthy();
+    expect(screen.queryByTestId('logger-exercise-list')).toBeNull();
+    expect(screen.getByText('Up next')).toBeTruthy();
+    // The list is a sheet of its own, and Close puts it away without moving.
+    await fireEvent.press(screen.getByTestId('logger-all-exercises'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('logger-exercise-list')).toBeNull();
+    expect(screen.getByText('Exercise 1 of 2')).toBeTruthy();
+    // Swipe up for next: the page names the next exercise and moves to it.
+    await look('pages');
+    expect(screen.getByText(/^Exercise 1 of 2/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('logger-next-page'));
+    expect(screen.getByText(/^Exercise 2 of 2/)).toBeTruthy();
+    expect(screen.getByText('Last exercise')).toBeTruthy();
+    // Timeline: the lunge is open on the line; its wide Log button logs the set to do next.
+    await look('rail');
+    // The lunge has no history to suggest from, so its numbers are typed on the pad first.
+    await typeIn('Dumbbell walking lunge, set 1, weight in pounds', '40');
+    await typeIn('Dumbbell walking lunge, set 1, reps', '12');
+    await fireEvent.press(screen.getByTestId('set-1-0-check'));
+    expect(store.sets(lunge.id)).toHaveLength(1);
+    expect(store.sets(lunge.id)[0].data.reps).toBe(12);
+    await fireEvent.press(screen.getByTestId('exercise-0'));
+    await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    expect(store.sets(squat.id)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Finish workout' })).toBeTruthy();
+  });
   test('Add exercise opens the picker for the workout on screen', async () => {
     const { session } = sample();
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
     await fireEvent.press(screen.getAllByRole('button', { name: 'Add exercise' }).at(-1)!);
     expect(router.push).toHaveBeenCalledWith({ pathname: '/training/picker', params: { mode: 'add', session: session.id } });
+  });
+});
+
+describe('logger review fixes', () => {
+  const { ScrollView, Dimensions } = require('react-native') as typeof import('react-native');
+  const { num } = require('../src/features/workout/logger/parts') as typeof import('../src/features/workout/logger/parts');
+  const lookTo = async (path: string, value: string) => act(async () => {
+    const now = mockRepository.localGet<typeof DEFAULT_PREFS>(SETTINGS_PREFS_KEY) ?? DEFAULT_PREFS;
+    mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(now, path, value));
+  });
+  const open = async () => { await render(<TrainingLogger />, { wrapper }); await act(async () => {}); };
+
+  test('clearing a box on the pad clears it, so it shows its suggestion again; a logged set keeps its value', async () => {
+    const { store, squat } = sample();
+    store.editDraft(squat.id, 0, { weight: '50' });
+    await open();
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    expect(store.drafts(squat.id)[0].weight).toBe('');
+    // Backspace starts from what the box holds, as a text field would.
+    store.editDraft(squat.id, 1, { weight: '135', reps: '5' });
+    await fireEvent.press(screen.getByLabelText('Squat, set 2, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    expect(store.drafts(squat.id)[1].weight).toBe('13');
+    // A logged set never ends up with an empty value.
+    checkSet(store, loggerView(store, store.active()!).exercises.find(x => x.entry.id === squat.id)!, loggerView(store, store.active()!).exercises.find(x => x.entry.id === squat.id)!.sets[1]);
+    await act(async () => {});
+    await fireEvent.press(screen.getByLabelText('Squat, set 2, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    expect(store.drafts(squat.id)[1].weight).toBe('13');
+  });
+  test('the details follow a swapped exercise, not the one before it', async () => {
+    const { store, squat } = sample();
+    await open();
+    expect(screen.getByText(/^Best 225 × 5/)).toBeTruthy();
+    await act(async () => { store.replaceExercise(squat.id, 'Barbell Curl', 'swap'); });
+    expect(screen.queryByText(/^Best 225 × 5/)).toBeNull();
+    expect(screen.getByText('No sets before. Your first log starts the record.')).toBeTruthy();
+  });
+  test('typing never reads the whole workout again; only a change to the data does', async () => {
+    sample();
+    await open();
+    await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    const history = jest.spyOn(WorkoutStore.prototype, 'history');
+    try {
+      await typeIn('Squat, set 2, reps', '123');
+      expect(history).not.toHaveBeenCalled();
+    } finally { history.mockRestore(); }
+  });
+  test('what is typed is kept when the logger is minimized or closed', async () => {
+    const { store, squat } = sample();
+    await open();
+    await typeIn('Squat, set 1, reps', '9');
+    await fireEvent.press(screen.getByRole('button', { name: 'Minimize workout, back to Training' }));
+    expect(router.back).toHaveBeenCalled();
+    expect(store.drafts(squat.id)[0].reps).toBe('9');
+    await typeIn('Squat, set 2, weight in pounds', '185');
+    await screen.unmount();
+    expect(store.drafts(squat.id)[1].weight).toBe('185');
+  });
+  test('the pad brings its box above it from the scroller on screen, even after the page changed', async () => {
+    sample();
+    const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: (o: object) => void }, 'scrollTo').mockImplementation(() => {});
+    try {
+      await lookTo('look.wk.nav', 'jump');
+      await open();
+      await fireEvent.scroll(screen.getByTestId('logger-exercises'), { nativeEvent: { contentOffset: { y: 500 } } });
+      await fireEvent.press(screen.getByTestId('exercise-1'));
+      scrollTo.mockClear();
+      const pageY = Dimensions.get('window').height - 100;
+      await fireEvent.press(screen.getByLabelText('Dumbbell walking lunge, set 1, weight in pounds'), { nativeEvent: { pageY } });
+      await act(async () => { await new Promise(r => setTimeout(r, 60)); });
+      // The new page starts at its top, so it scrolls by how far the box sits under the pad, not by that plus the old page's offset.
+      const padTop = Dimensions.get('window').height - 480;
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ y: pageY + 40 - padTop + 24 }));
+    } finally { scrollTo.mockRestore(); }
+  });
+  test('Undo after removing a set keeps what was typed since and closes the pad first', async () => {
+    const { store, squat } = sample();
+    await open();
+    await fireEvent.press(screen.getByRole('button', { name: 'Set 1. Tap to tag it' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove set' }));
+    expect(store.drafts(squat.id)).toHaveLength(1);
+    await typeIn('Squat, set 1, reps', '7');
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByTestId('number-pad')).toBeNull();
+    expect(store.drafts(squat.id).map(d => d.reps)).toEqual(['', '7']);
+  });
+  test('the details under a tucked away sheet are hidden from VoiceOver until it comes up', async () => {
+    sample();
+    await open();
+    const opts = { includeHiddenElements: false };
+    expect(screen.queryAllByRole('button', { name: 'Close details', ...opts })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Exercise history', ...opts })).toBeNull();
+    await fireEvent.press(screen.getByTestId('details-bar'));
+    expect(screen.getAllByRole('button', { name: 'Close details', ...opts }).length).toBe(2);
+    expect(screen.getByRole('button', { name: 'Exercise history', ...opts })).toBeTruthy();
+  });
+  test('a logged set is removed only after a confirmation; a set not logged yet goes at once', async () => {
+    const { store, squat } = sample();
+    const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
+    try {
+      await open();
+      await fireEvent.press(screen.getByTestId('set-0-0-check'));
+      await fireEvent.press(screen.getByRole('button', { name: 'Set 1. Tap to tag it' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove set' }));
+      expect(store.sets(squat.id)).toHaveLength(1);
+      const [o, cb] = sheet.mock.calls.at(-1)!;
+      expect(o).toMatchObject({ title: 'Squat, set 1', options: ['Remove set', 'Cancel'], destructiveButtonIndex: [0] });
+      await act(async () => { cb(1); });
+      expect(store.sets(squat.id)).toHaveLength(1);
+      await act(async () => { cb(0); });
+      expect(store.sets(squat.id)).toHaveLength(0);
+      sheet.mockClear();
+      await fireEvent.press(screen.getByTestId('add-set-0'));
+      expect(store.drafts(squat.id)).toHaveLength(2);
+      await fireEvent.press(screen.getByRole('button', { name: 'Set 1. Tap to tag it' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove set' }));
+      expect(sheet).not.toHaveBeenCalled();
+      expect(store.drafts(squat.id)).toHaveLength(1);
+    } finally { sheet.mockRestore(); }
+  });
+  test('long numbers shrink to fit their box and tile, never cut off, and keep two decimals', async () => {
+    expect([num(101.25), num(102.5), num(100), num(1234.5)]).toEqual(['101.25', '102.5', '100', '1,234.5']);
+    const { store, squat } = sample();
+    store.editDraft(squat.id, 0, { weight: '101.25' });
+    await open();
+    expect(screen.getByLabelText('Squat, set 1, weight in pounds').props.accessibilityValue.text).toBe('101.25');
+    const box = screen.getByText('101.25').parent!;
+    expect(box.props).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+    expect(box.props.minimumFontScale).toBeGreaterThan(0);
+    const tile = screen.getAllByText('225 × 5', { includeHiddenElements: true })[0];
+    expect(tile.props).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+  });
+  test('a rest started by the last set keeps its capsule with Skip beside the all done card', async () => {
+    mockRepository = memoryRepository();
+    const store = new WorkoutStore(mockRepository), session = store.start(), e = store.addExercise(session.id, 'Squat', 1);
+    store.editDraft(e.id, 0, { weight: '100', reps: '5' });
+    await open();
+    await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    expect(screen.getByText('Every set is logged')).toBeTruthy();
+    expect(screen.getByTestId('rest-bar')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Skip rest' }));
+    expect(screen.queryByTestId('rest-bar')).toBeNull();
+    expect(screen.getByText('Every set is logged')).toBeTruthy();
+  });
+  test('moving to another exercise one at a time tucks the pad away, keeping what was typed', async () => {
+    const { store, squat, lunge } = sample();
+    await lookTo('look.wk.nav', 'pages');
+    await open();
+    await typeIn('Squat, set 1, reps', '4');
+    await fireEvent.press(screen.getByTestId('logger-next-page'));
+    expect(screen.queryByTestId('number-pad')).toBeNull();
+    expect(store.drafts(squat.id)[0].reps).toBe('4');
+    expect(store.sets(lunge.id)).toHaveLength(0);
   });
 });

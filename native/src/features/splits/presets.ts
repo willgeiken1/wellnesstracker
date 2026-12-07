@@ -101,3 +101,21 @@ export function suggestFor(muscle: MuscleGroup, groupOf: (exercise: string) => M
   }
   return out;
 }
+
+/** The sizes a preset comes in, in days per cycle: PPL as 3 or 6 days, Upper Lower as 2 or 4. The first is the default. */
+export function presetSizes(key: PresetKey): number[] {
+  const p = splitPreset(key);
+  if (!p) return [];
+  if (key === 'ppl') return [3, 6];
+  if (key === 'ul') return [2, 4];
+  return [p.days.length];
+}
+/** A preset cut to `size` days: the first of each kind of day, named without its A or B ("Push A" is "Push"), with a
+ * week to match. Any size it doesn't come in gives the preset as it is. */
+export function sizedPreset(p: SplitPreset, size: number): SplitPreset {
+  if (size >= p.days.length || !presetSizes(p.key).includes(size)) return p;
+  const days = p.days.slice(0, size).map(x => ({ ...x, name: x.name.replace(/\s+[AB]$/, '') }));
+  const week = size === 3 ? [0, -1, 1, -1, 2, -1, -1] : size === 2 ? [0, 1, -1, 0, 1, -1, -1] : defaultWeek(size);
+  return { ...p, days, perWeek: week.filter(w => w >= 0).length, week,
+    blurb: p.key === 'ppl' ? 'Pressing, pulling and legs, in a three-day cycle.' : p.key === 'ul' ? 'Upper body and lower body on alternating days.' : p.blurb };
+}

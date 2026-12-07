@@ -51,7 +51,7 @@ export function swapSheet(repo: Repository, forNext: boolean, reduceMotion: bool
   const store = new SplitStore(repo), v = store.view();
   if (!v) return;
   const cur = forNext ? nextIndex(v) : v.now.focus, curName = v.days[cur]?.name ?? '';
-  const actions: SheetAction[] = v.days.filter(d => d.index !== cur).map(d => ({ label: d.name, run: () => {
+  const actions: SheetAction[] = v.days.filter(d => d.index !== cur && !d.rest).map(d => ({ label: d.name, run: () => {
     const undo = store.swap(d.index);
     toastUndo(tr(forNext ? 'splitToastSwapNext' : 'splitToastSwap', { to: d.name, name: curName }), undo);
   } }));
@@ -76,7 +76,7 @@ export function trainNow(repo: Repository) {
 /** The Change menu: what today can become, then Edit and Change split. */
 export function splitMenu(repo: Repository, reduceMotion: boolean) {
   const store = new SplitStore(repo), v = store.view();
-  if (!v) { trainingNav.splitLibrary(); return; }
+  if (!v) { trainingNav.splitSheet({ view: 'new' }); return; }
   const t = v.now, name = (i: number) => v.days[i]?.name ?? '';
   const next = nextIndex(v), actions: SheetAction[] = [];
   if (t.kind === 'live') {
@@ -93,7 +93,7 @@ export function splitMenu(repo: Repository, reduceMotion: boolean) {
     actions.push({ label: tr('splitFreestyleToday'), run: () => freestyle(repo) });
   }
   actions.push({ label: tr('splitEditName', { name: v.def.name }), run: () => trainingNav.plan() });
-  actions.push({ label: tr('splitChangeSplit'), run: () => trainingNav.splitLibrary() });
+  actions.push({ label: tr('splitChangeSplit'), run: () => trainingNav.splitSheet() });
   const message = t.kind === 'live' ? tr('splitMenuLive', { name: v.live?.name || name(t.focus) })
     : t.kind === 'planned' ? tr('splitMenuToday', { name: name(t.focus), n: v.days[t.focus]?.exercises.length ?? 0 })
       : tr('splitMenuNext', { name: name(t.focus), when: nextWhen(v).toLowerCase() });
