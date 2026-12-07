@@ -15,7 +15,11 @@ export type SplitKept = ({ op: 'add'; name: string } | { op: 'swap'; name: strin
   /** The day's row the workout's exercise was linked to before keeping (what one side at a time is saved on). */
   link?: string | null;
 };
-export interface SplitNote { kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept }
+export interface SplitNote {
+  kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept;
+  /** Closed with its ×: kept for today only, and the strip stays out of the way for the rest of the workout. */
+  dismissed?: true;
+}
 const key = (sessionId: string) => `splitNote:${sessionId}`;
 
 export function splitNotes(repo: Repository, sessionId: string): Record<string, SplitNote> {
@@ -119,4 +123,11 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
     link(repo, day.routineId, entryId, name, kept.op !== 'none');
     save(repo, sessionId, { ...notes, [entryId]: { ...note, choice, kept } });
   });
+}
+
+/** Close a note's strip: the change stays for today only (nothing in the day changes) and the strip no longer shows. */
+export function dismissNote(repo: Repository, sessionId: string, entryId: string) {
+  const notes = splitNotes(repo, sessionId), note = notes[entryId];
+  if (!note || note.choice !== 'today' || note.dismissed) return;
+  save(repo, sessionId, { ...notes, [entryId]: { ...note, dismissed: true } });
 }

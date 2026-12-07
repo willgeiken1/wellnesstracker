@@ -109,7 +109,8 @@ export class SplitStore {
   dayName(routineId: string) { return String(this.repo.get('routines', routineId)?.data.name ?? ''); }
   days(def: SplitDef): SplitDayView[] {
     return def.days.map((d, index) => {
-      if (d.rest) return { index, routineId: d.routineId, name: '', focus: [], rest: true, exercises: [], sets: 0, min: 0, weekdays: [] };
+      // A rest day has no workout. One that was a training day keeps its template, and its name, for when it trains again.
+      if (d.rest) return { index, routineId: d.routineId, name: d.routineId.startsWith('rest:') ? '' : this.dayName(d.routineId), focus: [], rest: true, exercises: [], sets: 0, min: 0, weekdays: [] };
       const exercises = this.workout.templateExercises(d.routineId).map(e => {
         const target = Number(e.data.target_reps) || 8, repMin = Number(e.data.rep_min ?? target) || target;
         return { name: String(e.data.exercise), sets: Number(e.data.target_sets) || 3, repMin, repMax: Number(e.data.rep_max ?? target) || repMin };
@@ -403,6 +404,15 @@ export class SplitStore {
     return () => this.restore(before, []);
   }
 
+  /** Delete a saved split (never the one in use). Its days' templates and every workout done with them stay; Undo puts it back. */
+  removeSaved(id: string): Undo {
+    const saved = this.library();
+    if (!saved.some(x => x.def.id === id)) return () => {};
+    const raw = this.repo.localGet<Saved[]>(LIBRARY) ?? [];
+    this.repo.localSave(LIBRARY, saved.filter(x => x.def.id !== id));
+    return () => this.repo.localSave(LIBRARY, raw);
+  }
+
   /* ---------- days ---------- */
   /** Change the days (their order or which ones), keeping the weekdays, the day that is up and any day that waits on
    * the same days where they are still there. */
@@ -469,6 +479,30 @@ export class SplitStore {
     if (!def) return -1;
     this.reshape([...def.days, { routineId: restId(), focus: null, rest: true }], now);
     return def.days.length;
+  }
+  /**
+   * Make a day a rest day, or a training day again. A rested day keeps its place, its template and its exercises, so
+   * training it again brings them all back; in Set weekdays its weekdays become rest. A day that was always a rest day
+   * gets an empty template of its own (named `name`) when it becomes a training day.
+   */
+  setRest(index: number, rest: boolean, name = '', now = new Date()): Undo {
+    const def = this.def(), d = def?.days[index];
+    if (!def || !d || (d.rest === true) === rest) return () => {};
+    const before = this.snapshot(), created: string[] = [];
+    this.repo.atomic(() => {
+      let routineId = d.routineId;
+      if (!rest && this.repo.get('routines', routineId)?.deleted_at !== null) {
+        routineId = this.workout.saveTemplate(name.trim().slice(0, 60) || 'Day', []).id;
+        created.push(routineId);
+      }
+      const days = def.days.map((x, i) => i !== index ? x : rest ? { ...x, rest: true as const } : { routineId, focus: x.focus ?? null });
+      this.reshape(days, now);
+      if (rest && def.mode === 'weekdays') {
+        const cur = this.def();
+        if (cur) this.write({ ...cur, week: cur.week.map(w => w === index ? -1 : w) });
+      }
+    });
+    return () => this.restore(before, created);
   }
   /** A day's exercises as rows to save back, with their ids and settings. */
   rowsOf(routineId: string): TemplateExercise[] {
