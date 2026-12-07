@@ -10,7 +10,7 @@ import { Glyph } from './glyph';
 import { LT, num, wr, type LoggerColors } from './parts';
 
 /** The number pad's place: which set and which box the typing goes into, and what has been typed so far. */
-export type PadState = { entryId: string; index: number; field: SetField; buf: string };
+export type PadState = { entryId: string; index: number; field: SetField; buf: string; /** Set once a key changes the box, so a box cleared to nothing reads as cleared. */ edited?: boolean };
 export type PadKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '.' | 'backspace';
 
 const isWeight = (f: SetField) => f === 'weight' || f === 'rightWeight';
@@ -18,7 +18,8 @@ const right = (f: SetField) => f === 'rightWeight' || f === 'rightReps';
 /** What a box shows: typed digits, the set's own value, or last time (or the suggestion) in gray. */
 export function boxValue(s: SetView, f: SetField, pad: PadState | null) {
   if (pad && pad.field === f && pad.buf !== '') return { text: pad.buf, ghost: false, state: 'typing' as const };
-  const own = s.draft[f] ?? '';
+  // A box cleared on the pad shows its suggestion again, as it will once the clear is saved.
+  const own = pad && pad.field === f && pad.edited ? '' : s.draft[f] ?? '';
   if (own !== '') return { text: own, ghost: false, state: 'set' as const };
   const hint = f === 'weight' ? s.weightHint : f === 'reps' ? s.repsHint : f === 'rightWeight' ? s.draft.weight || s.weightHint : s.draft.reps || s.repsHint;
   const last = isWeight(f) ? s.lastW : s.lastR;

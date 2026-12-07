@@ -6,7 +6,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
 import { TrainingLogger } from '../src/features/workout/logger/screen';
-import { barFor, checkSet, deleteSet, discardSession, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
+import { barFor, checkSet, deleteSet, discardSession, exerciseDetails, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
 import { DEFAULT_PREFS, SETTINGS_PREFS_KEY, withPref } from '../src/features/settings/prefs';
 import { memoryRepository } from './workout-repository';
 
@@ -32,6 +32,16 @@ function sample() {
 }
 
 describe('logger model', () => {
+  test("a one-side set counts by its weaker side in today's details, as earlier workouts do", () => {
+    const { store, session, squat } = sample();
+    store.setUnilateral(squat.id, true);
+    store.editDraft(squat.id, 0, { weight: '225', reps: '5', rightWeight: '185', rightReps: '5' });
+    store.toggleDone(squat.id, 0);
+    const e = loggerView(store, session).exercises.find(x => x.entry.id === squat.id)!;
+    const d = exerciseDetails(store, session, e);
+    const today = d.trend.find(t => t.today)!, before = d.trend.filter(t => !t.today).at(-1)!;
+    expect(today.v).toBeLessThan(before.v);
+  });
   test('library names read in sentence case and muscles name the main groups', () => {
     expect(exLabel('Romanian Deadlift')).toBe('Romanian deadlift');
     expect(exLabel('My Odd Lift')).toBe('My Odd Lift');
@@ -409,6 +419,30 @@ describe('logger review fixes', () => {
   });
   const open = async () => { await render(<TrainingLogger />, { wrapper }); await act(async () => {}); };
 
+  test('clearing a box on the pad clears it, so it shows its suggestion again; a logged set keeps its value', async () => {
+    const { store, squat } = sample();
+    store.editDraft(squat.id, 0, { weight: '50' });
+    await open();
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    expect(store.drafts(squat.id)[0].weight).toBe('');
+    // Backspace starts from what the box holds, as a text field would.
+    store.editDraft(squat.id, 1, { weight: '135', reps: '5' });
+    await fireEvent.press(screen.getByLabelText('Squat, set 2, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    expect(store.drafts(squat.id)[1].weight).toBe('13');
+    // A logged set never ends up with an empty value.
+    checkSet(store, loggerView(store, store.active()!).exercises.find(x => x.entry.id === squat.id)!, loggerView(store, store.active()!).exercises.find(x => x.entry.id === squat.id)!.sets[1]);
+    await act(async () => {});
+    await fireEvent.press(screen.getByLabelText('Squat, set 2, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    expect(store.drafts(squat.id)[1].weight).toBe('13');
+  });
   test('the details follow a swapped exercise, not the one before it', async () => {
     const { store, squat } = sample();
     await open();

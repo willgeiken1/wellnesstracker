@@ -315,7 +315,13 @@ export function exerciseDetails(store: WorkoutStore, session: Row, e: ExerciseVi
   let best: { w: number; r: number } | null = null;
   for (const p of past) for (const x of p.sets) if (!best || epley(x.w, x.r) > epley(best.w, best.r)) best = x;
   const before = best ? epley(best.w, best.r) : 0;
-  const todaySets = e.sets.filter(s => s.done && !s.warm).map(s => ({ w: +s.draft.weight || 0, r: +s.draft.reps || 0 }));
+  // A one-side set counts by its weaker side, as it is saved and as earlier workouts were read, so an unchanged workout never reads as better.
+  const todaySets = e.sets.filter(s => s.done && !s.warm).map(s => {
+    const l = { w: +s.draft.weight || 0, r: +s.draft.reps || 0 };
+    if (!e.unilateral) return l;
+    const rt = { w: +(s.draft.rightWeight || s.draft.weight) || 0, r: +(s.draft.rightReps || s.draft.reps) || 0 };
+    return epley(rt.w, rt.r) < epley(l.w, l.r) ? rt : l;
+  });
   const today = todaySets.reduce((m, x) => Math.max(m, epley(x.w, x.r)), 0);
   const trend = past.slice(0, 6).reverse().map(p => ({ at: p.at, v: p.sets.reduce((m, x) => Math.max(m, epley(x.w, x.r)), 0), today: false }));
   if (today) trend.push({ at: started, v: today, today: true });

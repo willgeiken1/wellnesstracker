@@ -130,9 +130,12 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     return e ? { e, s: e.sets[index] } : null;
   };
   const commit = (p: PadState | null = pad) => {
-    if (!p || p.buf === '') return;
+    if (!p || !p.edited) return;
     const value = p.buf.replace(/\.$/, '');
-    if (value !== '') run(() => store.editDraft(p.entryId, p.index, { [p.field]: value }));
+    if (value !== '') { run(() => store.editDraft(p.entryId, p.index, { [p.field]: value })); return; }
+    // Cleared on the pad: the box goes back to its suggestion (a right side follows the left again). A logged set keeps a value.
+    const d = store.drafts(p.entryId)[p.index];
+    if (d && !d.setId && (d[p.field] ?? '') !== '') run(() => store.editDraft(p.entryId, p.index, { [p.field]: '' }));
   };
   // The pad and its commit as of the last draw, for what runs outside a draw: an Undo on a toast, or leaving the screen.
   const padRef = useRef<PadState | null>(null), commitRef = useRef(commit);
@@ -156,14 +159,19 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     const padTop = winH - padH, bottom = pageY + 40;
     if (bottom > padTop - 12) later(() => scroll.current?.scrollTo({ y: scrollY.current + bottom - padTop + 24, animated: !reduceMotion }), 30);
   };
-  const padKey = (k: PadKey) => setPad(p => p && { ...p, buf: typeKey(p.buf, k, isWeight(p.field), padAt?.e.unit ?? 'lb') });
-  const padField = (f: SetField) => { commit(); setPad(p => p && { ...p, field: f, buf: '' }); };
+  // Backspace on a box not yet typed in starts from what the box holds, as a text field would; a digit starts fresh.
+  const padKey = (k: PadKey) => setPad(p => {
+    if (!p) return p;
+    const from = !p.edited && k === 'backspace' ? String(store.drafts(p.entryId)[p.index]?.[p.field] ?? '') : p.buf;
+    return { ...p, buf: typeKey(from, k, isWeight(p.field), padAt?.e.unit ?? 'lb'), edited: true };
+  });
+  const padField = (f: SetField) => { commit(); setPad(p => p && { ...p, field: f, buf: '', edited: false }); };
   const padStep = (dir: 1 | -1) => {
     if (!pad || !padAt) return;
     const { e, s } = padAt, v = padValue(s, pad.field, pad);
     const next = isWeight(pad.field) ? stepped(store, e.name, e.unit, v, dir) : Math.max(0, Math.round(v) + dir);
     run(() => store.editDraft(e.entry.id, s.index, { [pad.field]: String(next) }));
-    setPad({ ...pad, buf: '' });
+    setPad({ ...pad, buf: '', edited: false });
   };
   const steps = (() => {
     if (!pad || !padAt) return { up: 0, down: 0 };
@@ -176,13 +184,13 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     const { e, s } = padAt, right = pad.field === 'rightWeight' || pad.field === 'rightReps';
     if (s.lastW == null || s.lastR == null) return;
     run(() => store.editDraft(e.entry.id, s.index, right ? { rightWeight: String(s.lastW), rightReps: String(s.lastR) } : { weight: String(s.lastW), reps: String(s.lastR) }));
-    setPad({ ...pad, buf: '' });
+    setPad({ ...pad, buf: '', edited: false });
   };
   const padNext = () => {
     if (!pad || !padAt) return;
     commit();
     const next = nextField(padAt.e, pad.field);
-    if (next) setPad({ ...pad, field: next, buf: '' }); else setPad(null);
+    if (next) setPad({ ...pad, field: next, buf: '', edited: false }); else setPad(null);
   };
   const padLog = () => {
     if (!pad) return;
