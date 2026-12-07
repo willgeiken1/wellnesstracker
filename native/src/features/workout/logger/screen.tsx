@@ -80,6 +80,8 @@ function StayAwake() {
   return null;
 }
 
+/** The store's repository, read from the store so the memos above follow each new store. */
+const readsOf = (store: WorkoutStore) => store.repo;
 const isWeight = (f: SetField) => f === 'weight' || f === 'rightWeight';
 const PAD_GUESS = 480;
 
@@ -92,8 +94,9 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   // and typing on the number pad (which only changes what this screen holds) never reads the whole workout again.
   const view = useMemo(() => loggerView(store, session), [store, session]);
   // An exercise added or swapped in a split day's workout is for today; its card offers to keep it in the day.
-  const splitDay = useMemo(() => editing ? null : splitDayOf(store.repo, session.id), [store, session.id, editing]);
-  const notes = useMemo(() => splitDay ? splitNotes(store.repo, session.id) : {}, [store, session.id, splitDay]);
+  // Read through the store itself (a new one after every change), so a choice made on the strip shows at once.
+  const splitDay = useMemo(() => editing ? null : splitDayOf(readsOf(store), session.id), [store, session.id, editing]);
+  const notes = useMemo(() => splitDay ? splitNotes(readsOf(store), session.id) : {}, [store, session.id, splitDay]);
   const [focusId, setFocusId] = useState<string | null>(null), [reveal, setReveal] = useState(0);
   const [pad, setPad] = useState<PadState | null>(null), [padH, setPadH] = useState(PAD_GUESS);
   const [tagOpen, setTagOpen] = useState<string | null>(null), [flash, setFlash] = useState<{ id: string; index: number } | null>(null);
@@ -319,16 +322,18 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const card = (ei: number, opts: { eyebrow?: string; solo?: boolean } = {}) => {
     const e = view.exercises[ei], focused = ei === focusIdx, t = focused ? target : -1;
     const tagIdx = tagOpen?.startsWith(`${e.entry.id}:`) ? Number(tagOpen.split(':')[1]) : null;
-    return <ExerciseCard e={e} ei={ei} target={t} pad={pad} tagOpen={tagIdx} flash={flash?.id === e.entry.id ? flash.index : null}
+    const cardEl = <ExerciseCard e={e} ei={ei} target={t} pad={pad} tagOpen={tagIdx} flash={flash?.id === e.entry.id ? flash.index : null}
       plates={focused ? plates(e) : null} rest={focused ? inRow : null}
-      info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} col={col} acts={acts}
-      strip={strip(ei, -14)} />;
+      info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} col={col} acts={acts} />;
+    // The split day's strip sits just under the exercise's card, between it and the next (split-editor-final `.keep`).
+    const note = strip(ei, opts.solo ? 10 : -2);
+    return note ? <View>{cardEl}{note}</View> : cardEl;
   };
-  /** The split day's note on an exercise added or swapped in today, with Keep in the day. */
-  const strip = (ei: number, inset = 0) => {
-    const e = view.exercises[ei];
-    return splitDay && notes[e.entry.id] ? <View style={{ marginHorizontal: inset, marginTop: inset ? -6 : 0, marginBottom: 10 }}>
-      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={notes[e.entry.id]} /></View> : undefined;
+  /** The split day's note on an exercise added or swapped in today, with Keep in the day. Nothing once it is put away. */
+  const strip = (ei: number, top = 0) => {
+    const e = view.exercises[ei], note = notes[e.entry.id];
+    return splitDay && note && !note.dismissed ? <View style={{ marginTop: top, marginBottom: 10 }}>
+      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={note} /></View> : undefined;
   };
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
   const fold = (ei: number, next: boolean) => <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
