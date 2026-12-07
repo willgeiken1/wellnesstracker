@@ -26,7 +26,7 @@ import { clock } from '../training-data';
 import { tr, trCount } from '../tr';
 import { useWorkout } from '../use-workout';
 import { warmCount } from '../warmups';
-import { dropNote, splitDayOf, splitNotes } from '../../splits/notes';
+import { batchOf, dropNote, splitDayOf, splitNotes } from '../../splits/notes';
 import { SplitStrip } from '../../splits/strip';
 import { ElapsedClock } from './chrome';
 import { DetailsSheet, StretchView } from './details';
@@ -332,12 +332,21 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   /** The split day's note on an exercise added or swapped in today, with Keep in the day. Nothing once it is put away. */
   const strip = (ei: number, top = 0) => {
     const e = view.exercises[ei], note = notes[e.entry.id];
-    return splitDay && note && !note.dismissed ? <View style={{ marginTop: top, marginBottom: 10 }}>
-      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={note} /></View> : undefined;
+    if (!splitDay || !note || note.dismissed) return undefined;
+    // Exercises added together share one line, under the last of them still in the workout.
+    const group = view.exercises.filter(x => batchOf(notes, e.entry.id).includes(x.entry.id));
+    if (group.length > 1 && group[group.length - 1].entry.id !== e.entry.id) return undefined;
+    return <View style={{ marginTop: top, marginBottom: 10 }}>
+      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} names={group.length > 1 ? group.map(x => x.name) : [e.name]} day={splitDay.name} note={note} /></View>;
   };
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
-  const fold = (ei: number, next: boolean) => <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
-    onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
+  // A folded exercise keeps its split note too, so a second swap's line is never hidden behind the focused one.
+  const fold = (ei: number, next: boolean) => {
+    const line = <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
+      onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
+    const note = strip(ei, 8);
+    return note ? <View>{line}{note}</View> : line;
+  };
 
   // The details for the focused exercise and for the stretched one. Each exercise in the view is read again after any change
   // to the workout or its setup (a swap, a new unit or step), so they follow it, and stay put while the pad types.
