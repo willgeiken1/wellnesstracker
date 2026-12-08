@@ -138,7 +138,7 @@ function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shif
   return <Animated.View onLayout={e => { width.set(e.nativeEvent.layout.width); onHeight(e.nativeEvent.layout.height); }} testID={item.testID}
     style={[{ zIndex: dragging ? 6 : 0, backgroundColor: a.card }, dragging ? { borderRadius: 16, overflow: 'hidden', boxShadow: a.lift } : null, move]}>
     {!first && !anyDrag ? <Hair left={inset} /> : null}
-    {managing ? <ManageRow item={item} first={first} last={last} onStep={onStep} grip={grip} /> :
+    {managing ? <ManageRow item={item} first={first} last={last} onStep={onStep} hold={hold} /> :
     <View style={{ overflow: 'hidden' }} accessible accessibilityRole={item.onPress ? 'button' : undefined} accessibilityLabel={item.label} accessibilityState={item.selected ? { selected: true } : undefined}
     accessibilityActions={[...(item.onPress ? [{ name: 'activate' as const }] : []), ...item.actions.map(act => ({ name: act.id, label: act.label })),
       ...(first ? [] : [{ name: 'moveUp', label: tr('saMoveEarlier') }]), ...(last ? [] : [{ name: 'moveDown', label: tr('saMoveLater') }])]}
@@ -183,7 +183,7 @@ function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shif
  * A row in Manage (split-editor-final `.mng`): the handle still drags, and Move earlier, Move later and a named Remove sit
  * on the row as buttons of 44 pt, so moving and removing never need a gesture. Each says which day it acts on.
  */
-function ManageRow({ item, first, last, onStep, grip }: { item: AItem; first: boolean; last: boolean; onStep: (d: -1 | 1) => void; grip: ReturnType<typeof Gesture.Pan> }) {
+function ManageRow({ item, first, last, onStep, hold }: { item: AItem; first: boolean; last: boolean; onStep: (d: -1 | 1) => void; hold: ReturnType<typeof Gesture.Pan> }) {
   const a = useA(), remove = item.actions.find(x => x.id === item.removeId);
   const arrow = (d: -1 | 1, off: boolean) => <Tappable dim="fill" disabled={off} accessibilityRole="button"
     accessibilityLabel={tr(d < 0 ? 'saMoveNameEarlier' : 'saMoveNameLater', { name: item.name })} accessibilityState={off ? { disabled: true } : undefined}
@@ -191,13 +191,11 @@ function ManageRow({ item, first, last, onStep, grip }: { item: AItem; first: bo
     style={{ width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.3 : 1 }}>
     <View style={{ transform: [{ rotate: d < 0 ? '180deg' : '0deg' }] }}><Icon name="down" size={19} color={a.text} /></View>
   </Tappable>;
-  return <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingRight: 6, backgroundColor: a.card }}>
-    <GestureDetector gesture={grip}>
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.75 }}>
-        <Grip color={a.muted} />
-      </View>
+  // No handle here: Move earlier and later do its job, and holding the row still drags it. The room goes to the name.
+  return <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingLeft: 12, paddingRight: 6, backgroundColor: a.card }}>
+    <GestureDetector gesture={hold}>
+      <View style={{ flex: 1, minWidth: 0 }}>{item.manage ?? item.content}</View>
     </GestureDetector>
-    <View style={{ flex: 1, minWidth: 0 }}>{item.manage ?? item.content}</View>
     {arrow(-1, first)}
     {arrow(1, last)}
     {remove ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('saRemoveName', { name: item.name })} onPress={remove.run}
