@@ -121,7 +121,8 @@ function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shif
     if (anyOpen) { onCloseAll(); return; }
     if (!managing) item.onPress?.();
   });
-  const dragGesture = (hold: number) => Gesture.Pan().activateAfterLongPress(hold).minDistance(hold ? 0 : 2).enabled(!anyOpen || hold === 0)
+  // The hold starts only from its timer: a distance of its own (even 0) would let it start at once, beating the swipe.
+  const dragGesture = (hold: number) => (hold ? Gesture.Pan().activateAfterLongPress(hold) : Gesture.Pan().minDistance(2)).enabled(!anyOpen || hold === 0)
     .onStart(() => { y.set(0); runOnJS(onDragStart)(); })
     .onUpdate(e => { y.set(e.translationY); runOnJS(onDrag)(e.translationY); })
     .onEnd(e => { runOnJS(onDrop)(e.translationY); })
