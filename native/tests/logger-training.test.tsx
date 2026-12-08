@@ -419,6 +419,20 @@ describe('logger screen', () => {
     await fireEvent.press(screen.getAllByRole('button', { name: 'Add exercise' }).at(-1)!);
     expect(router.push).toHaveBeenCalledWith({ pathname: '/training/picker', params: { mode: 'add', session: session.id } });
   });
+  test('Swap, labeled, sits on the open card and on each folded row, and opens the picker to replace that exercise', async () => {
+    const { squat, lunge } = sample();
+    await render(<TrainingLogger />, { wrapper });
+    await act(async () => {});
+    expect(screen.getByTestId('swap-0')).toHaveTextContent('Swap');
+    expect(screen.getByTestId('swap-row-1')).toHaveTextContent('Swap');
+    expect(screen.getByRole('button', { name: 'Swap Squat' })).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('swap-0'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/training/picker', params: { mode: 'replace', entry: squat.id } });
+    await fireEvent.press(screen.getByTestId('swap-row-1'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/training/picker', params: { mode: 'replace', entry: lunge.id } });
+    // The row's Swap is its own button: the row still opens, and the swap did not open it.
+    expect(screen.queryByTestId('logger-card-1')).toBeNull();
+  });
 });
 
 describe('logger review fixes', () => {

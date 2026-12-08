@@ -308,6 +308,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     remove: (e, s) => { tuck(); askRemoveSet(e, s); },
     rpe: (e, s, v) => store.repo.localSave(rpeKey(e.entry.id, s.index), s.rpe === v ? null : v),
     more: e => { tuck(); exerciseMore(e); },
+    swap: e => { tuck(); trainingNav.picker({ mode: 'replace', entry: e.entry.id }); },
     addSet: e => { tuck(); run(() => { glide(); store.addSet(e.entry.id); }); },
     warm: e => { tuck(); run(() => { glide(); addWarmups(store, e.entry.id, warmCount(prefs.work.warmN)); }); },
     note: (e, text) => saveNote(e, text),
@@ -342,7 +343,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
   // A folded exercise keeps its split note too, so a second swap's line is never hidden behind the focused one.
   const fold = (ei: number, next: boolean) => {
-    const line = <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
+    const line = <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col} onSwap={() => acts.swap(view.exercises[ei])}
       onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
     const note = strip(ei, 8);
     return note ? <View>{line}{note}</View> : line;
