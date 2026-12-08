@@ -26,7 +26,11 @@ export function SplitStrip({ repo, sessionId, entryId, names, day, note }: {
   const a = useA(), kept = note.choice === 'split', n = names.length, labels = names.map(exLabel), from = exLabel(note.from ?? '');
   const list = n > 1 ? `${labels.slice(0, -1).join(', ')}${tr('saAnd')}${labels[n - 1]}` : labels[0] ?? '';
   const what = note.kind === 'swap' ? tr('saInPlaceOf', { name: from }) : n > 1 ? `${list}.` : tr('saStaysAsIs', { day });
-  const undo = () => { if (safely(() => chooseNote(repo, sessionId, entryId, 'today')) === false) showToast(tr('saUndoStale'), { color: 'warning' }); };
+  const undo = () => {
+    const r = safely(() => chooseNote(repo, sessionId, entryId, 'today'));
+    if (r === 'unproven') showToast(tr('saUndoUnproven'), { color: 'warning' });
+    else if (r === false) showToast(tr('saUndoStale'), { color: 'warning' });
+  };
   const save = () => safely(() => chooseNote(repo, sessionId, entryId, 'split'));
   const saveLabel = n > 1 ? trCount('saSaveCount', n, { day }) : tr('saSaveTo', { day });
 

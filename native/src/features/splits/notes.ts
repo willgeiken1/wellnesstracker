@@ -1,6 +1,7 @@
 import type { Repository } from '@/data/repository';
 import type { ActiveSwapChoice, TemplateExercise, WorkoutStore } from '@/data/workout/store';
 import { SplitStore } from './store';
+import { eq } from './undo';
 
 /*
  * A workout's split notes (Split Editor mockup, final, the logger's `.strip`): an exercise added or swapped mid-workout in
@@ -16,7 +17,12 @@ export type SplitKept = ({ op: 'add'; name: string } | { op: 'swap'; name: strin
   link?: string | null;
   /** The day's row keeping made (by id), so Today only takes back that row and no other, even with names alike. */
   rowId?: string;
+  /** That row as keeping left it. Today only takes it back only while it still reads exactly so: anything changed on it
+   * since (its sets, reps, range or superset) is a newer edit, which stays. */
+  after?: TemplateExercise;
 };
+/** Why Today only left the day alone: a newer edit to the row, or a note saved before it held what the save left. */
+export type UndoRefused = 'changed' | 'unproven';
 export interface SplitNote {
   kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept;
   /** The day's row the swapped exercise came from (by id), so saving the swap changes that row, never another of the same name. */
@@ -123,15 +129,23 @@ export function dropNote(repo: Repository, sessionId: string, entryId: string): 
   return () => save(repo, sessionId, { ...splitNotes(repo, sessionId), [entryId]: note });
 }
 
+/** Every field of a day's row that putting it back would overwrite, in one order, so two reads of a row compare alike. */
+const rowFields = (r: TemplateExercise) => ({ id: r.id ?? null, exercise: r.exercise, target_sets: r.target_sets, target_reps: r.target_reps,
+  rep_min: r.rep_min ?? null, rep_max: r.rep_max ?? null, superset_group: r.superset_group ?? null, restSeconds: r.restSeconds ?? null, restStyle: r.restStyle ?? null });
+const sameRow = (a: TemplateExercise, b: TemplateExercise) => eq(rowFields(a), rowFields(b));
+
 /**
- * Put back what keeping it in the day changed: the row it added out again, the row it swapped as it was. Only that row
- * (by id), and only while it is still as keeping left it; false when it has been changed or removed since, which stays.
+ * Put back what keeping it in the day changed: the row it added out again, the row it swapped as it was. Only the exact
+ * row keeping made (by id, wherever it has moved to), and only while every field of it still reads as keeping left it.
+ * 'changed' when it has been changed or removed since: that newer edit stays. 'unproven' when the note was saved before
+ * it recorded the row and what the save left, so nothing can show the row is still keeping's: the day is left alone.
  */
-function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined): boolean {
+function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined): true | UndoRefused {
   if (!kept || kept.op === 'none') return true;
+  if (!kept.rowId || !kept.after || kept.after.id !== kept.rowId) return 'unproven';
   const store = new SplitStore(repo), rows = store.rowsOf(routineId);
-  const at = kept.rowId ? rows.findIndex(r => r.id === kept.rowId) : rows.filter(r => r.exercise === kept.name).length === 1 ? rows.findIndex(r => r.exercise === kept.name) : -1;
-  if (at < 0 || rows[at].exercise !== kept.name) return false;
+  const at = rows.findIndex(r => r.id === kept.rowId);
+  if (at < 0 || !sameRow(rows[at], kept.after)) return 'changed';
   if (kept.op === 'add') store.removeExercise(routineId, at);
   else store.restoreExercise(routineId, at, kept.row);
   return true;
@@ -160,21 +174,24 @@ function unlink(repo: Repository, routineId: string, entryId: string, kept: Spli
 
 /**
  * Today only, or keep it in the split day: adds it to the day, or makes the swap there too (on the row it came from, by
- * id). Exercises added together go together. Back to Today only takes out exactly what keeping changed; false when some
- * of it was changed in the day since (that newer change stays, and so does the note's Updated).
+ * id). Exercises added together go together. Back to Today only takes out exactly what keeping changed; when some of it
+ * can't be taken back, that part of the day stays as it is (and so does the note's Updated), and the answer says why:
+ * false when it was changed in the day since, 'unproven' when the note is too old to show it is still keeping's.
+ * The workout itself, its logged sets included, is never touched.
  */
-export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split'): boolean {
+export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split'): boolean | 'unproven' {
   const day = splitDayOf(repo, sessionId), all = splitNotes(repo, sessionId);
   if (!day || !all[entryId]) return false;
   const store = new SplitStore(repo);
-  let ok = true;
+  let ok: boolean | 'unproven' = true;
   repo.atomic(() => {
     const notes = { ...all };
     for (const id of batchOf(all, entryId)) {
       const note = notes[id], name = String(repo.get('entries', id)?.data.exercise ?? '');
       if (!note || note.choice === choice || !name) continue;
       if (choice === 'today') {
-        if (!undoKept(repo, day.routineId, note.kept)) { ok = false; continue; }
+        const undone = undoKept(repo, day.routineId, note.kept);
+        if (undone !== true) { ok = undone === 'unproven' ? 'unproven' : ok === 'unproven' ? ok : false; continue; }
         unlink(repo, day.routineId, id, note.kept);
         const { kept: _k, ...rest } = note;
         notes[id] = { ...rest, choice };
@@ -188,8 +205,9 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
       if (rows.some(r => r.exercise === name)) kept = { op: 'none' };
       else if (at >= 0) { kept = { op: 'swap', name, row: rows[at] }; store.swapExercise(day.routineId, at, name); }
       else { kept = { op: 'add', name }; store.addExercises(day.routineId, [name]); }
+      // The row keeping made, read back as the save left it, so Today only can tell later whether it is still that.
       const made = store.rowsOf(day.routineId).find(r => r.exercise === name && !ids.has(r.id));
-      if (made?.id) kept.rowId = made.id;
+      if (made?.id) { kept.rowId = made.id; if (kept.op !== 'none') kept.after = made; }
       if (before !== undefined) kept.link = before;
       link(repo, day.routineId, id, made?.id ?? null, name, kept.op !== 'none');
       notes[id] = { ...note, choice, kept };

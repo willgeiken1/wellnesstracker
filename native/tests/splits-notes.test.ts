@@ -110,3 +110,142 @@ test('one side at a time set before keeping goes with the exercise into the day,
   const row = store.rowsOf(routineId).find(x => x.exercise === 'Cable Fly')!;
   expect(repo.localGet(`routineUnilateral:${row.id}`)).toBe(true);
 }, 60000);
+
+// Today only after keeping (Cole, C-20261207-007): it takes back only the exact row keeping made, while every field of it
+// still reads as the save left it. A newer change to the day stays, an old note that can't show its row is refused, and
+// the workout's logged sets are never touched either way.
+function logOne(store: SplitStore, entryId: string) {
+  store.workout.editDraft(entryId, 0, { weight: '100', reps: '8' });
+  store.workout.toggleDone(entryId, 0);
+  return store.workout.sets(entryId).map(s => s.id);
+}
+async function keptSwap() {
+  const d = await day();
+  const first = d.store.rowsOf(d.routineId)[0];
+  const entry = d.store.workout.entries(d.session.id).find(e => e.data.exercise === first.exercise)!;
+  const r = d.store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
+  noteSwap(d.repo, d.session.id, entry.id, r.id, first.exercise, first.id);
+  expect(chooseNote(d.repo, d.session.id, r.id, 'split')).toBe(true);
+  const made = d.store.rowsOf(d.routineId)[0];
+  expect(made.exercise).toBe('Dumbbell Bench Press');
+  return { ...d, first, r, made, logged: logOne(d.store, r.id) };
+}
+async function keptAdd() {
+  const d = await day();
+  const e = d.store.workout.addExercise(d.session.id, 'Cable Fly', 3);
+  noteAdd(d.repo, d.session.id, e.id);
+  expect(chooseNote(d.repo, d.session.id, e.id, 'split')).toBe(true);
+  const made = d.store.rowsOf(d.routineId).find(x => x.exercise === 'Cable Fly')!;
+  return { ...d, e, made, logged: logOne(d.store, e.id) };
+}
+const setIds = (store: SplitStore, entryId: string) => store.workout.sets(entryId).map(s => s.id);
+const kept = (repo: Repository, sessionId: string, entryId: string) => splitNotes(repo, sessionId)[entryId];
+
+test('keeping records the row it made, as the save left it', async () => {
+  const { repo, session, r, made } = await keptSwap();
+  expect(kept(repo, session.id, r.id).kept).toMatchObject({ op: 'swap', rowId: made.id, after: { id: made.id, exercise: 'Dumbbell Bench Press' } });
+}, 60000);
+
+test('Today only on an unchanged kept swap puts the row back, and the logged set stays', async () => {
+  const { repo, store, routineId, session, first, r, logged } = await keptSwap();
+  expect(chooseNote(repo, session.id, r.id, 'today')).toBe(true);
+  expect(store.rowsOf(routineId)[0]).toMatchObject({ id: first.id, exercise: first.exercise });
+  expect(setIds(store, r.id)).toEqual(logged);
+  expect(logged).toHaveLength(1);
+}, 60000);
+
+test('Today only finds a kept swap that was moved since, and puts the old row back where it now is', async () => {
+  const { repo, store, routineId, session, first, r, made, logged } = await keptSwap();
+  const n = store.rowsOf(routineId).length;
+  store.moveExercise(routineId, 0, n - 1);
+  const others = store.rowsOf(routineId).slice(0, -1);
+  expect(chooseNote(repo, session.id, r.id, 'today')).toBe(true);
+  const now = store.rowsOf(routineId);
+  expect(now.at(-1)).toMatchObject({ id: first.id, exercise: first.exercise });
+  expect(now.slice(0, -1)).toEqual(others);
+  expect(now.some(x => x.id === made.id)).toBe(false);
+  expect(setIds(store, r.id)).toEqual(logged);
+}, 60000);
+
+test('Today only takes out a kept add that was moved since, and nothing else', async () => {
+  const { repo, store, routineId, session, e, made, logged } = await keptAdd();
+  const at = store.rowsOf(routineId).findIndex(x => x.id === made.id);
+  store.moveExercise(routineId, at, 0);
+  const others = store.rowsOf(routineId).slice(1);
+  expect(chooseNote(repo, session.id, e.id, 'today')).toBe(true);
+  expect(store.rowsOf(routineId)).toEqual(others);
+  expect(setIds(store, e.id)).toEqual(logged);
+}, 60000);
+
+test('a kept swap whose row was changed since (six sets, same id and name) is left alone, and says it changed', async () => {
+  const { repo, store, routineId, session, first, r, made, logged } = await keptSwap();
+  store.workout.saveTemplate(store.dayName(routineId), store.rowsOf(routineId).map(x => x.id === made.id ? { ...x, target_sets: 6 } : x), routineId);
+  const before = store.rowsOf(routineId);
+  expect(chooseNote(repo, session.id, r.id, 'today')).toBe(false);
+  expect(store.rowsOf(routineId)).toEqual(before);
+  expect(store.rowsOf(routineId)[0]).toMatchObject({ id: made.id, exercise: 'Dumbbell Bench Press', target_sets: 6 });
+  expect(store.rowsOf(routineId).some(x => x.id === first.id)).toBe(false);
+  expect(kept(repo, session.id, r.id).choice).toBe('split');
+  expect(setIds(store, r.id)).toEqual(logged);
+}, 60000);
+
+test('a kept add replaced since by a new row of the same name is left alone', async () => {
+  const { repo, store, routineId, session, e, made, logged } = await keptAdd();
+  store.removeExercise(routineId, store.rowsOf(routineId).findIndex(x => x.id === made.id));
+  store.addExercises(routineId, ['Cable Fly']);
+  store.workout.saveTemplate(store.dayName(routineId), store.rowsOf(routineId).map(x => x.exercise === 'Cable Fly' ? { ...x, target_sets: 6 } : x), routineId);
+  const before = store.rowsOf(routineId), newer = before.find(x => x.exercise === 'Cable Fly')!;
+  expect(newer.id).not.toBe(made.id);
+  expect(chooseNote(repo, session.id, e.id, 'today')).toBe(false);
+  expect(store.rowsOf(routineId)).toEqual(before);
+  expect(setIds(store, e.id)).toEqual(logged);
+}, 60000);
+
+test('a kept swap replaced since by a new row of the same name is left alone, and the old row does not come back over it', async () => {
+  const { repo, store, routineId, session, first, r, made, logged } = await keptSwap();
+  store.swapExercise(routineId, 0, 'Cable Fly');
+  store.swapExercise(routineId, 0, 'Dumbbell Bench Press');
+  const before = store.rowsOf(routineId);
+  expect(before[0].exercise).toBe('Dumbbell Bench Press');
+  expect(before[0].id).not.toBe(made.id);
+  expect(chooseNote(repo, session.id, r.id, 'today')).toBe(false);
+  expect(store.rowsOf(routineId)).toEqual(before);
+  expect(store.rowsOf(routineId).some(x => x.id === first.id)).toBe(false);
+  expect(setIds(store, r.id)).toEqual(logged);
+}, 60000);
+
+test('an old kept swap note with no row id is refused as unproven, even when a row of that name is there', async () => {
+  const { repo, store, routineId, session, r, logged } = await keptSwap();
+  const note = kept(repo, session.id, r.id);
+  const { rowId: _r, after: _a, ...old } = note.kept!;
+  repo.localSave(`splitNote:${session.id}`, { ...splitNotes(repo, session.id), [r.id]: { ...note, kept: old } });
+  // A newer row of the same name: the old note can't tell it from the one it made.
+  store.workout.saveTemplate(store.dayName(routineId), store.rowsOf(routineId).map((x, i) => i === 0 ? { ...x, id: undefined, target_sets: 6 } : x), routineId);
+  const before = store.rowsOf(routineId);
+  expect(chooseNote(repo, session.id, r.id, 'today')).toBe('unproven');
+  expect(store.rowsOf(routineId)).toEqual(before);
+  expect(kept(repo, session.id, r.id).choice).toBe('split');
+  expect(setIds(store, r.id)).toEqual(logged);
+}, 60000);
+
+test('an old kept add note with no row id is refused as unproven and removes nothing', async () => {
+  const { repo, store, routineId, session, e, logged } = await keptAdd();
+  const note = kept(repo, session.id, e.id);
+  const { rowId: _r, after: _a, ...old } = note.kept!;
+  repo.localSave(`splitNote:${session.id}`, { ...splitNotes(repo, session.id), [e.id]: { ...note, kept: old } });
+  const before = store.rowsOf(routineId);
+  expect(chooseNote(repo, session.id, e.id, 'today')).toBe('unproven');
+  expect(store.rowsOf(routineId)).toEqual(before);
+  expect(setIds(store, e.id)).toEqual(logged);
+}, 60000);
+
+test('a kept note with a row id but not what the save left is refused as unproven, even with the row unchanged', async () => {
+  const { repo, store, routineId, session, r, logged } = await keptSwap();
+  const note = kept(repo, session.id, r.id);
+  const { after: _a, ...old } = note.kept!;
+  repo.localSave(`splitNote:${session.id}`, { ...splitNotes(repo, session.id), [r.id]: { ...note, kept: old } });
+  const before = store.rowsOf(routineId);
+  expect(chooseNote(repo, session.id, r.id, 'today')).toBe('unproven');
+  expect(store.rowsOf(routineId)).toEqual(before);
+  expect(setIds(store, r.id)).toEqual(logged);
+}, 60000);

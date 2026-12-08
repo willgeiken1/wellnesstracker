@@ -1211,7 +1211,7 @@ export const en = {
   saSwappedToday: 'Swapped for today only', saInPlaceOf: 'In place of {name}.', saAddedToday: 'Added for today only', saStaysAsIs: '{day} itself stays as it is.',
   saKeepToday: 'Keep it for today only', saUpdateToo: 'Update {day} too', saUpdated: '{day} updated', saReplaces: '{a} replaces {b} from next time.',
   saInFromNext: '{name} is in it from next time.',
-  saUndoStale: 'Not undone. That was changed again since.', saMissRotate: 'Miss a day and it waits: it is your next session, and the order carries on from it.',
+  saUndoStale: 'Not undone. That was changed again since.', saUndoUnproven: 'Not undone. This was saved before Undo could check it, so the day stays as it is.', saMissRotate: 'Miss a day and it waits: it is your next session, and the order carries on from it.',
   saMissWeekdays: 'Miss a day and it waits for your next session. Your weekdays stay as you set them.', saManage: 'Manage', saManageDays: 'Manage days',
   saManageDone: 'Done', saManageDoneLabel: 'Done managing days', saRemove: 'Remove', saRemoveName: 'Remove {name}', saMoveEarlier: 'Move earlier', saMoveLater: 'Move later',
   saMoveNameEarlier: 'Move {name} earlier', saMoveNameLater: 'Move {name} later', saFootManage: 'Removing a day keeps its exercises and every workout done with it.',

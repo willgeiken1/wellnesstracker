@@ -71,3 +71,27 @@ test('two exercises swapped: each keeps its own line, and saving one leaves the 
   expect(screen.getByText('Upper A updated')).toBeTruthy();
   expect(screen.getAllByText('Today only')).toHaveLength(1);
 });
+
+test('Undo on the strip says why when it leaves the day alone: a newer change, or a note too old to check', async () => {
+  const { showToast } = jest.requireMock('../src/features/shell/toast') as { showToast: jest.Mock };
+  const { store, day, session, added } = workoutWithASwap();
+  await render(<TrainingLogger />, { wrapper });
+  await act(async () => {});
+  await fireEvent.press(screen.getByTestId('split-strip-split'));
+  await act(async () => {});
+  // Changed in the day since (six sets on the kept row): Undo leaves it and says so.
+  store.workout.saveTemplate(store.dayName(day.routineId), store.rowsOf(day.routineId).map((r, i) => i === 0 ? { ...r, target_sets: 6 } : r), day.routineId);
+  showToast.mockClear();
+  await fireEvent.press(screen.getByTestId('split-strip-undo'));
+  expect(showToast).toHaveBeenCalledWith('Not undone. That was changed again since.', { color: 'warning' });
+  expect(store.rowsOf(day.routineId)[0]).toMatchObject({ exercise: 'Dumbbell Bench Press', target_sets: 6 });
+  // A note from before keeping recorded what the save left: refused, with its own reason.
+  const notes = splitNotes(mockRepository as never, session.id), note = notes[added.id];
+  const { after: _a, ...old } = note.kept!;
+  mockRepository.localSave(`splitNote:${session.id}`, { ...notes, [added.id]: { ...note, kept: old } });
+  await act(async () => {});
+  showToast.mockClear();
+  await fireEvent.press(screen.getByTestId('split-strip-undo'));
+  expect(showToast).toHaveBeenCalledWith('Not undone. This was saved before Undo could check it, so the day stays as it is.', { color: 'warning' });
+  expect(store.rowsOf(day.routineId)[0]).toMatchObject({ exercise: 'Dumbbell Bench Press', target_sets: 6 });
+});
