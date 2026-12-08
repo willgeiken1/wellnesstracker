@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useAuth } from '@/auth/provider';
@@ -12,9 +13,11 @@ import { lastLine } from '../../splits/a-ui';
 import { lastLogs } from '../../splits/last';
 import { useSplit } from '../../splits/tile';
 import { exLabel } from '../logger/model';
+import { trainingNav } from '../nav';
 import { startTraining } from '../start-workout';
 import { tr, trCount } from '../tr';
 import { Glow, K, S, T, TileButton, useTrainingData } from './parts';
+import { setSession } from './session-label';
 
 /** How many of the day's exercises the card lists before "and 3 more". */
 const SHOWN = 3;
@@ -35,22 +38,9 @@ export function TodayCard(p: TileRenderProps) {
   const when = !next ? t('trainingToday') : v ? (v.now.kind === 'planned' ? t('trainingToday') : t('trainingUpNext'))
     : data?.today === next.last ? t('trainingTomorrow') : t('trainingToday');
 
-  if (size !== 'L') {
-    return <View style={{ flex: 1, justifyContent: 'space-between' }}>
-      <Glow w={frame.w} h={frame.h} color={tint} />
-      <View>
-        <K colors={c}>{t('trainingNothingInProgress')}</K>
-        <T w={700} s={20} lh={1.2} c={c.text} style={{ marginTop: 8 }}>{name}</T>
-        {next && data ? <S colors={c} style={{ marginTop: 3 }}>{tr('trainingNextLine', { when, n: next.exercises.length, min: data.estimate(next) })}</S> : null}
-      </View>
-      <TileButton label={tr('trainingStartName', { name })} icon="play" small={size === 'S'} w={body.w} tint={tint} colors={c} mode={mode}
-        onPress={live ? start : undefined} />
-    </View>;
-  }
-
-  const rest = v?.now.kind === 'rest';
+  const rest = size === 'L' && v?.now.kind === 'rest';
   // The day's exercises in order, each with its last result ("Last 185 × 8", or New), from the day's own template.
-  const rows = next && split ? split.store.workout.templateExercises(next.routineId) : [];
+  const rows = size === 'L' && next && split ? split.store.workout.templateExercises(next.routineId) : [];
   const names = rows.map(r => String(r.data.exercise));
   const last = split && names.length ? lastLogs(split.store.workout, names.slice(0, SHOWN)) : new Map();
   const one = (id: string) => repository?.localGet<boolean>(`routineUnilateral:${id}`) === true;
@@ -58,6 +48,31 @@ export function TodayCard(p: TileRenderProps) {
   const sub = rest ? (next ? tr('trainingNextUpName', { name: next.name }) : t('trainingNothingPlanned'))
     : next && data ? trCount('trainingHeroLine', count, { min: data.estimate(next) }) : '';
   const icon: IconName = rest ? 'moon' : 'workouts';
+  const nextLine = next && data ? tr('trainingNextLine', { when, n: next.exercises.length, min: data.estimate(next) }) : '';
+
+  // The whole tile is one VoiceOver button (session-label): it says what the card shows, and a tap does what Start does.
+  const plan = rest && !next, action = plan ? t('trainingOpenPlanSaid') : rest ? tr('trainingTrainAnywayName', { name }) : tr('trainingStartName', { name });
+  const said = size !== 'L' ? [tr('trainingCardShortSaid', { name, line: nextLine || when })]
+    : rest ? [tr('trainingCardRestSaid', { when }), next ? `${tr('trainingNextUpName', { name: next.name })}.` : `${t('trainingNothingPlanned')}.`]
+    : [next && data ? trCount('trainingCardSaid', count, { when, name, min: data.estimate(next) }) : `${when}, ${name}.`,
+      names.length ? `${names.slice(0, SHOWN).map((n, i) => lastSaid(exLabel(n), last.get(n), one(rows[i].id))).join('; ')}.` : '',
+      more > 0 ? tr('trainingAndMoreSaid', { n: more }) : ''];
+  const label = [...said, action].filter(Boolean).join(' ');
+  const run = plan ? () => trainingNav.plan() : start;
+  useEffect(() => { if (live) setSession(label, action, run); });
+
+  if (size !== 'L') {
+    return <View style={{ flex: 1, justifyContent: 'space-between' }}>
+      <Glow w={frame.w} h={frame.h} color={tint} />
+      <View>
+        <K colors={c}>{t('trainingNothingInProgress')}</K>
+        <T w={700} s={20} lh={1.2} c={c.text} style={{ marginTop: 8 }}>{name}</T>
+        {nextLine ? <S colors={c} style={{ marginTop: 3 }}>{nextLine}</S> : null}
+      </View>
+      <TileButton label={tr('trainingStartName', { name })} icon="play" small={size === 'S'} w={body.w} tint={tint} colors={c} mode={mode}
+        onPress={live ? start : undefined} />
+    </View>;
+  }
 
   return <View testID="today-card">
     <Wash w={frame.w} h={frame.h} color={tint} />
@@ -83,6 +98,12 @@ export function TodayCard(p: TileRenderProps) {
     {rest && !next ? null : <HeroButton style={{ marginTop: 14 }} w={body.w} c={c} mode={mode} kind={rest ? 'sec' : 'go'} still={reduceMotion}
       label={rest ? tr('trainingTrainAnywayName', { name }) : tr('trainingStartName', { name })} onPress={live ? start : undefined} />}
   </View>;
+}
+
+/** One exercise as VoiceOver reads it: "Bench press, last 185 by 8", or new. */
+function lastSaid(name: string, l: { weight: number; reps: number } | undefined, oneSide: boolean) {
+  if (!l) return tr('trainingNewSaid', { name });
+  return (l.weight ? tr('trainingLastSaid', { name, w: l.weight, r: l.reps }) : tr('trainingLastSaidBW', { name, r: l.reps })) + (oneSide ? t('trainingASideSaid') : '');
 }
 
 /** The card's wash (`.hero`): Training's colour faint at the top left, gone by the middle. */

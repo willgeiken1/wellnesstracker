@@ -55,7 +55,13 @@ export interface TileStyle {
 }
 
 /** A tap's VoiceOver label that changes with the tile's data: read when it changes, as a cover is. */
-export interface TileLiveLabel { subscribe: (onChange: () => void) => () => void; get: () => string }
+export interface TileLiveLabel {
+  subscribe: (onChange: () => void) => () => void; get: () => string;
+  /** The label says the whole tile, so it stands in place of "<title>. <label>" (a tile whose title fits only one state). */
+  whole?: boolean;
+  /** A short name for the tap's VoiceOver action, when the label itself is long. */
+  action?: () => string;
+}
 export interface TileDef {
   id: string;
   title: string;

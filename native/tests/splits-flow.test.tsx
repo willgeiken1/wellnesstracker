@@ -11,6 +11,9 @@ import type { TileRenderProps, TileSize } from '../src/features/tiles/types';
 import { SplitStore } from '../src/features/splits/store';
 import { openSplit, SplitTile, splitTileLabel } from '../src/features/splits/tile';
 import { TodayCard } from '../src/features/workout/tiles/today-card';
+import { openSession, sessionTileLabel } from '../src/features/workout/tiles/session-label';
+import { TileGrid } from '../src/features/tiles/tile-grid';
+import { resetTileStores, type TileStorage } from '../src/features/tiles';
 import { SplitLibrarySheet, SplitNewSheet, SplitSetupSheet } from '../src/features/splits/sheets';
 import { SplitScreen } from '../src/features/splits/screen';
 import { SplitDayScreen } from '../src/features/splits/day';
@@ -183,11 +186,44 @@ describe('the Today card', () => {
     expect(screen.getByText(`Next up: ${next.name}`)).toBeTruthy();
     expect(screen.getByRole('button', { name: `Train ${next.name} anyway` })).toBeTruthy();
   });
+  test('the whole tile says what the card shows, and a tap starts the day as Start does', async () => {
+    const store = await chooseUpperLower();
+    const v = store.view()!, day = v.days[v.now.focus], n = day.exercises.length;
+    await render(<Today />, { wrapper });
+    const said = day.exercises.slice(0, 3).map(e => `${exLabel(e.name)}, new`).join('; ');
+    expect(sessionTileLabel.get()).toBe(`Today, ${day.name}, ${n} exercises, about ${new TrainingData(mockRepository as never).estimate(new TrainingData(mockRepository as never).plan().next!)} minutes. ${said}.${n > 3 ? ` and ${n - 3} more.` : ''} Start ${day.name}`);
+    expect(sessionTileLabel.whole).toBe(true);
+    expect(sessionTileLabel.action!()).toBe(`Start ${day.name}`);
+    push.mockClear();
+    await act(async () => { openSession(); });
+    expect(new WorkoutStore(mockRepository as never).active()?.data.name).toBe(day.name);
+    expect(push).toHaveBeenCalledWith('/workout');
+  });
+  test('on the page the tile is one button with those words in place of "Workout in progress. Resume workout"', async () => {
+    await chooseUpperLower();
+    resetTileStores();
+    const data: Record<string, unknown> = {};
+    const storage = { owner: 'today-owner', localGet: <T,>(k: string) => data[k] as T | undefined, localSave: (k: string, x: unknown) => { data[k] = x; } } as TileStorage;
+    await render(<TileGrid page="training" storage={storage} />, { wrapper });
+    expect(screen.queryByLabelText(/^Workout in progress\. /)).toBeNull();
+    const tile = screen.getByLabelText(/^Today, Upper A, \d+ exercises, about \d+ minutes\. .* Start Upper A$/);
+    push.mockClear();
+    await fireEvent.press(tile);
+    expect(new WorkoutStore(mockRepository as never).active()?.data.name).toBe('Upper A');
+    expect(push).toHaveBeenCalledWith('/workout');
+    // Going now, it reads as the workout and resumes it.
+    await act(async () => {});
+    expect(sessionTileLabel.get()).toMatch(/^Upper A in progress, 0 of \d+ sets done\. Resume Upper A$/);
+    push.mockClear();
+    await fireEvent.press(screen.getByLabelText(/^Upper A in progress/));
+    expect(push).toHaveBeenCalledWith('/workout');
+  });
   test('M keeps the short form', async () => {
     await chooseUpperLower();
     await render(<Today size="M" />, { wrapper });
     expect(screen.getByText('Nothing in progress')).toBeTruthy();
     expect(screen.queryByTestId('today-card')).toBeNull();
+    expect(sessionTileLabel.get()).toMatch(/^Nothing in progress\. Upper A, Today · \d+ exercises · about \d+ min\. Start Upper A$/);
   });
 });
 

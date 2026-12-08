@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { trainingNav } from '../nav';
 import { CardioTile, E1rmTile, MusclesTile, RecentTile, RecordsTile, StreakTile, liftShort } from './more';
 import { GoalTile, SessionTile } from './today';
+import { openSession, sessionTileLabel } from './session-label';
 import { NextTile, PlanTile, WeekTile, weekMeta } from './week';
 import { SplitEditExtra } from '../../splits/edit-extra';
 import { SplitTile, openSplit, splitTileLabel } from '../../splits/tile';
@@ -13,7 +14,7 @@ const S = (p: TileRenderProps) => p.size === 'S';
 /** The goal, muscles and streak tiles open the training trend, as in the design. */
 const toTrend = () => router.push('/progress/trend?metric=training');
 implementTile('training', 'split', { render: p => <SplitTile {...p} />, open: () => openSplit(), label: splitTileLabel, editExtra: props => <SplitEditExtra {...props} /> });
-implementTile('training', 'session', { render: p => <SessionTile {...p} />, open: () => trainingNav.logger() });
+implementTile('training', 'session', { render: p => <SessionTile {...p} />, open: () => openSession(), label: sessionTileLabel });
 implementTile('training', 'goal', { render: p => <GoalTile {...p} />, meta: p => S(p) ? '' : t('trainingToday'), open: toTrend });
 implementTile('training', 'week', { render: p => <WeekTile {...p} />, meta: () => weekMeta(), open: () => trainingNav.plan() });
 implementTile('training', 'next', { render: p => <NextTile {...p} />, meta: () => t('trainingPlanMeta'), open: () => trainingNav.plan() });

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { mix } from '@/components/kit-style';
@@ -11,6 +12,7 @@ import { tr } from '../tr';
 import { setText } from '../set-text';
 import { Cells, Gauge, Glow, IconChip, K, LiveDot, Material, N, S, B, T, TileButton, useNow, useTrainingData } from './parts';
 import { TodayCard } from './today-card';
+import { setSession } from './session-label';
 
 /** 1. The workout going now, or the next plan day to start. */
 export function SessionTile(p: TileRenderProps) {
@@ -19,6 +21,9 @@ export function SessionTile(p: TileRenderProps) {
   const live = data?.live() ?? null;
   const now = useNow(!!live && !editing && !preview);
   const tint = colors.training, W = body.w;
+  // While a workout is going the whole tile reads as it and resumes it (with nothing going, the Today card reports).
+  const said = live ? tr('trainingCardLiveSaid', { name: live.name, done: live.done, total: live.total }) : '', resumeName = live ? tr('trainingResumeName', { name: live.name }) : '';
+  useEffect(() => { if (live && !editing && !preview) setSession(`${said} ${resumeName}`, resumeName, () => trainingNav.logger()); }, [live, editing, preview, said, resumeName]);
   if (!data || !live) return <TodayCard {...p} />;
   const elapsed = clock(Math.max(0, now - live.startedAt));
   const cellsLabel = tr('trainingSetsDoneLabel', { done: live.done, total: live.total });
