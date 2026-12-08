@@ -111,7 +111,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
     {up >= 0 || v.now.kind === 'live' ? <Grp style={{ marginTop: 16 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, paddingLeft: 16, paddingRight: 8 }}>
         <View accessible style={{ flex: 1, minWidth: 0, gap: 1 }}>
-          <KitText weight={700} size={12} lineHeight={1.3} tracking={0.06} color="text-muted" style={{ textTransform: 'uppercase' }}>
+          <KitText weight={700} size={12} lineHeight={1.3} color="text-muted">
             {tr(v.now.kind === 'live' ? 'splitInProgress' : 'saToday')}</KitText>
           <KitText weight={700} size={16} lineHeight={1.3}>{v.now.kind === 'live' ? v.live?.name || v.days[v.now.focus]?.name || '' : v.days[up]?.rest ? restName(v.days[up].name) : v.days[up]?.name ?? ''}</KitText>
         </View>

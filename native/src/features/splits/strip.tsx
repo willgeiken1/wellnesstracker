@@ -57,7 +57,7 @@ export function SplitStrip({ repo, sessionId, entryId, names, day, note }: {
       <View accessible accessibilityRole="text" accessibilityLabel={`${title}. ${what}`} style={{ flex: 1, minWidth: 0, gap: 4, paddingTop: 2 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 }}>
           <View style={{ height: 22, paddingHorizontal: 8, borderRadius: 7, justifyContent: 'center', backgroundColor: alpha(a.accent, 0.15) }}>
-            <KitText weight={700} size={11} lineHeight={1} tracking={0.04} style={{ color: a.pickedSub, textTransform: 'uppercase' }}>{tr('saTodayOnly')}</KitText>
+            <KitText weight={700} size={12} lineHeight={1} style={{ color: a.pickedSub }}>{tr('saTodayOnly')}</KitText>
           </View>
           <KitText weight={700} size={14} lineHeight={1.3} style={{ flexShrink: 1 }}>{note.kind === 'swap' ? list : n > 1 ? trCount('sxEx', n) : list}</KitText>
         </View>
