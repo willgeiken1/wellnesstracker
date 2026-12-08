@@ -1,8 +1,9 @@
-import { createContext, memo, useContext, useMemo, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { createContext, memo, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { WithColors } from '@/design/theme-provider';
 import { tokens, type ThemeColors, type ThemeMode } from '@/design/tokens';
 import { gridTile, studioTile, type DepthShadow } from './depth';
+import { fits, tileFit } from './fit';
 import { BODY_TOP, FRAMES, HEAD_H, PAD } from './geometry';
 import { optionValues, styleOf } from './model';
 import { isPending } from './pending';
@@ -44,13 +45,25 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
   const tintKey = entry.options[TINT_KEY], unitKey = UNIT_KEYS.map(k => entry.options[`u.${k}`] ?? '').join('|');
   const colors = useMemo(() => tintedColors(cfg, def, theme, tintKey), [cfg, def, theme, tintKey]);
   const units = useMemo(() => tileUnits(entry.options), [unitKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const f = FRAMES[entry.size] ?? FRAMES.S;
   const v = styleOf(def, entry.style);
   const render = rendererFor(v.render, entry.size);
   const pending = !render || isPending(render);
   const head = def.head !== false || pending, refresh = useContext(TileRefreshContext);
   const tint = (colors[def.color] as string | undefined) ?? colors.accent;
-  const body = { w: f.w - PAD * 2, h: f.h - (head ? BODY_TOP + PAD : PAD * 2) };
+  // A tile that sizes to what it shows (TileDef.fit) is as tall as its body measures; on the page that height is shared
+  // with the grid, which lays the tiles out by it. Until it has measured, it keeps its size's frame.
+  const fit = fits(def, entry.size) && !pending, top = head ? BODY_TOP : PAD;
+  const shared = useSyncExternalStore(tileFit.subscribe, () => fit && !preview ? tileFit.get(cfg.id, def.id, entry.size) : undefined,
+    () => fit && !preview ? tileFit.get(cfg.id, def.id, entry.size) : undefined);
+  const [own, setOwn] = useState<{ size: string; h: number } | null>(null);
+  const f0 = FRAMES[entry.size] ?? FRAMES.S;
+  const f = fit ? { w: f0.w, h: (own?.size === entry.size ? own.h : undefined) ?? shared ?? f0.h } : f0;
+  const measured = (e: LayoutChangeEvent) => {
+    const h = Math.ceil(top + e.nativeEvent.layout.height + PAD);
+    if (own?.size !== entry.size || own.h !== h) setOwn({ size: entry.size, h });
+    if (!preview) tileFit.set(cfg.id, def.id, entry.size, h);
+  };
+  const body = { w: f.w - PAD * 2, h: f.h - top - PAD };
   const props: TileRenderProps = {
     page: cfg.id, id: def.id, size: entry.size, style: v.key, options: optionValues(def, v.key, entry.options),
     frame: f, body, colors, tint, mode, reduceMotion, editing, preview, refresh,
@@ -75,7 +88,8 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
         <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>{def.title}</Text>
         {meta ? <Text numberOfLines={1} style={[styles.meta, { color: colors['text-muted'] }]}>{meta}</Text> : null}
       </View> : null}
-      <View pointerEvents={editing || preview ? 'none' : 'box-none'} style={[styles.body, { top: head ? BODY_TOP : PAD, width: body.w, height: body.h }]}>
+      <View pointerEvents={editing || preview ? 'none' : 'box-none'} onLayout={fit ? measured : undefined}
+        style={[styles.body, { top, width: body.w }, fit ? null : { height: body.h }]}>
         {tinted(units ? <UnitOverrideContext.Provider value={units}>{content}</UnitOverrideContext.Provider> : content)}</View>
     </View>
   </View>;

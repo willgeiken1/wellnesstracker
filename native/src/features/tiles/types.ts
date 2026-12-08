@@ -75,6 +75,9 @@ export interface TileDef {
   metaS?: boolean;
   /** false: the engine draws no header, the tile draws its own. */
   head?: boolean;
+  /** Full-width sizes whose height follows what the tile shows, rather than the size's fixed frame (the Split tile ends
+   * after its track). At these sizes the body must not stretch: no `flex: 1` and no `marginTop: 'auto'` at its root. */
+  fit?: readonly TileSize[];
   /** Optional styles; without them the tile is its own single style. */
   versions?: readonly TileStyle[];
   /** The style a newly added tile starts in (default: the first). */
