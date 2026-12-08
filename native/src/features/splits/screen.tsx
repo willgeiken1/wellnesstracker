@@ -120,7 +120,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       </View>
     </Grp> : null}
 
-    <Sec title={tr('sxDays')} action={v.days.length ? { label: tr(managing ? 'saManageDone' : 'saManage'), a11y: tr(managing ? 'saManageDoneLabel' : 'saManageDays'),
+    <Sec title={tr('sxDays')} hint={v.days.length > 1 ? tr(v.def.mode === 'rotate' ? 'saRunsTopToBottom' : 'saHoldToReorder') : undefined} action={v.days.length ? { label: tr(managing ? 'saManageDone' : 'saManage'), a11y: tr(managing ? 'saManageDoneLabel' : 'saManageDays'),
       onPress: () => { close(); setManaging(m => !m); }, testID: 'split-manage', on: managing } : undefined} />
     {v.days.length ? <Grp><SortList items={items} inset={62} testID="split-days" managing={managing && v.days.length > 0}
       onMove={(from, to) => safely(() => store.moveDay(from, to))} /></Grp>

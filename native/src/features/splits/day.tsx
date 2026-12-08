@@ -124,7 +124,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
           style={{ height: 46, paddingHorizontal: 18, marginTop: 10 }} />
       </View>
     </Grp></View> : <>
-      <Sec title={tr('sxExercises')} action={names.length ? { label: tr(managing ? 'saManageDone' : 'saManage'), a11y: tr(managing ? 'saManageDone' : 'saManage'),
+      <Sec title={tr('sxExercises')} hint={names.length > 1 ? tr('saHoldToReorder') : undefined} action={names.length ? { label: tr(managing ? 'saManageDone' : 'saManage'), a11y: tr(managing ? 'saManageDone' : 'saManage'),
         onPress: () => { close(); setExpanded(null); setManaging(m => !m); }, testID: 'split-ex-manage', on: managing } : undefined} />
       {names.length ? <Grp><SortList items={items} inset={52} testID="split-exercises" managing={managing} onMove={(from, to) => safely(() => store.moveExercise(routineId, from, to))} /></Grp>
         : <Grp><View style={{ paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', gap: 4 }}>
