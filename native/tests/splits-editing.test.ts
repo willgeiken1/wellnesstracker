@@ -69,6 +69,37 @@ test('duplicating a day copies its exercises under a new template, and Undo dele
   expect(store.workout.repo.get('routines', copy)?.deleted_at).not.toBeNull();
 }, 60000);
 
+test('duplicating a training day made a rest day copies its template too, so the copy can train again with its exercises', async () => {
+  const { store } = await ppl();
+  const src = store.view(MON)!.days[0].routineId, rows = store.rowsOf(src).map(r => r.exercise);
+  store.setRest(0, true, '', MON);
+  const undo = store.duplicateDay(0, 'Push A copy', MON);
+  const copy = store.def()!.days[1];
+  expect(copy.rest).toBe(true);
+  expect(copy.routineId).not.toBe(src);
+  expect(copy.routineId.startsWith('rest:')).toBe(false);
+  expect(store.rowsOf(copy.routineId).map(r => r.exercise)).toEqual(rows);
+  // The original keeps its own template.
+  expect(store.rowsOf(src).map(r => r.exercise)).toEqual(rows);
+  store.setRest(1, false, '', MON);
+  expect(store.def()!.days[1].routineId).toBe(copy.routineId);
+  expect(store.view(MON)!.days[1].exercises.map(e => e.name)).toEqual(rows);
+  store.setRest(1, true, '', MON);
+  undo();
+  expect(names(store)).toHaveLength(6);
+  expect(store.repo.get('routines', copy.routineId)?.deleted_at).not.toBeNull();
+}, 60000);
+
+test('duplicating a rest day added as one still copies it as a plain rest day', async () => {
+  const { store } = await ppl();
+  store.addRestDay(MON);
+  const at = store.def()!.days.length - 1;
+  store.duplicateDay(at, 'Rest copy', MON);
+  const copy = store.def()!.days[at + 1];
+  expect(copy.rest).toBe(true);
+  expect(copy.routineId.startsWith('rest:')).toBe(true);
+}, 60000);
+
 test('a rest day in the order is passed by a day without training, and never starts a workout', async () => {
   const { store } = await ppl();
   for (let i = 0; i < 3; i++) store.removeDay(3, MON);

@@ -518,7 +518,9 @@ export class SplitStore {
     let undo: Undo = () => {};
     this.repo.atomic(() => {
       let copy: SplitDayDef;
-      if (d.rest) copy = { routineId: restId(), focus: null, rest: true };
+      // A training day made a rest day keeps its template (for when it trains again), so its copy gets a copy of it.
+      const kept = this.repo.get('routines', d.routineId)?.deleted_at === null;
+      if (d.rest && !kept) copy = { routineId: restId(), focus: null, rest: true };
       else {
         const rows = this.rowsOf(d.routineId);
         const id = this.workout.saveTemplate(name.trim().slice(0, 60) || this.dayName(d.routineId), rows.map(({ id: _id, ...r }) => r)).id;
@@ -527,12 +529,12 @@ export class SplitStore {
           const from = rows[i];
           if (r.id && from?.id && from.exercise === r.exercise && this.repo.localGet<boolean>(`routineUnilateral:${from.id}`) === true) this.repo.localSave(`routineUnilateral:${r.id}`, true);
         });
-        copy = { routineId: id, focus: d.focus ?? null };
+        copy = d.rest ? { routineId: id, focus: d.focus ?? null, rest: true } : { routineId: id, focus: d.focus ?? null };
       }
       const days = def.days.slice();
       days.splice(index + 1, 0, copy);
       this.reshape(days, now);
-      const created = copy.rest ? [] : [copy.routineId];
+      const created = copy.routineId.startsWith('rest:') ? [] : [copy.routineId];
       undo = this.undoer(before, created);
     });
     return undo;
