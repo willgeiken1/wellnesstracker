@@ -31,7 +31,11 @@ export function SplitStrip({ repo, sessionId, entryId, names, day, note }: {
     if (r === 'unproven') showToast(tr('saUndoUnproven'), { color: 'warning' });
     else if (r === false) showToast(tr('saUndoStale'), { color: 'warning' });
   };
-  const save = () => safely(() => chooseNote(repo, sessionId, entryId, 'split'));
+  const save = () => {
+    const r = safely(() => chooseNote(repo, sessionId, entryId, 'split'));
+    if (r === 'unproven') showToast(tr('saSaveUnproven', { day }), { color: 'warning' });
+    else if (r === false) showToast(tr('saSaveStale', { day }), { color: 'warning' });
+  };
   const saveLabel = n > 1 ? trCount('saSaveCount', n, { day }) : tr('saSaveTo', { day });
 
   if (kept) {

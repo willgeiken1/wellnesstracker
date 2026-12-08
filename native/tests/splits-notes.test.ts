@@ -25,7 +25,7 @@ test('Today only after keeping a swap puts the row back with its own sets and re
   const first = store.rowsOf(routineId)[0];
   const entry = store.workout.entries(session.id).find(e => e.data.exercise === first.exercise)!;
   const r = store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
-  noteSwap(repo, session.id, entry.id, r.id, first.exercise);
+  noteSwap(repo, session.id, entry.id, r.id, first.exercise, first.id);
   chooseNote(repo, session.id, r.id, 'split');
   expect(exercises(store, routineId)[0]).toBe('Dumbbell Bench Press');
   chooseNote(repo, session.id, r.id, 'today');
@@ -48,7 +48,7 @@ test('a swap whose exercise was not in the day is added on keep and taken out ag
   const have = exercises(store, routineId);
   const e = store.workout.addExercise(session.id, 'Cable Fly', 3);
   const r = store.workout.replaceExercise(e.id, 'Pec Deck', 'swap');
-  noteSwap(repo, session.id, e.id, r.id, 'Cable Fly');
+  noteSwap(repo, session.id, e.id, r.id, 'Cable Fly', null);
   // Not an add note here (no noteAdd first): a swap from an exercise the day doesn't have.
   chooseNote(repo, session.id, r.id, 'split');
   expect(exercises(store, routineId)).toEqual([...have, 'Pec Deck']);
@@ -71,7 +71,7 @@ test('one side at a time set after keeping a swap is kept on the day, and Today 
   const first = store.rowsOf(routineId)[0];
   const entry = store.workout.entries(session.id).find(e => e.data.exercise === first.exercise)!;
   const r = store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
-  noteSwap(repo, session.id, entry.id, r.id, first.exercise);
+  noteSwap(repo, session.id, entry.id, r.id, first.exercise, first.id);
   chooseNote(repo, session.id, r.id, 'split');
   store.workout.setUnilateral(r.id, true);
   const kept = store.rowsOf(routineId)[0];
@@ -99,7 +99,7 @@ test('one side at a time set before keeping goes with the exercise into the day,
   const first = store.rowsOf(routineId)[0];
   const entry = store.workout.entries(session.id).find(e => e.data.exercise === first.exercise)!;
   const r = store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
-  noteSwap(repo, session.id, entry.id, r.id, first.exercise);
+  noteSwap(repo, session.id, entry.id, r.id, first.exercise, first.id);
   store.workout.setUnilateral(r.id, true);
   chooseNote(repo, session.id, r.id, 'split');
   expect(repo.localGet(`routineUnilateral:${store.rowsOf(routineId)[0].id}`)).toBe(true);
@@ -273,4 +273,97 @@ test('a batch kept together goes back together, or not at all when one of its ro
   expect(store.rowsOf(routineId)).toEqual(have);
   expect([kept(repo, session.id, a.id).choice, kept(repo, session.id, b.id).choice]).toEqual(['today', 'today']);
   expect([setIds(store, a.id), setIds(store, b.id)]).toEqual(logged);
+}, 60000);
+
+// Save to split after a swap (Cole, C-20261207-009): it changes the row the swap came from only while that row still
+// reads exactly as it did at the swap. A row removed, made again or changed since is a newer edit: the day stays as it
+// is, the line stays on Today only, and the workout's logged sets are never touched. Moving the row is no change.
+/** A row as the phone keeps it (fields left unset are not stored). */
+const asStored = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+async function todaySwap() {
+  const d = await day();
+  const first = d.store.rowsOf(d.routineId)[0];
+  const entry = d.store.workout.entries(d.session.id).find(e => e.data.exercise === first.exercise)!;
+  const r = d.store.workout.replaceExercise(entry.id, 'Dumbbell Bench Press', 'swap');
+  noteSwap(d.repo, d.session.id, entry.id, r.id, first.exercise, first.id);
+  return { ...d, first, r, logged: logOne(d.store, r.id) };
+}
+function refusedSave(d: Awaited<ReturnType<typeof todaySwap>>, answer: false | 'unproven') {
+  const before = d.store.rowsOf(d.routineId);
+  expect(chooseNote(d.repo, d.session.id, d.r.id, 'split')).toBe(answer);
+  expect(d.store.rowsOf(d.routineId)).toEqual(before);
+  expect(d.store.rowsOf(d.routineId).some(x => x.exercise === 'Dumbbell Bench Press')).toBe(false);
+  expect(kept(d.repo, d.session.id, d.r.id)).toMatchObject({ choice: 'today' });
+  expect(kept(d.repo, d.session.id, d.r.id).kept).toBeUndefined();
+  expect(setIds(d.store, d.r.id)).toEqual(d.logged);
+}
+
+test('a swap records the row it came from, as it read at the swap', async () => {
+  const { repo, session, first, r } = await todaySwap();
+  expect(kept(repo, session.id, r.id)).toMatchObject({ kind: 'swap', choice: 'today', row: first.id, before: asStored(first) });
+}, 60000);
+
+test('Save to split after the row only moved swaps that row where it now is', async () => {
+  const { repo, store, routineId, session, first, r, logged } = await todaySwap();
+  const n = store.rowsOf(routineId).length;
+  store.moveExercise(routineId, 0, n - 1);
+  const others = store.rowsOf(routineId).slice(0, -1);
+  expect(chooseNote(repo, session.id, r.id, 'split')).toBe(true);
+  const now = store.rowsOf(routineId);
+  expect(now.slice(0, -1)).toEqual(others);
+  expect(now.at(-1)!.exercise).toBe('Dumbbell Bench Press');
+  expect(now.some(x => x.id === first.id)).toBe(false);
+  expect(kept(repo, session.id, r.id).choice).toBe('split');
+  expect(setIds(store, r.id)).toEqual(logged);
+}, 60000);
+
+test('Save to split after the row was removed from the day adds nothing and stays today only', async () => {
+  const d = await todaySwap();
+  d.store.removeExercise(d.routineId, 0);
+  refusedSave(d, false);
+}, 60000);
+
+test('Save to split after the row was made again under a new id leaves the newer row alone', async () => {
+  const d = await todaySwap();
+  d.store.removeExercise(d.routineId, 0);
+  d.store.addExercises(d.routineId, [d.first.exercise]);
+  expect(d.store.rowsOf(d.routineId).find(x => x.exercise === d.first.exercise)!.id).not.toBe(d.first.id);
+  refusedSave(d, false);
+}, 60000);
+
+test('Save to split after the row was changed (same id, new sets and reps) keeps the newer targets', async () => {
+  const d = await todaySwap();
+  d.store.workout.saveTemplate(d.store.dayName(d.routineId), d.store.rowsOf(d.routineId).map(x => x.id === d.first.id ? { ...x, target_sets: 6, target_reps: 12 } : x), d.routineId);
+  refusedSave(d, false);
+  expect(d.store.rowsOf(d.routineId)[0]).toMatchObject({ id: d.first.id, exercise: d.first.exercise, target_sets: 6, target_reps: 12 });
+}, 60000);
+
+test('an old swap note that never recorded its row as it read is refused as unproven, even with the row unchanged', async () => {
+  const d = await todaySwap();
+  const { before: _b, ...old } = kept(d.repo, d.session.id, d.r.id);
+  d.repo.localSave(`splitNote:${d.session.id}`, { ...splitNotes(d.repo, d.session.id), [d.r.id]: old });
+  refusedSave(d, 'unproven');
+  const { row: _r, ...older } = old;
+  d.repo.localSave(`splitNote:${d.session.id}`, { ...splitNotes(d.repo, d.session.id), [d.r.id]: older });
+  refusedSave(d, 'unproven');
+}, 60000);
+
+test('a swap of a swap keeps the first row as it read then, so a change in between is still caught', async () => {
+  const { repo, store, routineId, session, first, r } = await todaySwap();
+  const again = store.workout.replaceExercise(r.id, 'Machine Chest Press', 'swap');
+  noteSwap(repo, session.id, r.id, again.id, 'Dumbbell Bench Press', null);
+  expect(kept(repo, session.id, again.id)).toMatchObject({ kind: 'swap', from: first.exercise, row: first.id, before: asStored(first) });
+  store.workout.saveTemplate(store.dayName(routineId), store.rowsOf(routineId).map(x => x.id === first.id ? { ...x, target_sets: 6 } : x), routineId);
+  const before = store.rowsOf(routineId);
+  expect(chooseNote(repo, session.id, again.id, 'split')).toBe(false);
+  expect(store.rowsOf(routineId)).toEqual(before);
+}, 60000);
+
+test('a swap of an exercise already saved to the day records the saved row, and saving changes that row', async () => {
+  const { repo, store, routineId, session, r, made } = await keptSwap();
+  const again = store.workout.replaceExercise(r.id, 'Machine Chest Press', 'swap');
+  noteSwap(repo, session.id, r.id, again.id, 'Dumbbell Bench Press', made.id);
+  expect(kept(repo, session.id, again.id)).toMatchObject({ kind: 'swap', choice: 'today', row: made.id, before: asStored(made) });
+  expect(chooseNote(repo, session.id, again.id, 'split')).toBe(true);
+  expect(store.rowsOf(routineId)[0].exercise).toBe('Machine Chest Press');
 }, 60000);

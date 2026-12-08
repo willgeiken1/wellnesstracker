@@ -613,8 +613,8 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     await view.unmount();
     const swapped = store.workout.entries(session.id).find(e => e.id === bench.id)!, to = String(swapped.data.exercise);
     expect(to).not.toBe('Bench Press');
-    const benchRow = store.rowsOf(day.routineId)[0].id;
-    expect(splitNotes(repo, session.id)[bench.id]).toEqual({ kind: 'swap', from: 'Bench Press', choice: 'today', row: benchRow });
+    const benchRow = store.rowsOf(day.routineId)[0].id, benchWas = store.rowsOf(day.routineId)[0];
+    expect(splitNotes(repo, session.id)[bench.id]).toEqual({ kind: 'swap', from: 'Bench Press', choice: 'today', row: benchRow, before: benchWas });
     expect(store.rowsOf(day.routineId)[0].exercise).toBe('Bench Press');
     await render(<SplitStrip repo={repo} sessionId={session.id} entryId={bench.id} names={[to]} day={day.name} note={splitNotes(repo, session.id)[bench.id]} />, { wrapper });
     expect(screen.getByText('Today only')).toBeTruthy();
@@ -622,13 +622,13 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     await fireEvent.press(screen.getByTestId('split-strip-split'));
     expect(store.rowsOf(day.routineId)[0].exercise).toBe(to);
     // Swapped again before any set: what was saved to the day stays saved; the new one is today only, in its place.
-    const savedRow = store.rowsOf(day.routineId)[0].id;
+    const savedRow = store.rowsOf(day.routineId)[0].id, savedWas = store.rowsOf(day.routineId)[0];
     const again = await render(<SplitSwapSheet entry={bench.id} />, { wrapper });
     await fireEvent.press(within(screen.getByTestId('split-swap-suggested')).getAllByRole('button').find(n => !String(n.props.accessibilityLabel ?? '').startsWith(exLabel(to)) && !String(n.props.accessibilityLabel ?? '').startsWith('Bench'))!);
     await again.unmount();
     const third = String(store.workout.entries(session.id).find(e => e.id === bench.id)!.data.exercise);
     expect([to, 'Bench Press']).not.toContain(third);
-    expect(splitNotes(repo, session.id)[bench.id]).toEqual({ kind: 'swap', from: to, choice: 'today', row: savedRow });
+    expect(splitNotes(repo, session.id)[bench.id]).toEqual({ kind: 'swap', from: to, choice: 'today', row: savedRow, before: savedWas });
     expect(store.rowsOf(day.routineId)[0].exercise).toBe(to);
     chooseNote(repo, session.id, bench.id, 'split');
     expect(store.rowsOf(day.routineId)[0].exercise).toBe(third);

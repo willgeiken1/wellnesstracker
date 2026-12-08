@@ -45,7 +45,7 @@ describe('a swap mid-workout', () => {
     const second = swapInWorkout(repo, store.workout, first.id, 'Pec Deck', { sourceExercise: 'Dumbbell Bench Press', loggedSetIds: ids, keepLogged: true }).row;
     expect(store.rowsOf(routineId)).toEqual(saved);
     expect(store.workout.sets(first.id).map(x => x.id)).toEqual(ids);
-    expect(splitNotes(repo, session.id)[second.id]).toEqual({ kind: 'swap', from: 'Dumbbell Bench Press', choice: 'today', row: saved[0].id });
+    expect(splitNotes(repo, session.id)[second.id]).toEqual({ kind: 'swap', from: 'Dumbbell Bench Press', choice: 'today', row: saved[0].id, before: saved[0] });
     // Saving this one later changes that same row, by id.
     chooseNote(repo, session.id, second.id, 'split');
     expect(names(store, routineId)[0]).toBe('Pec Deck');
@@ -64,7 +64,7 @@ describe('a swap mid-workout', () => {
     expect(store.workout.sets(a.id)).toHaveLength(0);
     expect(store.workout.sets(b.id)).toHaveLength(2);
     expect(store.rowsOf(routineId)).toEqual(before);
-    expect(splitNotes(repo, session.id)[a.id]).toEqual({ kind: 'swap', from, choice: 'today', row: before[0].id });
+    expect(splitNotes(repo, session.id)[a.id]).toEqual({ kind: 'swap', from, choice: 'today', row: before[0].id, before: before[0] });
   }, 60000);
 
   test('after two logged sets: the sets stay under the original exercise, the new one takes the rest, and saving changes that row', async () => {
@@ -80,7 +80,7 @@ describe('a swap mid-workout', () => {
     expect(store.workout.sets(entry.id)).toHaveLength(2);
     expect(store.workout.sets(next.id)).toHaveLength(0);
     expect(store.workout.drafts(next.id)).toHaveLength(planned - 2);
-    expect(splitNotes(repo, session.id)[next.id]).toEqual({ kind: 'swap', from: row.exercise, choice: 'today', row: row.id });
+    expect(splitNotes(repo, session.id)[next.id]).toEqual({ kind: 'swap', from: row.exercise, choice: 'today', row: row.id, before: row });
     expect(splitNotes(repo, session.id)[entry.id]).toBeUndefined();
     // The day is untouched until Save; Save swaps that row, and Today only puts the same row back.
     expect(store.rowsOf(routineId)[0]).toEqual(row);

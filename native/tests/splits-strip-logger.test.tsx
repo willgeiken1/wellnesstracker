@@ -30,7 +30,7 @@ function workoutWithASwap() {
   const session = store.workout.active()!;
   const bench = store.workout.entries(session.id).find(e => e.data.exercise === 'Bench Press')!;
   const added = store.workout.replaceExercise(bench.id, 'Dumbbell Bench Press', 'swap');
-  noteSwap(mockRepository as never, session.id, bench.id, added.id, 'Bench Press');
+  noteSwap(mockRepository as never, session.id, bench.id, added.id, 'Bench Press', store.rowsOf(day.routineId).find(r => r.exercise === 'Bench Press')!.id);
   return { store, day, session, added };
 }
 
@@ -61,7 +61,7 @@ test('two exercises swapped: each keeps its own line, and saving one leaves the 
   const second = store.workout.entries(session.id).find(e => e.id !== added.id && store.rowsOf(day.routineId).some(r => r.exercise === e.data.exercise))!;
   const from = String(second.data.exercise);
   const next = store.workout.replaceExercise(second.id, 'Arnold Press', 'swap');
-  noteSwap(mockRepository as never, session.id, second.id, next.id, from);
+  noteSwap(mockRepository as never, session.id, second.id, next.id, from, store.rowsOf(day.routineId).find(r => r.exercise === from)!.id);
   await render(<TrainingLogger />, { wrapper });
   await act(async () => {});
   expect(screen.getAllByTestId('split-strip')).toHaveLength(2);
@@ -94,4 +94,30 @@ test('Undo on the strip says why when it leaves the day alone: a newer change, o
   await fireEvent.press(screen.getByTestId('split-strip-undo'));
   expect(showToast).toHaveBeenCalledWith('Not undone. This was saved before Undo could check it, so the day stays as it is.', { color: 'warning' });
   expect(store.rowsOf(day.routineId)[0]).toMatchObject({ exercise: 'Dumbbell Bench Press', target_sets: 6 });
+});
+
+test('Save on the strip says why when it leaves the day alone: the row changed since the swap, or a note too old to check', async () => {
+  const { showToast } = jest.requireMock('../src/features/shell/toast') as { showToast: jest.Mock };
+  const { store, day, session, added } = workoutWithASwap();
+  await render(<TrainingLogger />, { wrapper });
+  await act(async () => {});
+  // Bench Press changed in the day since the swap (six sets): Save leaves it, says so, and the line stays Today only.
+  store.workout.saveTemplate(store.dayName(day.routineId), store.rowsOf(day.routineId).map((r, i) => i === 0 ? { ...r, target_sets: 6 } : r), day.routineId);
+  showToast.mockClear();
+  await fireEvent.press(screen.getByTestId('split-strip-split'));
+  await act(async () => {});
+  expect(showToast).toHaveBeenCalledWith('Not saved. Upper A was changed since this swap, so it stays for today only.', { color: 'warning' });
+  expect(store.rowsOf(day.routineId)[0]).toMatchObject({ exercise: 'Bench Press', target_sets: 6 });
+  expect(screen.getByText('Today only')).toBeTruthy();
+  expect(screen.queryByText('Upper A updated')).toBeNull();
+  // A note from before swaps recorded their row as it read: refused, with its own reason.
+  const notes = splitNotes(mockRepository as never, session.id), { before: _b, ...old } = notes[added.id];
+  mockRepository.localSave(`splitNote:${session.id}`, { ...notes, [added.id]: old });
+  await act(async () => {});
+  showToast.mockClear();
+  await fireEvent.press(screen.getByTestId('split-strip-split'));
+  await act(async () => {});
+  expect(showToast).toHaveBeenCalledWith('Not saved. This was swapped before Save could check Upper A, so it stays for today only.', { color: 'warning' });
+  expect(store.rowsOf(day.routineId)[0].exercise).toBe('Bench Press');
+  expect(screen.queryByText('Upper A updated')).toBeNull();
 });

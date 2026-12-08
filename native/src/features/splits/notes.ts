@@ -27,6 +27,10 @@ export interface SplitNote {
   kind: 'add' | 'swap'; /** The exercise it replaced, for a swap. */ from?: string; choice: 'today' | 'split'; kept?: SplitKept;
   /** The day's row the swapped exercise came from (by id), so saving the swap changes that row, never another of the same name. */
   row?: string | null;
+  /** That row as it read when the swap was made. Saving the swap changes it only while it still reads exactly so: a row
+   * removed, made again or changed since (its sets, reps, range or superset) is a newer edit, and the save leaves the
+   * day alone. */
+  before?: TemplateExercise;
   /** Exercises added together share one strip: it names how many and saves them all at once. */
   batch?: string;
   /** Closed with its ×: kept for today only, and the strip stays out of the way for the rest of the workout. */
@@ -80,17 +84,24 @@ export function noteSwap(repo: Repository, sessionId: string, oldEntryId: string
   const day = splitDayOf(repo, sessionId);
   if (!day) return;
   const notes = splitNotes(repo, sessionId), old = notes[oldEntryId];
+  // The row it came from, as it reads now, so saving later can tell whether the day still has exactly that.
+  const source = (id: string | null | undefined): Pick<SplitNote, 'row' | 'before'> => {
+    if (id === undefined) return {};
+    const was = id ? new SplitStore(repo).rowsOf(day.routineId).find(r => r.id === id) : undefined;
+    return was ? { row: id, before: was } : { row: null };
+  };
   // The exercise swapped out keeps its logged sets under its own name; only the new one carries the note.
   delete notes[oldEntryId];
   if (old?.choice === 'split') {
     // Already saved to the day: that stays saved. This swap is for today only, in place of what the day now has.
-    const at = row ?? old.kept?.rowId ?? old.row;
-    notes[newEntryId] = { kind: 'swap', from, choice: 'today', ...(at !== undefined ? { row: at } : {}) };
+    notes[newEntryId] = { kind: 'swap', from, choice: 'today', ...source(row ?? old.kept?.rowId ?? old.row) };
     save(repo, sessionId, notes);
     return;
   }
   notes[newEntryId] = old?.kind === 'add' ? { kind: 'add', choice: 'today' }
-    : { kind: 'swap', from: old?.from ?? from, choice: 'today', ...(old?.kind === 'swap' && old.row !== undefined ? { row: old.row } : row !== undefined ? { row } : {}) };
+    : { kind: 'swap', from: old?.from ?? from, choice: 'today',
+      // A swap of a swap still changes the row the first one came from, as it read then.
+      ...(old?.kind === 'swap' && old.row !== undefined ? { row: old.row, ...(old.before ? { before: old.before } : {}) } : source(row)) };
   save(repo, sessionId, notes);
 }
 
@@ -146,6 +157,18 @@ function canUndoKept(repo: Repository, routineId: string, kept: SplitKept | unde
   const row = new SplitStore(repo).rowsOf(routineId).find(r => r.id === kept.rowId);
   return row && sameRow(row, kept.after) ? true : 'changed';
 }
+/**
+ * Where saving a note changes the day: the index of the row a swap came from, found by id wherever it has moved to and
+ * only while it reads exactly as it did at the swap, or -1 to add (an added exercise, or a swap that came from no row of
+ * the day). 'changed' when that row has been removed, made again or changed since: the newer edit stays. 'unproven' when
+ * the note was made before it recorded the row as it read, so nothing can show it is still the same.
+ */
+function saveAt(repo: Repository, routineId: string, note: SplitNote): number | UndoRefused {
+  if (note.kind !== 'swap' || note.row === null) return -1;
+  if (!note.row || !note.before || note.before.id !== note.row) return 'unproven';
+  const rows = new SplitStore(repo).rowsOf(routineId), at = rows.findIndex(r => r.id === note.row);
+  return at >= 0 && sameRow(rows[at], note.before) ? at : 'changed';
+}
 /** Take back one kept change that `canUndoKept` passed. */
 function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined) {
   if (!kept || kept.op === 'none' || canUndoKept(repo, routineId, kept) !== true) return;
@@ -180,8 +203,9 @@ function unlink(repo: Repository, routineId: string, entryId: string, kept: Spli
  * id). Exercises added together go together, both ways. Back to Today only takes out exactly what keeping changed, for
  * every exercise of the batch or for none: when any of it can't be taken back, the whole day stays as it is (and so does
  * the line's Updated, true for all of them), and the answer says why: false when it was changed in the day since,
- * 'unproven' when the note is too old to show it is still keeping's. The workout itself, its logged sets included, is
- * never touched.
+ * 'unproven' when the note is too old to show it is still keeping's. Keeping is all or nothing the same way: a swap whose
+ * row was removed, made again or changed in the day since the swap leaves the day as it is and the line on Today only,
+ * with the same two answers. The workout itself, its logged sets included, is never touched.
  */
 export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split'): boolean | 'unproven' {
   const day = splitDayOf(repo, sessionId), all = splitNotes(repo, sessionId);
@@ -191,6 +215,10 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
     // All or nothing: one exercise of the batch changed since keeps every one of them in the day, so the shared line
     // never says Today only about an exercise still saved there.
     const refused = batchOf(all, entryId).map(id => all[id]?.choice === 'split' ? canUndoKept(repo, day.routineId, all[id].kept) : true);
+    if (refused.includes('unproven')) return 'unproven';
+    if (refused.includes('changed')) return false;
+  } else {
+    const refused = batchOf(all, entryId).map(id => all[id] && all[id].choice !== 'split' ? saveAt(repo, day.routineId, all[id]) : -1);
     if (refused.includes('unproven')) return 'unproven';
     if (refused.includes('changed')) return false;
   }
@@ -206,9 +234,10 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
         notes[id] = { ...rest, choice };
         continue;
       }
-      const rows = store.rowsOf(day.routineId);
-      const at = note.kind !== 'swap' ? -1 : note.row ? rows.findIndex(r => r.id === note.row)
-        : note.row === undefined && rows.filter(r => r.exercise === note.from).length === 1 ? rows.findIndex(r => r.exercise === note.from) : -1;
+      const rows = store.rowsOf(day.routineId), found = saveAt(repo, day.routineId, note);
+      // Checked above for the whole batch; a swap never falls back to adding.
+      if (typeof found !== 'number') continue;
+      const at = found;
       const before = repo.localGet<string | null>(linkKey(id)), ids = new Set(rows.map(r => r.id));
       let kept: SplitKept;
       if (rows.some(r => r.exercise === name)) kept = { op: 'none' };
