@@ -25,11 +25,17 @@ import { safely, undoToast } from './ui';
  * its exercises (drag to reorder, swipe or tap to swap or remove, one side at a time), adding several at once, and the
  * day itself (a rest day, delete). No sets or reps to plan: each exercise shows what was last logged.
  */
+/**
+ * A rest day added on its own has no routine of its own (`rest:…`). Making it a training day gives it a new routine id,
+ * and Undo takes that id away again. The page was opened with one of the two, so it follows the day through either.
+ */
+const sameDay = new Map<string, string>();
 export function SplitDayScreen({ routineId }: { routineId?: string }) {
   const split = useSplit();
   const nav = <NavBar back={tr('saEditSplit')} right={<NavButton label={tr('sxDone')} onPress={() => router.back()} testID="split-day-done" />} />;
   const v = split?.view, store = split?.store;
-  const day = v?.days.find(d => d.routineId === routineId);
+  const find = (id?: string) => id ? v?.days.find(d => d.routineId === id) : undefined;
+  const day = find(routineId) ?? find(routineId ? sameDay.get(routineId) : undefined);
   if (!store || !v || !day || !routineId) return <Page nav={nav}><View /></Page>;
   return <DayBody key={routineId} store={store} v={v} day={day} nav={nav} />;
 }
@@ -99,7 +105,10 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
   });
   const setRest = (rest: boolean) => {
     close();
-    undoToast(tr(rest ? 'saIsRest' : 'saIsTraining', { name }), safely(() => store.setRest(index, rest, tr('sxNewDayName', { n: v.days.filter(d => !d.rest).length + 1 }))));
+    const undo = safely(() => store.setRest(index, rest, tr('sxNewDayName', { n: v.days.filter(d => !d.rest).length + 1 })));
+    const now = store.def()?.days[index]?.routineId;
+    if (now && now !== routineId) { sameDay.set(routineId, now); sameDay.set(now, routineId); }
+    undoToast(tr(rest ? 'saIsRest' : 'saIsTraining', { name }), undo);
   };
   const remove = () => {
     const undo = safely(() => store.removeDay(index));

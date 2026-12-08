@@ -451,6 +451,23 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     expect(store.view()!.days[1].rest).toBe(false);
     expect(store.view()!.days[1].exercises.map(e => e.name)).toEqual(kept);
   });
+  test('an added rest day made a training day keeps its page open on the new day, and Undo brings the rest day back', async () => {
+    const store = await chooseUpperLower();
+    const { index } = store.addDayWithUndo(true, '');
+    const restId = store.view()!.days[index].routineId;
+    expect(restId.startsWith('rest:')).toBe(true);
+    await render(<SplitDayScreen routineId={restId} />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-make-training'));
+    const trained = store.view()!.days[index];
+    expect(trained.rest).toBe(false);
+    expect(trained.routineId).not.toBe(restId);
+    expect(screen.queryByTestId('split-rest-art')).toBeNull();
+    expect(screen.getByTestId('split-day-name')).toBeTruthy();
+    const undo = (toast.mock.calls.at(-1)![1] as { action: { onAction: () => void } }).action;
+    await act(async () => { undo.onAction(); });
+    expect(store.view()!.days[index].routineId).toBe(restId);
+    expect(screen.getByTestId('split-rest-art')).toBeTruthy();
+  });
   test('Swap on a day: same muscle first, a tap on another exercise moves the open sheet to it, and Undo', async () => {
     const store = await chooseUpperLower();
     const routine = store.view()!.days[0].routineId;
