@@ -35,7 +35,8 @@ export function TodayCard(p: TileRenderProps) {
   const name = next?.name || t('trainingEmptyWorkout');
   const start = () => { if (repository) void startTraining(repository, next?.routineId); };
   // Today when the split has it planned today (or, with no split, when it was not already done today); otherwise the next one.
-  const when = !next ? t('trainingToday') : v ? (v.now.kind === 'planned' ? t('trainingToday') : t('trainingUpNext'))
+  // A rest day is today's, so it reads Today too.
+  const when = !next ? t('trainingToday') : v ? (v.now.kind === 'planned' || (size === 'L' && v.now.kind === 'rest') ? t('trainingToday') : t('trainingUpNext'))
     : data?.today === next.last ? t('trainingTomorrow') : t('trainingToday');
 
   const rest = size === 'L' && v?.now.kind === 'rest';

@@ -218,6 +218,17 @@ describe('the Today card', () => {
     await fireEvent.press(screen.getByLabelText(/^Upper A in progress/));
     expect(push).toHaveBeenCalledWith('/workout');
   });
+  test('a rest day reads as today\'s rest, and the tap trains the next day anyway', async () => {
+    const store = await chooseUpperLower();
+    store.setRest(store.view()!.now.focus, true);
+    const next = new TrainingData(mockRepository as never).plan().next!;
+    await render(<Today />, { wrapper });
+    expect(screen.getByText('Today')).toBeTruthy();
+    expect(sessionTileLabel.get()).toBe(`Today, rest day. Next up: ${next.name}. Train ${next.name} anyway`);
+    expect(sessionTileLabel.action!()).toBe(`Train ${next.name} anyway`);
+    await act(async () => { openSession(); });
+    expect(new WorkoutStore(mockRepository as never).active()?.data.name).toBe(next.name);
+  });
   test('M keeps the short form', async () => {
     await chooseUpperLower();
     await render(<Today size="M" />, { wrapper });
