@@ -109,12 +109,15 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
     <NameField value={v.def.name} sub={runLine(v.def)} label={tr('saSplitName')} testID="split-name"
       onCommit={name => safely(() => store.rename(name))} />
     {/* Today's day, and the Change menu (swap, skip or freestyle today), which the tile no longer carries as a button of its own. */}
-    {up >= 0 || v.now.kind === 'live' ? <Grp style={{ marginTop: 12 }}>
+    {/* Always there once the split has days (`.tdr`): a weekday with no day on it reads Today, Rest day, and Change today
+        still opens the rest-day menu (train today, change the next day). */}
+    {v.days.length ? <Grp style={{ marginTop: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 8, paddingLeft: 16, paddingRight: 10 }}>
         <View accessible style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <KitText weight={700} size={12} lineHeight={1.3} color="text-muted">
             {tr(v.now.kind === 'live' ? 'splitInProgress' : 'saToday')}</KitText>
-          <KitText weight={700} size={16} lineHeight={1.3}>{v.now.kind === 'live' ? v.live?.name || v.days[v.now.focus]?.name || '' : v.days[up]?.rest ? restName(v.days[up].name) : v.days[up]?.name ?? ''}</KitText>
+          <KitText weight={700} size={16} lineHeight={1.3} testID="split-today-name">{v.now.kind === 'live' ? v.live?.name || v.days[v.now.focus]?.name || ''
+            : up < 0 ? tr('sxRestDay') : v.days[up].rest ? restName(v.days[up].name) : v.days[up].name}</KitText>
         </View>
         {/* `.chg`: a quiet pill, its icon in the accent. */}
         <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('splitChangeLabel')} onPress={() => { close(); splitMenu(store.repo, a.k.reduceMotion); }}

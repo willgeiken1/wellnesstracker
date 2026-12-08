@@ -783,6 +783,21 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     expect(lastSheet().actions.map(a => a.label)).toContain('Skip Upper A, do it next time');
     await view.unmount();
   });
+  test('Set weekdays with no day on today: the row reads Today, Rest day, and Change today still opens the rest-day menu', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    const v0 = store.view()!, wd = (new Date(`${v0.today}T12:00:00`).getDay() + 6) % 7;
+    store.setWeekday(wd, -1);
+    const v = store.view()!;
+    expect(v.now.kind).toBe('rest');
+    expect(v.now.focus).toBeGreaterThanOrEqual(0);
+    const view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-change'));
+    const next = v.days[v.now.focus].name;
+    expect(lastSheet().actions.map(a => a.label)).toEqual(expect.arrayContaining([`Train today: ${next}`, 'Change next day']));
+    expect(screen.getByTestId('split-today-name')).toHaveTextContent('Rest day');
+    await view.unmount();
+  });
   test('a day: Manage exercises, Remove the day from the split apart from Make it a rest day', async () => {
     const store = await chooseUpperLower();
     const routine = store.view()!.days[0].routineId, first = exLabel(store.rowsOf(routine)[0].exercise);
