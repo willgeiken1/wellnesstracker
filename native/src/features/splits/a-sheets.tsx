@@ -19,6 +19,7 @@ import { lastLogs, type LastLog } from './last';
 import { noteAdd, swapInWorkout } from './notes';
 import { SPLIT_PRESETS, presetSizes, sizedPreset } from './presets';
 import { exercisesOf, type SplitStore, type SplitView } from './store';
+import { isSwapChanged } from '@/data/workout/store';
 import { safely, undoToast, weekdayNames } from './ui';
 import { musLine } from './a-lines';
 
@@ -181,8 +182,14 @@ export function useSwapSheet(target: SwapTarget | null, store: SplitStore | null
       // they were done on, or throw them away. The answer is pinned to the sets it showed.
       const going = session.data.finished_at == null, loggedSetIds = workout.sets(row.id).map(x => x.id);
       const swap = (keepLogged: boolean) => {
-        const next = safely(() => swapInWorkout(repo, workout, row.id, n, going ? { sourceExercise: cur, loggedSetIds, keepLogged } : undefined));
-        if (!next) return;
+        let next: ReturnType<typeof swapInWorkout> | undefined;
+        try { next = swapInWorkout(repo, workout, row.id, n, going ? { sourceExercise: cur, loggedSetIds, keepLogged } : undefined); }
+        catch (e) {
+          // The workout moved on while the question was up: say so, and close, so the swap is asked again from what is there now.
+          if (isSwapChanged(e)) { close(); showToast(tr('sxSwapChanged'), { color: 'warning' }); }
+          else showToast(tr('trainingSaveError'), { color: 'warning' });
+          return;
+        }
         close();
         if (!next.day) showToast(tr('trainingReplacedWith', { name: exLabel(n) }), { color: 'training' });
       };

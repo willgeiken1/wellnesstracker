@@ -5,6 +5,7 @@ import { ThemeProvider } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
 import ExercisePickerRoute from '../src/app/training/picker';
 import { actionSheet } from '../src/features/workout/action-sheet';
+import { showToast } from '../src/features/shell/toast';
 import { memoryRepository } from './workout-repository';
 
 /*
@@ -20,7 +21,13 @@ jest.mock('../src/features/workout/action-sheet', () => ({ actionSheet: jest.fn(
 jest.mock('../src/features/shell/toast', () => ({ showToast: jest.fn(), ShellToast: () => null }));
 
 const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider>{children}</ThemeProvider>;
-const choice = jest.mocked(actionSheet);
+const choice = jest.mocked(actionSheet), toast = jest.mocked(showToast);
+/** The swap was refused as stale: the sheet says why and closes, so the swap is asked again from what is there now. */
+const toldStale = () => {
+  expect(toast).toHaveBeenLastCalledWith('Workout changed. Reopen the swap.', { color: 'warning' });
+  expect(toast).not.toHaveBeenCalledWith('That didn’t save. Try again.', expect.anything());
+  expect(router.back).toHaveBeenCalledTimes(1);
+};
 beforeEach(() => jest.clearAllMocks());
 
 function sample() {
@@ -124,7 +131,7 @@ test('a stale Discard refuses to touch a set logged after the question was asked
   expect(store.entries(session.id)).toHaveLength(1);
   expect(store.entries(session.id)[0].data.exercise).toBe('Squat');
   expect(store.templateExercises(routine.id)[0].data.exercise).toBe('Squat');
-  expect(router.back).not.toHaveBeenCalled();
+  toldStale();
 });
 
 test('a stale Keep refuses too: the answer covers only the sets the question showed', async () => {
@@ -136,7 +143,7 @@ test('a stale Keep refuses too: the answer covers only the sets the question sho
   expect(store.entries(session.id)).toHaveLength(1);
   expect(store.entries(session.id)[0].data.exercise).toBe('Squat');
   expect(store.sets(old.id)).toHaveLength(2);
-  expect(router.back).not.toHaveBeenCalled();
+  toldStale();
 });
 
 test('a finished workout’s correction is unchanged: no question, the sets move with the name', async () => {
@@ -186,4 +193,43 @@ test('Keep clears effort past the kept sets, beyond the drafts too', async () =>
   await answer('Keep logged sets');
   expect(mockRepository.localGet(`rpe:${old.id}:0`)).toBe(7);
   expect(mockRepository.localGet(`rpe:${old.id}:4`)).toBeNull();
+});
+
+describe('the workout changes while the question is up: the store refuses, and the sheet says so and closes', () => {
+  test('finished', async () => {
+    const { store, session, old } = sample();
+    log(store, old.id, 0);
+    await pick();
+    const started = Number(session.data.started_at);
+    await act(async () => { store.finish(session.id, { startedAt: started, finishedAt: started + 60_000, notes: '' }, started + 120_000); });
+    for (const which of ['Keep logged sets', 'Discard 1 logged set']) {
+      await answer(which);
+      expect(store.entries(session.id)).toHaveLength(1);
+      expect(store.entries(session.id)[0].data.exercise).toBe('Squat');
+      expect(store.sets(old.id)).toHaveLength(1);
+    }
+    expect(toast).toHaveBeenLastCalledWith('Workout changed. Reopen the swap.', { color: 'warning' });
+  });
+  test('renamed', async () => {
+    const { store, session, old } = sample();
+    log(store, old.id, 0);
+    await pick();
+    await act(async () => { mockRepository.save('entries', { ...old.data, exercise: 'Front Squat' }, old.id); });
+    await answer('Keep logged sets');
+    expect(store.entries(session.id)).toHaveLength(1);
+    expect(store.entries(session.id)[0].data.exercise).toBe('Front Squat');
+    expect(store.sets(old.id)).toHaveLength(1);
+    toldStale();
+  });
+  test('swapped from somewhere else', async () => {
+    const { store, session, old } = sample();
+    log(store, old.id, 0);
+    const logged = store.sets(old.id).map(x => x.id);
+    await pick();
+    await act(async () => { store.replaceExercise(old.id, 'Hack Squat', 'swap', { sourceExercise: 'Squat', loggedSetIds: logged, keepLogged: false }); });
+    await answer('Keep logged sets');
+    expect(store.entries(session.id)).toHaveLength(1);
+    expect(store.entries(session.id)[0].data.exercise).toBe('Hack Squat');
+    toldStale();
+  });
 });

@@ -10,6 +10,12 @@ import { attribute, cardKey, detectPR, displayWeight, fromKg, localDay, shouldSh
 /** Effort is kept by set slot on this phone: the synced sets table has no column for it. */
 export const workoutRpeKey = (entryId: string, index: number) => `rpe:${entryId}:${index}`;
 /** What a swap while logging was asked with: the exercise and the exact logged sets the question showed. */
+/** A swap's answer no longer matches the workout (finished, or the exercise or its logged sets changed since the
+ * question was asked): nothing was written, and the swap has to be asked again. Told apart by name, since a subclass
+ * of Error does not always keep its class once compiled. */
+export const SWAP_CHANGED = 'SwapChanged';
+const swapChanged = () => Object.assign(new Error('Workout changed. Reopen the swap.'), { name: SWAP_CHANGED });
+export const isSwapChanged = (e: unknown) => e instanceof Error && e.name === SWAP_CHANGED;
 export interface ActiveSwapChoice {
   sourceExercise: string;
   loggedSetIds: readonly string[];
@@ -153,7 +159,7 @@ export class WorkoutStore {
       const session = this.repo.get('sessions', String(entry.data.session_id)), logged = this.sets(entryId);
       if (mode !== 'swap' || !session || session.deleted_at !== null || session.data.finished_at != null ||
           entry.data.exercise !== choice.sourceExercise || logged.length !== choice.loggedSetIds.length ||
-          logged.some((set, i) => set.id !== choice.loggedSetIds[i])) throw Error('Workout changed. Reopen the swap.');
+          logged.some((set, i) => set.id !== choice.loggedSetIds[i])) throw swapChanged();
     }
     this.beginEditing(String(entry.data.session_id));
     return this.repo.atomic(() => {
@@ -178,7 +184,7 @@ export class WorkoutStore {
       // Effort sits by slot, so read it all before the logged sets are packed to the front.
       const ratings = drafts.map((_, i) => this.repo.localGet<number | null>(workoutRpeKey(entryId, i)) ?? null);
       const kept = ratings.filter((_, i) => !!drafts[i].setId);
-      if (choice && completed.length !== choice.loggedSetIds.length) throw Error('Workout changed. Reopen the swap.');
+      if (choice && completed.length !== choice.loggedSetIds.length) throw swapChanged();
       const discard = choice?.keepLogged === false && completed.length > 0;
       if (!completed.length || discard) {
         // Nothing logged (or the logged sets thrown away on request): the exercise itself changes, its slots start

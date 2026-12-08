@@ -1169,7 +1169,7 @@ export const en = {
   sxFromScratchSub: 'Name it, choose how many days, add your own exercises.', sxStaysSaved: '{name} stays saved. You can switch back anytime.', sxTemplates: 'Templates',
   sxSizes: '{sizes} days · {blurb}', sxOr: ' or ', sxNDays: '{n} days', sxUseTemplate: 'Use {name}, {n} days', sxCanChange: 'You can rename, remove or reorder any day after.',
   sxMySplit: 'My split', sxAddLater: 'Add, remove or reorder later.', sxRuns: 'Runs', sxDayN: 'Day {n}', sxCreate: 'Create split', sxCancel: 'Cancel',
-  sxSwapLoggedTitle: 'Keep your logged sets?',
+  sxSwapLoggedTitle: 'Keep your logged sets?', sxSwapChanged: 'Workout changed. Reopen the swap.',
   sxSwapLoggedBody_one: 'You logged 1 set of {from}. Keep it there and start {to} fresh, in this workout only.',
   sxSwapLoggedBody_other: 'You logged {n} sets of {from}. Keep them there and start {to} fresh, in this workout only.',
   sxSwapKeepLogged: 'Keep logged sets', sxSwapDiscardLogged_one: 'Discard 1 logged set', sxSwapDiscardLogged_other: 'Discard {n} logged sets',

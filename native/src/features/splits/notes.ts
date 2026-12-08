@@ -104,7 +104,9 @@ export function swapInWorkout(repo: Repository, workout: WorkoutStore, entryId: 
   return repo.atomic(() => {
     // The day's row it came from, read before the swap renames the exercise.
     const from = day ? linkedRow(repo, entryId) : null, was = String(entry?.data.exercise ?? '');
-    const r = going ? workout.replaceExercise(entryId, name, 'swap', choice)
+    // An answer to the question always goes to the store, which refuses it once the workout has moved on (finished
+    // meanwhile included): only a swap asked of a finished workout is a correction.
+    const r = going || choice ? workout.replaceExercise(entryId, name, 'swap', choice)
       : workout.replaceExercise(entryId, name, day || !session?.data.routine_id ? 'swap' : 'replace');
     if (day) noteSwap(repo, sessionId, entryId, r.id, was, from);
     return { row: r, day };
