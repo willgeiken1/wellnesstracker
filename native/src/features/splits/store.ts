@@ -249,10 +249,14 @@ export class SplitStore {
    * Take one change back. While nothing has changed since, everything goes back as it was. Otherwise only what the
    * change did that still reads as it left it: a day it added comes out, a day it removed goes back in its place, a day
    * it moved goes back, the weekdays and settings it changed go back, and every newer or unrelated edit stays.
-   * Templates the change made go only when nothing uses them and they are still as made (nothing added to them since).
+   * Templates the change made go only when nothing uses them and they are still as made; once one has been edited
+   * since, the change is not taken back at all.
    */
   private undoFrom(b: ReturnType<SplitStore['snapshot']>, a: ReturnType<SplitStore['snapshot']>, made: { id: string; rows: TemplateExercise[] }[]): void | false {
     const c = this.snapshot();
+    // A day this change made that has been filled in since (exercises added, changed or taken out) is the user's work
+    // now: taking the change back would leave that template unreachable, so the Undo is refused instead.
+    if (made.some(m => !eq(this.rowsOf(m.id), m.rows))) return false;
     const gone = (keep: (SplitDef | null)[]) => made.filter(m => {
       const used = keep.some(d => d?.days.some(x => x.routineId === m.id)) || (this.repo.localGet<Saved[]>(LIBRARY) ?? []).some(x => x.def?.days?.some(d => d.routineId === m.id));
       return !used && eq(this.rowsOf(m.id), m.rows) && !this.repo.list('sessions').some(s => s.data.routine_id === m.id);

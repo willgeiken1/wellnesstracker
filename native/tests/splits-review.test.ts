@@ -237,6 +237,51 @@ describe('Undo in the editor takes back its own change only', () => {
     expect(store.rowsOf(routineId)).toEqual(now);
   }, 60000);
 
+  test('an added day filled in since is not taken out: Undo is refused, and the day and its exercises stay', async () => {
+    const { store } = await split('ul');
+    const { index, undo } = store.addDayWithUndo(false, 'Day 5', MON);
+    const routineId = store.def()!.days[index].routineId;
+    store.addExercises(routineId, ['Barbell Curl', 'Cable Crunch']);
+    expect(undo()).toBe(false);
+    expect(store.def()!.days.map(d => d.routineId)).toContain(routineId);
+    expect(store.repo.get('routines', routineId)?.deleted_at).toBeNull();
+    expect(names(store, routineId)).toEqual(['Barbell Curl', 'Cable Crunch']);
+  }, 60000);
+
+  test('a duplicated day changed since is not taken out either', async () => {
+    const { store } = await split('ul');
+    const undo = store.duplicateDay(0, 'Upper A copy', MON);
+    const copy = store.def()!.days[1].routineId;
+    store.removeExercise(copy, 0);
+    const rows = store.rowsOf(copy);
+    expect(undo()).toBe(false);
+    expect(store.def()!.days[1].routineId).toBe(copy);
+    expect(store.rowsOf(copy)).toEqual(rows);
+  }, 60000);
+
+  test('a rest day made a training day and filled in since keeps its day and template', async () => {
+    const { store } = await split('ul');
+    store.addDayWithUndo(true, '', MON);
+    const at = store.def()!.days.length - 1;
+    const undo = store.setRest(at, false, 'Arms', MON);
+    const routineId = store.def()!.days[at].routineId;
+    store.addExercises(routineId, ['Barbell Curl']);
+    expect(undo()).toBe(false);
+    expect(store.def()!.days[at]).toMatchObject({ routineId });
+    expect(store.def()!.days[at].rest).toBeUndefined();
+    expect(names(store, routineId)).toEqual(['Barbell Curl']);
+  }, 60000);
+
+  test('an added day left as made still comes out, with its empty template', async () => {
+    const { store } = await split('ul');
+    const days = store.def()!.days.length;
+    const { index, undo } = store.addDayWithUndo(false, 'Day 5', MON);
+    const routineId = store.def()!.days[index].routineId;
+    expect(undo()).not.toBe(false);
+    expect(store.def()!.days).toHaveLength(days);
+    expect(store.repo.get('routines', routineId)?.deleted_at).not.toBeNull();
+  }, 60000);
+
   test('a saved split deleted comes back, and one deleted since stays deleted', async () => {
     const { store } = await split('ul');
     const p = presetFor(store, 'ppl')!, f = presetFor(store, 'fb3') ?? presetFor(store, 'ppl')!;
