@@ -24,6 +24,7 @@ Sources: support.google.com/googleplay/android-developer/answer/6112435, /136283
 
 - Package `com.insightwellness.app`, min API 29 (Android 10). Expo SDK 58 / React Native 0.88 targets API 36, which Play requires for new apps since Aug 31, 2026 (support.google.com/googleplay/android-developer/answer/11926878). Confirm on the first AAB.
 - `eas build --profile production --platform android` makes a signed AAB on EAS (Play App Signing; let EAS create the upload key).
+- No Mac needed: `.github/workflows/deploy-android.yml` (Actions tab, Build Android, Run workflow on main) starts that same build on EAS from GitHub's free runner. Manual only; each run uses one of the 15 free Android builds a month and is Will's OK for that build. It does not upload to Play: download the .aab from the build page on expo.dev and upload it to the closed test in Play Console.
 - First upload goes to the closed test track. Upload a first AAB by hand in the Play Console; `eas submit` can take over after.
 - Not yet run: an Android release build. CI builds iOS only.
 
