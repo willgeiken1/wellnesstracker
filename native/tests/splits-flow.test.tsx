@@ -146,7 +146,7 @@ describe('the first-time picker', () => {
 });
 
 describe('the tracker', () => {
-  test('L: the split and how it runs, Edit, a station for each day with today marked, then back to the first, and this week', async () => {
+  test('L: the split and how it runs, Edit, a station for each day with today marked, then back to the first, and nothing after', async () => {
     await chooseUpperLower();
     await render(<Tile size="L" />, { wrapper });
     expect(screen.getByText('Upper Lower')).toBeTruthy();
@@ -156,7 +156,8 @@ describe('the tracker', () => {
     for (let i = 0; i < 4; i++) expect(screen.getByTestId(`split-station-${i}`)).toBeTruthy();
     for (const n of ['Upper A', 'Lower A', 'Upper B', 'Lower B']) expect(screen.getByText(n)).toBeTruthy();
     expect(screen.getByText('Then back to Upper A')).toBeTruthy();
-    expect(screen.getByLabelText('0 of 4 this week')).toBeTruthy();
+    // As drawn, the card ends with that line: the week count lives on the editor, not here.
+    expect(screen.queryByLabelText(/of \d+ this week/)).toBeNull();
     // Rotate in order never names a weekday, and nothing here plans sets or reps.
     expect(screen.queryByText(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday/)).toBeNull();
     expect(screen.queryByText(/\bsets?\b|\breps?\b|\d+\s*×\s*\d+/i)).toBeNull();

@@ -8,7 +8,7 @@ import type { ThemeColors, ThemeMode } from '@/design/tokens';
 import type { TileRenderProps } from '@/features/tiles';
 import type { TileLiveLabel } from '@/features/tiles/types';
 import { trainingNav } from '../workout/nav';
-import { IconChip, K, Material, S, T, TileButton, useTrainingData } from '../workout/tiles/parts';
+import { IconChip, Material, S, T, TileButton, useTrainingData } from '../workout/tiles/parts';
 import { tr } from '../workout/tr';
 import { frequency, timesPerWeek, weeklySets } from './model';
 import { SPLIT_PRESETS, dayKinds, type SplitPreset } from './presets';
@@ -87,7 +87,8 @@ function Picker(p: TileRenderProps & { store: SplitStore }) {
     const i = contentOffset.x + layoutMeasurement.width >= contentSize.width - 4 ? count - 1 : Math.round(contentOffset.x / (CARD_W + CARD_GAP));
     if (i !== page) setPage(Math.max(0, Math.min(count - 1, i)));
   };
-  return <View style={{ flex: 1 }} testID="split-picker">
+  // L sizes to what it shows (TileDef.fit), so the picker does not stretch.
+  return <View testID="split-picker">
     <T w={700} s={19} lh={1.15} tr={-0.02} c={colors.text} style={{ marginTop: 0 }}>{tr('splitChooseTitle')}</T>
     <S colors={colors} lines={2} style={{ marginTop: 3, lineHeight: 16.25 }}>{tr('splitChooseLead')}</S>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={CARD_W + CARD_GAP} decelerationRate="fast" disableIntervalMomentum
@@ -103,7 +104,7 @@ function Picker(p: TileRenderProps & { store: SplitStore }) {
         <S colors={colors} size={12} lines={3} style={{ marginTop: 6 }}>{tr('splitBuildOwnBody')}</S>
       </Pressable>
     </ScrollView>
-    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 'auto' }} accessible accessibilityLabel={tr('splitPageOf', { n: page + 1, total: count })}>
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 4 }} accessible accessibilityLabel={tr('splitPageOf', { n: page + 1, total: count })}>
       {Array.from({ length: count }, (_, i) => <View key={i} style={{ width: i === page ? 18 : 6, height: 6, borderRadius: 3,
         backgroundColor: i === page ? tint : alpha(colors.text, 0.18) }} />)}
     </View>
@@ -151,7 +152,7 @@ function PresetCard({ preset, store, colors, mode, live, sink }: { preset: Split
  * The split tile once a split is chosen (split-editor-final, direction A `tile tA`): the split's name and how it runs,
  * Edit, and a station track of its days in order with today's marked, then back to the first. Set weekdays shows Monday
  * to Sunday. The tile is one button, corners and all, that opens the editor ("Edit Upper Lower"): nothing inside it takes
- * a tap of its own. L adds this week.
+ * a tap of its own. L adds the Then line and ends there.
  */
 function Tracker(p: TileRenderProps & { store: SplitStore; v: SplitView }) {
   const { colors: c, mode, size, body, frame, v, editing, preview } = p;
@@ -231,27 +232,18 @@ function Tracker(p: TileRenderProps & { store: SplitStore; v: SplitView }) {
       })}
     </Track>;
   }
-  const done = Math.min(v.week.done, v.week.target);
-  return <View style={{ flex: 1, minWidth: 0 }} testID="split-tracker">
+  // At L the tile is as tall as what it shows (TileDef.fit): it ends after the track and its Then line, as the design does.
+  return <View style={size === 'L' ? { minWidth: 0 } : { flex: 1, minWidth: 0 }} testID="split-tracker">
     {wash}
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 2 }}>
       {icon}
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>{eyebrow}{name}{run}</View>
       {edit}
     </View>
-    {/* At L the track and its Then line sit in the middle of the room left above This week, not up against the header. */}
-    <View style={size === 'L' ? { flex: 1, justifyContent: 'center', paddingBottom: 6 } : undefined}>
     {track}
     {size === 'L' && rotate && v.days.length ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingLeft: 4 }}>
       <AIcon name="loop" size={14} color={c['text-muted']} />
       <T w={600} s={12.5} lh={1.3} c={c['text-muted']} style={{ flex: 1 }}>{tr('saThenBack', { name: v.days[0].rest ? restName(v.days[0].name) : v.days[0].name })}</T>
-    </View> : null}
-    </View>
-    {size === 'L' ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 }}>
-      <View accessible accessibilityLabel={tr('saWeekDone', { done, target: v.week.target })} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
-        <K colors={c} size={11.5} track={0.06}>{tr('splitThisWeek')}</K>
-        <T w={700} s={13} lh={1.2} c={c.text} num>{tr('saWeekDone', { done, target: v.week.target }).replace(/ this week$/, '')}</T>
-      </View>
     </View> : null}
   </View>;
 }
