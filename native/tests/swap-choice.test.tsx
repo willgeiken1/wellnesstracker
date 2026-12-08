@@ -233,3 +233,20 @@ describe('the workout changes while the question is up: the store refuses, and t
     toldStale();
   });
 });
+
+test('Keep in a superset: the group\'s slot moves to the new exercise, and the logged sets leave the group', async () => {
+  const { store, session, old } = sample();
+  const other = store.addExercise(session.id, 'Bench Press', 2);
+  store.linkSuperset([old.id, other.id]);
+  const group = store.supersetGroup(store.entries(session.id)[0]);
+  log(store, old.id, 0);
+  await pick();
+  await answer('Keep logged sets');
+  const now = new WorkoutStore(mockRepository), entries = now.entries(session.id);
+  const replacement = entries.find(e => e.id !== old.id && e.id !== other.id)!;
+  expect(replacement.data.exercise).toMatch(/Leg Press/i);
+  expect(now.supersetGroup(replacement)).toBe(group);
+  expect(now.supersetGroup(entries.find(e => e.id === other.id)!)).toBe(group);
+  expect(now.supersetGroup(entries.find(e => e.id === old.id)!)).toBeNull();
+  expect(now.sets(old.id)).toHaveLength(1);
+});
