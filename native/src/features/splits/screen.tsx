@@ -72,9 +72,10 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       label: [name, today ? tr('saToday') : '', sub].filter(Boolean).join(', '),
       onPress: () => { close(); trainingNav.splitDay(d.routineId); },
       removeId: 'del',
-      manage: <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, paddingLeft: 4, paddingRight: 4 }}>
-        <Bdg n={n} on={today} rest={d.rest} />
-        <KitText weight={700} size={16} lineHeight={1.25} style={{ flex: 1, minWidth: 0, color: d.rest ? a.muted : a.text }}>{name}</KitText>
+      // `.mgx`: in Manage the badge is plain (no Today mark) and every name reads alike.
+      manage: <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8, paddingRight: 4 }}>
+        <Bdg n={n} on={false} rest={d.rest} />
+        <KitText weight={700} size={15.5} lineHeight={1.25} style={{ flex: 1, minWidth: 0 }}>{name}</KitText>
       </View>,
       content: <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 4, paddingRight: 12 }}>
         <Bdg n={n} on={today} rest={d.rest} />
@@ -108,15 +109,19 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
     <NameField value={v.def.name} sub={runLine(v.def)} label={tr('saSplitName')} testID="split-name"
       onCommit={name => safely(() => store.rename(name))} />
     {/* Today's day, and the Change menu (swap, skip or freestyle today), which the tile no longer carries as a button of its own. */}
-    {up >= 0 || v.now.kind === 'live' ? <Grp style={{ marginTop: 16 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, paddingLeft: 16, paddingRight: 8 }}>
+    {up >= 0 || v.now.kind === 'live' ? <Grp style={{ marginTop: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 8, paddingLeft: 16, paddingRight: 10 }}>
         <View accessible style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <KitText weight={700} size={12} lineHeight={1.3} color="text-muted">
             {tr(v.now.kind === 'live' ? 'splitInProgress' : 'saToday')}</KitText>
           <KitText weight={700} size={16} lineHeight={1.3}>{v.now.kind === 'live' ? v.live?.name || v.days[v.now.focus]?.name || '' : v.days[up]?.rest ? restName(v.days[up].name) : v.days[up]?.name ?? ''}</KitText>
         </View>
-        <ABtn kind="sec" icon="swap" label={tr('saChangeToday')} accessibilityLabel={tr('splitChangeLabel')} onPress={() => { close(); splitMenu(store.repo, a.k.reduceMotion); }}
-          testID="split-change" style={{ height: 44, paddingHorizontal: 14 }} />
+        {/* `.chg`: a quiet pill, its icon in the accent. */}
+        <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('splitChangeLabel')} onPress={() => { close(); splitMenu(store.repo, a.k.reduceMotion); }}
+          testID="split-change" style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, borderRadius: 999, backgroundColor: a.fill }}>
+          <Icon name="swap" size={16} color={a.accent} />
+          <KitText weight={700} size={14} lineHeight={1.2}>{tr('saChangeToday')}</KitText>
+        </Tappable>
       </View>
     </Grp> : null}
 
@@ -139,7 +144,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       <Seg value={v.def.mode} label={tr('sxHowItRuns')} testID="split-mode" onChange={m => safely(() => store.setMode(m))}
         options={[{ value: 'rotate', label: tr('saRotate'), icon: 'loop' }, { value: 'weekdays', label: tr('sxSetWeekdays'), icon: 'cal' }]} />
       {/* What a missed day does in this mode, right under the choice. */}
-      <KitText weight={500} size={13} lineHeight={1.4} color="text-muted" testID="split-miss-line" style={{ paddingTop: 10, paddingHorizontal: 10, paddingBottom: rotate ? 0 : 4 }}>
+      <KitText weight={600} size={13} lineHeight={1.4} color="text-muted" testID="split-miss-line" style={{ paddingTop: 10, paddingHorizontal: 6, paddingBottom: rotate ? 0 : 4 }}>
         {tr(rotate ? 'saMissRotate' : 'saMissWeekdays')}</KitText>
       {rotate ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingRight: 6, paddingBottom: 6, paddingLeft: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>

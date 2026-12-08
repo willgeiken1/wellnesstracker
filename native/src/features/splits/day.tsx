@@ -61,7 +61,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
     const doRemove = () => { if (open) setExpanded(null); undoToast(tr('saRemovedName', { name: label }), safely(() => store.removeExercise(routineId, i))); };
     return {
       key, testID: `split-ex-${i}`, name: label, selected: sel, removeId: 'del',
-      manage: <View ref={reveal.ref(`ex:${i}`)} style={{ minHeight: 60, justifyContent: 'center', paddingVertical: 8, paddingLeft: 4, paddingRight: 4 }}>
+      manage: <View ref={reveal.ref(`ex:${i}`)} style={{ minHeight: 56, justifyContent: 'center', paddingVertical: 8, paddingRight: 4 }}>
         <KitText weight={700} size={15.5} lineHeight={1.25}>{label}</KitText>
       </View>,
       label: tr('saExpand', { name: label, sub: one ? `${line}, ${tr('saOneSideTag')}` : line }),

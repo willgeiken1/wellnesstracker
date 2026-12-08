@@ -138,7 +138,7 @@ function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shif
 
   return <Animated.View onLayout={e => { width.set(e.nativeEvent.layout.width); onHeight(e.nativeEvent.layout.height); }} testID={item.testID}
     style={[{ zIndex: dragging ? 6 : 0, backgroundColor: a.card }, dragging ? { borderRadius: 16, overflow: 'hidden', boxShadow: a.lift } : null, move]}>
-    {!first && !anyDrag ? <Hair left={inset} /> : null}
+    {!first && !anyDrag ? <Hair left={managing ? 16 : inset} /> : null}
     {managing ? <ManageRow item={item} first={first} last={last} onStep={onStep} hold={hold} /> :
     <View style={{ overflow: 'hidden' }} accessible accessibilityRole={item.onPress ? 'button' : undefined} accessibilityLabel={item.label} accessibilityState={item.selected ? { selected: true } : undefined}
     accessibilityActions={[...(item.onPress ? [{ name: 'activate' as const }] : []), ...item.actions.map(act => ({ name: act.id, label: act.label })),
@@ -189,11 +189,11 @@ function ManageRow({ item, first, last, onStep, hold }: { item: AItem; first: bo
   const arrow = (d: -1 | 1, off: boolean) => <Tappable dim="fill" disabled={off} accessibilityRole="button"
     accessibilityLabel={tr(d < 0 ? 'saMoveNameEarlier' : 'saMoveNameLater', { name: item.name })} accessibilityState={off ? { disabled: true } : undefined}
     onPress={() => onStep(d)} testID={item.testID ? `${item.testID}-${d < 0 ? 'up' : 'down'}` : undefined}
-    style={{ width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.3 : 1 }}>
-    <View style={{ transform: [{ rotate: d < 0 ? '180deg' : '0deg' }] }}><Icon name="down" size={19} color={a.text} /></View>
+    style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.3 : 1 }}>
+    <View style={{ transform: [{ rotate: d < 0 ? '180deg' : '0deg' }] }}><Icon name="down" size={18} color={a.text} /></View>
   </Tappable>;
   // No handle here: Move earlier and later do its job, and holding the row still drags it. The room goes to the name.
-  return <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingLeft: 12, paddingRight: 6, backgroundColor: a.card }}>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 64, paddingVertical: 4, paddingLeft: 16, paddingRight: 8, backgroundColor: a.card }}>
     <GestureDetector gesture={hold}>
       <View style={{ flex: 1, minWidth: 0 }}>{item.manage ?? item.content}</View>
     </GestureDetector>
@@ -201,7 +201,7 @@ function ManageRow({ item, first, last, onStep, hold }: { item: AItem; first: bo
     {arrow(1, last)}
     {remove ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('saRemoveName', { name: item.name })} onPress={remove.run}
       testID={item.testID ? `${item.testID}-remove` : undefined}
-      style={{ minHeight: 44, paddingHorizontal: 12, marginLeft: 4, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(a.danger, 0.12) }}>
+      style={{ minHeight: 44, paddingHorizontal: 13, marginLeft: 4, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(a.danger, 0.12) }}>
       <KitText weight={700} size={14} style={{ color: mix(a.danger, a.text, 0.72) }}>{tr('saRemove')}</KitText>
     </Tappable> : null}
   </View>;
