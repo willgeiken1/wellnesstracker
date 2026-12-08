@@ -140,15 +140,18 @@ const sameRow = (a: TemplateExercise, b: TemplateExercise) => eq(rowFields(a), r
  * 'changed' when it has been changed or removed since: that newer edit stays. 'unproven' when the note was saved before
  * it recorded the row and what the save left, so nothing can show the row is still keeping's: the day is left alone.
  */
-function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined): true | UndoRefused {
+function canUndoKept(repo: Repository, routineId: string, kept: SplitKept | undefined): true | UndoRefused {
   if (!kept || kept.op === 'none') return true;
   if (!kept.rowId || !kept.after || kept.after.id !== kept.rowId) return 'unproven';
-  const store = new SplitStore(repo), rows = store.rowsOf(routineId);
-  const at = rows.findIndex(r => r.id === kept.rowId);
-  if (at < 0 || !sameRow(rows[at], kept.after)) return 'changed';
+  const row = new SplitStore(repo).rowsOf(routineId).find(r => r.id === kept.rowId);
+  return row && sameRow(row, kept.after) ? true : 'changed';
+}
+/** Take back one kept change that `canUndoKept` passed. */
+function undoKept(repo: Repository, routineId: string, kept: SplitKept | undefined) {
+  if (!kept || kept.op === 'none' || canUndoKept(repo, routineId, kept) !== true) return;
+  const store = new SplitStore(repo), at = store.rowsOf(routineId).findIndex(r => r.id === kept.rowId);
   if (kept.op === 'add') store.removeExercise(routineId, at);
   else store.restoreExercise(routineId, at, kept.row);
-  return true;
 }
 
 const linkKey = (entryId: string) => `routineExercise:${entryId}`;
@@ -174,24 +177,30 @@ function unlink(repo: Repository, routineId: string, entryId: string, kept: Spli
 
 /**
  * Today only, or keep it in the split day: adds it to the day, or makes the swap there too (on the row it came from, by
- * id). Exercises added together go together. Back to Today only takes out exactly what keeping changed; when some of it
- * can't be taken back, that part of the day stays as it is (and so does the note's Updated), and the answer says why:
- * false when it was changed in the day since, 'unproven' when the note is too old to show it is still keeping's.
- * The workout itself, its logged sets included, is never touched.
+ * id). Exercises added together go together, both ways. Back to Today only takes out exactly what keeping changed, for
+ * every exercise of the batch or for none: when any of it can't be taken back, the whole day stays as it is (and so does
+ * the line's Updated, true for all of them), and the answer says why: false when it was changed in the day since,
+ * 'unproven' when the note is too old to show it is still keeping's. The workout itself, its logged sets included, is
+ * never touched.
  */
 export function chooseNote(repo: Repository, sessionId: string, entryId: string, choice: 'today' | 'split'): boolean | 'unproven' {
   const day = splitDayOf(repo, sessionId), all = splitNotes(repo, sessionId);
   if (!day || !all[entryId]) return false;
   const store = new SplitStore(repo);
-  let ok: boolean | 'unproven' = true;
+  if (choice === 'today') {
+    // All or nothing: one exercise of the batch changed since keeps every one of them in the day, so the shared line
+    // never says Today only about an exercise still saved there.
+    const refused = batchOf(all, entryId).map(id => all[id]?.choice === 'split' ? canUndoKept(repo, day.routineId, all[id].kept) : true);
+    if (refused.includes('unproven')) return 'unproven';
+    if (refused.includes('changed')) return false;
+  }
   repo.atomic(() => {
     const notes = { ...all };
     for (const id of batchOf(all, entryId)) {
       const note = notes[id], name = String(repo.get('entries', id)?.data.exercise ?? '');
       if (!note || note.choice === choice || !name) continue;
       if (choice === 'today') {
-        const undone = undoKept(repo, day.routineId, note.kept);
-        if (undone !== true) { ok = undone === 'unproven' ? 'unproven' : ok === 'unproven' ? ok : false; continue; }
+        undoKept(repo, day.routineId, note.kept);
         unlink(repo, day.routineId, id, note.kept);
         const { kept: _k, ...rest } = note;
         notes[id] = { ...rest, choice };
@@ -214,7 +223,7 @@ export function chooseNote(repo: Repository, sessionId: string, entryId: string,
     }
     save(repo, sessionId, notes);
   });
-  return ok;
+  return true;
 }
 
 /** Close a note's strip: the change stays for today only (nothing in the day changes) and the strip no longer shows. */

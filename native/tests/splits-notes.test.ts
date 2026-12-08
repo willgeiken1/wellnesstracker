@@ -249,3 +249,28 @@ test('a kept note with a row id but not what the save left is refused as unprove
   expect(store.rowsOf(routineId)).toEqual(before);
   expect(setIds(store, r.id)).toEqual(logged);
 }, 60000);
+
+test('a batch kept together goes back together, or not at all when one of its rows was changed since', async () => {
+  const { repo, store, routineId, session } = await day();
+  const have = store.rowsOf(routineId);
+  const a = store.workout.addExercise(session.id, 'Cable Fly', 3), b = store.workout.addExercise(session.id, 'Pec Deck', 3);
+  noteAdd(repo, session.id, a.id, 'b1');
+  noteAdd(repo, session.id, b.id, 'b1');
+  const logged = [logOne(store, a.id), logOne(store, b.id)];
+  expect(chooseNote(repo, session.id, b.id, 'split')).toBe(true);
+  const saved = store.rowsOf(routineId);
+  expect(saved.map(r => r.exercise)).toEqual([...have.map(r => r.exercise), 'Cable Fly', 'Pec Deck']);
+  // Cable Fly changed in the day since: Undo on the shared line leaves both in the day, both still saved.
+  store.workout.saveTemplate(store.dayName(routineId), saved.map(x => x.exercise === 'Cable Fly' ? { ...x, target_sets: 6 } : x), routineId);
+  const changed = store.rowsOf(routineId);
+  expect(chooseNote(repo, session.id, b.id, 'today')).toBe(false);
+  expect(store.rowsOf(routineId)).toEqual(changed);
+  expect([kept(repo, session.id, a.id).choice, kept(repo, session.id, b.id).choice]).toEqual(['split', 'split']);
+  expect([setIds(store, a.id), setIds(store, b.id)]).toEqual(logged);
+  // Put back as kept: both come out together.
+  store.workout.saveTemplate(store.dayName(routineId), changed.map(x => x.exercise === 'Cable Fly' ? { ...x, target_sets: saved.find(s => s.id === x.id)!.target_sets } : x), routineId);
+  expect(chooseNote(repo, session.id, b.id, 'today')).toBe(true);
+  expect(store.rowsOf(routineId)).toEqual(have);
+  expect([kept(repo, session.id, a.id).choice, kept(repo, session.id, b.id).choice]).toEqual(['today', 'today']);
+  expect([setIds(store, a.id), setIds(store, b.id)]).toEqual(logged);
+}, 60000);
