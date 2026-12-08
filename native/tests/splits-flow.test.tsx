@@ -10,6 +10,7 @@ import { FRAMES } from '../src/features/tiles/geometry';
 import type { TileRenderProps, TileSize } from '../src/features/tiles/types';
 import { SplitStore } from '../src/features/splits/store';
 import { openSplit, SplitTile, splitTileLabel } from '../src/features/splits/tile';
+import { TodayCard } from '../src/features/workout/tiles/today-card';
 import { SplitLibrarySheet, SplitNewSheet, SplitSetupSheet } from '../src/features/splits/sheets';
 import { SplitScreen } from '../src/features/splits/screen';
 import { SplitDayScreen } from '../src/features/splits/day';
@@ -51,6 +52,12 @@ function Tile({ size, preview = false }: { size: TileSize; preview?: boolean }) 
   const p: TileRenderProps = { page: 'training', id: 'split', size, style: 'A', options: {}, frame: f, body: { w: f.w - 32, h: f.h - 32 },
     colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview };
   return <SplitTile {...p} />;
+}
+function Today({ size = 'L' }: { size?: TileSize }) {
+  const { colors, mode } = useTheme(), f = FRAMES[size];
+  const p: TileRenderProps = { page: 'training', id: 'session', size, style: 'A', options: {}, frame: f, body: { w: f.w - 32, h: f.h - 32 },
+    colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview: false };
+  return <TodayCard {...p} />;
 }
 const fresh = () => { mockRepository = memoryRepository(); return new SplitStore(mockRepository as never); };
 /** Upper Lower, chosen through its setup sheet. */
@@ -142,6 +149,45 @@ describe('the first-time picker', () => {
     expect(v.days.map(d => [d.name, d.focus])).toEqual([['Chest day', ['Chest']], ['Day 2', []]]);
     expect(v.days[0].exercises.map(e => e.name)).toEqual(['Bench Press', 'Incline Dumbbell Press']);
     expect(v.days[1].exercises).toEqual([]);
+  });
+});
+
+describe('the Today card', () => {
+  test('L: Today, the day, its first three exercises with what each came to last, how many more, and Start', async () => {
+    const store = await chooseUpperLower();
+    const v = store.view()!, day = v.days[v.now.focus];
+    await render(<Today />, { wrapper });
+    expect(screen.getByText('Today')).toBeTruthy();
+    expect(screen.getByText(day.name)).toBeTruthy();
+    expect(screen.getByText(new RegExp(`^${day.exercises.length} exercises · about \\d+ min$`))).toBeTruthy();
+    const list = within(screen.getByTestId('today-card-exercises'));
+    for (const e of day.exercises.slice(0, 3)) expect(list.getByText(exLabel(e.name))).toBeTruthy();
+    // Nothing logged yet, so each says New; the rest are counted, not listed.
+    expect(list.getAllByText('New')).toHaveLength(3);
+    if (day.exercises.length > 3) {
+      expect(list.queryByText(exLabel(day.exercises[3].name))).toBeNull();
+      expect(list.getByText(`and ${day.exercises.length - 3} more`)).toBeTruthy();
+    }
+    expect(screen.getByRole('button', { name: `Start ${day.name}` })).toBeTruthy();
+    expect(screen.queryByText('Nothing in progress')).toBeNull();
+  });
+  test('a rest day says so, names the next day and offers it anyway, with no exercises listed', async () => {
+    const store = await chooseUpperLower();
+    store.setRest(store.view()!.now.focus, true);
+    const v = store.view()!;
+    expect(v.now.kind).toBe('rest');
+    await render(<Today />, { wrapper });
+    expect(screen.getByText('Rest day')).toBeTruthy();
+    expect(screen.queryByTestId('today-card-exercises')).toBeNull();
+    const next = new TrainingData(mockRepository as never).plan().next!;
+    expect(screen.getByText(`Next up: ${next.name}`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: `Train ${next.name} anyway` })).toBeTruthy();
+  });
+  test('M keeps the short form', async () => {
+    await chooseUpperLower();
+    await render(<Today size="M" />, { wrapper });
+    expect(screen.getByText('Nothing in progress')).toBeTruthy();
+    expect(screen.queryByTestId('today-card')).toBeNull();
   });
 });
 

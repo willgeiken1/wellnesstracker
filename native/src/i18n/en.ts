@@ -1029,7 +1029,7 @@ export const en = {
   // P3 Training
   trainingTitle: 'Training', trainingLogCardio: 'Log cardio', trainingStartEmpty: 'Start empty workout',
   trainingInProgressTitle: '{name} is in progress', trainingInProgressBody: 'Finish or discard it before starting another workout.', trainingResumeName: 'Resume {name}',
-  trainingNothingInProgress: 'Nothing in progress', trainingEmptyWorkout: 'Empty workout', trainingNextLine: '{when} · {n} exercises · about {min} min',
+  trainingNothingInProgress: 'Nothing in progress', trainingHeroLine_one: '{n} exercise · about {min} min', trainingHeroLine_other: '{n} exercises · about {min} min', trainingAndMore: 'and {n} more', trainingNextUpName: 'Next up: {name}', trainingNothingPlanned: 'Nothing planned', trainingTrainAnywayName: 'Train {name} anyway', trainingEmptyWorkout: 'Empty workout', trainingNextLine: '{when} · {n} exercises · about {min} min',
   trainingToday: 'Today', trainingTomorrow: 'Tomorrow', trainingStartName: 'Start {name}', trainingStart: 'Start',
   trainingSetsDoneLabel: '{done} of {total} sets done', trainingResume: 'Resume', trainingResumeWorkout: 'Resume workout', trainingLive: 'Live',
   trainingOfSets: ' of {total} sets', trainingOfSetsDone: ' of {total} sets done', trainingInProgress: 'In progress', trainingInProgressLower: 'in progress',
