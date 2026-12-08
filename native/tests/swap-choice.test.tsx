@@ -149,3 +149,41 @@ test('a finished workout’s correction is unchanged: no question, the sets move
   expect(store.entries(session.id)).toHaveLength(1);
   expect(store.sets(old.id)).toHaveLength(1);
 });
+
+test('Discard clears every effort on the exercise, starts its slots blank and ends a rest timer on it', async () => {
+  const { store, session, old } = sample();
+  log(store, old.id, 0);
+  expect(store.timer()?.entryId).toBe(old.id);
+  mockRepository.localSave(`rpe:${old.id}:0`, 7);
+  mockRepository.localSave(`rpe:${old.id}:1`, 8);
+  // Effort left past the drafts (a slot since removed) would show again on a set added later.
+  mockRepository.localSave(`rpe:${old.id}:5`, 9);
+  await pick();
+  await answer('Discard 1 logged set');
+  const now = new WorkoutStore(mockRepository);
+  expect(now.entries(session.id)).toHaveLength(1);
+  expect(now.sets(old.id)).toHaveLength(0);
+  expect(now.drafts(old.id)).toEqual([{ weight: '', reps: '' }, { weight: '', reps: '' }]);
+  for (const i of [0, 1, 5]) expect(mockRepository.localGet(`rpe:${old.id}:${i}`) ?? null).toBeNull();
+  expect(now.timer()).toBeNull();
+  await act(async () => { for (let i = 0; i < 4; i++) now.addSet(old.id); });
+  expect(mockRepository.localGet(`rpe:${old.id}:5`) ?? null).toBeNull();
+});
+
+test('nothing logged: effort past the drafts is cleared too, so Add set starts blank', () => {
+  const { store, old } = sample();
+  mockRepository.localSave(`rpe:${old.id}:3`, 9);
+  store.replaceExercise(old.id, 'Leg Press', 'swap');
+  expect(mockRepository.localGet(`rpe:${old.id}:3`)).toBeNull();
+});
+
+test('Keep clears effort past the kept sets, beyond the drafts too', async () => {
+  const { store, old } = sample();
+  log(store, old.id, 0);
+  mockRepository.localSave(`rpe:${old.id}:0`, 7);
+  mockRepository.localSave(`rpe:${old.id}:4`, 9);
+  await pick();
+  await answer('Keep logged sets');
+  expect(mockRepository.localGet(`rpe:${old.id}:0`)).toBe(7);
+  expect(mockRepository.localGet(`rpe:${old.id}:4`)).toBeNull();
+});

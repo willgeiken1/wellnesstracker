@@ -138,6 +138,12 @@ export class WorkoutStore {
       this.recompute();
     });
   }
+  /** Clears every effort kept for an exercise from slot `from` on, past its drafts too, so a set added later starts blank. */
+  private clearRatings(entryId: string, from: number) {
+    const head = `rpe:${entryId}:`;
+    for (const [key, value] of Object.entries(this.repo.localSnapshot()))
+      if (key.startsWith(head) && value != null && Number(key.slice(head.length)) >= from) this.repo.localSave(key, null);
+  }
   trainingHistory() { return this.history().filter(s => this.entries(s.id).some(e => this.working(e).some(s => !s.warmup && s.reps > 0))); }
   replaceExercise(entryId: string, name: string, mode: 'swap' | 'replace' = 'replace', choice?: ActiveSwapChoice) {
     const entry = this.repo.get('entries', entryId);
@@ -178,7 +184,7 @@ export class WorkoutStore {
         // Nothing logged (or the logged sets thrown away on request): the exercise itself changes, its slots start
         // empty, and no effort typed for the old exercise carries over to the new one.
         if (discard) for (const d of completed) this.repo.remove('sets', d.setId!);
-        ratings.forEach((r, i) => { if (r !== null) this.repo.localSave(workoutRpeKey(entryId, i), null); });
+        this.clearRatings(entryId, 0);
         if (this.timer()?.entryId === entryId) this.skipTimer();
         const updated = this.repo.save('entries', {...entry.data, exercise: name.trim()}, entryId);
         this.repo.localSave(`unilateral:${entryId}`, false);
@@ -199,6 +205,7 @@ export class WorkoutStore {
       });
       // Each logged set keeps its own effort in its new slot; the slots after them are cleared.
       ratings.forEach((r, i) => { const next = kept[i] ?? null; if (next !== r) this.repo.localSave(workoutRpeKey(entryId, i), next); });
+      this.clearRatings(entryId, drafts.length);
       this.repo.localSave(`draft:${entryId}`, completed);
       const entries = this.entries(String(entry.data.session_id)).filter(e => e.id !== replacement.id);
       entries.splice(entries.findIndex(e => e.id === entryId) + 1, 0, replacement);
