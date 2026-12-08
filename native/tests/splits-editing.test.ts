@@ -120,6 +120,32 @@ test('a rest day in the order is passed by a day without training, and never sta
   expect(fri.days[fri.now.focus].name).toBe('Push A');
 }, 60000);
 
+test('the rest day that is up, made a training day, stays up under its new template, and Undo puts the rest day back', async () => {
+  const { store } = await ppl();
+  for (let i = 0; i < 3; i++) store.removeDay(3, MON);
+  store.addRestDay(MON);
+  const finish = (i: number, at: Date) => {
+    const s = store.startDay(store.view(at)!.days[i].routineId, at.getTime());
+    store.workout.repo.save('sessions', { ...store.workout.active()!.data, finished_at: at.getTime() + 3_600_000 }, s.id);
+  };
+  finish(0, MON); finish(1, TUE); finish(2, WED);
+  const before = store.view(THU)!, restId = before.days[3].routineId, def = store.def(), state = store.repo.localGet('split:state');
+  expect(before.now.kind).toBe('rest');
+  const undo = store.setRest(3, false, 'Arms', THU);
+  const after = store.view(THU)!;
+  expect(after.days[3].routineId).not.toBe(restId);
+  // Today is still that day, now with something to train, and nothing in the order was skipped.
+  expect(after.now.kind).toBe('planned');
+  expect(after.now.focus).toBe(3);
+  expect(after.days[3].name).toBe('Arms');
+  const made = after.days[3].routineId;
+  expect(undo()).not.toBe(false);
+  expect(store.def()).toEqual(def);
+  expect(store.repo.localGet('split:state')).toEqual(state);
+  expect(store.view(THU)!.now.kind).toBe('rest');
+  expect(store.repo.get('routines', made)?.deleted_at).not.toBeNull();
+}, 60000);
+
 test("a day's exercises can be moved, swapped and removed, each with Undo", async () => {
   const { store } = await ppl();
   const day = store.view(MON)!.days[0];

@@ -480,12 +480,15 @@ export class SplitStore {
   /* ---------- days ---------- */
   /** Change the days (their order or which ones), keeping the weekdays, the day that is up and any day that waits on
    * the same days where they are still there. */
-  private reshape(next: SplitDayDef[], now = new Date()): Undo {
+  /** Write a new list of days. Days are matched by id; `moved` maps an id that changed (a rest day given a template)
+   * to its new one, so that day keeps its place: today stays today, and its weekdays stay its own. */
+  private reshape(next: SplitDayDef[], now = new Date(), moved?: Map<string, string>): Undo {
     const def = this.def();
     if (!def) return () => {};
     const before = this.snapshot(), today = localDay(now), s = this.state(def, today);
-    const at = (i: number | null) => i == null || i < 0 ? -1 : next.findIndex(d => d.routineId === def.days[i]?.routineId);
-    const n = next.length, upId = def.days[s.ptr % (def.days.length || 1)]?.routineId;
+    const idOf = (id: string | undefined) => id && moved?.get(id) || id;
+    const at = (i: number | null) => i == null || i < 0 ? -1 : next.findIndex(d => d.routineId === idOf(def.days[i]?.routineId));
+    const n = next.length, upId = idOf(def.days[s.ptr % (def.days.length || 1)]?.routineId);
     let ptr = upId ? next.findIndex(d => d.routineId === upId) : 0;
     // The day up was removed: the day after it in the old order comes up instead.
     if (ptr < 0) { ptr = 0; for (let k = 1; k <= def.days.length; k++) { const j = at((s.ptr + k) % def.days.length); if (j >= 0) { ptr = j; break; } } }
@@ -562,7 +565,7 @@ export class SplitStore {
         created.push(routineId);
       }
       const days = def.days.map((x, i) => i !== index ? x : rest ? { ...x, rest: true as const } : { routineId, focus: x.focus ?? null });
-      this.reshape(days, now);
+      this.reshape(days, now, routineId !== d.routineId ? new Map([[d.routineId, routineId]]) : undefined);
       if (rest && def.mode === 'weekdays') {
         const cur = this.def();
         if (cur) this.write({ ...cur, week: cur.week.map(w => w === index ? -1 : w) });
