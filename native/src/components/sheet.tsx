@@ -1,9 +1,10 @@
-import type { ComponentRef, ReactNode, Ref } from 'react';
+import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { ScrollView, View, type ScrollViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { t } from '@/i18n/en';
 import { alpha, KIT, StackGapContext, SurfaceContext, useKit } from './kit-style';
+import { Icon } from './icon';
 import { KitText } from './themed-text';
 import { Tappable } from './tappable';
 
@@ -46,6 +47,38 @@ export function SheetHeader({ title, left, onLeft, right, onRight, rightDisabled
 }
 
 /**
+ * Flow Fit's title row (mockup v33 `ui.ffHead`): the title on the left in 700 20 pt, a round 36 pt close button on the right,
+ * and, for a step inside a sheet, a back arrow before the title. Used where a sheet has no Save of its own in its header: its
+ * action is a button pinned at its bottom (SheetFoot). Close goes back by default.
+ */
+export function FlowHeader({ title, back, onBack, onClose, testID }: {
+  title: string; /** The step to go back to, named for VoiceOver ("Back to Change split"). */ back?: string; onBack?: () => void;
+  onClose?: () => void; testID?: string;
+}) {
+  const k = useKit();
+  return <View testID={testID} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingTop: GRABBER_ROOM - 4 }}>
+    {back && onBack ? <Tappable dim="text" accessibilityRole="button" accessibilityLabel={t('kitBackTo').replace('{name}', back)} onPress={onBack} hitSlop={4}
+      testID={testID ? `${testID}-back` : undefined} style={{ width: 36, height: 36, marginLeft: -4, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name="back" size={22} color={k.c.accent} />
+    </Tappable> : null}
+    <KitText weight={700} size={20} lineHeight={1.2} tracking={-0.02} accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>{title}</KitText>
+    <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={t('kitClose')} onPress={onClose ?? (() => router.back())} hitSlop={4}
+      testID={testID ? `${testID}-close` : undefined}
+      style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.text, 0.09) }}>
+      <Icon name="x" size={18} color={k.c['text-muted']} />
+    </Tappable>
+  </View>;
+}
+
+/** A button pinned at the bottom of a sheet or card (Flow Fit `.ff-foot`), on the sheet colour, taking its own space under the
+ * list so it never covers the last row. A hairline shows above it while the list runs on under it. */
+export function SheetFoot({ children, lined = false, inset = 16 }: { children: ReactNode; lined?: boolean; inset?: number }) {
+  const k = useKit();
+  return <View style={{ paddingTop: 12, paddingBottom: inset, paddingHorizontal: 16, backgroundColor: k.sheetBg,
+    boxShadow: lined ? `0px -1px 0px ${k.c.hair}` : undefined }}>{children}</View>;
+}
+
+/**
  * A sheet's body (`.sheet > .scroll`): the sheet colour (the surface in dark, the page colour in light), 16 pt sides and
  * room at the end for the home indicator. Lists, cards, chips and fields inside take their sheet colours. Put a
  * SheetHeader first; it stays at the top while the rest scrolls.
@@ -54,25 +87,39 @@ export function SheetHeader({ title, left, onLeft, right, onRight, rightDisabled
  * scroll view: iOS moves and sizes a form sheet's scroll view as its own, and a header beside it covered the first
  * option with no way to scroll back to it (Change split hid Your split this way).
  */
-export function Sheet({ header, children, scroll = true, gap = KIT.gap, testID, scrollRef, ...scrollProps }: Omit<ScrollViewProps, 'children'> & {
+export function Sheet({ header, footer, children, scroll = true, gap = KIT.gap, testID, scrollRef, onScroll, ...scrollProps }: Omit<ScrollViewProps, 'children'> & {
   header?: ReactNode; children: ReactNode; scroll?: boolean; /** Space between blocks (cards stack 12 pt apart). */ gap?: number; testID?: string;
   /** The scroll view, to scroll to a block. */ scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  /** A button pinned under the list (Flow Fit): it takes its own space, with a hairline while the list runs on under it. */
+  footer?: ReactNode;
 }) {
   const k = useKit();
   const insets = useSafeAreaInsets();
+  // How far the list runs on under the footer: its height, the view's and the offset.
+  const [fit, setFit] = useState({ content: 0, view: 0, y: 0 });
+  const under = fit.content - (fit.y + fit.view) > 2;
   const body = <StackGapContext.Provider value={gap}>{children}</StackGapContext.Provider>;
+  const track: ScrollViewProps['onScroll'] = e => {
+    if (footer) { const y = e.nativeEvent.contentOffset.y; setFit(f => f.y === y ? f : { ...f, y }); }
+    onScroll?.(e);
+  };
+  const end = footer ? 16 : 40 + insets.bottom;
   return <SurfaceContext.Provider value="sheet">
     <View testID={testID} style={{ flex: 1, backgroundColor: k.sheetBg }}>
       {scroll
         ? <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets {...scrollProps}
-            stickyHeaderIndices={header ? [0] : undefined} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 + insets.bottom }}>
+            onScroll={footer || onScroll ? track : undefined} scrollEventThrottle={scrollProps.scrollEventThrottle ?? (footer ? 32 : undefined)}
+            onContentSizeChange={(w, h) => { if (footer) setFit(f => f.content === h ? f : { ...f, content: h }); scrollProps.onContentSizeChange?.(w, h); }}
+            onLayout={e => { const h = e.nativeEvent.layout.height; if (footer) setFit(f => f.view === h ? f : { ...f, view: h }); scrollProps.onLayout?.(e); }}
+            stickyHeaderIndices={header ? [0] : undefined} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: end }}>
             {header ? <PinnedHeader>{header}</PinnedHeader> : null}
             <View style={{ gap }}>{body}</View>
           </ScrollView>
         : <>
             {header ? <View style={{ paddingHorizontal: 16 }}>{header}</View> : null}
-            <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: 40 + insets.bottom, gap }}>{body}</View>
+            <View style={{ flex: 1, paddingHorizontal: 16, paddingBottom: end, gap }}>{body}</View>
           </>}
+      {footer ? <SheetFoot lined={under} inset={16 + insets.bottom}>{footer}</SheetFoot> : null}
     </View>
   </SurfaceContext.Provider>;
 }

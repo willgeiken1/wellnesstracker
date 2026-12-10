@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
 import { Badge } from '@/components/badge';
 import { Button } from '@/components/button';
@@ -8,7 +8,7 @@ import { Chip, Chips } from '@/components/chip';
 import { Icon } from '@/components/icon';
 import { alpha, font, useKit } from '@/components/kit-style';
 import { List, ListFooter, ListRow } from '@/components/list-row';
-import { Sheet, SheetHeader } from '@/components/sheet';
+import { FlowHeader, Sheet, SheetHeader } from '@/components/sheet';
 import { Stepper } from '@/components/stepper';
 import { Switch } from '@/components/switch';
 import { Tappable } from '@/components/tappable';
@@ -39,15 +39,68 @@ function chosenToast(store: SplitStore, had: boolean, undo: Undo) {
   showToast(text, { color: 'training', ms: 3400, action: had ? { label: tr('splitUndo'), onAction: undo } : undefined });
 }
 
-/* ---------- Change split: the library ---------- */
+/* ---------- Change split: the library (Flow Fit, mockup v33) ---------- */
+type Jump = 'your' | 'build' | 'presets';
+/** Which section the list is in: the last one whose top has reached the pinned header (24 pt of slack), or Presets once
+ * the list is at its end. `tops` are the sections' tops in the list, under the header. */
+export function currentJump(tops: Partial<Record<Jump, number>>, offset: number, atEnd: boolean, order: readonly Jump[]): Jump {
+  if (atEnd) return order[order.length - 1];
+  let cur = order[0];
+  for (const id of order) { const y = tops[id]; if (y != null && y <= offset + 24) cur = id; }
+  return cur;
+}
+/** The three jump buttons under the title: they scroll the list to a section and follow the list as it scrolls. */
+function JumpRow({ order, current, onJump }: { order: readonly Jump[]; current: Jump; onJump: (id: Jump) => void }) {
+  const k = useKit();
+  const label: Record<Jump, string> = { your: tr('splitYourSplit'), build: tr('splitJumpBuild'), presets: tr('splitPresets') };
+  return <View accessibilityRole="tablist" accessibilityLabel={tr('splitJumpTo')} style={{ flexDirection: 'row', gap: 6 }}>
+    {order.map(id => {
+      const on = id === current;
+      return <Tappable key={id} dim="fill" accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onJump(id)} testID={`split-jump-${id}`}
+        style={{ flex: 1, minWidth: 0, minHeight: 36, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: on ? alpha(k.c.training, 0.18) : undefined,
+          boxShadow: `inset 0px 0px 0px 1px ${on ? alpha(k.c.training, 0.4) : k.c['hair-2']}` }}>
+        <KitText weight={600} size={14} lineHeight={1.15} tracking={-0.005} color={on ? 'training' : 'text'} numberOfLines={1}>{label[id]}</KitText>
+      </Tappable>;
+    })}
+  </View>;
+}
+
+/**
+ * Change split (or Choose a split, before there is one): a tall sheet. Its title, close button and three jump buttons (Your
+ * split, Build, Presets) stay pinned; the list under them scrolls, and the jump buttons follow the scroll. Start blank opens
+ * its own step with a back arrow; a preset opens its setup.
+ */
 export function SplitLibrarySheet() {
   const split = useSplit(), k = useKit(), { reduceMotion } = useTheme();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null), [presetsY, setPresetsY] = useState(0);
-  if (!split) return <Sheet header={<SheetHeader title={tr('splitChooseASplit')} />}><View /></Sheet>;
-  const v = split.view;
-  return <Sheet testID="split-library" scrollRef={scroll} showsVerticalScrollIndicator={false}
-    header={<SheetHeader title={v ? tr('splitLibraryTitle') : tr('splitChooseASplit')} />}>
-    {v ? <>
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [tops, setTops] = useState<Partial<Record<Jump, number>>>({});
+  const [current, setCurrent] = useState<Jump>('your'), [lined, setLined] = useState(false);
+  const jumping = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const v = split?.view ?? null;
+  const order: readonly Jump[] = v ? ['your', 'build', 'presets'] : ['build', 'presets'];
+  const shown = order.includes(current) ? current : order[0];
+  const title = v ? tr('splitLibraryTitle') : tr('splitChooseASplit');
+  const header = <View testID="split-library-top" style={{ paddingBottom: 10, marginBottom: 6, marginHorizontal: -16, paddingHorizontal: 16, backgroundColor: k.sheetBg,
+    boxShadow: lined ? `0px 1px 0px ${k.c.hair}` : undefined }}>
+    <FlowHeader title={title} testID="split-library-head" />
+    <JumpRow order={order} current={shown} onJump={id => {
+      setCurrent(id);
+      if (jumping.current) clearTimeout(jumping.current);
+      jumping.current = setTimeout(() => { jumping.current = null; }, reduceMotion ? 30 : 600);
+      scroll.current?.scrollTo({ y: Math.max(0, (tops[id] ?? 0) - 6), animated: !reduceMotion });
+    }} />
+  </View>;
+  if (!split) return <Sheet header={header}><View /></Sheet>;
+  const at = (id: Jump) => (e: LayoutChangeEvent) => { const y = e.nativeEvent.layout.y; setTops(t => t[id] === y ? t : { ...t, [id]: y }); };
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent, y = contentOffset.y;
+    setLined(y > 2);
+    if (jumping.current) return;
+    setCurrent(currentJump(tops, y, y + layoutMeasurement.height >= contentSize.height - 2, order));
+  };
+  return <Sheet testID="split-library" scrollRef={scroll} showsVerticalScrollIndicator={false} onScroll={onScroll} scrollEventThrottle={32} header={header}>
+    {v ? <View onLayout={at('your')} testID="split-section-your" style={{ gap: 8 }}>
       <SheetEyebrow first>{tr('splitYourSplit')}</SheetEyebrow>
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 }}>
         <View style={{ width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.15) }}>
@@ -59,15 +112,20 @@ export function SplitLibrarySheet() {
         </View>
         <Button label={tr('splitEdit')} size="sm" variant="quiet" onPress={() => closeAll(reduceMotion, () => trainingNav.plan())} />
       </Card>
-    </> : null}
-    <SheetEyebrow first={!v}>{tr('splitBuildOwn')}</SheetEyebrow>
-    <List>
-      <ListRow icon="plus" color="training" title={tr('splitStartBlank')} sub={tr('splitStartBlankSub')} onPress={() => trainingNav.splitNew()} testID="split-start-blank" />
-      <ListRow icon="copy" color="training" title={tr('splitFromPreset')} sub={tr('splitFromPresetSub')} onPress={() => scroll.current?.scrollTo({ y: presetsY, animated: !reduceMotion })} />
-    </List>
-    {/* Measured in the body, under the pinned header: scrolled to, it sits just below the header. */}
-    <View onLayout={e => setPresetsY(e.nativeEvent.layout.y)}><SheetEyebrow>{tr('splitPresets')}</SheetEyebrow></View>
-    {SPLIT_PRESETS.map(p => <PresetRow key={p.key} preset={p} store={split.store} current={!!v && v.def.key === p.key} />)}
+    </View> : null}
+    <View onLayout={at('build')} testID="split-section-build" style={{ gap: 8 }}>
+      <SheetEyebrow first={!v}>{tr('splitBuildOwn')}</SheetEyebrow>
+      <List>
+        <ListRow icon="plus" color="training" title={tr('splitStartBlank')} sub={tr('splitStartBlankSub')} onPress={() => trainingNav.splitNew(true)} testID="split-start-blank" />
+        <ListRow icon="copy" color="training" title={tr('splitFromPreset')} sub={tr('splitFromPresetSub')} onPress={() => {
+          setCurrent('presets'); scroll.current?.scrollTo({ y: Math.max(0, (tops.presets ?? 0) - 6), animated: !reduceMotion });
+        }} />
+      </List>
+    </View>
+    <View onLayout={at('presets')} testID="split-section-presets" style={{ gap: 10 }}>
+      <SheetEyebrow>{tr('splitPresets')}</SheetEyebrow>
+      {SPLIT_PRESETS.map(p => <PresetRow key={p.key} preset={p} store={split.store} current={!!v && v.def.key === p.key} />)}
+    </View>
     <ListFooter>{tr('splitLibraryFoot')}</ListFooter>
   </Sheet>;
 }
@@ -161,12 +219,14 @@ export function SplitSetupSheet({ presetKey }: { presetKey?: string }) {
 
 /* ---------- build your own from blank ---------- */
 interface NewDay { name: string; focus: MuscleGroup[] }
-export function SplitNewSheet() {
+export function SplitNewSheet({ fromLibrary = false }: { fromLibrary?: boolean } = {}) {
   const split = useSplit(), k = useKit(), { reduceMotion } = useTheme();
   const [name, setName] = useState(''), [mode, setMode] = useState<SplitMode>('rotate'), [pw, setPw] = useState(3), [fill, setFill] = useState(false);
   const [days, setDays] = useState<NewDay[]>(() => [1, 2, 3].map(n => ({ name: tr('splitNewDay', { n }), focus: [] })));
   const [week, setWeek] = useState<number[]>([0, -1, 1, -1, 2, -1, -1]);
-  if (!split) return <Sheet header={<SheetHeader title={tr('splitNewTitle')} />}><View /></Sheet>;
+  const head = <FlowHeader title={tr('splitNewTitle')} back={fromLibrary ? tr('splitLibraryTitle') : undefined} onBack={() => router.back()}
+    onClose={() => closeAll(reduceMotion)} testID="split-new-head" />;
+  if (!split) return <Sheet header={head}><View /></Sheet>;
   const store = split.store;
   const resize = (n: number) => {
     const next = days.slice(0, n);
@@ -183,7 +243,8 @@ export function SplitNewSheet() {
       showToast(tr('splitToastMine', { name: title }), { color: 'training', action: had ? { label: tr('splitUndo'), onAction: undo } : undefined });
     } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); }
   };
-  return <Sheet testID="split-new" header={<SheetHeader title={tr('splitNewTitle')} right={tr('splitCreate')} onRight={create} testID="split-new-head" />}>
+  return <Sheet testID="split-new" header={head}
+    footer={<Button label={tr('splitCreateSplit')} full color="training" onPress={create} testID="split-new-create" />}>
     <View style={{ marginTop: 6 }}><TextField label={tr('splitName')} placeholder={tr('splitNamePlaceholder')} value={name} onChangeText={setName} maxLength={60} testID="split-new-name" /></View>
     <List>
       <ControlRow title={tr('splitDaysIn')} sub={tr('splitRestNotDays')}>

@@ -10,7 +10,7 @@ import { FRAMES } from '../src/features/tiles/geometry';
 import type { TileRenderProps, TileSize } from '../src/features/tiles/types';
 import { SplitStore } from '../src/features/splits/store';
 import { SplitTile } from '../src/features/splits/tile';
-import { SplitLibrarySheet, SplitNewSheet, SplitSetupSheet } from '../src/features/splits/sheets';
+import { currentJump, SplitLibrarySheet, SplitNewSheet, SplitSetupSheet } from '../src/features/splits/sheets';
 import { SplitScreen } from '../src/features/splits/screen';
 import { SplitDayScreen } from '../src/features/splits/day';
 import { SplitPickSheet, SplitSheet } from '../src/features/splits/split-sheets';
@@ -135,7 +135,7 @@ describe('the first-time picker', () => {
     await fireEvent.press(screen.getAllByRole('button', { name: 'Chest' })[0]);
     await fireEvent.press(screen.getByTestId('split-new-suggest'));
     expect(screen.getByText('Each day starts with suggestions you can change.')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Create'));
+    await fireEvent.press(screen.getByText('Create split'));
     const v = new SplitStore(mockRepository as never).view()!;
     expect(v.def).toMatchObject({ key: 'custom', name: 'My two days', mode: 'rotate' });
     expect(v.days.map(d => [d.name, d.focus])).toEqual([['Chest day', ['Chest']], ['Day 2', []]]);
@@ -444,6 +444,34 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     await render(<SplitLibrarySheet />, { wrapper });
     expect(screen.getByText('Change split')).toBeTruthy();
     expect(screen.getByText('Current')).toBeTruthy();
+  });
+  // Flow Fit (mockup v33): Change split is a tall sheet with its title, close button and three jump buttons pinned.
+  test('Change split jumps to a section and its jump buttons follow the list', async () => {
+    await chooseUpperLower();
+    await render(<SplitLibrarySheet />, { wrapper });
+    const tab = (id: string) => screen.getByTestId(`split-jump-${id}`).props.accessibilityState.selected;
+    expect(['your', 'build', 'presets'].map(tab)).toEqual([true, false, false]);
+    for (const [id, y] of [['your', 0], ['build', 140], ['presets', 300]] as const)
+      await fireEvent(screen.getByTestId(`split-section-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y, width: 360, height: 100 } } });
+    await fireEvent.press(screen.getByTestId('split-jump-presets'));
+    expect(['your', 'build', 'presets'].map(tab)).toEqual([false, false, true]);
+    await fireEvent.press(screen.getByTestId('split-library-head-close'));
+    expect(router.back).toHaveBeenCalled();
+  });
+  test('the jump buttons mark the section that has reached the pinned title', () => {
+    const order = ['your', 'build', 'presets'] as const, tops = { your: 0, build: 140, presets: 300 };
+    expect(currentJump(tops, 0, false, order)).toBe('your');
+    expect(currentJump(tops, 120, false, order)).toBe('build');
+    expect(currentJump(tops, 290, false, order)).toBe('presets');
+    expect(currentJump(tops, 40, true, order)).toBe('presets'); // the end of the list
+  });
+  test('Start blank from Change split has a back arrow to it, and Create split pinned at its bottom', async () => {
+    fresh();
+    await render(<SplitNewSheet fromLibrary />, { wrapper });
+    expect(screen.getByRole('button', { name: 'Back to Change split' })).toBeTruthy();
+    expect(screen.getByTestId('split-new-create')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('split-new-head-back'));
+    expect(router.back).toHaveBeenCalled();
   });
   test('choosing a second split offers Undo, which brings the first back', async () => {
     const store = await chooseUpperLower();
