@@ -125,6 +125,19 @@ describe('which tiles have a reading to draw', () => {
     expect(html).toContain('–');
     expect(html).not.toMatch(/NaN|>null</);
   });
+  test('the score tile only compares with yesterday when yesterday counted the same pillars', () => {
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 90, training: 100, food: 80, recovery: null } : { value: 71, training: 100, food: 80, recovery: 33 });
+    const d = buildTileData(input({ score }));
+    expect(d.score.yesterday).toBeNull();
+    for (const style of ['A', 'B', 'D'] as const) for (const size of ['S', 'M', 'L'] as const) {
+      const html = drawTile({ id: 'score', style, size, options: {}, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+      expect(html).not.toMatch(/NaN|Infinity|undefined|>null<|\+19|up 19/);
+      if (size !== 'S' || style === 'A') expect(html).toContain('Not compared with yesterday');
+    }
+    const same = buildTileData(input({ score: days.map((_, k) => ({ value: k === DAYS - 1 ? 80 : 71, training: 100, food: 80, recovery: 33 })) }));
+    expect(same.score.yesterday).toBe(71);
+    expect(drawTile({ id: 'score', style: 'A', size: 'M', options: {}, colors: createTheme('dark'), mode: 'dark', data: same, uid: 'sc' })).toContain('+9');
+  });
   test('water draws from the app\'s own water model: today, goal, week, drinks by the hour and quick containers', () => {
     const glass = { id: 'glass', name: 'Glass', oz: 8, icon: 'glass', quick: true }, bottle = { id: 'bottle', name: 'Bottle', oz: 16.9, icon: 'bottle', quick: false };
     const i = input({ water: { unit: 'ml', goal: 2.5, litres: days.map((_, k) => k === DAYS - 1 ? 0.71 : k === DAYS - 2 ? 2.6 : 0),

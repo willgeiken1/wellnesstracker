@@ -219,11 +219,12 @@ const round = (n: number | null) => n == null ? null : Math.round(n);
  */
 function compareToday(d: ProgressData, all: readonly DayPillars[]) {
   const today = all[HISTORY - 1], yest = all[HISTORY - 2], prior = all.slice(-29, -1);
-  const y = d.days.score[HISTORY - 2], yScored = finite(y);
+  const y = d.days.score[HISTORY - 2], yScored = finite(y), todayScored = !!today && dayScore(today) != null;
   d.yesterdayScore = yScored && sameMix(yest, today) ? y : null;
   d.usualScore = today ? usualFor(today, prior) : null;
   const scored = prior.filter(p => dayScore(p) != null).length;
-  d.scoreOther = { yesterday: yScored && d.yesterdayScore == null, usual: d.usualScore == null && scored >= USUAL_MIN_DAYS };
+  // Only said when today has a score: before anything is logged there is nothing to compare yet.
+  d.scoreOther = { yesterday: todayScored && yScored && d.yesterdayScore == null, usual: todayScored && d.usualScore == null && scored >= USUAL_MIN_DAYS };
   d.weekUsual = Array.from({ length: 7 }, (_, j) => { const i = HISTORY - 7 + j; return all[i] ? usualFor(all[i], all.slice(Math.max(0, i - 28), i)) : null; });
 }
 function dayKeyOf(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }

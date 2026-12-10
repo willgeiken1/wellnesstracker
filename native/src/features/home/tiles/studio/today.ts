@@ -160,7 +160,7 @@ export function install(window) {
     });
     return box(x, y, w, h, DP.plate(T, 14), inner);
   }
-  function fmtDelta(d) { return d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '0'; }
+  function fmtDelta(d) { return !isFinite(d) ? '–' : d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '0'; }
   /* units follow Settings (INS.prefs): energy in kcal or kJ and the clock in 12 or 24 hours. Data stays in kcal and "h:mm AM". */
   function PF() { return window.INS && INS.prefs; }
   function ek(kcal) { let p = PF(); return p ? p.enParts(kcal).n : comma(kcal); }
@@ -172,7 +172,9 @@ export function install(window) {
   function fmtTime(h) { let hh = Math.floor(h + 1e-6), m = Math.round((h - hh) * 60); if (h24()) return PF().clk(hh, m); let ap = hh % 24 >= 12 ? 'PM' : 'AM', h12 = hh % 12 === 0 ? 12 : hh % 12; return h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ap; }
   function parseTime(s) { let m = /(\d+):(\d+)\s*(AM|PM)/.exec(s); if (!m) return 0; let h = (+m[1]) % 12 + (m[3] === 'PM' ? 12 : 0); return h + (+m[2]) / 60; }
   function nowHours(D) { return D.now.getHours() + D.now.getMinutes() / 60; }
+  /* With no comparison (yesterday had no score, or counted other pillars than today) it says so instead of a change. */
   function deltaLine(ctx, x, y, w, d, words, big, align) {
+    if (!isFinite(d)) return line(x, y, w, lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), 'Not compared with yesterday', align);
     return line(x, y, w, '', span(num(ctx, big, ctx.T.text), fmtDelta(d)) + span(lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), ' ' + words), align);
   }
 
@@ -228,9 +230,10 @@ export function install(window) {
     for (let i = 0; i < idx.length && rest > 0; i++, rest--) fl[idx[i]]++;
     list.forEach(function (q, j) { q.c = fl[j]; });
     let low = list.filter(function (q) { return q.ok; }).sort(function (a, b) { return a.vv - b.vv; })[0] || list[0];
-    return { today: D.score.today, yesterday: D.score.yesterday, avg7: Math.round(mean(s.slice(-7))), avg30: Math.round(mean(s)), list: list, low: low };
+    let y = D.score.yesterday, hasY = typeof y === 'number' && isFinite(y);
+    return { today: D.score.today, yesterday: hasY ? y : null, dy: hasY ? D.score.today - y : NaN, avg7: Math.round(mean(s.slice(-7))), avg30: Math.round(mean(s)), list: list, low: low };
   }
-  function scoreAria(si) { return 'Insight Score ' + si.today + ', ' + (si.today >= si.yesterday ? 'up ' : 'down ') + Math.abs(si.today - si.yesterday) + ' from yesterday. Training ' + si.list[0].v + ', food ' + si.list[1].v + ', recovery ' + si.list[2].v + '.'; }
+  function scoreAria(si) { return 'Insight Score ' + si.today + ', ' + (si.yesterday == null ? 'not compared with yesterday' : (si.dy >= 0 ? 'up ' : 'down ') + Math.abs(si.dy) + ' from yesterday') + '. Training ' + si.list[0].v + ', food ' + si.list[1].v + ', recovery ' + si.list[2].v + '.'; }
   let SIZE3 = { id: 'size', label: 'Size', choices: [['M', 'Wide'], ['S', 'Small'], ['L', 'Large']] };
 
   let scoreA = {
@@ -244,15 +247,15 @@ export function install(window) {
     sizes: ['S', 'M', 'L'],
     render: function (o, ctx) {
       let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32;
-      let isAvg = o.compare === 'avg', cmp = isAvg ? si.avg30 : si.yesterday, d = si.today - cmp;
+      let isAvg = o.compare === 'avg', cmp = isAvg ? si.avg30 : si.yesterday, d = isAvg ? si.today - cmp : si.dy;
       let words = isAvg ? 'vs 30-day average' : 'vs yesterday', h = '';
-      let readouts = [['Yesterday', si.yesterday], ['7-day avg', si.avg7], ['30-day avg', si.avg30]];
+      let readouts = [['Yesterday', si.yesterday == null ? '–' : si.yesterday], ['7-day avg', si.avg7], ['30-day avg', si.avg30]];
       if (sz === 'S') {
-        h += svg(0, 0, bw, 90, gauge(ctx, bw / 2, 47, 39, 8, si.today / 100, T.accent, { mark: cmp / 100 }));
+        h += svg(0, 0, bw, 90, gauge(ctx, bw / 2, 47, 39, 8, si.today / 100, T.accent, { mark: cmp == null ? null : cmp / 100 }));
         h += line(0, 30, bw, num(ctx, 28, T.text), si.today, 'center');
         h += deltaLine(ctx, 0, 96, bw, d, isAvg ? 'vs 30-day avg' : 'vs yesterday', 13, 'center');
       } else if (sz === 'M') {
-        h += svg(0, 0, 118, 118, gauge(ctx, 58, 58, 47, 9, si.today / 100, T.accent, { mark: cmp / 100 }));
+        h += svg(0, 0, 118, 118, gauge(ctx, 58, 58, 47, 9, si.today / 100, T.accent, { mark: cmp == null ? null : cmp / 100 }));
         h += line(8, 41, 100, num(ctx, 28, T.text), si.today, 'center');
         h += deltaLine(ctx, 138, 2, bw - 138, d, words, 17);
         if (o.show === 'readouts') readouts.forEach(function (r, i) {
@@ -261,7 +264,7 @@ export function install(window) {
         });
         else h += pillarBars(ctx, 138, 34, bw - 138, 28, si.list, {});
       } else {
-        h += svg(0, 0, bw, 160, gauge(ctx, bw / 2, 86, 76, 13, si.today / 100, T.accent, { mark: cmp / 100 }));
+        h += svg(0, 0, bw, 160, gauge(ctx, bw / 2, 86, 76, 13, si.today / 100, T.accent, { mark: cmp == null ? null : cmp / 100 }));
         h += line(0, 62, bw, num(ctx, 40, T.text), si.today, 'center');
         h += deltaLine(ctx, 0, 158, bw, d, words, 15, 'center');
         if (o.show === 'readouts') h += statPlate(ctx, 0, 198, bw, 60, readouts);
@@ -285,7 +288,7 @@ export function install(window) {
     ],
     sizes: ['S', 'M', 'L'],
     render: function (o, ctx) {
-      let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32, d = si.today - si.yesterday, h = '';
+      let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32, d = si.dy, h = '';
       let items = si.list.map(function (p) { return { v: p.vv / 100, col: T[p.k] }; }), chg = o.center === 'change';
       let top = chg ? fmtDelta(d) : String(si.today);
       if (sz === 'S') {
@@ -404,7 +407,7 @@ export function install(window) {
     ],
     sizes: ['S', 'M', 'L'],
     render: function (o, ctx) {
-      let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32, d = si.today - si.yesterday, h = '';
+      let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32, d = si.dy, h = '';
       let yd = D.week[D.week.length - 2], gh = o.ghost === 'on' && yd ? PILLARS.map(function (p) { return axisF(yd[p.k] * 100); }) : null;
       if (sz === 'S') {
         let Rs = 46, cys = 4 + Rs;

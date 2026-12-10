@@ -30,7 +30,7 @@ export interface HomeTileData {
   mindful: { unit: 'min'; goal: number; today: number; sessions: { at: string; min: number }[]; series: number[]; source: string };
   hrv: { unit: 'ms'; today: number; band: [number, number]; series: number[]; source: string };
   rhr: { unit: 'bpm'; today: number; band: [number, number]; series: number[]; source: string };
-  score: { today: number; yesterday: number; series: number[]; pillars: { training: number | null; food: number | null; recovery: number | null } };
+  score: { today: number; /** Null when yesterday had no score or counted other pillars than today: then it isn't compared. */ yesterday: number | null; series: number[]; pillars: { training: number | null; food: number | null; recovery: number | null } };
   week: { label: string; date: number; training: number | null; food: number | null; recovery: number | null; today: boolean }[];
   next: {
     mode: 'food' | 'workout'; title: string; sub: string; workoutTomorrow: string;

@@ -43,6 +43,14 @@ describe('a missing sleep reading is never read as a better or worse day', () =>
     expect(d.scoreOther).toEqual({ yesterday: true, usual: true });
   });
 
+  test('before anything is logged today, nothing says the comparison was held back', () => {
+    const repo = memoryRepository();
+    for (let b = 1; b < 30; b++) repo.save('food_entries', { day: dayKey(b), name: 'Synthetic oats', energy_kj: 2000, protein_g: 20, carbs_g: 60, fat_g: 8, fiber_g: 6, sugar_g: 4, sodium_mg: 100, amount_g: 120 });
+    const d = buildProgress({ store: new WorkoutStore(repo), now: NOW, demo: false, health: null, recovery: null, ring: null });
+    expect(d.days.score[HISTORY - 1]).toBeNull();
+    expect(d.scoreOther).toEqual({ yesterday: false, usual: false });
+  });
+
   test('a day with the same pillars as before is compared as usual', () => {
     const d = progress(5);
     expect(d.yesterdayScore).toBe(d.days.score[HISTORY - 2]);

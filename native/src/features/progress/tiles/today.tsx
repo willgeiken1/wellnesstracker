@@ -35,7 +35,7 @@ export function scoreLine(today: number | null, ref: number | null, usual: boole
 /** Why today isn't compared: which pillars it counts, said in words. */
 export function otherWhy(p: Pillars) {
   const names = PIL.filter(([key]) => p[key] != null).map(([, label]) => t(label));
-  const parts = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
+  const parts = names.length > 1 ? `${names.slice(0, -1).join(', ')} ${t('progressAnd')} ${names[names.length - 1]}` : names[0] ?? '';
   return fill(t('progressOtherWhy'), { parts });
 }
 

@@ -242,7 +242,7 @@ export function buildTileData(input: HomeInput): HomeTileData {
     rhr: { unit: 'bpm', today: last(rhr) ?? 0, band: band(rhr), series: rhr as number[], source: recovery?.source ?? '' },
     score: {
       // Yesterday is only a comparison when it counted the same pillars: a missing sleep reading changes what the average is of.
-      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) && sameParts(sYesterday, sToday) ? sYesterday.value : sToday?.value ?? 0,
+      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) && sameParts(sYesterday, sToday) ? sYesterday.value : null,
       series: series(score.map(s => s.value)) as number[],
       pillars: { training: sToday?.training ?? null, food: sToday?.food ?? null, recovery: sToday?.recovery ?? null },
     },
