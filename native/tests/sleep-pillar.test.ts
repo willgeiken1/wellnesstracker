@@ -6,6 +6,7 @@ import { buildTileData, DAYS, tileReady, type HomeInput } from '../src/features/
 import { buildState, tileView } from '../src/features/home/tiles/state';
 import { DEFAULT_UNITS, drawTile } from '../src/features/home/tiles/studio';
 import { createTheme } from '../src/design/tokens';
+import { checkedWhen } from '../src/features/score/sleep-screen';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
@@ -69,6 +70,23 @@ describe('when you woke, against your usual (described, never scored)', () => {
     expect(minutesOnMorning(new Date(2026, 11, 9, 23, 50).getTime(), day)).toBe(-10);
     expect(clockOf(381, true)).toBe('06:21');
   });
+  test('a morning that changes the clocks still reads the wake time off the clock', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Chicago';
+    try {
+      // Clocks went forward at 2 AM on Mar 8 2026 and back at 2 AM on Nov 1 2026: 6:21 AM is 381 on both mornings.
+      expect(minutesOnMorning(new Date(2026, 2, 8, 6, 21).getTime(), '2026-03-08')).toBe(381);
+      expect(minutesOnMorning(new Date(2026, 10, 1, 6, 21).getTime(), '2026-11-01')).toBe(381);
+      expect(minutesOnMorning(new Date(2026, 9, 31, 23, 50).getTime(), '2026-11-01')).toBe(-10);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+  test('the short form for a tile leaves the usual time out', () => {
+    expect(wakeLine(wakeSummary([374, 374, 374, 307]), clock12, true)).toBe('Woke at 5:07 AM, 1h 07m earlier than usual');
+    expect(wakeLine(wakeSummary([360, 360, 360, 450]), clock12, true)).toBe('Woke at 7:30 AM, 1h 30m later than usual');
+    expect(wakeLine(wakeSummary([370, 380, null, 375, 381]), clock12, true)).toBe('Woke at 6:21 AM, near your usual');
+  });
 });
 
 describe('a night begins at the first sleep and ends at the last', () => {
@@ -94,6 +112,12 @@ describe('Oura Readiness on its own card', () => {
     expect(readinessNow([70, null, null])).toBeNull();
     expect(readinessNow([])).toBeNull();
     expect(readinessNow(null)).toBeNull();
+  });
+  test('when Insight last checked Oura is said with its day once it was not today, on the person\'s clock', () => {
+    const now = new Date(2026, 11, 10, 9, 0);
+    expect(checkedWhen(new Date(2026, 11, 10, 8, 5), '12', now)).toEqual({ day: null, at: '8:05 AM' });
+    expect(checkedWhen(new Date(2026, 11, 9, 21, 10), '24', now)).toEqual({ day: 'yesterday', at: '21:10' });
+    expect(checkedWhen(new Date(2026, 11, 7, 21, 10), '12', now)).toEqual({ day: 'Mon', at: '9:10 PM' });
   });
 });
 
@@ -136,23 +160,23 @@ describe('Home: the Sleep and Oura Readiness tiles', () => {
 
   test('the Sleep tile says the score, hours against the goal and the wake time, worded like the Sleep screen', () => {
     const data = buildTileData(input());
-    expect(data.sleepPillar).toMatchObject({ score: 96, minutes: 413, asleep: '6h 53m', gapLong: '1h 07m below your 8h goal', wake: 'Woke at 6:21 AM, near your usual 6:14 AM' });
+    expect(data.sleepPillar).toMatchObject({ score: 96, minutes: 413, asleep: '6h 53m', gapLong: '1h 07m below your 8h goal', wake: 'Woke at 6:21 AM, near your usual' });
     expect(data.sleepPillar?.week).toHaveLength(7);
     const html = draw('recovery', data);
     expect(html).toContain('6h 53m asleep · 1h 07m below your 8h goal');
-    expect(html).toContain('Woke at 6:21 AM, near your usual 6:14 AM');
+    expect(html).toContain('Woke at 6:21 AM, near your usual');
     expect(html).toContain('Sleep score 96 of 100');
     expect(draw('recovery', data, 'S')).toContain('1h 07m below goal');
   });
   test('the wake time follows the 24-hour clock setting', () => {
     const html = drawTile({ id: 'recovery', style: 'A', size: 'M', options: { size: 'M' }, colors, mode: 'dark', data: buildTileData(input()), units: { ...DEFAULT_UNITS, clock: '24' }, uid: 't' }) ?? '';
-    expect(html).toContain('Woke at 06:21, near your usual 06:14');
+    expect(html).toContain('Woke at 06:21, near your usual');
   });
   test('with no night recorded the Sleep tile says it is left out, never 0', () => {
     const data = buildTileData(input({ health: { steps: null, activeKcal: null, exerciseMinutes: null, sleepHours: sleepHours.map((h, i) => i === DAYS - 1 ? null : h), mindfulMinutes: null } }));
     expect(data.sleepPillar).toMatchObject({ score: null, minutes: null });
     const html = draw('recovery', data);
-    expect(html).toContain('No sleep recorded · left out of today’s score');
+    expect(html).toContain('No sleep recorded · left out today');
     expect(html).not.toContain('0 / 100');
   });
   test('the Sleep tile waits for a sleep source; Readiness waits for a ring and says why', () => {
@@ -160,12 +184,23 @@ describe('Home: the Sleep and Oura Readiness tiles', () => {
     expect(tileReady(input()).recovery).toBe(true);
     const s = buildState(input(), DEFAULT_UNITS, () => undefined);
     expect(tileView(s, 'readiness', 'A', 'M', {})).toEqual({ empty: 'ring' });
+    // A ring that hasn't sent a reading yet says so, rather than that nothing was recorded last night.
+    const synced = buildState(input({ readiness: { values: days.map(() => null), checkedAt: null } }), DEFAULT_UNITS, () => undefined);
+    expect(tileView(synced, 'readiness', 'A', 'M', {})).toEqual({ empty: 'ringSync' });
+  });
+  test('with no wake times all week (Oura alone sends none) the tile leaves the wake line out', () => {
+    const data = buildTileData(input({ wakeAt: days.map(() => null) }));
+    expect(data.sleepPillar?.wake).toBeNull();
+    const html = draw('recovery', data);
+    expect(html).toContain('6h 53m asleep · 1h 07m below your 8h goal');
+    expect(html).not.toContain('No wake time');
   });
   test("Readiness shows Oura's number and when Insight checked Oura, and yesterday's reading is marked as yesterday's", () => {
     const checkedAt = new Date(2026, 11, 10, 8, 5).toISOString();
     const today = buildTileData(input({ readiness: { values: days.map((_, i) => i < DAYS - 3 ? null : 80 + i - DAYS), checkedAt } }));
     expect(today.readiness).toMatchObject({ value: 79, stale: false, checked: '8:05 AM' });
     expect(draw('readiness', today)).toContain('From your ring · checked 8:05 AM');
+    expect(draw('readiness', today)).toContain('Oura’s own number, not in your Insight Score');
     const stale = buildTileData(input({ readiness: { values: days.map((_, i) => i === DAYS - 2 ? 77 : null), checkedAt } }));
     expect(stale.readiness).toMatchObject({ value: 77, stale: true });
     const html = draw('readiness', stale);

@@ -291,7 +291,8 @@ function sleepPillarOf(sleepH: (number | null)[], wakeAt: HomeInput['wakeAt'], d
   return {
     score: f.score, minutes: f.minutes, week: week.map(x => x.score),
     asleep: f.minutes == null ? null : asleepHm(f.minutes), gapShort: gapShort(f), gapLong: gapLong(f),
-    wake: wakeLine(wakeSummary(wakes), m => clockOf(m, false)),
+    // No wake time anywhere in the week (Oura alone sends none) leaves the line out, rather than saying "No wake time" every day.
+    wake: wakes.some(m => m != null) ? wakeLine(wakeSummary(wakes), m => clockOf(m, false), true) : null,
   };
 }
 /** Oura's Readiness for the tile, with when Insight last checked Oura as "h:mm AM". */

@@ -32,14 +32,16 @@ export function factsLine(f: SleepFacts): string {
   return f.minutes == null ? t('sleepNoNight') : `${fill(t('sleepAsleep'), { hm: asleepHm(f.minutes) })} · ${gapLong(f)}`;
 }
 
-/** "Woke at 6:21 AM, near your usual 6:14 AM". `clock` turns minutes after midnight into the person's clock. */
-export function wakeLine(w: WakeSummary, clock: (minutes: number) => string): string {
+/** "Woke at 6:21 AM, near your usual 6:14 AM". `clock` turns minutes after midnight into the person's clock. `short` leaves the
+ * usual time out ("Woke at 6:21 AM, 1h 07m earlier than usual"), for a tile's single line. */
+export function wakeLine(w: WakeSummary, clock: (minutes: number) => string, short = false): string {
   if (w.at == null) return t('sleepWakeNone');
   const at = clock(w.at);
   if (w.usual == null || w.off == null) return fill(t('sleepWakeNoUsual'), { at });
   const usual = clock(w.usual);
-  if (w.near) return fill(t('sleepWakeNear'), { at, usual });
-  return fill(t(w.off > 0 ? 'sleepWakeLater' : 'sleepWakeEarlier'), { at, usual, off: gapHm(w.off) });
+  if (w.near) return fill(t(short ? 'sleepWakeNearShort' : 'sleepWakeNear'), { at, usual });
+  const key = w.off > 0 ? (short ? 'sleepWakeLaterShort' : 'sleepWakeLater') : (short ? 'sleepWakeEarlierShort' : 'sleepWakeEarlier');
+  return fill(t(key), { at, usual, off: gapHm(w.off) });
 }
 
 /** Minutes after midnight on the person's clock: "6:21 AM" or "06:21". A negative value is the evening before. */

@@ -55,16 +55,20 @@ export function DayScoreScreen() {
         {Array.from({ length: 20 }, (_, c) => <View key={c} style={{ flex: 1, gap: 3 }}>{Array.from({ length: 5 }, (_, r) => <View key={r} style={{ aspectRatio: 1, width: '100%', maxWidth: cw + 4, borderRadius: 3, backgroundColor: cell(c * 5 + r) }} />)}</View>)}
       </View>
       <Cap style={{ marginTop: 8 }}>{t('progressEachSquare')}</Cap>
-      <View style={{ marginTop: 6 }}>{PIL.map(([key, label, c], i) => { const open = key === 'sleep'; return <Tappable dim="row" key={key} disabled={!open} onPress={open ? () => router.push('/sleep?from=score') : undefined}
-        accessibilityRole={open ? 'button' : undefined} accessibilityHint={open ? t('sleepOpenAria') : undefined}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, marginLeft: i ? 44 : 0 }}>
+      <View style={{ marginTop: 6 }}>{PIL.map(([key, label, c], i) => {
+        // Only Sleep opens a screen. The others are plain rows, so a screen reader doesn't call them dimmed buttons.
+        const open = key === 'sleep', style = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, marginLeft: i ? 44 : 0 } as const;
+        const inner = <>
         {i ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, backgroundColor: k.c.hair }} /> : null}
         <View style={{ marginLeft: i ? -44 : 0 }}><Ic icon={ICON[key]} color={c} size={32} /></View>
         <View style={{ flex: 1 }}><Text style={[font(600, 15.5, 1.25, -0.01), { color: k.c.text }]}>{t(label)} <Text style={[font(600, 15.5, 1.25, -0.02), { color: k.c['text-muted'], fontVariant: ['tabular-nums'] }]}>{p[key] == null ? t('progressNoData') : Math.round(p[key]!)}</Text></Text>
           <Text {...PRETTY} style={[font(500, 13, 1.35), prettyWeb, { color: k.c['text-muted'], marginTop: 2 }]}>{sub[key]}</Text></View>
         <Text style={[font(700, 15, undefined, -0.01), { color: k.c.text, fontVariant: ['tabular-nums'] }]}>{p[key] == null ? '' : `+${adds(key)}`}</Text>
         {open ? <View style={{ marginHorizontal: -4 }}><Icon name="chevron-right" size={16} color={k.c.ghost} /></View> : null}
-      </Tappable>; })}</View>
+        </>;
+        return open ? <Tappable dim="row" key={key} onPress={() => router.push('/sleep?from=score')} accessibilityRole="button" accessibilityHint={t('sleepOpenAria')} style={style}>{inner}</Tappable>
+          : <View key={key} style={style}>{inner}</View>;
+      })}</View>
       <Divider style={{ marginTop: 6, marginBottom: 12 }} />
       <Split style={{ marginBottom: 0 }}><Cap>{known.length ? fill(t('progressDividedBy'), { sum: known.map(([key]) => Math.round(p[key]!)).join(' + '), n: known.length }) : t('progressScoreWhyNone')}</Cap>
         <Big size="sm" v={today == null ? '' : Math.round(today)} /></Split>

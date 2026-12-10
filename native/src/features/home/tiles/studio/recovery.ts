@@ -950,7 +950,7 @@ export function install(window) {
       render: function (o, ctx) {
         let k = kit(o, ctx), T = k.T, m = ctx.data.sleepPillar, body;
         if (!m) return k.root('ts2-rec-A', 'Sleep', k.head('sleep', T.sleep, 'Sleep', ''), '');
-        let missing = m.minutes == null, wake = P() ? P().clkText(m.wake) : m.wake;
+        let missing = m.minutes == null, wake = m.wake == null ? null : P() ? P().clkText(m.wake) : m.wake;
         let big = missing ? k.big('<span style="color:' + T.muted + '">–</span>', 34) : k.big(m.score + k.unit('/ 100', 4), 34);
         let cap = k.t(missing ? 'No night recorded' : 'Sleep score', 12.5, T.muted, 'margin-top:2px');
         // Small has no room for the caption: the heading and the / 100 already say what the number is.
@@ -959,10 +959,10 @@ export function install(window) {
           let right = recWeek(k, m.week, T.sleep, k.cw - 134, 66, true);
           body = k.stack('<div style="display:flex;gap:18px;align-items:center;height:66px"><div style="width:116px;flex:none">' + big + cap + '</div><div style="flex:1 1 auto;min-width:0">' + right + '</div></div>' +
             '<div style="display:flex;flex-direction:column;gap:3px">' +
-            rline(k, missing ? 'No sleep recorded · left out of today’s score' : esc(m.asleep) + ' asleep · ' + esc(m.gapLong), T.text, 600) +
-            rline(k, esc(missing ? 'Nothing stands in for a missing night' : wake), T.muted) + '</div>');
+            rline(k, missing ? 'No sleep recorded · left out today' : esc(m.asleep) + ' asleep · ' + esc(m.gapLong), T.text, 600) +
+            (missing ? rline(k, 'Nothing stands in for a missing night', T.muted) : wake ? rline(k, esc(wake), T.muted) : '') + '</div>');
         }
-        let aria = missing ? 'Sleep: no night recorded. Sleep is left out of today’s day score.' : 'Sleep score ' + m.score + ' of 100. ' + m.asleep + ' asleep, ' + m.gapLong + '. ' + wake + '.';
+        let aria = missing ? 'Sleep: no night recorded. Sleep is left out of today’s day score.' : 'Sleep score ' + m.score + ' of 100. ' + m.asleep + ' asleep, ' + m.gapLong + '.' + (wake ? ' ' + wake + '.' : '');
         return k.root('ts2-rec-A', aria, k.head('sleep', T.sleep, 'Sleep', k.size === 'S' ? '' : 'Last night'), body);
       }
     }]
@@ -981,7 +981,7 @@ export function install(window) {
         let checked = r.stale ? 'Today’s shows once your ring syncs' : (at ? 'From your ring · checked ' + esc(at) : 'From your ring');
         if (k.size === 'S') body = k.stack('<div>' + big + cap + '</div>' + recWeek(k, r.week, c, k.cw, 36, false) + rline(k, r.stale ? 'Not in yet today' : (at ? 'Checked ' + esc(at) : 'From your ring'), T.muted));
         else body = k.stack('<div style="display:flex;gap:18px;align-items:center;height:66px"><div style="width:116px;flex:none">' + big + cap + '</div><div style="flex:1 1 auto;min-width:0">' + recWeek(k, r.week, c, k.cw - 134, 66, true) + '</div></div>' +
-          '<div style="display:flex;flex-direction:column;gap:3px">' + rline(k, checked, r.stale ? T.text : T.muted, r.stale ? 600 : 500) + rline(k, 'Oura works this out. It isn’t part of your Insight Score.', T.muted) + '</div>');
+          '<div style="display:flex;flex-direction:column;gap:3px">' + rline(k, checked, r.stale ? T.text : T.muted, r.stale ? 600 : 500) + rline(k, 'Oura’s own number, not in your Insight Score', T.muted) + '</div>');
         let aria = 'Oura Readiness ' + r.value + ' of 100, ' + (r.stale ? 'yesterday’s reading; today’s shows once your ring syncs with Oura' : 'this morning' + (at ? ', checked ' + at : '')) + '. Not part of the Insight Score.';
         return k.root('ts2-ready-A', aria, k.head('ring', c, 'Oura Readiness', k.size === 'S' ? '' : (r.stale ? 'Yesterday' : 'This morning')), body);
       }

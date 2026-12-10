@@ -51,8 +51,10 @@ const fromEvening = (m: number) => m - EVENING;
 
 /** Minutes after midnight that `ms` falls at, on the day `day` (YYYY-MM-DD), local time. Can be negative (the evening before). */
 export function minutesOnMorning(ms: number, day: string): number {
-  const [y, mo, d] = day.split('-').map(Number);
-  return Math.round((ms - new Date(y, mo - 1, d).getTime()) / 60_000);
+  // Read off the wall clock, not elapsed time, so a morning that changes the clocks (23 or 25 hours long) still reads 6:21 as 381.
+  const [y, mo, d] = day.split('-').map(Number), at = new Date(ms);
+  const days = Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(y, mo - 1, d)) / 86_400_000);
+  return days * 1440 + at.getHours() * 60 + at.getMinutes();
 }
 
 export interface WakeSummary {
