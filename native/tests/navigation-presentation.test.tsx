@@ -46,7 +46,7 @@ const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
   ['saved-meals', 'food/saved', 'large'], ['copy-day', 'food/copy', 0.563], ['water', 'food/water', 'large'],
   ['water-containers', 'food/water-containers', 'large'],
   ['score', 'score', 'push'], ['trend', 'progress/trend', 'push'], ['weekly-report', 'progress/weekly', 'push'],
-  ['sleep', 'progress/sleep', 'push'], ['body', 'progress/body', 'push'], ['photos', 'progress/photos', 'push'],
+  ['sleep', 'progress/sleep', 'push'], ['sleep-pillar', 'sleep', 'push'], ['body', 'progress/body', 'push'], ['photos', 'progress/photos', 'push'],
   ['log-weight', 'progress/log-weight', 0.651], ['photo-capture', 'progress/photo-capture', 'large'],
   ['measurements', 'progress/measurements', 'large'], ['export', 'progress/export', 'large'],
   ['routine-detail', 'routines/detail', 'push'], ['add-item', 'routines/add', 'large'], ['converter', 'routines/converter', 'large'],

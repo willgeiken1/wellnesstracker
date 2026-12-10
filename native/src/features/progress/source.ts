@@ -6,6 +6,7 @@ import { foodTargets } from '@/features/food/model';
 import type { HealthDays } from '@/features/health/days';
 import type { OuraRecovery } from '@/features/health/oura';
 import type { Recovery } from '@/features/health/recovery';
+import type { HealthAccess } from '@/features/health/source';
 import { readProfile } from '@/features/onboarding/model';
 import { weeklyTarget } from '@/features/splits/store';
 import { liftRecords } from '@/features/progress/records';
@@ -26,6 +27,8 @@ export interface SourceInput {
   store: WorkoutStore; now: Date; demo: boolean;
   /** Read for the last 30 days, oldest first, ending today. Null when not connected or not read. */
   health: HealthDays | null; recovery: Recovery | null; ring: OuraRecovery | null;
+  /** Whether Apple Health itself is connected (useRecovery's access). `health` merges Oura's days in, so it can't say. */
+  appleAccess?: HealthAccess;
   /** The sleep goal in minutes from Settings › Goals; read from the saved choices when left out. */
   sleepGoalMin?: number;
   /** The daily training goal in minutes from Settings › Goals; read from the saved choices when left out. */
@@ -64,7 +67,7 @@ const minutesOf = (s: Row) => {
 };
 
 /** Progress from what is logged on this phone, plus steps, sleep and heart readings held in memory. Saves nothing. */
-export function buildProgress({ store, now, demo, health, recovery, ring, sleepGoalMin, trainGoalMin }: SourceInput): ProgressData {
+export function buildProgress({ store, now, demo, health, recovery, ring, appleAccess, sleepGoalMin, trainGoalMin }: SourceInput): ProgressData {
   const repo = store.repo, unit = readProfile(repo).unit, today = addDays(dayKeyOf(now), 0);
   const days = daysEnding(today, HISTORY), index = new Map(days.map((d, i) => [d, i]));
   const base = demo ? sampleProgress(today, unit, now.getTime()) : emptyProgress(today, unit, now.getTime());
@@ -144,7 +147,10 @@ export function buildProgress({ store, now, demo, health, recovery, ring, sleepG
       unstaged: night.asleep, bed: null, wake: null, source: ring?.night ? 'Oura' : 'Apple Health', segments: null };
   }
   const appleHeart = !ouraHeart && !!recovery && [...(recovery.hrv ?? []), ...(recovery.restingHeartRate ?? [])].some(finite);
-  d.sources = { oura: !!ring, apple: !!health || !!recovery, ouraSynced: null, heart: ouraHeart ? 'Oura' : appleHeart ? 'Apple Health' : null };
+  // Apple Health counts as connected once asked, as on the Connections screen; without that answer, by its own readings.
+  const marked = !!(health?.stepsFrom || health?.sleepFrom), fromApple = !!(health?.stepsFrom?.includes('apple') || health?.sleepFrom?.includes('apple'));
+  const appleOn = appleAccess !== undefined ? appleAccess === 'asked' : !!recovery || (!!health && (!marked || fromApple));
+  d.sources = { oura: !!ring, apple: appleOn, ouraSynced: null, heart: ouraHeart ? 'Oura' : appleHeart ? 'Apple Health' : null };
 
   /* food */
   const byDay = new Set(repo.list('food_entries').map(r => String(r.data.day)));

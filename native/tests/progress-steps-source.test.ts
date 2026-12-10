@@ -61,3 +61,19 @@ describe('active energy', () => {
     expect(TREND_KEYS).not.toContain('active');
   });
 });
+
+describe('whether Apple Health itself is connected', () => {
+  const store = () => new WorkoutStore(memoryRepository());
+  const ringDays = mergeHealthDays(null, days(Array(N).fill(6000), 'oura'));
+  test('Oura alone does not make Apple Health read as connected, whether or not Apple Health has answered', () => {
+    expect(buildProgress({ store: store(), now: NOW, demo: false, health: ringDays, recovery: null, ring: null, appleAccess: 'ask' }).sources.apple).toBe(false);
+    expect(buildProgress({ store: store(), now: NOW, demo: false, health: ringDays, recovery: null, ring: null }).sources.apple).toBe(false);
+  });
+  test('Apple Health reads as connected once asked, as on the Connections screen, even before any reading', () => {
+    expect(buildProgress({ store: store(), now: NOW, demo: false, health: null, recovery: null, ring: null, appleAccess: 'asked' }).sources.apple).toBe(true);
+    expect(buildProgress({ store: store(), now: NOW, demo: false, health: null, recovery: null, ring: null, appleAccess: 'unavailable' }).sources.apple).toBe(false);
+  });
+  test('without that answer, Apple Health\'s own days still count', () => {
+    expect(buildProgress({ store: store(), now: NOW, demo: false, health: days(Array(N).fill(8000)), recovery: null, ring: null }).sources.apple).toBe(true);
+  });
+});
