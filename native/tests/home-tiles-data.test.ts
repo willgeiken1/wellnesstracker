@@ -132,9 +132,10 @@ describe('which tiles have a reading to draw', () => {
     for (const style of ['A', 'B', 'D'] as const) for (const size of ['S', 'M', 'L'] as const) {
       const html = drawTile({ id: 'score', style, size, options: {}, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
       expect(html).not.toMatch(/NaN|Infinity|undefined|>null<|\+19|up 19/);
-      // Where the long line wouldn't fit whole it says just Not compared.
-      if (size === 'L') expect(html).toContain('Not compared with yesterday');
-      else if (size !== 'S' || style === 'A') expect(html).toMatch(/>Not compared(<| with yesterday<)/);
+      // Where the long line wouldn't fit whole with room to spare it says just Not compared: Small Dial and every Medium tile.
+      const long = size === 'L', short = (size === 'S' && style === 'A') || size === 'M';
+      if (long) expect(html).toContain('>Not compared with yesterday<');
+      if (short) expect(html).toContain('>Not compared<');
     }
     const same = buildTileData(input({ score: days.map((_, k) => ({ value: k === DAYS - 1 ? 80 : 71, training: 100, food: 80, recovery: 33 })) }));
     expect(same.score.yesterday).toBe(71);
@@ -186,6 +187,19 @@ describe('which tiles have a reading to draw', () => {
     const full = drawTile({ id: 'score', style: 'C', size: 'L', options: { range: '14' }, colors: createTheme('dark'), mode: 'dark', data: all, uid: 'sc' }) ?? '';
     expect(full).toMatch(/\d+ of 14 days at or above it/);
     expect(full).toContain('14 days were at or above it.');
+    // Over 30 days with one day that counted sleep, the line names the 28 earlier days the average is of, and it fits.
+    const month = buildTileData(input({ score: days.map((_, k) => k === 5 ? { value: 90, training: 90, food: 90, recovery: 90 } : { value: k === DAYS - 1 ? 70 : 60, training: 70, food: 50, recovery: null }) }));
+    const l30 = drawTile({ id: 'score', style: 'C', size: 'L', options: { range: '30' }, colors: createTheme('dark'), mode: 'dark', data: month, uid: 'sc' }) ?? '';
+    expect(l30).toContain('>Average of 28 days like today<');
+    expect(l30).toContain('10 above your 30-day average of 60.');
+  });
+  test('with fewer than 30 days of scores the like-today mask still lines up with the days drawn', () => {
+    // Ten days of scores: today and the two before it had no sleep reading.
+    const score = Array.from({ length: 10 }, (_, k) => k >= 7 ? { value: 60 + k, training: 70, food: 50, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    expect(d.score.like).toHaveLength(d.score.series.length);
+    expect(d.score.like!.slice(-4)).toEqual([false, true, true, true]);
+    expect(d.score.like!.filter(Boolean)).toHaveLength(3);
   });
   test('the Trend tile\'s dashed line stays inside the drawing for every range and size', () => {
     // A like day far below the rest, at the edge of the window: the line is an average of the days drawn, so it stays inside them.

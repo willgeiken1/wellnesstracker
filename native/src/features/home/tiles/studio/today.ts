@@ -173,7 +173,8 @@ export function install(window) {
   function parseTime(s) { let m = /(\d+):(\d+)\s*(AM|PM)/.exec(s); if (!m) return 0; let h = (+m[1]) % 12 + (m[3] === 'PM' ? 12 : 0); return h + (+m[2]) / 60; }
   function nowHours(D) { return D.now.getHours() + D.now.getMinutes() / 60; }
   /* With no comparison (yesterday had no score, or counted other pillars than today) it says so instead of a change. */
-  /* With nothing to compare it says so, naming yesterday only where the whole line fits (about 194px at 13px, 164px at 11px). */
+  /* With nothing to compare it says so, naming yesterday only where the whole line fits with room to spare (it is 184.5px at
+     13px and 156px at 11px in Plus Jakarta Sans Medium). */
   function deltaLine(ctx, x, y, w, d, words, big, align) {
     if (!isFinite(d)) return line(x, y, w, lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), /yesterday/.test(words) && w >= (big >= 15 ? 196 : 166) ? 'Not compared with yesterday' : 'Not compared', align);
     return line(x, y, w, '', span(num(ctx, big, ctx.T.text), fmtDelta(d)) + span(lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), ' ' + words), align);

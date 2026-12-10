@@ -7,6 +7,7 @@ import { buildState, tileView } from '../src/features/home/tiles/state';
 import { DEFAULT_UNITS, drawTile } from '../src/features/home/tiles/studio';
 import { createTheme } from '../src/design/tokens';
 import { checkedWhen } from '../src/features/score/sleep-screen';
+import { setAndroidCopy, t } from '../src/i18n/en';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
@@ -208,4 +209,11 @@ describe('Home: the Sleep and Oura Readiness tiles', () => {
     expect(html).toContain('Today’s shows once your ring syncs');
     expect(tileReady(input({ readiness: { values: days.map(() => null), checkedAt } })).readiness).toBe(false);
   });
+});
+
+test('on Android, where sleep comes only from Oura, the Sleep screen with no source names Oura alone', () => {
+  setAndroidCopy(true);
+  try { expect(t('sleepNoSource')).toBe('Sleep comes from Oura, and nothing has come in yet.'); }
+  finally { setAndroidCopy(false); }
+  expect(t('sleepNoSource')).toBe('Sleep comes from Apple Health or Oura, and nothing has come in from either yet.');
 });

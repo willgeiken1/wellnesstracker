@@ -87,7 +87,7 @@ test('in the sample data the Sleep screen names each night by the morning it end
 test('with nothing connected the Sleep screen says where sleep comes from, and with no wake times it leaves the wake card out', async () => {
   jest.mocked(useAuth).mockReturnValue({ repository: memoryRepository(), pending: 0, syncStatus: 'idle', demo: false } as ReturnType<typeof useAuth>);
   await render(<ThemeProvider><SleepPillarScreen /></ThemeProvider>);
-  expect(screen.getByText('Sleep comes from Apple Health or Oura, and neither is connected yet.')).toBeTruthy();
+  expect(screen.getByText('Sleep comes from Apple Health or Oura, and nothing has come in from either yet.')).toBeTruthy();
   expect(screen.queryByText(/Nothing came in from|left out of your score/)).toBeNull();
   expect(screen.queryByText('When you woke')).toBeNull();
   expect(screen.queryByText('Sources')).toBeNull();

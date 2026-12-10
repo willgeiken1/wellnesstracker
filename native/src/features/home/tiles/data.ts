@@ -269,7 +269,8 @@ export function buildTileData(input: HomeInput): HomeTileData {
       series: series(score.map(s => s.value)) as number[],
       // The averages count only earlier days that counted the same pillars as today, for the same reason as yesterday.
       avg7: usualOf(score, 7), avg14: usualOf(score, 14), avg30: usualOf(score, 30),
-      like: score.map(s => finite(s?.value) && sameParts(s, sToday)),
+      // Lined up with `series`, which keeps the last DAYS days and pads the front of a shorter list.
+      like: Array.from({ length: DAYS }, (_, i) => { const s = score[score.length - DAYS + i]; return finite(s?.value) && sameParts(s, sToday); }),
       pillars: { training: sToday?.training ?? null, food: sToday?.food ?? null, recovery: sToday?.recovery ?? null },
     },
     week,
