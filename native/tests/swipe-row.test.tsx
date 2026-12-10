@@ -1,7 +1,12 @@
 /* Swipe to delete (components/swipe-row.tsx), the same in every list. Will, Dec 10, on the mockup's first try: "it looks super
    choppy and kinda just disappears immediately". These pin the rules that fixed it: the delete's motion runs before the
    data changes and is never skipped by Reduce Motion, and the actions sit where the finger has uncovered them. */
-import { SWIPE, SWIPE_MOTION, actionX, follow, fullAt, onRelease, slideOffThenClose } from '@/components/swipe-row';
+import { render, screen } from '@testing-library/react-native';
+import { StyleSheet, Text } from 'react-native';
+import { SWIPE, SWIPE_MOTION, SwipeRow, actionX, follow, fullAt, onRelease, slideOffThenClose } from '@/components/swipe-row';
+import { ThemeProvider } from '../src/design/theme-provider';
+
+jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 
 const W = 360;
 
@@ -35,9 +40,12 @@ describe('swipe to delete', () => {
   });
 
   test('delete slides the row off, then closes it up, and only then changes the data, even with Reduce Motion on', () => {
-    const steps: string[] = [];
+    const steps: string[] = [], callbacks: unknown[] = [];
     const timing = ((to: number, cfg: { duration: number; reduceMotion: string }, cb?: (f: boolean) => void) => {
       steps.push(`to ${to} in ${cfg.duration} ms, reduce motion ${cfg.reduceMotion}`);
+      // On a phone the end-of-animation callback runs on the UI thread, so it must be a worklet: a plain function there
+      // threw, and the row slid off and stayed, never deleted (blind review, Dec 10).
+      if (cb) callbacks.push(cb);
       cb?.(true);
       return to;
     }) as unknown as Parameters<typeof slideOffThenClose>[5];
@@ -45,6 +53,18 @@ describe('swipe to delete', () => {
     const x = v(-216), h = v(66), gone = v(0);
     slideOffThenClose(x, h, gone, W, () => steps.push(`data changes (row gone: ${gone.get()})`), timing);
     expect(steps).toEqual(['to -360 in 260 ms, reduce motion never', 'to 0 in 280 ms, reduce motion never', 'data changes (row gone: 1)']);
+    expect(callbacks).toHaveLength(2);
+    for (const cb of callbacks) expect((cb as { __workletHash?: number }).__workletHash).toEqual(expect.any(Number));
     expect(SWIPE_MOTION.settle).toMatchObject({ overshootClamping: true, reduceMotion: 'never' });
   });
+});
+
+// A row whose delete was refused comes back: its collapse style always names its height, so the zero it closed to is
+// replaced (Reanimated never clears a key that drops out of an animated style). Blind review, Dec 10.
+test('a row that is not being deleted keeps no height limit, and its action names the item', async () => {
+  await render(<ThemeProvider><SwipeRow testID="row" open={false} onOpenChange={() => {}}
+    actions={[{ id: 'delete', label: 'Delete', a11yLabel: 'Delete Oatmeal', icon: 'trash', color: '#ff3b30', run: () => {}, removes: true }]}>
+    <Text>Oatmeal</Text></SwipeRow></ThemeProvider>);
+  expect(StyleSheet.flatten(screen.getByTestId('row').props.style).maxHeight).toBe(100000);
+  expect(screen.getByLabelText('Delete Oatmeal', { includeHiddenElements: true })).toBeTruthy();
 });

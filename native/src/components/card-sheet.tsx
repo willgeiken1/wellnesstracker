@@ -26,12 +26,12 @@ export function CardSheet({ header, footer, children, gap = KIT.gap, testID }: {
   const rise = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - p.value) * CARD_RISE.from }, { scale: CARD_RISE.scale + (1 - CARD_RISE.scale) * p.value }] }));
   const close = () => router.back();
   return <SurfaceContext.Provider value="sheet">
-    <View style={StyleSheet.absoluteFill} onAccessibilityEscape={close}>
+    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={close}>
       <Tappable dim="none" accessible={false} onPress={close} testID={testID ? `${testID}-backdrop` : undefined}
         style={[StyleSheet.absoluteFill, { backgroundColor: k.dark ? 'rgba(0, 0, 0, 0.55)' : alpha(k.c.text, 0.32) }]} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} pointerEvents="box-none"
         style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 16, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8 }}>
-        <Animated.View testID={testID} accessibilityViewIsModal style={[{ maxHeight: '100%', borderRadius: 26, overflow: 'hidden', backgroundColor: k.sheetBg,
+        <Animated.View testID={testID} style={[{ maxHeight: '100%', borderRadius: 26, overflow: 'hidden', backgroundColor: k.sheetBg,
           boxShadow: `0px 24px 60px ${k.dark ? 'rgba(0, 0, 0, 0.4)' : alpha(k.c.text, 0.22)}` }, rise]}>
           <View style={{ paddingHorizontal: 16 }}>{header}</View>
           <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: footer ? 0 : 16, gap }}>

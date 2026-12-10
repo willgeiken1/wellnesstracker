@@ -18,7 +18,7 @@ import type { PageColor } from './pages';
  * use the fullest one that fits on one line. */
 export interface FanAction { id: string; label: string; hint: string; hints?: readonly string[]; icon: ActionIconName }
 export interface FanProps {
-  open: boolean; width: number; height: number; plus: { x: number; y: number };
+  open: boolean; width: number; height: number; plus: { x: number; y: number }; /** The dock's scale on a narrow screen. */ dockScale?: number;
   pageLabel: string; color: PageColor; actions: FanAction[];
   onRun: (action: FanAction) => void; onCustomize: () => void; onClose: () => void;
 }
@@ -98,7 +98,7 @@ function Tile({ action, color, first, wide, room, onRun }: { action: FanAction; 
  * and the card sits 12 pt clear of them, so nothing covers anything. It rises from the + on the sheet spring; with Reduce
  * Motion it fades.
  */
-export function Fan({ open, width, height, plus, pageLabel, color, actions, onRun, onCustomize }: FanProps) {
+export function Fan({ open, width, height, plus, dockScale = 1, pageLabel, color, actions, onRun, onCustomize }: FanProps) {
   const { colors, mode, reduceMotion } = useTheme();
   const shell = shellColors(colors, mode);
   const c = colors[color];
@@ -120,7 +120,7 @@ export function Fan({ open, width, height, plus, pageLabel, color, actions, onRu
     return reduceMotion ? { opacity: v } : { opacity: Math.min(1, v * 1.6), transform: [{ translateY: (1 - v) * 18 }, { scale: 0.94 + 0.06 * v }] };
   });
   if (!mounted) return null;
-  const card = menuCard(width, height, plus, actions.length);
+  const card = menuCard(width, height, plus, actions.length, dockScale);
   return <View pointerEvents="box-none" accessibilityRole="menu" accessibilityLabel={t('shellQuickActions').replace('{page}', pageLabel)} testID="fan"
     style={StyleSheet.absoluteFill}>
     <Reanimated.View testID="fan-card" pointerEvents={open ? 'auto' : 'none'}

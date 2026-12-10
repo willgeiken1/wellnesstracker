@@ -77,15 +77,16 @@ export function fitTileHint(hints: readonly string[], room: number): { text: str
 export const TILE = { pad: 12, icon: 36, gap: 8, height: 96, wideHeight: 64, side: 12, inset: 12, hint: 13, press: 0.97 } as const;
 /**
  * Where the + menu's card sits and how its tiles fill it: two columns, in the person's order, with an odd last tile spanning
- * the row. `bottom` puts the card 12 pt above the dock (the + stands 5 pt inside the dock's pill). `room` is the line a hint
+ * the row. `bottom` puts the card 12 pt above the dock (the + stands 5 pt inside the dock's pill; `scale` is the dock's on a
+ * narrow screen). `room` is the line a hint
  * has in a half tile and `wideRoom` in a tile that spans the row; `originX` is the + inside the card, so it grows out of it.
  */
-export function menuCard(width: number, height: number, plus: { x: number; y: number }, n: number) {
+export function menuCard(width: number, height: number, plus: { x: number; y: number }, n: number, scale = 1) {
   const inner = width - 2 * TILE.side - 2 * TILE.inset, half = (inner - TILE.gap) / 2;
   const rows: number[][] = [];
   for (let i = 0; i < n; i += 2) rows.push(i + 1 < n ? [i, i + 1] : [i]);
   return {
-    side: TILE.side, rows, bottom: height - (plus.y - DOCK.ACTIVE / 2 - DOCK.PAD) + 12,
+    side: TILE.side, rows, bottom: height - (plus.y - (DOCK.ACTIVE / 2 + DOCK.PAD) * scale) + 12,
     room: half - 2 * TILE.pad, wideRoom: inner - 2 * TILE.pad - TILE.icon - 10,
     originX: plus.x - TILE.side,
   };

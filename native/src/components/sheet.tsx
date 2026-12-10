@@ -1,4 +1,4 @@
-import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { ScrollView, View, type ScrollViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -96,21 +96,23 @@ export function Sheet({ header, footer, children, scroll = true, gap = KIT.gap, 
   const k = useKit();
   const insets = useSafeAreaInsets();
   // How far the list runs on under the footer: its height, the view's and the offset.
-  const [fit, setFit] = useState({ content: 0, view: 0, y: 0 });
-  const under = fit.content - (fit.y + fit.view) > 2;
-  const body = <StackGapContext.Provider value={gap}>{children}</StackGapContext.Provider>;
-  const track: ScrollViewProps['onScroll'] = e => {
-    if (footer) { const y = e.nativeEvent.contentOffset.y; setFit(f => f.y === y ? f : { ...f, y }); }
-    onScroll?.(e);
+  // Only whether it does is kept as state, so a scroll redraws the sheet only when the hairline comes or goes.
+  const fit = useRef({ content: 0, view: 0, y: 0 }), [under, setUnder] = useState(false);
+  const measure = (next: Partial<{ content: number; view: number; y: number }>) => {
+    if (!footer) return;
+    const f = fit.current = { ...fit.current, ...next }, u = f.content - (f.y + f.view) > 2;
+    if (u !== under) setUnder(u);
   };
+  const body = <StackGapContext.Provider value={gap}>{children}</StackGapContext.Provider>;
+  const track: ScrollViewProps['onScroll'] = e => { measure({ y: e.nativeEvent.contentOffset.y }); onScroll?.(e); };
   const end = footer ? 16 : 40 + insets.bottom;
   return <SurfaceContext.Provider value="sheet">
     <View testID={testID} style={{ flex: 1, backgroundColor: k.sheetBg }}>
       {scroll
         ? <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets {...scrollProps}
             onScroll={footer || onScroll ? track : undefined} scrollEventThrottle={scrollProps.scrollEventThrottle ?? (footer ? 32 : undefined)}
-            onContentSizeChange={(w, h) => { if (footer) setFit(f => f.content === h ? f : { ...f, content: h }); scrollProps.onContentSizeChange?.(w, h); }}
-            onLayout={e => { const h = e.nativeEvent.layout.height; if (footer) setFit(f => f.view === h ? f : { ...f, view: h }); scrollProps.onLayout?.(e); }}
+            onContentSizeChange={(w, h) => { measure({ content: h }); scrollProps.onContentSizeChange?.(w, h); }}
+            onLayout={e => { measure({ view: e.nativeEvent.layout.height }); scrollProps.onLayout?.(e); }}
             stickyHeaderIndices={header ? [0] : undefined} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: end }}>
             {header ? <PinnedHeader>{header}</PinnedHeader> : null}
             <View style={{ gap }}>{body}</View>

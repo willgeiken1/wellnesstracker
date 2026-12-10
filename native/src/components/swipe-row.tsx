@@ -5,6 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Icon, type IconName } from './icon';
 import { KitText } from './themed-text';
+import { useKit } from './kit-style';
 
 /*
  * Swipe to delete, the same in every list (Insight mockup v33, swipe.js; Will, Dec 10: "much cleaner, smoother, and more
@@ -64,15 +65,19 @@ export const SWIPE_MOTION = { settle: SETTLE, slide: SLIDE, close: CLOSE };
  * (which changes the data). Never cut short by Reduce Motion. */
 export function slideOffThenClose(x: Value, h: Value, gone: Value, width: number, done: () => void, timing: typeof withTiming = withTiming) {
   'worklet';
+  // Both callbacks run on the UI thread when their animation ends, so each is a worklet of its own (the worklets plugin only
+  // makes them so by itself inside a call it can see is withTiming).
   x.set(timing(-width, SLIDE, finished => {
+    'worklet';
     if (!finished) return;
     gone.set(1);
-    h.set(timing(0, CLOSE, closed => { if (closed) done(); }));
+    h.set(timing(0, CLOSE, closed => { 'worklet'; if (closed) done(); }));
   }));
 }
 
 export interface SwipeAction {
   id: string; label: string; icon: IconName; color: string; run: () => void;
+  /** What VoiceOver reads, when the short label needs the row's name ("Delete Oatmeal"). */ a11yLabel?: string;
   /** Running it takes this row out of the list, so it gets the slide-off and close-up first. */
   removes?: boolean;
 }
@@ -127,29 +132,34 @@ export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onClos
   const settle = (to: 'open' | 'close') => { onOpenChange(to === 'open'); if (to === 'close') onCloseAll?.(); };
 
   const swipe = Gesture.Pan().enabled(enabled && n > 0).activeOffsetX(open ? [-SWIPE.slop, SWIPE.slop] : [-SWIPE.slop, 10000]).failOffsetY([-SWIPE.slop, SWIPE.slop])
-    .onBegin(() => { base.set(x.get()); })
-    .onStart(() => { base.set(x.get()); if (anyOpen && !open && onCloseAll) runOnJS(onCloseAll)(); })
+    // While a delete runs, the row ignores the finger: stopping its slide-off would leave it half gone.
+    .onBegin(() => { if (!busy.get()) base.set(x.get()); })
+    .onStart(() => { if (busy.get()) return; base.set(x.get()); if (anyOpen && !open && onCloseAll) runOnJS(onCloseAll)(); })
     .onUpdate(e => {
+      if (busy.get()) return;
       const v = follow(base.get() + e.translationX, width.get());
       x.set(v);
       const f = -v > fullAt(width.get(), n) ? 1 : 0;
       if (f !== isFull.get()) { isFull.set(f); full.set(withTiming(f, SNAP)); runOnJS(buzz)(); }
     })
     .onEnd(e => {
+      if (busy.get()) return;
       const r = onRelease(x.get(), e.velocityX, width.get(), n);
       if (r === 'run') { runOnJS(run)(n - 1); return; }
       x.set(withSpring(r === 'open' ? -openW : 0, { ...SETTLE, velocity: e.velocityX }));
       isFull.set(0); full.set(withTiming(0, SNAP));
       runOnJS(settle)(r);
     });
-  const tap = Gesture.Tap().maxDuration(400).runOnJS(true).onEnd((_e, ok) => {
+  const tap = Gesture.Tap().maxDuration(400).maxDistance(SWIPE.slop).runOnJS(true).onEnd((_e, ok) => {
     if (!ok) return;
     if (open || anyOpen) { onOpenChange(false); onCloseAll?.(); return; }
     onPress?.();
   });
 
   const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
-  const collapse = useAnimatedStyle(() => (gone.get() && h.get() >= 0 ? { height: h.get() } : {}));
+  // The key is always there, so a row that comes back (a refused delete) loses its zero height: Reanimated never clears a
+  // key that drops out of an animated style.
+  const collapse = useAnimatedStyle(() => ({ maxHeight: gone.get() && h.get() >= 0 ? h.get() : 100000 }));
   return <Animated.View {...outerProps} testID={testID} onLayout={e => {
     width.set(e.nativeEvent.layout.width);
     if (!gone.get()) h.set(e.nativeEvent.layout.height);
@@ -167,13 +177,14 @@ function ActionPanel({ a, i, n, x, width, full, shown, onRun }: {
   a: SwipeAction; i: number; n: number; x: { get: () => number }; width: { get: () => number }; full: { get: () => number }; shown: boolean; onRun: () => void;
 }) {
   const at = useAnimatedStyle(() => ({ transform: [{ translateX: actionX(i, n, x.get(), width.get(), full.get()) }] }));
+  const ink = useKit().c['on-accent'];
   return <Animated.View accessibilityElementsHidden={!shown} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
     style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '100%', backgroundColor: a.color }, at]}>
     <GestureDetector gesture={Gesture.Tap().runOnJS(true).onEnd((_e, ok) => { if (ok) onRun(); })}>
-      <View accessible accessibilityRole="button" accessibilityLabel={a.label} style={{ flex: 1, flexDirection: 'row' }}>
+      <View accessible accessibilityRole="button" accessibilityLabel={a.a11yLabel ?? a.label} style={{ flex: 1, flexDirection: 'row' }}>
         <View style={{ width: SWIPE.slot, alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-          <Icon name={a.icon} size={19} color="#ffffff" />
-          <KitText weight={700} size={12} numberOfLines={1} style={{ color: '#ffffff' }}>{a.label}</KitText>
+          <Icon name={a.icon} size={19} color={ink} />
+          <KitText weight={700} size={12} numberOfLines={1} style={{ color: ink }}>{a.label}</KitText>
         </View>
       </View>
     </GestureDetector>

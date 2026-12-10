@@ -21,12 +21,13 @@ import { capitals } from '@/components/kit-style';
 import { enAmt, enLabel, enNum, enText, useEnergyUnit } from './energy';
 
 /** A pushed Food screen: the kit's bar, then the page scrolling under it. */
-export function FoodPage({ back, title, right, children, testID }: { back: string; title?: string; right?: ReactNode; children: ReactNode; testID?: string }) {
+export function FoodPage({ back, title, right, children, testID, onScrollStart }: { back: string; title?: string; right?: ReactNode; children: ReactNode; testID?: string;
+  /** A scroll closes an open swipe row, as iOS lists do. */ onScrollStart?: () => void }) {
   const k = useKit(), insets = useSafeAreaInsets();
   return <View testID={testID} style={{ flex: 1, backgroundColor: k.c.bg }}>
     {/* The page scrolls under the bar, which pulls itself out to the edges by the page's 16 pt margin. */}
     <UnderBar bar={<NavBar back={back} title={title} right={right} />}>{top =>
-      <ScrollView scrollIndicatorInsets={{ top }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top, paddingBottom: 40 + insets.bottom }}>{children}</ScrollView>}
+      <ScrollView scrollIndicatorInsets={{ top }} onScrollBeginDrag={onScrollStart} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top, paddingBottom: 40 + insets.bottom }}>{children}</ScrollView>}
     </UnderBar>
   </View>;
 }
@@ -76,7 +77,7 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
     const name = `${m.name}, ${monthDay(day)}`;
     try { saveCombo(repo, day, m.id, name); showToast(fill(t('foodSavedAsMeal'), { name }), { color: 'food' }); } catch { showToast(t('foodCannotSave'), { color: 'food' }); }
   };
-  return <FoodPage testID="food-meal-screen" back={t('food')} right={right}>
+  return <FoodPage testID="food-meal-screen" back={t('food')} right={right} onScrollStart={() => setOpen(null)}>
     {header}
     <Card>
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
@@ -114,7 +115,7 @@ function FoodRow({ item, unit, first, editing, open, anyOpen, onOpen, onCloseAll
   const k = useKit(), u = useEnergyUnit();
   const p = item.p == null ? null : `${num(item.p)} g ${t('foodProteinLower')}`;
   const sub = [item.grams != null ? weightText(item.grams, unit) : null, p].filter(Boolean).join(' · ');
-  return <SwipeRow actions={[{ id: 'delete', label: t('foodDeleteBtn'), icon: 'trash', color: k.c.danger, run: onDelete, removes: true }]}
+  return <SwipeRow actions={[{ id: 'delete', label: t('foodDeleteBtn'), a11yLabel: fill(t('foodDeleteNamed'), { name: item.name }), icon: 'trash', color: k.c.danger, run: onDelete, removes: true }]}
     open={open} onOpenChange={onOpen} anyOpen={anyOpen} onCloseAll={onCloseAll} testID={`food-row-${item.id}`}
     outerProps={{ accessibilityActions: [{ name: 'delete', label: t('foodDeleteBtn') }], onAccessibilityAction: e => { if (e.nativeEvent.actionName === 'delete') onDelete(); } }}
     contentStyle={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 16, backgroundColor: k.cardBg }}>
