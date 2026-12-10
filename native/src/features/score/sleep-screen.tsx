@@ -65,13 +65,13 @@ function Track({ f }: { f: SleepFacts }) {
 }
 
 /** When you woke against your usual: a dot per night on a line from 90 minutes early to 90 minutes late. */
-function WakeStrip({ wk, line, ck }: { wk: WakeSummary; line: string; ck: ClockUnit }) {
+function WakeStrip({ wk, ck }: { wk: WakeSummary; ck: ClockUnit }) {
   const k = useKit(), [w, setW] = useState(0);
   if (wk.usual == null) return null;
   const off = (m: number) => { let d = m - wk.usual!; if (d > 720) d -= 1440; if (d < -720) d += 1440; return d; };
   const x = (m: number) => w * (0.5 + Math.max(-90, Math.min(90, off(m))) / 90 * 0.46);
   const lbl = (cx: number, width: number) => Math.max(0, Math.min(w - width, cx - width / 2));
-  return <View accessible accessibilityRole="image" accessibilityLabel={fill(t('sleepWakeStripAria'), { line, n: wk.valid, of: wk.of })}
+  return <View accessible accessibilityRole="image" accessibilityLabel={fill(t('sleepWakeStripAria'), { n: wk.valid, of: wk.of })}
     onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} style={{ height: 56, marginTop: 6 }}>
     {w ? <>
       <View style={{ position: 'absolute', left: 0, right: 0, top: 22, height: 2, borderRadius: 1, backgroundColor: k.c['surface-2'] }} />
@@ -121,7 +121,7 @@ export function SleepPillarScreen() {
   const [sel, setSel] = useState(6);
   // Each night goes by the morning it ended, as the day score and the bars below do: "Tue morning" is Monday night's sleep.
   const dayName = (i: number) => i === 6 ? t('sleepLastNight') : fill(t('progressMorning'), { day: weekday(days[i]) });
-  const both = d.sources.oura && d.sources.apple;
+  const both = d.sources.oura && d.sources.apple, none = !d.sources.oura && !d.sources.apple;
   const missing = f.minutes == null;
   const sw = week[sel];
   return <Page back={from === 'score' ? t('progressMScore') : t('home')} title={t('sleepTitle')}>
@@ -136,10 +136,10 @@ export function SleepPillarScreen() {
         <Eyebrow>{t('sleepLastNight')}</Eyebrow>
         <Text style={[font(700, 24, 1.1, -0.02), { color: k.c.text, marginTop: 8, fontVariant: ['tabular-nums'] }]}>{missing ? t('sleepNoNightHero') : fill(t('sleepAsleep'), { hm: asleepHm(f.minutes!) })}</Text>
         <Text style={[font(700, 15, 1.35, -0.005), { color: k.c.text, marginTop: 6 }]}>{missing ? t('sleepLeftOutToday') : cap1(gapLong(f) ?? '')}</Text>
-        {missing ? <Cap size={13} style={{ marginTop: 6 }}>{both ? t('sleepNothingAny') : fill(t('sleepNothingFrom'), { src })}</Cap>
+        {missing ? <Cap size={13} style={{ marginTop: 6 }}>{none ? t('scoreRecoveryNone') : both ? t('sleepNothingAny') : fill(t('sleepNothingFrom'), { src })}</Cap>
           // Bed and wake times come from Apple Health; beside Oura's hours they could describe a different night, so they show only with Apple's.
           : finite(bed) && finite(wake) && src !== 'Oura' ? <Cap size={13} style={{ marginTop: 6 }}>{fill(t('sleepBedToWake'), { bed: clock(bed, ck), wake: clock(wake, ck) })}</Cap> : null}
-        <View style={{ marginTop: 10, flexDirection: 'row' }}><Src text={src} /></View>
+        {none ? null : <View style={{ marginTop: 10, flexDirection: 'row' }}><Src text={src} /></View>}
       </View>
     </View>
 
@@ -155,13 +155,16 @@ export function SleepPillarScreen() {
       </View>
     </Card>
 
-    <SectionHeader title={t('sleepWakeTitle')} aside={t('sleepWakeAside')} />
-    <Card>
-      <Txt><Text style={[font(700, 14), { color: k.c.text }]}>{line}.</Text></Txt>
-      <WakeStrip wk={wk} line={line} ck={ck} />
-      <View style={{ height: 1, backgroundColor: k.c.hair, marginTop: 12, marginBottom: 12 }} />
-      <Cap>{fill(t(wk.usual == null ? 'sleepWakeAboutFew' : 'sleepWakeAbout'), { n: wk.valid, of: wk.of })} {t('sleepWakeFromApple')}</Cap>
-    </Card>
+    {/* Oura sends no wake times: with none all week the card would only ever say so, so it stays away. */}
+    {wk.valid ? <>
+      <SectionHeader title={t('sleepWakeTitle')} aside={t('sleepWakeAside')} />
+      <Card>
+        <Txt><Text style={[font(700, 14), { color: k.c.text }]}>{line}.</Text></Txt>
+        <WakeStrip wk={wk} ck={ck} />
+        <View style={{ height: 1, backgroundColor: k.c.hair, marginTop: 12, marginBottom: 12 }} />
+        <Cap>{fill(t(wk.usual == null ? 'sleepWakeAboutFew' : 'sleepWakeAbout'), { n: wk.valid, of: wk.of })} {t('sleepWakeFromApple')}</Cap>
+      </Card>
+    </> : null}
 
     {ready ? <><SectionHeader title={t('sleepReadyTitle')} aside={t('sleepReadyAside')} /><ReadinessCard r={ready} ck={ck} /></> : null}
 
@@ -185,12 +188,14 @@ export function SleepPillarScreen() {
       </View>
     </Card>
 
+    {none ? null : <>
     <SectionHeader title={t('sleepSources')} />
     <List>
       {d.sources.oura ? <ListRow title="Oura" sub={src === 'Oura' ? t('sleepSrcOuraBoth') : t('sleepSrcOuraReady')} icon="ring" color="recovery"
         value={ready?.checkedAt ? srcChecked(checkedWhen(ready.checkedAt, ck)) : t('progressConnected')} /> : null}
       {d.sources.apple ? <ListRow title="Apple Health" sub={t('sleepSrcApple')} icon="apple" color="sleep" value={missing && src === 'Apple Health' ? t('sleepSrcNothing') : t('progressLive')} /> : null}
     </List>
+    </>}
     <Foot>{t('sleepFoot')}</Foot>
   </Page>;
 }

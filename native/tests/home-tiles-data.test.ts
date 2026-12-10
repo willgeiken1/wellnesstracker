@@ -138,6 +138,24 @@ describe('which tiles have a reading to draw', () => {
     expect(same.score.yesterday).toBe(71);
     expect(drawTile({ id: 'score', style: 'A', size: 'M', options: {}, colors: createTheme('dark'), mode: 'dark', data: same, uid: 'sc' })).toContain('+9');
   });
+  test('the score tile\'s averages count only earlier days that counted the same pillars as today', () => {
+    // Today has no sleep reading; three earlier days had none either (scores 60), the rest counted sleep (scores 90).
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null }
+      : k >= DAYS - 4 ? { value: 60, training: 70, food: 50, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    expect(d.score).toMatchObject({ avg7: 60, avg30: 60 });
+    const html = drawTile({ id: 'score', style: 'A', size: 'M', options: { compare: 'avg', show: 'readouts' }, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+    expect(html).toContain('+10');
+    expect(html).not.toMatch(/NaN|Infinity|undefined|>null</);
+    // With no earlier day like today, nothing is compared.
+    const alone = buildTileData(input({ score: days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 }) }));
+    expect(alone.score).toMatchObject({ avg7: null, avg30: null });
+    for (const [style, options] of [['A', { compare: 'avg', show: 'readouts' }], ['C', { range: '14' }]] as const) for (const size of ['S', 'M', 'L'] as const) {
+      const out = drawTile({ id: 'score', style, size, options, colors: createTheme('dark'), mode: 'dark', data: alone, uid: 'sc' }) ?? '';
+      expect(out).toContain('Not compared');
+      expect(out).not.toMatch(/NaN|Infinity|undefined|>null<|-20/);
+    }
+  });
   test('water draws from the app\'s own water model: today, goal, week, drinks by the hour and quick containers', () => {
     const glass = { id: 'glass', name: 'Glass', oz: 8, icon: 'glass', quick: true }, bottle = { id: 'bottle', name: 'Bottle', oz: 16.9, icon: 'bottle', quick: false };
     const i = input({ water: { unit: 'ml', goal: 2.5, litres: days.map((_, k) => k === DAYS - 1 ? 0.71 : k === DAYS - 2 ? 2.6 : 0),

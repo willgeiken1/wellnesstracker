@@ -174,7 +174,7 @@ export function install(window) {
   function nowHours(D) { return D.now.getHours() + D.now.getMinutes() / 60; }
   /* With no comparison (yesterday had no score, or counted other pillars than today) it says so instead of a change. */
   function deltaLine(ctx, x, y, w, d, words, big, align) {
-    if (!isFinite(d)) return line(x, y, w, lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), 'Not compared with yesterday', align);
+    if (!isFinite(d)) return line(x, y, w, lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), /avg/.test(words) ? 'Not compared' : 'Not compared with yesterday', align);
     return line(x, y, w, '', span(num(ctx, big, ctx.T.text), fmtDelta(d)) + span(lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), ' ' + words), align);
   }
 
@@ -219,6 +219,8 @@ export function install(window) {
   /* =====================================================================
      1. INSIGHT SCORE (shown as a bare number; the scale stays internal)
      ===================================================================== */
+  /* the app passes averages of earlier days that counted the same pillars (null with none); a plain mean only where it passes none */
+  function avgOf(v, s) { return v === undefined ? Math.round(mean(s)) : (typeof v === 'number' && isFinite(v) ? v : null); }
   function scoreInfo(D) {
     let s = D.score.series, p = D.score.pillars;
     /* v is what a pillar shows (a dash when it has no reading, never a 0); vv is its fill */
@@ -232,7 +234,7 @@ export function install(window) {
     list.forEach(function (q, j) { q.share = fl[j]; });
     let low = list.filter(function (q) { return q.ok; }).sort(function (a, b) { return a.vv - b.vv; })[0] || list[0];
     let y = D.score.yesterday, hasY = typeof y === 'number' && isFinite(y);
-    return { today: D.score.today, yesterday: hasY ? y : null, dy: hasY ? D.score.today - y : NaN, avg7: Math.round(mean(s.slice(-7))), avg30: Math.round(mean(s)), list: list, low: low };
+    return { today: D.score.today, yesterday: hasY ? y : null, dy: hasY ? D.score.today - y : NaN, avg7: avgOf(D.score.avg7, s.slice(-7)), avg30: avgOf(D.score.avg30, s), list: list, low: low };
   }
   function scoreAria(si) { return 'Insight Score ' + si.today + ', ' + (si.yesterday == null ? 'not compared with yesterday' : (si.dy >= 0 ? 'up ' : 'down ') + Math.abs(si.dy) + ' from yesterday') + '. Training ' + si.list[0].v + ', food ' + si.list[1].v + ', sleep ' + (si.list[2].ok ? si.list[2].v : 'no night recorded') + '.'; }
   let SIZE3 = { id: 'size', label: 'Size', choices: [['M', 'Wide'], ['S', 'Small'], ['L', 'Large']] };
@@ -248,9 +250,9 @@ export function install(window) {
     sizes: ['S', 'M', 'L'],
     render: function (o, ctx) {
       let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32;
-      let isAvg = o.compare === 'avg', cmp = isAvg ? si.avg30 : si.yesterday, d = isAvg ? si.today - cmp : si.dy;
+      let isAvg = o.compare === 'avg', cmp = isAvg ? si.avg30 : si.yesterday, d = isAvg ? (cmp == null ? NaN : si.today - cmp) : si.dy;
       let words = isAvg ? 'vs 30-day average' : 'vs yesterday', h = '';
-      let readouts = [['Yesterday', si.yesterday == null ? '–' : si.yesterday], ['7-day avg', si.avg7], ['30-day avg', si.avg30]];
+      let readouts = [['Yesterday', si.yesterday == null ? '–' : si.yesterday], ['7-day avg', si.avg7 == null ? '–' : si.avg7], ['30-day avg', si.avg30 == null ? '–' : si.avg30]];
       if (sz === 'S') {
         h += svg(0, 0, bw, 90, gauge(ctx, bw / 2, 47, 39, 8, si.today / 100, T.accent, { mark: cmp == null ? null : cmp / 100 }));
         h += line(0, 30, bw, num(ctx, 28, T.text), si.today, 'center');
@@ -346,7 +348,8 @@ export function install(window) {
     render: function (o, ctx) {
       let T = ctx.T, D = ctx.data, si = scoreInfo(D), bw = ctx.frame.w - 32, n = +o.range || 14, sz = o.size;
       if (sz === 'S') n = Math.min(n, 14);
-      let s = D.score.series.slice(-n), avg = Math.round(mean(s)), d = si.today - avg, days = D.days.slice(-n), h = '';
+      // The chart's dashed line is the plain mean of what it draws; the change is against earlier days that counted the same pillars.
+      let s = D.score.series.slice(-n), avg = Math.round(mean(s)), usual = avgOf(D.score['avg' + n], s), d = usual == null ? NaN : si.today - usual, days = D.days.slice(-n), h = '';
       let above = s.filter(function (v) { return v != null && v >= mean(s); }).length;
       if (sz === 'S') {
         h += line(0, 0, bw, num(ctx, 28, T.text), si.today);
@@ -354,8 +357,8 @@ export function install(window) {
         h += svg(0, 60, bw, 58, beads(ctx, 0, 0, bw, 58, n, {}));
       } else if (sz === 'M') {
         h += line(0, 18, 110, num(ctx, 28, T.text), si.today);
-        h += line(0, 58, 110, num(ctx, 15, T.text), fmtDelta(d));
-        h += line(0, 78, 110, lab(ctx, 11, T.muted, 500), 'vs ' + n + '-day average');
+        if (isFinite(d)) { h += line(0, 58, 110, num(ctx, 15, T.text), fmtDelta(d)); h += line(0, 78, 110, lab(ctx, 11, T.muted, 500), 'vs ' + n + '-day average'); }
+        else h += line(0, 58, 110, lab(ctx, 11, T.muted, 500), 'Not compared');
         h += svg(122, 2, bw - 122, 114, beads(ctx, 0, 0, bw - 122, 114, n, { label: true }));
       } else {
         h += line(0, 0, 150, num(ctx, 40, T.text), si.today);
@@ -365,7 +368,7 @@ export function install(window) {
         h += line(0, 244, 120, lab(ctx, 11, T.muted, 500), MONTHS[days[0].getMonth()] + ' ' + days[0].getDate());
         h += line(bw - 146, 244, 120, lab(ctx, 11, T.muted, 500), 'Today', 'right');
       }
-      return tile(ctx, 'ts2-score-C', 'Insight Score ' + si.today + ', ' + (d >= 0 ? d + ' above' : Math.abs(d) + ' below') + ' your ' + n + '-day average of ' + avg + '. ' + above + ' of ' + n + ' days were at or above average.', header(ctx, 'score', T.accent, 'Insight Score', sz === 'S' ? '' : n + ' days'), h);
+      return tile(ctx, 'ts2-score-C', 'Insight Score ' + si.today + ', ' + (!isFinite(d) ? 'not compared with earlier days, which counted other parts' : (d >= 0 ? d + ' above' : Math.abs(d) + ' below') + ' your ' + n + '-day average of ' + usual) + '. ' + above + ' of ' + n + ' days were at or above average.', header(ctx, 'score', T.accent, 'Insight Score', sz === 'S' ? '' : n + ' days'), h);
     }
   };
 

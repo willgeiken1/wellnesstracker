@@ -81,6 +81,15 @@ test('in the sample data the Sleep screen names each night by the morning it end
   expect(screen.queryByText(/(Mon|Tue|Wed|Thu|Fri|Sat|Sun) night/)).toBeNull();
 });
 
+test('with nothing connected the Sleep screen says where sleep comes from, and with no wake times it leaves the wake card out', async () => {
+  jest.mocked(useAuth).mockReturnValue({ repository: memoryRepository(), pending: 0, syncStatus: 'idle', demo: false } as ReturnType<typeof useAuth>);
+  await render(<ThemeProvider><SleepPillarScreen /></ThemeProvider>);
+  expect(screen.getByText('Sleep comes from Apple Health or Oura. Until there is some, this pillar is left out of your score.')).toBeTruthy();
+  expect(screen.queryByText(/Nothing came in from/)).toBeNull();
+  expect(screen.queryByText('When you woke')).toBeNull();
+  expect(screen.queryByText('Sources')).toBeNull();
+});
+
 test('on the day score only the Sleep row is a button; Training and Food are plain rows, not dimmed buttons', async () => {
   const repo = memoryRepository();
   repo.save('profile', { name: 'Sample', weight_unit: 'lb' });

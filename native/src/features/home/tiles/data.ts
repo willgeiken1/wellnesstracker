@@ -50,6 +50,12 @@ export interface WaterIn {
   containers: { id: string; name: string; oz: number; icon: string; quick: boolean }[];
 }
 const sameParts = (a: ScoreDayIn | undefined, b: ScoreDayIn | undefined) => !!a && !!b && (['training', 'food', 'recovery'] as const).every(k => (a[k] == null) === (b[k] == null));
+/** The rounded mean of the `n` days before today that counted the same pillars as today, or null with none. */
+function usualOf(score: readonly (ScoreDayIn | undefined)[], n: number): number | null {
+  const today = score[score.length - 1];
+  const like = score.slice(Math.max(0, score.length - 1 - n), -1).filter(s => finite(s?.value) && sameParts(s, today)).map(s => s!.value as number);
+  return like.length ? Math.round(like.reduce((a, b) => a + b, 0) / like.length) : null;
+}
 export interface ScoreDayIn { value: number | null; training: number | null; food: number | null; recovery: number | null }
 export interface HomeInput {
   now: Date;
@@ -255,6 +261,8 @@ export function buildTileData(input: HomeInput): HomeTileData {
       // Yesterday is only a comparison when it counted the same pillars: a missing sleep reading changes what the average is of.
       today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) && sameParts(sYesterday, sToday) ? sYesterday.value : null,
       series: series(score.map(s => s.value)) as number[],
+      // The averages count only earlier days that counted the same pillars as today, for the same reason as yesterday.
+      avg7: usualOf(score, 7), avg14: usualOf(score, 14), avg30: usualOf(score, 30),
       pillars: { training: sToday?.training ?? null, food: sToday?.food ?? null, recovery: sToday?.recovery ?? null },
     },
     week,

@@ -850,7 +850,7 @@ export const en = {
   sleepWakeTitle: 'When you woke', sleepWakeAside: 'Not in the score', sleepWakeEarlierLbl: 'Earlier', sleepWakeLaterLbl: 'Later', sleepWakeUsualLbl: 'Usual {usual}',
   sleepWakeAbout: 'Your usual is the middle of the wake times before last night. {n} of {of} nights had one. Shift work, travel and late weekends move it, so it only describes and never scores.',
   sleepWakeAboutFew: 'A usual wake time shows once 3 earlier nights have one. {n} of {of} nights had one so far. It only describes and never scores.',
-  sleepWakeStripAria: '{line}. {n} of {of} nights had a wake time.',
+  sleepWakeStripAria: 'Wake times against your usual, earlier to later. {n} of {of} nights had one.',
   sleepWakeFromApple: 'Wake times come from Apple Health.',
   sleepReadyTitle: 'Oura Readiness', sleepReadyAside: 'From Oura', sleepReadyToday: 'This morning', sleepReadyYesterday: 'Yesterday’s reading',
   sleepReadyChecked: 'Checked Oura at {at}', sleepReadyCheckedDay: 'Checked Oura {day} at {at}',
