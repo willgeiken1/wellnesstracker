@@ -1,4 +1,6 @@
 import type { HomeTileData } from './data-types';
+import { minutesOnMorning, readinessNow, sleepFacts, wakeSummary } from '@/features/score/sleep-facts';
+import { asleepHm, clockOf, gapLong, gapShort, wakeLine } from '@/features/score/sleep-words';
 
 /**
  * Home's tile data, built from what the app has read: logged food, workouts and weigh-ins, plus health readings held in
@@ -79,6 +81,10 @@ export interface HomeInput {
   /** `steps` names where today's steps came from, when it differs from the other activity readings. */
   sources: { activity: string; steps?: string; sleep: string; body: string };
   goals: { steps: number; exercise: number; active: number; sleepHours: number; mindful: number };
+  /** When each night in `days` ended (ms), from Apple Health; null on a night without one. */
+  wakeAt?: (number | null)[] | null;
+  /** Oura's Readiness for each day in `days` and when Insight last checked Oura (ISO), or null without a ring. */
+  readiness?: { values: (number | null)[]; checkedAt: string | null } | null;
 }
 export type TileReady = Record<string, boolean>;
 
@@ -152,6 +158,9 @@ export function tileReady(input: HomeInput): TileReady {
     // Hours asleep are enough: a source that shares no stage timeline (Oura's nightly total) still draws, as its nights.
     sleep: has(h?.sleepHours),
     sleepScore: has(input.recovery?.sleepScore),
+    // The Sleep pillar says "no night recorded" itself, so it only waits for a sleep source to be connected.
+    recovery: !!input.health || !!input.recovery,
+    readiness: !!readinessNow(input.readiness?.values),
     mindful: has(h?.mindfulMinutes),
     hrv: has(input.recovery?.hrv),
     rhr: has(input.recovery?.rhr),
@@ -234,6 +243,8 @@ export function buildTileData(input: HomeInput): HomeTileData {
       series: sleepH as number[], bedtimes: bedtimes as number[], source: input.sources.sleep,
       score: { today: last(sleepScore) ?? 0, parts: { duration: 0, stages: 0, consistency: 0 }, source: recovery?.source ?? '', series: sleepScore as number[] },
     },
+    sleepPillar: sleepPillarOf(sleepH, input.wakeAt, days, goals.sleepHours),
+    readiness: readinessOf(input.readiness),
     mindful: {
       unit: 'min', goal: goals.mindful, today: last(mindful) ?? 0, series: mindful as number[], source: input.sources.activity,
       sessions: (detail?.mindful ?? []).map(s => ({ at: clock12(s.start), min: Math.round(s.minutes) })),
@@ -271,6 +282,23 @@ function whenText(day: string, at: Date | null, days: string[]): string {
   if (day === y) return 'Yesterday';
   const d = dateOf(day);
   return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+/** The Sleep pillar's facts for the tiles: the score and the last 7 nights, and the same words the Sleep screen uses. */
+function sleepPillarOf(sleepH: (number | null)[], wakeAt: HomeInput['wakeAt'], days: string[], goalHours: number): NonNullable<HomeTileData['sleepPillar']> {
+  const goalMin = Math.round(goalHours * 60), week = sleepH.slice(-7).map(h => sleepFacts(h, goalMin)), f = week[week.length - 1];
+  const wakes = series(wakeAt).slice(-7).map((ms, i) => finite(ms) ? minutesOnMorning(ms, days[days.length - 7 + i]) : null);
+  return {
+    score: f.score, minutes: f.minutes, week: week.map(x => x.score),
+    asleep: f.minutes == null ? null : asleepHm(f.minutes), gapShort: gapShort(f), gapLong: gapLong(f),
+    wake: wakeLine(wakeSummary(wakes), m => clockOf(m, false)),
+  };
+}
+/** Oura's Readiness for the tile, with when Insight last checked Oura as "h:mm AM". */
+function readinessOf(input: HomeInput['readiness']): HomeTileData['readiness'] {
+  const r = readinessNow(input?.values, input?.checkedAt);
+  if (!r) return null;
+  return { value: r.value, stale: r.day === 'yesterday', checked: r.checkedAt ? clock12(r.checkedAt) : null, week: r.week };
 }
 
 export const _test = { series, band, plural };

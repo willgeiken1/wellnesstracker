@@ -5,7 +5,7 @@ import type { HomeTileData } from './data-types';
 import type { StudioUnits } from './studio';
 
 /** Why a tile shows its empty state instead of a reading. Each has one line of copy (see empty.tsx). */
-export type EmptyReason = 'connect' | 'today' | 'night' | 'targets' | 'next' | 'score' | 'weigh' | 'bodyFat' | 'routines' | 'detail' | 'foodUnknown';
+export type EmptyReason = 'connect' | 'today' | 'night' | 'targets' | 'next' | 'score' | 'weigh' | 'bodyFat' | 'routines' | 'detail' | 'foodUnknown' | 'ring';
 
 /** Home's tile data and what each tile can show, shared by every tile on Home and in the tray while Home is open. */
 export interface HomeTileState {
@@ -25,7 +25,7 @@ export interface HomeTileState {
   scores?: readonly (number | null)[];
 }
 
-const HEALTH = new Set(['steps', 'active', 'exercise', 'mindful']), NIGHT = new Set(['sleep', 'sleepScore', 'hrv', 'rhr']);
+const HEALTH = new Set(['steps', 'active', 'exercise', 'mindful']), NIGHT = new Set(['sleep', 'sleepScore', 'hrv', 'rhr', 'recovery', 'readiness']);
 /** The empty-state reason for each tile that is not ready. */
 export function reasons(input: HomeInput, ready: TileReady): Record<string, EmptyReason> {
   const connected = !!input.health || !!input.recovery, unknown = foodUnknown(input), today = input.food[input.food.length - 1];
@@ -33,7 +33,8 @@ export function reasons(input: HomeInput, ready: TileReady): Record<string, Empt
   const out: Record<string, EmptyReason> = {};
   for (const [id, ok] of Object.entries(ready)) {
     if (ok) continue;
-    out[id] = HEALTH.has(id) ? (input.health ? 'today' : 'connect')
+    out[id] = id === 'readiness' && !input.readiness ? 'ring'
+      : HEALTH.has(id) ? (input.health ? 'today' : 'connect')
       : NIGHT.has(id) ? (connected ? 'night' : 'connect')
       : id === 'bodyFat' ? (input.detail ? 'bodyFat' : 'connect')
       // Targets are set, but nothing logged today gives the total the tile leads with.

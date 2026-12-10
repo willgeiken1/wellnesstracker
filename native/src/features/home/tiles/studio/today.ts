@@ -10,7 +10,7 @@ export function install(window) {
   let PILLARS = [
     { k: 'training', n: 'Training', sh: 'circle' },
     { k: 'food', n: 'Food', sh: 'tri' },
-    { k: 'recovery', n: 'Recovery', sh: 'dia' }
+    { k: 'recovery', tk: 'sleep', n: 'Sleep', sh: 'dia' } /* the third pillar is Sleep; its data key stays recovery so saved weights keep working */
   ];
 
   /* ---------- small pure helpers ---------- */
@@ -31,7 +31,7 @@ export function install(window) {
   function svg(x, y, w, h, inner) { return '<svg style="position:absolute;left:' + r2(x) + 'px;top:' + r2(y) + 'px;display:block;overflow:visible" width="' + r2(w) + '" height="' + r2(h) + '" viewBox="0 0 ' + r2(w) + ' ' + r2(h) + '" aria-hidden="true">' + inner + '</svg>'; }
   function stext(ctx, x, y, str, size, fill, anchor, heading, weight) { return '<text x="' + r2(x) + '" y="' + r2(y) + '" font-size="' + size + '" fill="' + fill + '" text-anchor="' + (anchor || 'start') + '" font-family="' + (heading ? fh(ctx) : fb(ctx)) + '" font-weight="' + (weight || (heading ? (size <= 12 ? 600 : 700) : 500)) + '"' + (heading ? ' style="font-variant-numeric:tabular-nums"' : '') + '>' + esc(str) + '</text>'; }
 
-  /* pillar shape inside an svg: training circle, food triangle, recovery diamond */
+  /* pillar shape inside an svg: training circle, food triangle, sleep diamond */
   function shape(sh, cx, cy, r, attrs) {
     if (sh === 'tri') return '<path d="M' + r2(cx) + ' ' + r2(cy - r) + 'L' + r2(cx + r * 0.95) + ' ' + r2(cy + r * 0.8) + 'L' + r2(cx - r * 0.95) + ' ' + r2(cy + r * 0.8) + 'Z" stroke-linejoin="round" ' + attrs + '/>';
     if (sh === 'dia') return '<path d="M' + r2(cx) + ' ' + r2(cy - r) + 'L' + r2(cx + r) + ' ' + r2(cy) + 'L' + r2(cx) + ' ' + r2(cy + r) + 'L' + r2(cx - r) + ' ' + r2(cy) + 'Z" stroke-linejoin="round" ' + attrs + '/>';
@@ -134,9 +134,9 @@ export function install(window) {
     let tx = x + 16 + lw + 4, tw = w - 16 - lw - 4 - 12 - vw;
     list.forEach(function (p, i) {
       let cy = y + i * rowH + rowH / 2;
-      out += marker(p.sh, x, cy - 5, T[p.k]);
+      out += marker(p.sh, x, cy - 5, T[p.tk || p.k]);
       out += line(x + 16, cy - 8, lw, lab(ctx, 13, T.text, 500), p.n);
-      out += wellBar(ctx, tx, cy - bh / 2, tw, bh, p.v / 100, T[p.k]);
+      out += wellBar(ctx, tx, cy - bh / 2, tw, bh, (p.vv != null ? p.vv : p.v) / 100, T[p.tk || p.k]);
       out += line(x + w - vw, cy - 9, vw, num(ctx, 15, T.text), p.v, 'right');
     });
     return out;
@@ -146,7 +146,7 @@ export function install(window) {
     let T = ctx.T, out = '';
     list.forEach(function (p, i) {
       let yy = y + i * step;
-      out += marker(p.sh, x, yy + 4, T[p.k]) + line(x + 16, yy, w - 60, lab(ctx, 13, T.text, 500), p.n);
+      out += marker(p.sh, x, yy + 4, T[p.tk || p.k]) + line(x + 16, yy, w - 60, lab(ctx, 13, T.text, 500), p.n);
       out += line(x + w - 44, yy - (big ? 2 : 1), 44, num(ctx, big ? 17 : 15, T.text), valueOf(p), 'right');
     });
     return out;
@@ -222,18 +222,19 @@ export function install(window) {
   function scoreInfo(D) {
     let s = D.score.series, p = D.score.pillars;
     /* v is what a pillar shows (a dash when it has no reading, never a 0); vv is its fill */
-    let list = PILLARS.map(function (q) { let x = p[q.k], ok = typeof x === 'number' && isFinite(x); return { k: q.k, n: q.n, sh: q.sh, v: ok ? x : '\u2013', vv: ok ? x : 0, ok: ok }; });
-    /* each pillar is a third of the score: contributions rounded so they add up to today's score */
-    let raw = list.map(function (q) { return q.vv / 3; }), fl = raw.map(Math.floor);
+    let list = PILLARS.map(function (q) { let x = p[q.k], ok = typeof x === 'number' && isFinite(x); return { k: q.k, tk: q.tk, n: q.n, sh: q.sh, v: ok ? x : '\u2013', vv: ok ? x : 0, ok: ok }; });
+    /* today's score is the average of the pillars with data, so each adds a share of it, rounded so the shares add up to it */
+    let cnt = list.filter(function (q) { return q.ok; }).length || 1;
+    let raw = list.map(function (q) { return q.vv / cnt; }), fl = raw.map(Math.floor);
     let rest = D.score.today - fl.reduce(function (a, b) { return a + b; }, 0);
     let idx = raw.map(function (v, i) { return i; }).sort(function (a, b) { return (raw[b] - fl[b]) - (raw[a] - fl[a]); });
-    for (let i = 0; i < idx.length && rest > 0; i++, rest--) fl[idx[i]]++;
-    list.forEach(function (q, j) { q.c = fl[j]; });
+    for (let i = 0; i < idx.length && rest > 0; i++, rest--) if (list[idx[i]].ok) fl[idx[i]]++;
+    list.forEach(function (q, j) { q.share = fl[j]; });
     let low = list.filter(function (q) { return q.ok; }).sort(function (a, b) { return a.vv - b.vv; })[0] || list[0];
     let y = D.score.yesterday, hasY = typeof y === 'number' && isFinite(y);
     return { today: D.score.today, yesterday: hasY ? y : null, dy: hasY ? D.score.today - y : NaN, avg7: Math.round(mean(s.slice(-7))), avg30: Math.round(mean(s)), list: list, low: low };
   }
-  function scoreAria(si) { return 'Insight Score ' + si.today + ', ' + (si.yesterday == null ? 'not compared with yesterday' : (si.dy >= 0 ? 'up ' : 'down ') + Math.abs(si.dy) + ' from yesterday') + '. Training ' + si.list[0].v + ', food ' + si.list[1].v + ', recovery ' + si.list[2].v + '.'; }
+  function scoreAria(si) { return 'Insight Score ' + si.today + ', ' + (si.yesterday == null ? 'not compared with yesterday' : (si.dy >= 0 ? 'up ' : 'down ') + Math.abs(si.dy) + ' from yesterday') + '. Training ' + si.list[0].v + ', food ' + si.list[1].v + ', sleep ' + (si.list[2].ok ? si.list[2].v : 'no night recorded') + '.'; }
   let SIZE3 = { id: 'size', label: 'Size', choices: [['M', 'Wide'], ['S', 'Small'], ['L', 'Large']] };
 
   let scoreA = {
@@ -270,9 +271,9 @@ export function install(window) {
         if (o.show === 'readouts') h += statPlate(ctx, 0, 198, bw, 60, readouts);
         else si.list.forEach(function (p, i) {
           let cw = (bw - 24) / 3, x = i * (cw + 12);
-          h += line(x, 200, cw, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.k]) + p.n);
+          h += line(x, 200, cw, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.tk || p.k]) + p.n);
           h += line(x, 217, cw, num(ctx, 22, T.text), p.v);
-          h += wellBar(ctx, x, 250, cw, 6, p.vv / 100, T[p.k]);
+          h += wellBar(ctx, x, 250, cw, 6, p.vv / 100, T[p.tk || p.k]);
         });
       }
       return tile(ctx, 'ts2-score-A', scoreAria(si), header(ctx, 'score', T.accent, 'Insight Score', sz === 'S' ? '' : 'Today'), h);
@@ -289,7 +290,7 @@ export function install(window) {
     sizes: ['S', 'M', 'L'],
     render: function (o, ctx) {
       let T = ctx.T, D = ctx.data, si = scoreInfo(D), sz = o.size, bw = ctx.frame.w - 32, d = si.dy, h = '';
-      let items = si.list.map(function (p) { return { v: p.vv / 100, col: T[p.k] }; }), chg = o.center === 'change';
+      let items = si.list.map(function (p) { return { v: p.vv / 100, col: T[p.tk || p.k] }; }), chg = o.center === 'change';
       let top = chg ? fmtDelta(d) : String(si.today);
       if (sz === 'S') {
         h += svg(0, 0, bw, 118, ringSet(ctx, bw / 2, 58, 56, 9, 3, items));
@@ -307,7 +308,7 @@ export function install(window) {
           : deltaLine(ctx, 0, 190, bw, d, 'vs yesterday · ' + si.low.n + ' is lowest', 15, 'center');
         si.list.forEach(function (p, i) {
           let x = i * (bw / 3);
-          h += line(x, 222, bw / 3, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.k]) + p.n, 'center');
+          h += line(x, 222, bw / 3, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.tk || p.k]) + p.n, 'center');
           h += line(x, 238, bw / 3, num(ctx, 17, T.text), p.v, 'center');
         });
       }
@@ -368,7 +369,7 @@ export function install(window) {
     }
   };
 
-  /* Three axes from the centre, one per pillar: Training at the top, Food lower right, Recovery lower left. The recessed triangle
+  /* Three axes from the centre, one per pillar: Training at the top, Food lower right, Sleep lower left. The recessed triangle
      is a perfect day on every axis; the raised triangle reaches each pillar's score today, so a lopsided shape shows at once which
      pillar is holding the day back. Axes run from 40 at the centre to 100 at the corner so real differences read as shape.
      Corners are rounded so it reads as one soft shape, not a chart. */
@@ -395,7 +396,7 @@ export function install(window) {
     if (o.ghost) g += '<path d="' + roundTri(pts(o.ghost), rr * 0.6) + '" fill="none" stroke="' + T.muted + '" stroke-opacity="0.8" stroke-width="1.25" stroke-dasharray="3 3"/>';
     let vs = si.list.map(function (p) { return axisF(p.vv); }), sp = pts(vs);
     g += '<path d="' + roundTri(sp, rr * 0.7) + '" fill="' + grad(ctx, SOFT(ctx)) + '" fill-opacity="' + (dk ? 0.92 : 0.85) + '" stroke="' + T.accent + '" stroke-width="' + (R > 70 ? 2 : 1.5) + '" stroke-linejoin="round"' + flt(ctx, 'lift') + '/>';
-    si.list.forEach(function (p, k) { g += knob(ctx, sp[k][0], sp[k][1], o.kr || 4, T[p.k]); });
+    si.list.forEach(function (p, k) { g += knob(ctx, sp[k][0], sp[k][1], o.kr || 4, T[p.tk || p.k]); });
     return g;
   }
   let scoreD = {
@@ -429,7 +430,7 @@ export function install(window) {
         h += svg(0, 0, bw, 262, balance(ctx, si, cx, cy, R, { ghost: gh, kr: 5.5 }));
         let apex = polar(cx, cy, R, 0), br = polar(cx, cy, R, 120), bl = polar(cx, cy, R, 240);
         function tag(p, x, y, al) {
-          return line(x, y, 110, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.k]) + p.n, al) + line(x, y + 16, 110, num(ctx, 22, T.text), p.v, al);
+          return line(x, y, 110, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.tk || p.k]) + p.n, al) + line(x, y + 16, 110, num(ctx, 22, T.text), p.v, al);
         }
         h += tag(si.list[0], apex[0] + 18, apex[1] - 4, 'left');
         h += tag(si.list[1], br[0] + 14, br[1] - 38, 'left');
@@ -458,7 +459,7 @@ export function install(window) {
     wk.forEach(function (d, i) { if (d.training > 0) out.trainDays++; if (d.today) out.todayIdx = i; });
     return out;
   }
-  function weekAria(wi) { return 'This week: trained ' + wi.trainDays + ' of 7 days. Week averages: training ' + wi.avg.training + ', food ' + wi.avg.food + ', recovery ' + wi.avg.recovery + '.'; }
+  function weekAria(wi) { return 'This week: trained ' + wi.trainDays + ' of 7 days. Week averages: training ' + wi.avg.training + ', food ' + wi.avg.food + ', sleep ' + wi.avg.recovery + '.'; }
   function pct(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 100) : '\u2013'; }
   function dayAvg(d) { return mean([d.training, d.food, d.recovery]); }
   /* today's column sits on a raised plate */
@@ -466,7 +467,7 @@ export function install(window) {
   function legendAll(ctx, x, y, w, withAvg, wi) {
     let T = ctx.T, s = '';
     PILLARS.forEach(function (p, i) {
-      s += '<span style="' + (i ? 'margin-left:14px;' : '') + '">' + markerInline(p.sh, T[p.k]) + p.n + (withAvg ? ' <span style="' + num(ctx, 11, T.text) + '">' + wi.avg[p.k] + '</span>' : '') + '</span>';
+      s += '<span style="' + (i ? 'margin-left:14px;' : '') + '">' + markerInline(p.sh, T[p.tk || p.k]) + p.n + (withAvg ? ' <span style="' + num(ctx, 11, T.text) + '">' + wi.avg[p.k] + '</span>' : '') + '</span>';
     });
     return line(x, y, w, lab(ctx, 11, T.muted, 500), s);
   }
@@ -484,7 +485,7 @@ export function install(window) {
         let cx = cw * (i + 0.5);
         if (d.today) h += todayPlate(ctx, cx - cw / 2 + 1, -2, cw - 2, 102);
         g += stext(ctx, cx, 14, d.label, 11, d.today ? T.text : T.muted, 'middle', false, d.today ? 700 : 500);
-        g += ringSet(ctx, cx, cy, R, L ? 4.5 : 4, 1.5, PILLARS.map(function (p) { return { v: d[p.k], col: T[p.k] }; }));
+        g += ringSet(ctx, cx, cy, R, L ? 4.5 : 4, 1.5, PILLARS.map(function (p) { return { v: d[p.k], col: T[p.tk || p.k] }; }));
         if (dates) g += stext(ctx, cx, 89, d.date, 13, d.today ? T.text : T.muted, 'middle', true);
       });
       h += svg(0, 0, bw, 100, g);
@@ -494,9 +495,9 @@ export function install(window) {
         h += line(0, 120, bw, lab(ctx, 11, T.muted, 600), 'Week average');
         PILLARS.forEach(function (p, i) {
           let x = i * (bw / 3), cx = bw / 6;
-          h += svg(x, 140, bw / 3, 70, gauge(ctx, cx, 36, 30, 6, wi.avgV[p.k] / 100, T[p.k], {}));
+          h += svg(x, 140, bw / 3, 70, gauge(ctx, cx, 36, 30, 6, wi.avgV[p.k] / 100, T[p.tk || p.k], {}));
           h += line(x, 162, bw / 3, num(ctx, 20, T.text), wi.avg[p.k], 'center');
-          h += line(x, 212, bw / 3, lab(ctx, 13, T.text, 600), markerInline(p.sh, T[p.k]) + p.n, 'center');
+          h += line(x, 212, bw / 3, lab(ctx, 13, T.text, 600), markerInline(p.sh, T[p.tk || p.k]) + p.n, 'center');
           h += line(x, 231, bw / 3, lab(ctx, 11, T.muted, 500), 'Today ' + pct(td[p.k]), 'center');
         });
       }
@@ -519,7 +520,7 @@ export function install(window) {
   function lanes(ctx, wi, x, y, w, laneH, gap, o) {
     let T = ctx.T, uid = uidOf(ctx), g = '<defs>', body = '', dk = isDark(ctx), pad = 8, n = wi.days.length;
     PILLARS.forEach(function (p, k) {
-      g += '<linearGradient id="' + uid + '-wa-' + k + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + T[p.k] + '" stop-opacity="' + (dk ? 0.34 : 0.26) + '"/><stop offset="1" stop-color="' + T[p.k] + '" stop-opacity="0"/></linearGradient>';
+      g += '<linearGradient id="' + uid + '-wa-' + k + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + T[p.tk || p.k] + '" stop-opacity="' + (dk ? 0.34 : 0.26) + '"/><stop offset="1" stop-color="' + T[p.tk || p.k] + '" stop-opacity="0"/></linearGradient>';
       g += '<clipPath id="' + uid + '-lc-' + k + '"><rect x="' + r2(x) + '" y="' + r2(y + k * (laneH + gap)) + '" width="' + r2(w) + '" height="' + r2(laneH) + '" rx="' + r2(Math.min(10, laneH / 2)) + '"/></clipPath>';
     });
     g += '</defs>';
@@ -530,8 +531,8 @@ export function install(window) {
       body += '<rect x="' + r2(x) + '" y="' + r2(ly) + '" width="' + r2(w) + '" height="' + r2(laneH) + '" rx="' + r2(Math.min(10, laneH / 2)) + '" fill="' + wellC(ctx) + '"' + flt(ctx, 'sink') + '/>';
       if (!wi.has[p.k]) return;
       body += '<g clip-path="url(#' + uid + '-lc-' + k + ')"><path d="' + ln + 'L' + r2(last[0]) + ' ' + r2(ly + laneH) + 'L' + r2(pts[0][0]) + ' ' + r2(ly + laneH) + 'Z" fill="url(#' + uid + '-wa-' + k + ')"/></g>';
-      body += '<path d="' + ln + '" fill="none" stroke="' + T[p.k] + '" stroke-width="' + (o.sw || 2) + '" stroke-linecap="round" stroke-linejoin="round"' + flt(ctx, 'lift') + '/>';
-      body += knob(ctx, last[0], last[1], o.kr || 3.6, T[p.k]);
+      body += '<path d="' + ln + '" fill="none" stroke="' + T[p.tk || p.k] + '" stroke-width="' + (o.sw || 2) + '" stroke-linecap="round" stroke-linejoin="round"' + flt(ctx, 'lift') + '/>';
+      body += knob(ctx, last[0], last[1], o.kr || 3.6, T[p.tk || p.k]);
     });
     return g + body;
   }
@@ -547,7 +548,7 @@ export function install(window) {
       h += svg(0, 0, bw, 240, lanes(ctx, wi, lx, y0, lw, laneH, gap, { sw: L ? 2.4 : 2, kr: L ? 4.4 : 3.6 }));
       PILLARS.forEach(function (p, k) {
         let cy = y0 + k * (laneH + gap) + laneH / 2;
-        h += marker(p.sh, 0, cy - 5, T[p.k]);
+        h += marker(p.sh, 0, cy - 5, T[p.tk || p.k]);
         if (!S) {
           h += line(16, cy - 8, lx - 20, lab(ctx, 13, T.text, 500), p.n);
           h += line(bw - rw, cy - (L ? 13 : 10), rw, num(ctx, L ? 22 : 17, T.text), wi.avg[p.k], 'right');
@@ -564,7 +565,7 @@ export function install(window) {
     }
   };
 
-  /* Each day is one slim capsule: Training at the base, then Food, then Recovery, each as tall as a third of that pillar's day,
+  /* Each day is one slim capsule: Training at the base, then Food, then Sleep, each as tall as a third of that pillar's day,
      cut by hairline gaps. The groove behind is a full day. */
   function weekCols(ctx, wi, x, y, w, H, cw, o) {
     let T = ctx.T, uid = uidOf(ctx), pitch = w / 7, g = '<defs>', wells = '', fills = '', gap = o.gap || 2;
@@ -577,7 +578,7 @@ export function install(window) {
         let sh = H * d[p.k] / 3;
         if (sh < 0.5) return;
         let top = yy - sh, last = k === 2 || PILLARS.slice(k + 1).every(function (q) { return d[q.k] * H / 3 < 0.5; });
-        seg += '<rect x="' + r2(cl) + '" y="' + r2(top + (last ? 0 : 0)) + '" width="' + r2(cw) + '" height="' + r2(Math.max(0.5, sh - (last ? 0 : gap))) + '" fill="' + grad(ctx, T[p.k]) + '"/>';
+        seg += '<rect x="' + r2(cl) + '" y="' + r2(top + (last ? 0 : 0)) + '" width="' + r2(cw) + '" height="' + r2(Math.max(0.5, sh - (last ? 0 : gap))) + '" fill="' + grad(ctx, T[p.tk || p.k]) + '"/>';
         yy = top;
       });
       fills += '<g clip-path="url(#' + uid + '-cc-' + i + ')">' + seg + '</g>';
@@ -605,11 +606,11 @@ export function install(window) {
         h += svg(0, 0, bw, 180, weekCols(ctx, wi, 0, 4, bw, 172, 20, { gap: 2.5 }));
         h += dayLabels(0, 186, bw, true);
         PILLARS.forEach(function (p, i) {
-          h += line(i * (bw / 3), 218, bw / 3 - 6, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.k]) + p.n + ' avg');
+          h += line(i * (bw / 3), 218, bw / 3 - 6, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.tk || p.k]) + p.n + ' avg');
           h += line(i * (bw / 3), 234, bw / 3 - 6, num(ctx, 22, T.text), wi.avg[p.k]);
         });
       }
-      return tile(ctx, 'ts2-week-C', weekAria(wi) + ' Each day is a column of Training, Food and Recovery.', header(ctx, 'week', T.accent, 'This week', wi.trainDays + ' training days'), h);
+      return tile(ctx, 'ts2-week-C', weekAria(wi) + ' Each day is a column of Training, Food and Sleep.', header(ctx, 'week', T.accent, 'This week', wi.trainDays + ' training days'), h);
     }
   };
 
@@ -664,7 +665,7 @@ export function install(window) {
         h += line(0, 115, bw, lab(ctx, 11, T.muted, 500), 'week avg', 'center');
         PILLARS.forEach(function (p, i) {
           let x = i * (bw / 3);
-          h += line(x, 218, bw / 3, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.k]) + p.n + ' avg', 'center');
+          h += line(x, 218, bw / 3, lab(ctx, 11, T.muted, 500), markerInline(p.sh, T[p.tk || p.k]) + p.n + ' avg', 'center');
           h += line(x, 234, bw / 3, num(ctx, 22, T.text), wi.avg[p.k], 'center');
         });
       }

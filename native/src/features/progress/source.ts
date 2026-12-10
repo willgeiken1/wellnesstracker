@@ -19,6 +19,7 @@ import { fill, hm } from './format';
 import { readBodyFat, readMeasures, readPhotos } from './local';
 import { addDays, avg, daysEnding, emptyProgress, finite, HISTORY, LB, parseDay, type Daily, type ProgressData } from './model';
 import { sampleProgress } from './sample';
+import { minutesOnMorning } from '@/features/score/sleep-facts';
 
 const KJ = 4.184;
 export interface SourceInput {
@@ -120,6 +121,9 @@ export function buildProgress({ store, now, demo, health, recovery, ring, sleepG
   d.days.steps = tail(health?.steps);
   d.days.active = tail(health?.activeKcal);
   d.days.sleep = tail(health?.sleepHours);
+  // When each of the last 7 nights ended, as minutes after midnight on that morning (from Apple Health's sleep records; Oura sends no times).
+  { const on = (list: (number | null)[] | undefined) => { const w = tail(list ?? null); return days.slice(-7).map((day, j) => { const ms = w[HISTORY - 7 + j]; return finite(ms) ? minutesOnMorning(ms, day) : null; }); };
+    d.wake = on(health?.sleepWakeAt); d.bed = on(health?.sleepBedAt); }
   const fromOf = (from: ('oura' | 'apple' | null)[] | undefined, v: unknown[] | null | undefined) => {
     if (!from || !v || from.length !== v.length) return undefined;
     const n = Math.min(from.length, HISTORY), out: ('Oura' | 'Apple Health' | null)[] = Array(HISTORY).fill(null);
@@ -132,6 +136,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, sleepG
   d.days.hrv = tail(ouraHeart ? ring!.hrv : recovery?.hrv);
   d.days.rhr = tail(ouraHeart ? ring!.restingHeartRate : recovery?.restingHeartRate);
   d.hrvBand = band(d.days.hrv); d.rhrBand = band(d.days.rhr);
+  if (ring) { d.readiness = ring.readiness.slice(-7); d.ouraCheckedAt = ring.checkedAt ?? null; }
   const night = ring?.night ?? recovery?.night ?? null;
   if (night) {
     // Plain asleep from a device that records no stages stays apart: it is time asleep, not core sleep.

@@ -27,6 +27,13 @@ export interface HomeTileData {
     series: number[]; bedtimes: number[]; source: string;
     score: { today: number; parts: { duration: number; stages: number; consistency: number }; source: string; series: number[] };
   };
+  /**
+   * The Sleep pillar of the day score (score/sleep-facts.ts): last night's hours against the person's goal and the wake time
+   * against their usual, worded once here so every surface says the same. Clock times are "h:mm AM"; the tiles convert them.
+   */
+  sleepPillar?: { score: number | null; minutes: number | null; week: (number | null)[]; asleep: string | null; gapShort: string | null; gapLong: string | null; wake: string };
+  /** Oura's own Readiness: today's, or yesterday's until today's comes in. Never part of the Insight Score. Null without a ring. */
+  readiness?: { value: number; stale: boolean; checked: string | null; week: (number | null)[] } | null;
   mindful: { unit: 'min'; goal: number; today: number; sessions: { at: string; min: number }[]; series: number[]; source: string };
   hrv: { unit: 'ms'; today: number; band: [number, number]; series: number[]; source: string };
   rhr: { unit: 'bpm'; today: number; band: [number, number]; series: number[]; source: string };

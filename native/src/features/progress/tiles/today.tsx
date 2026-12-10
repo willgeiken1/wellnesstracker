@@ -12,7 +12,7 @@ import { rangeOf, usePageRange, useProgressData, pageRange } from '../store';
 import { Cells, Chart, Gauge, meter } from '../viz';
 import { B, Bar, Cols, HM, Hair, K, Legend, Num, NoData, Row, Scale, Spacer, Stack, Sub, T } from './ui';
 
-export const PIL = [['training', 'progressPTraining', 'training'], ['food', 'progressPFood', 'food'], ['sleep', 'progressPSleep', 'recovery']] as const;
+export const PIL = [['training', 'progressPTraining', 'training'], ['food', 'progressPFood', 'food'], ['sleep', 'progressPSleep', 'sleep']] as const;
 
 /** The number and its word inside a gauge. */
 export function GaugeIn({ v, u, fs, us = 11 }: { v: string; u: string; fs: number; us?: number }) {
@@ -86,7 +86,7 @@ function HistoryTile({ size, options, body }: TileRenderProps) {
   const form = options.form === 'pillars' && r !== 'week' ? 'cols' : options.form ?? 'heat';
   const viz = (W: number, H: number, labels: boolean) => {
     if (form === 'pillars') {
-      const cols = ['training', 'food', 'recovery'] as const, hmax = H - (labels ? 32 : 16);
+      const cols = ['training', 'food', 'sleep'] as const, hmax = H - (labels ? 32 : 16);
       return <View accessible accessibilityRole="image" accessibilityLabel={aria} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', height: H }}>
         {d.weekPillars.map((pp, i) => {
           const now = i === 6, vals = [pp.training, pp.food, pp.sleep];

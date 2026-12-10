@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
+import { router } from 'expo-router';
 import { Text, View } from 'react-native';
-import { Badge, Eyebrow, NavButton, SectionHeader, PRETTY, prettyWeb, font, mix, useKit, Tappable } from '@/components/kit';
+import { Badge, Eyebrow, Icon, NavButton, SectionHeader, PRETTY, prettyWeb, font, mix, useKit, Tappable } from '@/components/kit';
 import { t } from '@/i18n/en';
 import { addDays, dLong, dShort, finite, weekday, type Pillars } from '../model';
-import { fill, fmt, hm } from '../format';
+import { fill, fmt } from '../format';
+import { sleepFacts } from '@/features/score/sleep-facts';
+import { factsLine } from '@/features/score/sleep-words';
 import { useProgress } from '../use-progress';
 import { Gauge } from '../viz';
 import { PIL, otherWhy, scoreLine } from '../tiles/today';
@@ -16,12 +19,13 @@ export function DayScoreScreen() {
   const d = useProgress(), k = useKit(), scroll = useRef<Scroller>(null), aboutY = useRef(0);
   const sc = d.days.score, today = sc[sc.length - 1], p = d.pillars, B = d.baseline, days = Array.from({ length: 7 }, (_, i) => addDays(d.today, i - 6));
   const [sel, setSel] = useState(6);
-  const T0 = d.training, F = d.food, night = d.night, hrv = d.days.hrv[d.days.hrv.length - 1];
+  const T0 = d.training, F = d.food;
   const todayMin = d.days.training[d.days.training.length - 1];
   const sub = {
     training: T0.goalMin && finite(todayMin) ? fill(t(T0.active ? 'progressScoreTrGoing' : 'progressScoreTr'), { min: todayMin, goal: T0.goalMin, name: T0.active?.name ?? '' }) : p.training == null ? t('progressScoreTrNone') : t('progressScoreTrPlain'),
     food: F.eatenKcal != null && F.goalKcal ? fill(t(F.proteinG != null && F.proteinGoal ? 'progressScoreFoodP' : 'progressScoreFood'), { eaten: fmt(F.eatenKcal), goal: fmt(F.goalKcal), p: Math.round(F.proteinG ?? 0), pg: Math.round(F.proteinGoal ?? 0) }) : t('progressScoreFoodNone'),
-    sleep: night ? fill(t(hrv != null && d.hrvBand && hrv >= d.hrvBand[0] && hrv <= d.hrvBand[1] ? 'progressScoreSleepIn' : 'progressScoreSleep'), { hm: hm(Math.max(0, night.min - night.awake) / 60) }) : t('progressScoreSleepNone'),
+    // The Sleep pillar's plain facts: hours asleep against the goal, or why it's left out today.
+    sleep: !d.sources.apple && !d.sources.oura ? t('progressScoreSleepNone') : p.sleep == null ? t('sleepNoNightLeftOut') : factsLine(sleepFacts(d.days.sleep[d.days.sleep.length - 1], d.sleepGoalMin)),
   };
   const line = scoreLine(today, d.yesterdayScore, false, d.scoreOther.yesterday);
   const known = PIL.filter(([key]) => p[key] != null);
@@ -51,13 +55,16 @@ export function DayScoreScreen() {
         {Array.from({ length: 20 }, (_, c) => <View key={c} style={{ flex: 1, gap: 3 }}>{Array.from({ length: 5 }, (_, r) => <View key={r} style={{ aspectRatio: 1, width: '100%', maxWidth: cw + 4, borderRadius: 3, backgroundColor: cell(c * 5 + r) }} />)}</View>)}
       </View>
       <Cap style={{ marginTop: 8 }}>{t('progressEachSquare')}</Cap>
-      <View style={{ marginTop: 6 }}>{PIL.map(([key, label, c], i) => <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, marginLeft: i ? 44 : 0 }}>
+      <View style={{ marginTop: 6 }}>{PIL.map(([key, label, c], i) => { const open = key === 'sleep'; return <Tappable dim="row" key={key} disabled={!open} onPress={open ? () => router.push('/sleep?from=score') : undefined}
+        accessibilityRole={open ? 'button' : undefined} accessibilityHint={open ? t('sleepOpenAria') : undefined}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, marginLeft: i ? 44 : 0 }}>
         {i ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, backgroundColor: k.c.hair }} /> : null}
         <View style={{ marginLeft: i ? -44 : 0 }}><Ic icon={ICON[key]} color={c} size={32} /></View>
         <View style={{ flex: 1 }}><Text style={[font(600, 15.5, 1.25, -0.01), { color: k.c.text }]}>{t(label)} <Text style={[font(600, 15.5, 1.25, -0.02), { color: k.c['text-muted'], fontVariant: ['tabular-nums'] }]}>{p[key] == null ? t('progressNoData') : Math.round(p[key]!)}</Text></Text>
           <Text {...PRETTY} style={[font(500, 13, 1.35), prettyWeb, { color: k.c['text-muted'], marginTop: 2 }]}>{sub[key]}</Text></View>
         <Text style={[font(700, 15, undefined, -0.01), { color: k.c.text, fontVariant: ['tabular-nums'] }]}>{p[key] == null ? '' : `+${adds(key)}`}</Text>
-      </View>)}</View>
+        {open ? <View style={{ marginHorizontal: -4 }}><Icon name="chevron-right" size={16} color={k.c.ghost} /></View> : null}
+      </Tappable>; })}</View>
       <Divider style={{ marginTop: 6, marginBottom: 12 }} />
       <Split style={{ marginBottom: 0 }}><Cap>{known.length ? fill(t('progressDividedBy'), { sum: known.map(([key]) => Math.round(p[key]!)).join(' + '), n: known.length }) : t('progressScoreWhyNone')}</Cap>
         <Big size="sm" v={today == null ? '' : Math.round(today)} /></Split>

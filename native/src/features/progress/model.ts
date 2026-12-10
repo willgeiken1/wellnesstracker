@@ -57,12 +57,16 @@ export interface ProgressData {
   night: Night | null;
   /** Wake time for the last 7 nights, minutes after midnight. */
   wake: Daily;
+  /** When each of the last 7 nights' sleep began, minutes after midnight on that morning (negative: the evening before). */
+  bed?: Daily;
   hrvBand: readonly [number, number] | null; rhrBand: readonly [number, number] | null;
   sleepGoalMin: number; stepGoal: number;
   /** heart: where the HRV and resting heart rate shown came from, which can be Apple Health even with Oura connected. */
   sources: { oura: boolean; apple: boolean; ouraSynced: string | null; heart: 'Oura' | 'Apple Health' | null };
   /** Where each day of `days.sleep` came from, when the health reading says (Oura, or Apple Health filling a gap). */
   sleepFrom?: ('Oura' | 'Apple Health' | null)[];
+  /** Oura Readiness for the last 7 mornings, oldest first, and when Insight last fetched from Oura. Only with a ring connected. */
+  readiness?: (number | null)[]; ouraCheckedAt?: string | null;
   /** Where each day of `days.steps` came from, when Oura's steps are among them. */
   stepsFrom?: ('Oura' | 'Apple Health' | null)[];
   /** `from` is where the weigh-ins shown came from: Apple Health, typed into Insight, or both; unset with none. */
