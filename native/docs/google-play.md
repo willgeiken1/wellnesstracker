@@ -26,7 +26,8 @@ Sources: support.google.com/googleplay/android-developer/answer/6112435, /136283
 - `eas build --profile production --platform android` makes a signed AAB on EAS (Play App Signing; let EAS create the upload key).
 - No Mac needed: `.github/workflows/deploy-android.yml` (Actions tab, Build Android, Run workflow on main) starts that same build on EAS from GitHub's free runner. Manual only; each run uses one of the 15 free Android builds a month and is Will's OK for that build. It does not upload to Play: download the .aab from the build page on expo.dev and upload it to the closed test in Play Console.
 - First upload goes to the closed test track. Upload a first AAB by hand in the Play Console; `eas submit` can take over after.
-- Not yet run: an Android release build. CI builds iOS only.
+- Not yet run: an Android release build. Deploy iOS stays iPhone only; Android builds only on a Build Android run.
+- No over-the-air updates go to Android. Android builds still check the `production` channel, but every JavaScript fix for testers needs a new Build Android run.
 
 ## Data safety (App content › Data safety)
 
