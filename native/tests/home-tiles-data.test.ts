@@ -153,8 +153,21 @@ describe('which tiles have a reading to draw', () => {
     for (const [style, options] of [['A', { compare: 'avg', show: 'readouts' }], ['C', { range: '14' }]] as const) for (const size of ['S', 'M', 'L'] as const) {
       const out = drawTile({ id: 'score', style, size, options, colors: createTheme('dark'), mode: 'dark', data: alone, uid: 'sc' }) ?? '';
       expect(out).toContain('Not compared');
-      expect(out).not.toMatch(/NaN|Infinity|undefined|>null<|-20/);
+      expect(out).not.toMatch(/NaN|Infinity|undefined|>null<|-20|with yesterday|days at or above/);
     }
+  });
+  test('the Trend tile\'s change, dashed line, count and spoken label all use the average of days like today', () => {
+    // Today and the 4 days before it had no sleep reading (scores 60, today 70); the rest counted sleep (90).
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null }
+      : k >= DAYS - 5 ? { value: 60, training: 70, food: 50, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    expect(d.score).toMatchObject({ avg7: 60, avg14: 60, avg30: 60 });
+    const html = drawTile({ id: 'score', style: 'C', size: 'L', options: { range: '14' }, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+    expect(html).toContain('+10');
+    expect(html).toContain('10 above your 14-day average of 60.');
+    // At or above 60: the 9 sleep days in the window, the 4 days at 60 and today.
+    expect(html).toContain('14 of 14 days at or above it');
+    expect(html).toContain('>60<');
   });
   test('water draws from the app\'s own water model: today, goal, week, drinks by the hour and quick containers', () => {
     const glass = { id: 'glass', name: 'Glass', oz: 8, icon: 'glass', quick: true }, bottle = { id: 'bottle', name: 'Bottle', oz: 16.9, icon: 'bottle', quick: false };

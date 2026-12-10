@@ -50,7 +50,8 @@ export interface WaterIn {
   containers: { id: string; name: string; oz: number; icon: string; quick: boolean }[];
 }
 const sameParts = (a: ScoreDayIn | undefined, b: ScoreDayIn | undefined) => !!a && !!b && (['training', 'food', 'recovery'] as const).every(k => (a[k] == null) === (b[k] == null));
-/** The rounded mean of the `n` days before today that counted the same pillars as today, or null with none. */
+/** The rounded mean of the `n` days before today that counted the same pillars as today, or null with none. Thirty days
+ * are read with today, so the 30-day figure is over the 29 days before it. */
 function usualOf(score: readonly (ScoreDayIn | undefined)[], n: number): number | null {
   const today = score[score.length - 1];
   const like = score.slice(Math.max(0, score.length - 1 - n), -1).filter(s => finite(s?.value) && sameParts(s, today)).map(s => s!.value as number);
