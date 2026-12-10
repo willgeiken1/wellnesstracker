@@ -33,7 +33,8 @@ export const trainingNav = {
   cardio: () => router.push(trainingRoutes.cardio),
   splitLibrary: () => router.push(trainingRoutes.splitLibrary),
   splitSetup: (key: string) => router.push({ pathname: trainingRoutes.splitSetup, params: { key } }),
-  splitNew: () => router.push(trainingRoutes.splitNew),
+  /** Start blank; `fromLibrary` gives it a back arrow to Change split. */
+  splitNew: (fromLibrary = false) => router.push(fromLibrary ? { pathname: trainingRoutes.splitNew, params: { from: 'library' } } : trainingRoutes.splitNew),
   /** A split day's own page: its exercises to reorder, swap, remove and add. */
   splitDay: (id: string) => router.push({ pathname: trainingRoutes.splitDay, params: { id } }),
   /** The split's sheet: its name, how it runs, your splits and New split (or one weekday's choice). */

@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, PanResponder, ScrollView, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, EmptyState, Icon, KitText, List, ListFooter, ListRow, NavBar, NavButton, SectionHeader, Tappable, useKit } from '@/components/kit';
 import { UnderBar } from '@/components/blur-bar';
+import { SwipeRow } from '@/components/swipe-row';
 import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
@@ -11,7 +12,7 @@ import { clock, dayView, macrosComplete, monthDay, num, plural, shortDate, weekd
 import { combos, saveCombo, shiftDay } from './model';
 import { foodRoutes } from './nav';
 import { useFoodDay } from './selection';
-import { RowLine, useLatest } from './sheet';
+import { RowLine } from './sheet';
 import { MACRO_COLOR, SplitBar, macroPercents } from './ui';
 import { showToast } from '../shell/toast';
 import { fresh, useFoodRevision } from './use-food-revision';
@@ -20,17 +21,17 @@ import { capitals } from '@/components/kit-style';
 import { enAmt, enLabel, enNum, enText, useEnergyUnit } from './energy';
 
 /** A pushed Food screen: the kit's bar, then the page scrolling under it. */
-export function FoodPage({ back, title, right, children, testID }: { back: string; title?: string; right?: ReactNode; children: ReactNode; testID?: string }) {
+export function FoodPage({ back, title, right, children, testID, onScrollStart }: { back: string; title?: string; right?: ReactNode; children: ReactNode; testID?: string;
+  /** A scroll closes an open swipe row, as iOS lists do. */ onScrollStart?: () => void }) {
   const k = useKit(), insets = useSafeAreaInsets();
   return <View testID={testID} style={{ flex: 1, backgroundColor: k.c.bg }}>
     {/* The page scrolls under the bar, which pulls itself out to the edges by the page's 16 pt margin. */}
     <UnderBar bar={<NavBar back={back} title={title} right={right} />}>{top =>
-      <ScrollView scrollIndicatorInsets={{ top }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top, paddingBottom: 40 + insets.bottom }}>{children}</ScrollView>}
+      <ScrollView scrollIndicatorInsets={{ top }} onScrollBeginDrag={onScrollStart} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top, paddingBottom: 40 + insets.bottom }}>{children}</ScrollView>}
     </UnderBar>
   </View>;
 }
 
-const DEL = 88;
 const g = (v: number | null) => v == null ? '–' : `${num(v)} g`;
 
 /**
@@ -76,7 +77,7 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
     const name = `${m.name}, ${monthDay(day)}`;
     try { saveCombo(repo, day, m.id, name); showToast(fill(t('foodSavedAsMeal'), { name }), { color: 'food' }); } catch { showToast(t('foodCannotSave'), { color: 'food' }); }
   };
-  return <FoodPage testID="food-meal-screen" back={t('food')} right={right}>
+  return <FoodPage testID="food-meal-screen" back={t('food')} right={right} onScrollStart={() => setOpen(null)}>
     {header}
     <Card>
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
@@ -94,7 +95,8 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
     </Card>
     <SectionHeader title={t('foodFoodsCap')} aside={plural(m.items.length, t('foodItemWord'), t('foodItemsWord'))} />
     <List>
-      {m.items.map((it, i) => <SwipeRow key={it.id} item={it} unit={unit} first={i === 0} editing={isEditing} open={open === it.id} onOpen={on => setOpen(on ? it.id : null)}
+      {m.items.map((it, i) => <FoodRow key={it.id} item={it} unit={unit} first={i === 0} editing={isEditing} open={open === it.id} anyOpen={open != null}
+        onOpen={on => setOpen(o => on ? it.id : o === it.id ? null : o)} onCloseAll={() => setOpen(null)}
         onEdit={() => { if (open) { setOpen(null); return; } foodRoutes.item({ food: it.data, meal: m.id, day, entryId: it.id }); }}
         onDelete={() => { setOpen(null); removeFood(repo, it.id, m.id); }} />)}
     </List>
@@ -106,45 +108,29 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
   </FoodPage>;
 }
 
-/** A logged food that slides left to show Delete; in edit mode a red minus does the same. */
-function SwipeRow({ item, unit, first, editing, open, onOpen, onEdit, onDelete }: {
-  item: FoodItem; unit: FoodWeightUnit; first: boolean; editing: boolean; open: boolean; onOpen: (on: boolean) => void; onEdit: () => void; onDelete: () => void;
+/** A logged food that slides left to show Delete (SwipeRow, the same swipe as every list); in Edit mode a red minus does the same. */
+function FoodRow({ item, unit, first, editing, open, anyOpen, onOpen, onCloseAll, onEdit, onDelete }: {
+  item: FoodItem; unit: FoodWeightUnit; first: boolean; editing: boolean; open: boolean; anyOpen: boolean; onOpen: (on: boolean) => void; onCloseAll: () => void; onEdit: () => void; onDelete: () => void;
 }) {
   const k = useKit(), u = useEnergyUnit();
-  const [x] = useState(() => new Animated.Value(0));
-  const live = useLatest({ open, onOpen, reduce: !!k.reduceMotion });
-  useEffect(() => { Animated.timing(x, { toValue: open ? -DEL : 0, duration: k.reduceMotion ? 0 : 280, useNativeDriver: true }).start(); }, [open, x, k.reduceMotion]);
-  const [pan] = useState(() => {
-    const settle = (on: boolean) => { Animated.timing(x, { toValue: on ? -DEL : 0, duration: live().reduce ? 0 : 280, useNativeDriver: true }).start(); };
-    return PanResponder.create({
-      onMoveShouldSetPanResponder: (_, s) => Math.abs(s.dx) > 8 && Math.abs(s.dx) > Math.abs(s.dy),
-      onPanResponderMove: (_, s) => x.setValue(Math.max(-120, Math.min(0, (live().open ? -DEL : 0) + s.dx))),
-      onPanResponderRelease: (_, s) => { const on = (live().open ? -DEL : 0) + s.dx < -44; settle(on); live().onOpen(on); },
-      onPanResponderTerminate: () => settle(live().open),
-    });
-  });
   const p = item.p == null ? null : `${num(item.p)} g ${t('foodProteinLower')}`;
   const sub = [item.grams != null ? weightText(item.grams, unit) : null, p].filter(Boolean).join(' · ');
-  return <View style={{ overflow: 'hidden' }}>
-    <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodDeleteNamed'), { name: item.name })} onPress={onDelete} importantForAccessibility={open ? 'yes' : 'no-hide-descendants'}
-      style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: DEL, alignItems: 'center', justifyContent: 'center', backgroundColor: k.c.danger }}>
-      <KitText weight={700} size={15} color="on-accent">{t('foodDeleteBtn')}</KitText>
+  return <SwipeRow actions={[{ id: 'delete', label: t('foodDeleteBtn'), a11yLabel: fill(t('foodDeleteNamed'), { name: item.name }), icon: 'trash', color: k.c.danger, run: onDelete, removes: true }]}
+    open={open} onOpenChange={onOpen} anyOpen={anyOpen} onCloseAll={onCloseAll} testID={`food-row-${item.id}`}
+    outerProps={{ accessibilityActions: [{ name: 'delete', label: t('foodDeleteBtn') }], onAccessibilityAction: e => { if (e.nativeEvent.actionName === 'delete') onDelete(); } }}
+    contentStyle={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 16, backgroundColor: k.cardBg }}>
+    {!first && <RowLine />}
+    {editing ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodDeleteNamed'), { name: item.name })} onPress={() => onOpen(!open)}
+      style={{ width: 44, height: 44, marginLeft: -10, marginRight: -8, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: k.c.danger }}><Icon name="minus" size={14} color={k.c['on-accent']} /></View>
+    </Tappable> : null}
+    <Tappable dim="none" accessibilityRole="button" accessibilityLabel={`${item.name}${sub ? `, ${sub}` : ''}, ${item.kcal == null ? t('foodUnknownVal') : enAmt(item.kcal, u)}. ${t('foodEditBtn')}`}
+      onPress={onEdit} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, marginLeft: editing ? 10 : 0 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} numberOfLines={1}>{item.name}</KitText>
+        {sub ? <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" numberOfLines={1} style={{ marginTop: 2 }}>{sub}</KitText> : null}
+      </View>
+      <KitText weight={700} size={15} tracking={-0.01} numeric>{item.kcal == null ? '–' : enNum(item.kcal, u)}</KitText>
     </Tappable>
-    <Animated.View {...pan.panHandlers} accessibilityActions={[{ name: 'delete', label: t('foodDeleteBtn') }]} onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'delete') onDelete(); }}
-      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 16, backgroundColor: k.cardBg, transform: [{ translateX: x }] }}>
-      {!first && <RowLine />}
-      {editing ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodDeleteNamed'), { name: item.name })} onPress={() => onOpen(!open)}
-        style={{ width: 44, height: 44, marginLeft: -10, marginRight: -8, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: k.c.danger }}><Icon name="minus" size={14} color={k.c['on-accent']} /></View>
-      </Tappable> : null}
-      <Tappable dim="none" accessibilityRole="button" accessibilityLabel={`${item.name}${sub ? `, ${sub}` : ''}, ${item.kcal == null ? t('foodUnknownVal') : enAmt(item.kcal, u)}. ${t('foodEditBtn')}`}
-        onPress={onEdit} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, marginLeft: editing ? 10 : 0 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} numberOfLines={1}>{item.name}</KitText>
-          {sub ? <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" numberOfLines={1} style={{ marginTop: 2 }}>{sub}</KitText> : null}
-        </View>
-        <KitText weight={700} size={15} tracking={-0.01} numeric>{item.kcal == null ? '–' : enNum(item.kcal, u)}</KitText>
-      </Tappable>
-    </Animated.View>
-  </View>;
+  </SwipeRow>;
 }

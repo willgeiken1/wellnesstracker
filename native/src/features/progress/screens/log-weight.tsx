@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, PanResponder, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import Svg, { Defs, Line, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
-import { Icon, List, ListRow, SegmentedControl, Sheet, SheetHeader, font, mix, useKit, useSelectionHaptic , Tappable } from '@/components/kit';
+import { Button, Icon, List, ListRow, SegmentedControl, font, useKit, useSelectionHaptic, Tappable } from '@/components/kit';
+import { CardSheet } from '@/components/card-sheet';
+import { FlowHeader } from '@/components/sheet';
 import { useAuth } from '@/auth/provider';
 import { t } from '@/i18n/en';
 import { showToast } from '@/features/shell/toast';
@@ -59,7 +61,7 @@ const Round = ({ icon, label, onPress }: { icon: 'minus' | 'plus'; label: string
 };
 
 /**
- * Log weight: the value on a ruler (drag it, or step a tenth with the round buttons, or tap the number to type), today or
+ * Log weight (Flow Fit: a card in the middle of the screen, Save weight pinned at its bottom): the value on a ruler (drag it, or step a tenth with the round buttons, or tap the number to type), today or
  * yesterday, and Save with Undo. It starts from the last weight typed here, never from an Apple Health reading: a typed
  * weigh-in syncs, and a Health value must not ride along with it.
  */
@@ -89,8 +91,9 @@ export function LogWeightSheet() {
     if (unusualWeight(value, u, typedKg)) Alert.alert(t('progressWeightUnusual'), undefined, [{ text: t('cancel'), style: 'cancel' }, { text: t('progressSaveAnyway'), onPress: go }]);
     else go();
   };
-  return <Sheet scroll={false} header={<SheetHeader title={t('progressLogWeight')} right={t('progressSave')} onRight={save} rightDisabled={!repo} testID="log-weight" />}>
-    <View style={{ alignItems: 'center', paddingTop: 18, paddingBottom: 12 }}>{/* 8 and a 16 pt spacer in the design, less the sheet's own 12 */}
+  return <CardSheet testID="log-weight-card" header={<FlowHeader title={t('progressLogWeight')} testID="log-weight" />}
+    footer={<Button label={t('progressSaveWeight')} full color="recovery" onPress={save} disabled={!repo} testID="log-weight-save" />}>
+    <View style={{ alignItems: 'center', paddingTop: 4, paddingBottom: 4 }}>
       {typing != null
         ? <TextInput autoFocus value={typing} onChangeText={setTyping} keyboardType="decimal-pad" accessibilityLabel={fill(t('progressWeightIn'), { unit: unitWord })}
             onBlur={() => { const n = Number(typing); if (Number.isFinite(n) && n > 0) set(n); setTyping(null); }}
@@ -118,5 +121,5 @@ export function LogWeightSheet() {
       <ListRow icon="apple" color="recovery" title={t('progressFromHealth')} sub={t('progressFromHealthSub')} toggle={fromHealth}
         onToggle={on => { setFromHealth(on); if (repo) saveWeightFromHealth(repo, on); }} />
     </List>
-  </Sheet>;
+  </CardSheet>;
 }

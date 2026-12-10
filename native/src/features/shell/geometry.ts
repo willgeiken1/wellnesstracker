@@ -56,56 +56,44 @@ export function layoutDock(width: number, height: number, insetBottom: number, c
   return { scale, pillA, pillB, bubbleX: ax, plusX, tabs, plusCenter: { x: width / 2 + (plusX + ACTIVE / 2 - width / 2) * scale, y: cy } };
 }
 
-export interface ArcItem { x: number; y: number; from: { x: number; y: number } }
-/**
- * The quick actions sweep up a quarter curve from the +: one row each, 62 points apart, the first closest to the thumb, so a name
- * and hint always fit beside its button. Returns each 52 point button's top-left corner open and closed, and where the caption
- * (page name and Customize) sits: its bottom edge's distance from the bottom of the screen.
- */
-export function layoutArc(width: number, height: number, plus: { x: number; y: number }, n: number): { items: ArcItem[]; captionBottom: number } {
-  const ROW = 62, ox = plus.x + 10, oy = plus.y + 30, rx = n > 4 ? 212 : 196;
-  const y0 = plus.y - 86, yTop = y0 - (n - 1) * ROW, ry = (oy - yTop) / 0.995;
-  let top = plus.y;
-  const items = Array.from({ length: n }, (_, i) => {
-    const cy = y0 - i * ROW, sn = Math.min(0.995, (oy - cy) / ry);
-    const cx = Math.min(ox - rx * Math.sqrt(1 - sn * sn), width - 16 - 26);
-    top = Math.min(top, cy - 26 - 14);
-    return { x: cx - 26, y: cy - 26, from: { x: plus.x - 26, y: plus.y - 26 } };
-  });
-  return { items, captionBottom: height - top + 6 };
-}
-/** The arc's label type: a 14 point name over a 13 point hint, in a bubble with 10 points each side, 8 points from its button. */
-export const LABEL_TYPE = { name: 14, hint: 13, padX: 10, gap: 8 } as const;
-/**
- * Where an action's name goes and how much room it has there. The top action sits where the arc meets the screen's right edge,
- * so its name goes on the left; every other name goes on the right, the way the Food arc reads. `room` is the widest the name's
- * bubble may be: up to 12 points from the screen edge on its side, 8 points clear of its button, so it never covers a button.
- */
-export function labelPlace(width: number, itemX: number, top: boolean): { side: 'l' | 'r'; room: number } {
-  const gap = LABEL_TYPE.gap;
-  return top ? { side: 'l', room: Math.max(0, itemX - gap - 12) } : { side: 'r', room: Math.max(0, width - 12 - (itemX + 52 + gap)) };
-}
-
-/* Advance widths of Plus Jakarta Sans for characters 32 to 126, in thousandths of the font size: SemiBold for an action's name,
- * Medium for its hint. Worked out from the font files the app ships; kerning only ever narrows a line, so these never under-count. */
-const ADV_NAME = [175, 341, 464, 873, 647, 1022, 774, 289, 351, 351, 520, 642, 328, 566, 347, 481, 716, 392, 598, 611, 646, 615, 601, 554, 631, 601, 347, 367, 642, 642, 642, 555, 928, 692, 692, 777, 741, 601, 584, 813, 734, 272, 390, 671, 539, 874, 739, 878, 646, 878, 654, 647, 532, 712, 682, 1008, 640, 648, 576, 382, 481, 382, 642, 641, 372, 578, 670, 606, 670, 613, 402, 655, 586, 245, 245, 567, 245, 919, 586, 653, 670, 670, 362, 512, 405, 586, 550, 855, 535, 569, 471, 371, 363, 371, 642];
+/* Advance widths of Plus Jakarta Sans Medium for characters 32 to 126, in thousandths of the font size, for a tile's hint.
+ * Worked out from the font files the app ships; kerning only ever narrows a line, so these never under-count. */
 const ADV_HINT = [173, 312, 429, 832, 646, 998, 754, 267, 323, 323, 499, 624, 299, 532, 317, 455, 724, 382, 599, 610, 638, 616, 599, 548, 629, 599, 317, 337, 624, 624, 624, 527, 928, 672, 692, 779, 741, 606, 583, 817, 735, 264, 386, 662, 535, 855, 738, 878, 645, 878, 648, 646, 522, 706, 667, 996, 618, 635, 580, 349, 455, 349, 624, 620, 362, 575, 669, 603, 669, 614, 397, 659, 580, 237, 237, 558, 237, 913, 580, 654, 669, 669, 350, 511, 396, 580, 533, 826, 511, 553, 460, 344, 332, 344, 624];
-const lineWidth = (text: string, adv: readonly number[], size: number) => {
+/** How wide a 13 point hint is on one line. */
+export function hintWidth(hint: string): number {
   let w = 0;
-  for (const ch of text) { const c = ch.codePointAt(0) ?? 0; w += c >= 32 && c <= 126 ? adv[c - 32] : 1000; }
-  return w * size / 1000;
-};
-/** How wide an action's bubble is with this name and hint. */
-export const labelWidth = (name: string, hint: string) =>
-  Math.max(lineWidth(name, ADV_NAME, LABEL_TYPE.name), lineWidth(hint, ADV_HINT, LABEL_TYPE.hint)) + 2 * LABEL_TYPE.padX;
-/** The fullest hint that fits the room beside its button, from longest to shortest. When none fits (a long name the person
- * typed, or very large text), the last one is used and the bubble's text shrinks to fit rather than being cut short. */
-export function fitHint(name: string, hints: readonly string[], room: number): string {
-  return hints.find(h => labelWidth(name, h) <= room) ?? hints[hints.length - 1] ?? '';
+  for (const ch of hint) { const c = ch.codePointAt(0) ?? 0; w += c >= 32 && c <= 126 ? ADV_HINT[c - 32] : 1000; }
+  return w * TILE.hint / 1000;
+}
+/** The fullest hint that fits one line of a tile, longest first. When none fits (very large text, a long name the person
+ * typed), the shortest is used and wraps; nothing is cut off. */
+export function fitTileHint(hints: readonly string[], room: number): { text: string; fits: boolean } {
+  const hit = hints.find(h => hintWidth(h) <= room);
+  return hit != null ? { text: hit, fits: true } : { text: hints[hints.length - 1] ?? '', fits: false };
 }
 
-/** The shell's springs, as stiffness and damping on a unit mass: the arc lands with a small overshoot, the open tab glides
+/** The + menu's tiles (Flow Fit, mockup v33 flowfit.css): 12 pt padding, a 36 pt icon badge, 8 pt between tiles, 96 pt tall
+ * (64 pt for a tile that spans the row), the card 12 pt from the screen's sides with 12 pt inside it. */
+export const TILE = { pad: 12, icon: 36, gap: 8, height: 96, wideHeight: 64, side: 12, inset: 12, hint: 13, press: 0.97 } as const;
+/**
+ * Where the + menu's card sits and how its tiles fill it: two columns, in the person's order, with an odd last tile spanning
+ * the row. `bottom` puts the card 12 pt above the dock (the + stands 5 pt inside the dock's pill; `scale` is the dock's on a
+ * narrow screen). `room` is the line a hint
+ * has in a half tile and `wideRoom` in a tile that spans the row; `originX` is the + inside the card, so it grows out of it.
+ */
+export function menuCard(width: number, height: number, plus: { x: number; y: number }, n: number, scale = 1) {
+  const inner = width - 2 * TILE.side - 2 * TILE.inset, half = (inner - TILE.gap) / 2;
+  const rows: number[][] = [];
+  for (let i = 0; i < n; i += 2) rows.push(i + 1 < n ? [i, i + 1] : [i]);
+  return {
+    side: TILE.side, rows, bottom: height - (plus.y - (DOCK.ACTIVE / 2 + DOCK.PAD) * scale) + 12,
+    room: half - 2 * TILE.pad, wideRoom: inner - 2 * TILE.pad - TILE.icon - 10,
+    originX: plus.x - TILE.side,
+  };
+}
+
+/** The shell's springs, as stiffness and damping on a unit mass: the old arc landed with a small overshoot, the open tab glides
  * and barely settles, sheets rise. */
 export const SPRINGS = { open: { stiffness: 330, damping: 21 }, tab: { stiffness: 420, damping: 34 }, sheet: { stiffness: 300, damping: 32 } } as const;
 /** How far a control shrinks under a finger, the way the mockup shows a press on the bar and the arc (a shrink, not a dim; see press.ts). */
-export const PRESS_SCALE = 0.86, ITEM_PRESS_SCALE = 0.92;
+export const PRESS_SCALE = 0.86;
