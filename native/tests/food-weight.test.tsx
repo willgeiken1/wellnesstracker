@@ -5,7 +5,7 @@ import { ItemSheet, multipleFor, servingTextOf, servingsOf } from '../src/featur
 import { MealScreen } from '../src/features/food/meal-screen';
 import { saveFood } from '../src/features/food/model';
 import { foodRoutes } from '../src/features/food/nav';
-import { closeCart, openCart } from '../src/features/food/cart';
+import { closeCart, currentCart, openCart } from '../src/features/food/cart';
 import { resetFoodDay } from '../src/features/food/selection';
 import { foodAmount, foodSub } from '../src/features/food/sheet';
 import { OZ_G, foodWeightUnit, gramsOfOz, ozNum, ozOf, weightText } from '../src/features/food/weight';
@@ -124,11 +124,19 @@ describe('food details: meal choice and source', () => {
     expect(repo.list('food_entries')[0].data.meal_id).toBe(DINNER);
   });
 
-  test('inside the Log food tray the meal is the tray\'s, so Add to is left out', async () => {
+  test('inside the Log food tray, Add to starts on the tray\'s meal and the meal picked is where the tray logs', async () => {
     openCart(LUNCH);
-    foodRoutes.item({ food: chicken, meal: LUNCH, day: DAY });
-    await render(<ItemSheet repo={memoryRepository()} />, { wrapper });
-    expect(screen.queryByText('Add to')).toBeNull();
+    const repo = memoryRepository();
+    foodRoutes.item({ food: chicken, meal: LUNCH, day: DAY, source: 'log' });
+    await render(<ItemSheet repo={repo} />, { wrapper });
+    expect(screen.getByText('Add to')).toBeTruthy();
+    expect(screen.getByText(/^Add to lunch/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Dinner'));
+    expect(screen.getByText(/^Add to dinner/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('food-item-add'));
+    expect(currentCart()?.meal).toBe(DINNER);
+    expect(currentCart()?.items.map(i => i.food.name)).toEqual(['Synthetic chicken']);
+    expect(repo.list('food_entries')).toHaveLength(0); // the tray logs it, not the details sheet
   });
 
   test('shows a source only when one is known, never a guessed one', async () => {
@@ -143,6 +151,12 @@ describe('food details: meal choice and source', () => {
     expect(screen.getByText('Open Food Facts')).toBeTruthy();
     expect(screen.getByText('0000000000017')).toBeTruthy();
     await scanned.unmount();
+    foodRoutes.item({ food: chicken, meal: LUNCH, day: DAY, source: 'log' });
+    const logged = await render(<ItemSheet repo={memoryRepository()} />, { wrapper });
+    expect(screen.getByText('Logged')).toBeTruthy();
+    expect(screen.getByText('From your log')).toBeTruthy();
+    expect(screen.queryByText('USDA')).toBeNull();
+    await logged.unmount();
     foodRoutes.item({ food: chicken, meal: LUNCH, day: DAY, source: 'mine' });
     await render(<ItemSheet repo={memoryRepository()} />, { wrapper });
     expect(screen.getByText('My food')).toBeTruthy();

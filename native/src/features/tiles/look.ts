@@ -61,9 +61,10 @@ export const tileUnits = (o: TileOptionValues | undefined): UnitOverride | null 
  * tests/tile-editor-units.test.tsx keeps it honest both ways. Clock times on the Training, Food, Progress and Routines
  * tiles are 12-hour today and follow no setting, so those tiles list no Time. Progress shows lengths in the unit its
  * weights use, so a Progress tile's Weight also sets its lengths and Measurements' Length also sets its weights.
+ * Home's Next tile offers Time only, as the design does: its energy follows Settings.
  */
 export const TILE_UNITS: Partial<Record<`${TilePageId}:${string}`, readonly UnitKey[]>> = {
-  'home:next': ['energy', 'clock'], 'home:workout': ['weight'], 'home:volume': ['weight'], 'home:exercise': ['clock'], 'home:active': ['energy', 'clock'],
+  'home:next': ['clock'], 'home:workout': ['weight'], 'home:volume': ['weight'], 'home:exercise': ['clock'], 'home:active': ['energy', 'clock'],
   'home:steps': ['clock'], 'home:calories': ['energy', 'clock'], 'home:logMeal': ['energy', 'clock'], 'home:water': ['water', 'clock'],
   'home:weight': ['weight'], 'home:bodyFat': ['weight'], 'home:sleep': ['clock'], 'home:sleepScore': ['clock'], 'home:mindful': ['clock'],
   'training:session': ['weight'], 'training:week': ['weight'], 'training:next': ['weight'], 'training:e1rm': ['weight'], 'training:recent': ['weight'],

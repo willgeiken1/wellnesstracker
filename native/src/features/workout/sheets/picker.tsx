@@ -18,6 +18,7 @@ import { useWorkout } from '../use-workout';
 import { exLabel } from '../logger/model';
 import { trainingRoutes } from '../nav';
 import { dayRows, writeDay } from '../screens/plan';
+import { noteAdd } from '@/features/splits/notes';
 
 export type PickerMode = 'add' | 'replace' | 'routine' | 'browse';
 const EQUIPMENT_KINDS = ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Other'] as const;
@@ -55,7 +56,9 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
         writeDay(store, routine, [...dayRows(store, routine), ...picked.map(exercise => ({ exercise, target_sets: 3, target_reps: 10, rep_min: 8, rep_max: 12 }))]);
         showToast(tr('trainingAddedTo', { n: picked.length, name: String(row?.data.name ?? '') }), { color: 'training' });
       } else if (active) {
-        for (const n of picked) store.addExercise(active.id, n, 3);
+        // In a split day's workout each added exercise is for today only, until the person keeps it in the day.
+        const repo = store.repo, id = active.id;
+        repo.atomic(() => { for (const n of picked) { const e = store.addExercise(id, n, 3); noteAdd(repo, id, e.id); } });
         showToast(picked.length === 1 ? tr('trainingAddedOne', { name: exLabel(picked[0]) }) : tr('trainingAddedMany', { n: picked.length }), { color: 'training' });
       }
       router.back();

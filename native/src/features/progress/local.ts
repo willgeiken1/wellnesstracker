@@ -2,6 +2,10 @@ import type { Repository } from '@/data/repository';
 import { deleteProgressPhoto, PROGRESS_PHOTOS_FOLDER, PROGRESS_PHOTOS_PENDING_KEY } from '@/core/owner-files';
 import type { Row } from '@/data/rows';
 import { HEALTH_WEIGHT_KEY as HEALTH_WEIGHT } from '@/features/health/weights';
+import { isHealthSource } from '@/data/health-store';
+import { validReading } from '@/features/body/model';
+import { SAMPLE_PHOTO_COUNT, SAMPLE_WEIGH_MINUTE } from './sample';
+import { parseDay } from './model';
 import { finite, MEASURE_KEYS, type MeasureKey, type Measured, type Pose, type ProgressPhoto } from './model';
 
 /**
@@ -18,6 +22,28 @@ export function readPhotos(repo: Repository): ProgressPhoto[] {
   return list<StoredPhoto>(repo, PHOTOS).filter(p => p && typeof p.uri === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.day))
     .map(p => ({ id: p.id, day: p.day, kg: finite(p.kg) ? p.kg : null, pose: (['Front', 'Side', 'Back'] as const).includes(p.pose) ? p.pose : 'Front', uri: p.uri }))
     .sort((a, b) => a.day.localeCompare(b.day));
+}
+/** The newest day weighed, where its readings came from, and when on that day the newest was taken where this phone knows
+ * it: a weight typed in Insight on its own day is timed by when it was saved. Apple Health readings keep only their day
+ * here, so they have no time. In Look around first the sample's own reading is this morning's 6:52 AM. Null with none. */
+export function lastWeighIn(repo: Repository, upTo?: string): { day: string; at: number | null; from: 'app' | 'health' | 'both' } | null {
+  const rows = repo.list('weigh_ins').filter(r => validReading(r) && (upTo == null || String(r.data.day) <= upTo));
+  if (!rows.length) return null;
+  const day = rows.map(r => String(r.data.day)).sort().at(-1)!, on = rows.filter(r => r.data.day === day).sort((a, b) => b.updated_at - a.updated_at);
+  const app = on.some(r => r.data.source === 'app'), health = on.some(r => isHealthSource(r.data.source));
+  const newest = on[0];
+  let samples: string[] = [];
+  if (repo.owner === 'demo') { try { samples = repo.localGet<string[]>('demoSamples') ?? []; } catch { samples = []; } }
+  const dayOf = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const at = samples.includes(newest.id) ? parseDay(day).setHours(Math.floor(SAMPLE_WEIGH_MINUTE / 60), SAMPLE_WEIGH_MINUTE % 60)
+    : newest.data.source === 'app' && dayOf(newest.updated_at) === day ? newest.updated_at : null;
+  // The sample reads as Apple Health's, as the rest of Look around first shows it.
+  if (samples.includes(newest.id)) return { day, at, from: 'health' };
+  return { day, at, from: app && health ? 'both' : health ? 'health' : 'app' };
+}
+/** How many progress photos the Photos screen shows: the ones taken on this phone, and in Look around first the sample's too. */
+export function photoCount(repo: Repository, demo: boolean): number {
+  return readPhotos(repo).length + (demo ? SAMPLE_PHOTO_COUNT : 0);
 }
 /**
  * The photo list for a change: throws when the stored list can't be read, so a write never replaces addresses it couldn't

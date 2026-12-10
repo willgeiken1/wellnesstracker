@@ -60,7 +60,7 @@ export interface ProgressData {
   /** Where each day of `days.steps` came from, when Oura's steps are among them. */
   stepsFrom?: ('Oura' | 'Apple Health' | null)[];
   /** `from` is where the weigh-ins shown came from: Apple Health, typed into Insight, or both; unset with none. */
-  weight: { kg: number | null; day: string | null; time: string | null; startKg: number | null; startDay: string | null; goalKg: number | null; from?: 'health' | 'app' | 'both' };
+  weight: { kg: number | null; day: string | null; /** When on its day the newest weigh-in was taken, where this phone knows it (epoch ms). */ at: number | null; startKg: number | null; startDay: string | null; goalKg: number | null; from?: 'health' | 'app' | 'both' };
   /** Body fat readings, oldest first; `health` marks one from a smart scale through Apple Health. */
   bodyFat: { day: string; pct: number; health?: boolean }[];
   measures: Measured[];
@@ -235,7 +235,7 @@ export function emptyProgress(today: string, unit: Unit, now = Date.now()): Prog
     baseline: { score: null, training: null, food: null, sleep: null }, dayNotes: Array(7).fill(''),
     night: null, wake: Array(7).fill(null), hrvBand: null, rhrBand: null, sleepGoalMin: 480, stepGoal: 8000,
     sources: { oura: false, apple: false, ouraSynced: null, heart: null },
-    weight: { kg: null, day: null, time: null, startKg: null, startDay: null, goalKg: null },
+    weight: { kg: null, day: null, at: null, startKg: null, startDay: null, goalKg: null },
     bodyFat: [], measures: [], photos: [],
     training: { goalMin: null, weekVolumeKg: 0, lastWeekVolumeKg: 0, sessions: 0, perDay: Array(HISTORY).fill(0), active: null, plan: { name: null, perWeek: 3, done: 0 }, next: null, records: [], streak: 0 },
     food: { goalKcal: null, eatenKcal: null, proteinG: null, proteinGoal: null },
