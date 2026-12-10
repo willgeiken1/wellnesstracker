@@ -136,7 +136,7 @@ export function SleepPillarScreen() {
         <Eyebrow>{t('sleepLastNight')}</Eyebrow>
         <Text style={[font(700, 24, 1.1, -0.02), { color: k.c.text, marginTop: 8, fontVariant: ['tabular-nums'] }]}>{missing ? t('sleepNoNightHero') : fill(t('sleepAsleep'), { hm: asleepHm(f.minutes!) })}</Text>
         <Text style={[font(700, 15, 1.35, -0.005), { color: k.c.text, marginTop: 6 }]}>{missing ? t('sleepLeftOutToday') : cap1(gapLong(f) ?? '')}</Text>
-        {missing ? <Cap size={13} style={{ marginTop: 6 }}>{none ? t('scoreRecoveryNone') : both ? t('sleepNothingAny') : fill(t('sleepNothingFrom'), { src })}</Cap>
+        {missing ? <Cap size={13} style={{ marginTop: 6 }}>{none ? t('sleepNoSource') : both ? t('sleepNothingAny') : fill(t('sleepNothingFrom'), { src })}</Cap>
           // Bed and wake times come from Apple Health; beside Oura's hours they could describe a different night, so they show only with Apple's.
           : finite(bed) && finite(wake) && src !== 'Oura' ? <Cap size={13} style={{ marginTop: 6 }}>{fill(t('sleepBedToWake'), { bed: clock(bed, ck), wake: clock(wake, ck) })}</Cap> : null}
         {none ? null : <View style={{ marginTop: 10, flexDirection: 'row' }}><Src text={src} /></View>}

@@ -173,8 +173,9 @@ export function install(window) {
   function parseTime(s) { let m = /(\d+):(\d+)\s*(AM|PM)/.exec(s); if (!m) return 0; let h = (+m[1]) % 12 + (m[3] === 'PM' ? 12 : 0); return h + (+m[2]) / 60; }
   function nowHours(D) { return D.now.getHours() + D.now.getMinutes() / 60; }
   /* With no comparison (yesterday had no score, or counted other pillars than today) it says so instead of a change. */
+  /* With nothing to compare it says so, naming yesterday only where the whole line fits (about 194px at 13px, 164px at 11px). */
   function deltaLine(ctx, x, y, w, d, words, big, align) {
-    if (!isFinite(d)) return line(x, y, w, lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), /yesterday/.test(words) ? 'Not compared with yesterday' : 'Not compared', align);
+    if (!isFinite(d)) return line(x, y, w, lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), /yesterday/.test(words) && w >= (big >= 15 ? 196 : 166) ? 'Not compared with yesterday' : 'Not compared', align);
     return line(x, y, w, '', span(num(ctx, big, ctx.T.text), fmtDelta(d)) + span(lab(ctx, big >= 15 ? 13 : 11, ctx.T.muted, 500), ' ' + words), align);
   }
 
@@ -220,6 +221,8 @@ export function install(window) {
      1. INSIGHT SCORE (shown as a bare number; the scale stays internal)
      ===================================================================== */
   /* the app passes averages of earlier days that counted the same pillars (null with none); a plain mean only where it passes none */
+  /* Which of the last n days counted the same pillars as today; data without the mask (the studio's sample) counts them all. */
+  function likeOf(D, n) { let s = D.score.series.slice(-n), l = D.score.like ? D.score.like.slice(-n) : null; return s.map(function (_, i) { return l ? !!l[i] : true; }); }
   function avgOf(v, s) { return v === undefined ? Math.round(mean(s)) : (typeof v === 'number' && isFinite(v) ? v : null); }
   function scoreInfo(D) {
     let s = D.score.series, p = D.score.pillars;
@@ -323,19 +326,19 @@ export function install(window) {
     }
   };
 
-  /* Each day is a recessed slot with a raised bead at that day's score: beads at or above the line are lit, the rest are neutral.
-     The dashed hairline is o.ref, the average of earlier days that counted the same pillars as today; with none (null) there is
-     no line and only today is lit. Reads like a row of sliders. */
+  /* Each day is a recessed slot with a raised bead at that day's score. The dashed hairline is o.ref, the average of the earlier
+     days drawn that counted the same pillars as today; days like today at or above it are lit, the rest are neutral. With no
+     average (null) there is no line and only today is lit. Reads like a row of sliders. */
   function beads(ctx, x, y, w, h, n, o) {
-    let T = ctx.T, D = ctx.data, s = D.score.series.slice(-n), avg = o.ref, has = typeof avg === 'number' && isFinite(avg);
-    let lo = Math.min.apply(null, fin(s)) - 3, hi = Math.max.apply(null, fin(s)) + 3, pr = o.label ? 26 : 0, pw = w - pr, step = pw / n;
+    let T = ctx.T, D = ctx.data, s = D.score.series.slice(-n), like = likeOf(D, n), avg = o.ref, has = typeof avg === 'number' && isFinite(avg);
+    let rng = fin(s).concat(has ? [avg] : []), lo = Math.min.apply(null, rng) - 3, hi = Math.max.apply(null, rng) + 3, pr = o.label ? 26 : 0, pw = w - pr, step = pw / n;
     let ww = clamp(step * 0.4, 3, 7), rb = clamp(step * 0.34, 2.4, 5), top = y + rb + 1, bot = y + h - rb - 1;
     function Y(v) { return bot - (v - lo) / (hi - lo) * (bot - top); }
     let wells = '', bs = '', g = '';
     s.forEach(function (v, i) {
       let cx = x + step * (i + 0.5), last = i === s.length - 1;
       wells += '<rect x="' + r2(cx - ww / 2) + '" y="' + r2(y) + '" width="' + r2(ww) + '" height="' + r2(h) + '" rx="' + r2(ww / 2) + '" fill="' + wellC(ctx) + '"/>';
-      if (v != null) bs += '<circle cx="' + r2(cx) + '" cy="' + r2(Y(v)) + '" r="' + r2(last ? rb + 1.4 : rb) + '" fill="' + grad(ctx, (has && v >= avg) || last ? T.accent : NEUTRAL(ctx)) + '"/>';
+      if (v != null) bs += '<circle cx="' + r2(cx) + '" cy="' + r2(Y(v)) + '" r="' + r2(last ? rb + 1.4 : rb) + '" fill="' + grad(ctx, (has && like[i] && v >= avg) || last ? T.accent : NEUTRAL(ctx)) + '"/>';
     });
     g += '<g' + flt(ctx, 'sink') + '>' + wells + '</g>';
     if (has) g += '<line x1="' + r2(x) + '" y1="' + r2(Y(avg)) + '" x2="' + r2(x + pw) + '" y2="' + r2(Y(avg)) + '" stroke="' + T.muted + '" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 3"/>';
@@ -356,7 +359,10 @@ export function install(window) {
       if (sz === 'S') n = Math.min(n, 14);
       // The change, the dashed line and the count all use one average: earlier days that counted the same pillars as today.
       let s = D.score.series.slice(-n), usual = avgOf(D.score['avg' + n], s), d = usual == null ? NaN : si.today - usual, days = D.days.slice(-n), h = '';
-      let above = usual == null ? 0 : s.filter(function (v) { return v != null && v >= usual; }).length;
+      // Only days like today are counted against it; when some days counted other pillars, the line says how many it averages
+      // instead ("Average of 28 days like today" is 180px at 13px in a 190px box).
+      let like = likeOf(D, n), m = like.filter(Boolean).length, above = usual == null ? 0 : s.filter(function (v, i) { return like[i] && v != null && v >= usual; }).length;
+      let tally = m === n ? above + ' of ' + n + ' days at or above it' : 'Average of ' + (m - 1) + ' days like today';
       if (sz === 'S') {
         h += line(0, 0, bw, num(ctx, 28, T.text), si.today);
         h += deltaLine(ctx, 0, 36, bw, d, 'vs ' + n + '-day avg', 11);
@@ -369,12 +375,12 @@ export function install(window) {
       } else {
         h += line(0, 0, 150, num(ctx, 40, T.text), si.today);
         h += deltaLine(ctx, bw - 190, 4, 190, d, 'vs ' + n + '-day average', 15, 'right');
-        if (usual != null) h += line(bw - 190, 26, 190, lab(ctx, 13, T.muted, 500), above + ' of ' + n + ' days at or above it', 'right');
+        if (usual != null) h += line(bw - 190, 26, 190, lab(ctx, 13, T.muted, 500), tally, 'right');
         h += svg(0, 68, bw, 164, beads(ctx, 0, 0, bw, 164, n, { label: true, ref: usual }));
         h += line(0, 244, 120, lab(ctx, 11, T.muted, 500), MONTHS[days[0].getMonth()] + ' ' + days[0].getDate());
         h += line(bw - 146, 244, 120, lab(ctx, 11, T.muted, 500), 'Today', 'right');
       }
-      return tile(ctx, 'ts2-score-C', 'Insight Score ' + si.today + ', ' + (!isFinite(d) ? 'not compared with earlier days.' : (d >= 0 ? d + ' above' : Math.abs(d) + ' below') + ' your ' + n + '-day average of ' + usual + '. ' + above + ' of ' + n + ' days were at or above it.'), header(ctx, 'score', T.accent, 'Insight Score', sz === 'S' ? '' : n + ' days'), h);
+      return tile(ctx, 'ts2-score-C', 'Insight Score ' + si.today + ', ' + (!isFinite(d) ? 'not compared with earlier days.' : (d >= 0 ? d + ' above' : Math.abs(d) + ' below') + ' your ' + n + '-day average of ' + usual + '. ' + (m === n ? above + ' of ' + n + ' days were at or above it.' : 'That average is of ' + (m - 1) + ' earlier days that counted the same parts of your score.')), header(ctx, 'score', T.accent, 'Insight Score', sz === 'S' ? '' : n + ' days'), h);
     }
   };
 

@@ -79,13 +79,16 @@ test('in the sample data the Sleep screen names each night by the morning it end
   expect(radios[6].props.accessibilityLabel).toMatch(/^Last night, \d+h \d+m asleep, score \d+$/);
   expect(radios[0].props.accessibilityLabel).toMatch(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) morning, /);
   expect(screen.queryByText(/(Mon|Tue|Wed|Thu|Fri|Sat|Sun) night/)).toBeNull();
+  // The sample week has wake times, so the wake card shows, and its strip's spoken label doesn't repeat the line above it.
+  expect(screen.getByText('When you woke')).toBeTruthy();
+  expect(screen.getByLabelText(/^Wake times against your usual, earlier to later\. \d of 7 nights had one\.$/)).toBeTruthy();
 });
 
 test('with nothing connected the Sleep screen says where sleep comes from, and with no wake times it leaves the wake card out', async () => {
   jest.mocked(useAuth).mockReturnValue({ repository: memoryRepository(), pending: 0, syncStatus: 'idle', demo: false } as ReturnType<typeof useAuth>);
   await render(<ThemeProvider><SleepPillarScreen /></ThemeProvider>);
-  expect(screen.getByText('Sleep comes from Apple Health or Oura. Until there is some, this pillar is left out of your score.')).toBeTruthy();
-  expect(screen.queryByText(/Nothing came in from/)).toBeNull();
+  expect(screen.getByText('Sleep comes from Apple Health or Oura, and neither is connected yet.')).toBeTruthy();
+  expect(screen.queryByText(/Nothing came in from|left out of your score/)).toBeNull();
   expect(screen.queryByText('When you woke')).toBeNull();
   expect(screen.queryByText('Sources')).toBeNull();
 });
