@@ -106,8 +106,8 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       onPress: d.rest ? undefined : () => trainingNav.splitDay(d.routineId),
       content: <><DayNum n={n} rest={d.rest} /><RowText title={name} sub={sub} badge={badge} /></>,
       actions: [
-        { id: 'dup', label: tr('sxDuplicate'), icon: 'copy', color: col.dup, run: () => undoToast(tr('sxDuplicated', { name }), safely(() => store.duplicateDay(i, tr('sxCopyName', { name })))) },
-        { id: 'del', label: tr('sxDelete'), icon: 'trash', color: col.del, run: () => undoToast(tr('sxRemoved', { name }), safely(() => store.removeDay(i))) },
+        { id: 'dup', label: tr('sxDuplicate'), icon: 'copy', color: col.dup, run: () => undoToast(tr('sxDuplicated', { name }), safely(() => store.duplicateDay(store.dayIndex(d.routineId), tr('sxCopyName', { name })))) },
+        { id: 'del', label: tr('sxDelete'), icon: 'trash', color: col.del, run: () => undoToast(tr('sxRemoved', { name }), safely(() => store.removeDay(store.dayIndex(d.routineId)))) },
       ],
     };
   });

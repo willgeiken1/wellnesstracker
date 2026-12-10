@@ -42,7 +42,7 @@ export function SplitDayScreen({ routineId }: { routineId?: string }) {
       actions: [
         { id: 'swap', label: tr('sxSwap'), icon: 'swap', color: col.swap, run: () => trainingNav.picker({ mode: 'swap', routine: routineId, index: String(i) }) },
         { id: 'del', label: tr('sxRemove'), icon: 'trash', color: col.del, run: () =>
-          undoToast(tr('sxRemovedFrom', { name: label, day: day.name }), safely(() => store.removeExercise(routineId, i))) },
+          undoToast(tr('sxRemovedFrom', { name: label, day: day.name }), safely(() => store.removeExercise(routineId, store.exerciseIndex(routineId, rows[i])))) },
       ],
     };
   });

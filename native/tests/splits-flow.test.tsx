@@ -309,6 +309,29 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     expect(names()).toHaveLength(7);
     expect(push).toHaveBeenLastCalledWith({ pathname: '/training/split-day', params: { id: store.view()!.days.at(-1)!.routineId } });
   });
+  // A swipe's delete runs only once its slide-off ends, so a second delete can start before the first changes the list. Each
+  // must still remove its own row, not whatever now sits where it was (Codex review, Dec 10).
+  test('a delete that lands after another one removes the row it was started on', async () => {
+    const store = await chooseUpperLower();
+    const names = () => store.view()!.days.map(d => d.name);
+    await render(<SplitScreen />, { wrapper });
+    const lowerA = screen.getByRole('button', { name: /^Lower A, / }).props.onAccessibilityAction as (e: object) => void;
+    await act11y(/^Upper A, /, 'del');
+    await act(() => lowerA({ nativeEvent: { actionName: 'del' } }));
+    expect(names()).toEqual(['Upper B', 'Lower B']);
+  });
+  test('an exercise delete that lands after another one removes its own exercise', async () => {
+    const store = await chooseUpperLower();
+    const routine = store.view()!.days[0].routineId, names = () => store.rowsOf(routine).map(r => r.exercise);
+    const [first, second, third] = names();
+    await render(<SplitDayScreen routineId={routine} />, { wrapper });
+    const label = (n: string) => new RegExp(`^${screen.getAllByRole('button').map(b => b.props.accessibilityLabel as string).find(l => l?.toLowerCase().startsWith(n.toLowerCase()))!.split(',')[0]}, `);
+    const late = screen.getByRole('button', { name: label(second) }).props.onAccessibilityAction as (e: object) => void;
+    await act11y(label(first), 'del');
+    await act(() => late({ nativeEvent: { actionName: 'del' } }));
+    expect(names()[0]).toBe(third);
+    expect(names()).not.toContain(second);
+  });
   test('a day: rename it, remove an exercise with Undo, swap and add open their sheets, and remove the day', async () => {
     const store = await chooseUpperLower();
     const routine = store.view()!.days[0].routineId, rows = () => store.workout.templateExercises(routine);
