@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, FadeIn, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Icon, type IconName } from '@/components/icon';
+import { SwipeRow, type SwipeAction } from '@/components/swipe-row';
 import { Tappable } from '@/components/tappable';
 import { KitText } from '@/components/themed-text';
 import { alpha, mix } from '@/components/kit-style';
@@ -14,7 +15,7 @@ import { Hair, useA } from './a-ui';
 /*
  * The split editor's lists, direction A (split-editor-final `.grp` with `data-list`): each row has a handle on the left
  * that drags it at once, and the whole row drags after a 360 ms hold; the others part for it. A row swipes left to show
- * its actions, and a full swipe runs the last (Delete or Remove). A row can open under itself (an exercise's settings).
+ * its actions (the shared SwipeRow), and a full swipe runs the last (Delete or Remove). A row can open under itself (an exercise's settings).
  * VoiceOver gets each action, and Move up and Move down, as the row's own actions.
  */
 
@@ -42,7 +43,7 @@ export interface AItem {
   testID?: string;
 }
 
-const ACT_W = 76, EASE = Easing.bezier(0.2, 1, 0.3, 1), HOLD_MS = 360;
+const EASE = Easing.bezier(0.2, 1, 0.3, 1), HOLD_MS = 360;
 
 /** Where a row dragged `dy` from place `at` lands, by the heights of the rows it passes. */
 export function dropAt(at: number, dy: number, heights: readonly number[]): number {
@@ -91,36 +92,14 @@ function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shif
   onDragStart: () => void; onDrag: (dy: number) => void; onDrop: (dy: number) => void; onCancel: () => void; onStep: (d: -1 | 1) => void;
 }) {
   const a = useA(), rm = a.k.reduceMotion;
-  const n = item.actions.length, actW = ACT_W * n;
-  const x = useSharedValue(0), base = useSharedValue(0), width = useSharedValue(360), full = useSharedValue(0);
+  const n = item.actions.length;
   const y = useSharedValue(0), lifted = useSharedValue(0);
   const t = (ms: number) => rm ? 0 : ms;
-  const t180 = t(180), t240 = t(240), t340 = t(340), t420 = t(420);
-  useEffect(() => { if (!open && x.get() !== 0) { x.set(withTiming(0, { duration: t420, easing: EASE })); full.set(0); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const t240 = t(240), t340 = t(340);
   // The others part for a row being dragged; the dragged row follows the finger itself.
   useEffect(() => { if (!dragging) y.set(anyDrag ? withTiming(shift, { duration: t340, easing: EASE }) : 0); }, [shift, dragging, anyDrag]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { lifted.set(withTiming(dragging ? 1 : 0, { duration: t240 })); }, [dragging]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const runFull = () => { const act = item.actions[n - 1]; onCloseAll(); act?.run(); };
-  const swipe = Gesture.Pan().activeOffsetX([-12, 12]).failOffsetY([-10, 10]).enabled(n > 0 && !anyDrag && !managing)
-    .onBegin(() => { base.set(x.get()); })
-    .onUpdate(e => {
-      const v = Math.max(-width.get(), Math.min(0, base.get() + e.translationX));
-      x.set(v);
-      full.set(-v > width.get() * 0.55 ? 1 : 0);
-    })
-    .onEnd(e => {
-      const off = -x.get();
-      if (off > width.get() * 0.55) x.set(withTiming(-width.get(), { duration: t180 }, done => { if (done) runOnJS(runFull)(); }));
-      else if (off > actW / 2 || (e.velocityX < -500 && off > 20)) { x.set(withTiming(-actW, { duration: t420, easing: EASE })); full.set(0); runOnJS(onOpen)(); }
-      else { x.set(withTiming(0, { duration: t420, easing: EASE })); full.set(0); runOnJS(onClose)(); }
-    });
-  const tap = Gesture.Tap().maxDuration(HOLD_MS).runOnJS(true).onEnd((_e, ok) => {
-    if (!ok) return;
-    // With a row swiped open, a tap anywhere closes it first, as iOS lists do.
-    if (anyOpen) { onCloseAll(); return; }
-    if (!managing) item.onPress?.();
-  });
   // The hold starts only from its timer: a distance of its own (even 0) would let it start at once, beating the swipe.
   const dragGesture = (hold: number) => (hold ? Gesture.Pan().activateAfterLongPress(hold) : Gesture.Pan().minDistance(2)).enabled(!anyOpen || hold === 0)
     .onStart(() => { y.set(0); runOnJS(onDragStart)(); })
@@ -129,53 +108,44 @@ function Row({ item, first, last, managing, inset, open, anyOpen, dragging, shif
     .onFinalize((_e, ok) => { if (!ok) runOnJS(onCancel)(); });
   const grip = dragGesture(0), hold = dragGesture(HOLD_MS);
 
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
-  const acts = useAnimatedStyle(() => ({ width: -x.get(), opacity: x.get() < 0 ? 1 : 0 }));
-  const lastAct = useAnimatedStyle(() => ({ flexGrow: withTiming(full.get() ? 30 : 1, { duration: t180 }) }));
   const move = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }, { scale: 1 + 0.035 * lifted.get() }] }));
   const fill = item.selected ? mix(a.accent, a.card, 0.13) : a.card;
   const actColor = (k: ARowAction['kind']) => k === 'del' ? [a.danger, a.onDanger] : k === 'swp' ? [a.accent, a.onAccent] : [mix(a.text, a.bg, 0.62), a.bg];
+  // The swipe is the shared one (components/swipe-row), so it moves as every list's does: a Delete slides the row off,
+  // closes the gap, and only then removes it.
+  const actions: SwipeAction[] = item.actions.map(act => {
+    const [color, ink] = actColor(act.kind);
+    return { id: act.id, label: act.label, icon: act.icon, color, ink, run: act.run, removes: act.kind === 'del' };
+  });
 
-  return <Animated.View onLayout={e => { width.set(e.nativeEvent.layout.width); onHeight(e.nativeEvent.layout.height); }} testID={item.testID}
+  return <Animated.View onLayout={e => onHeight(e.nativeEvent.layout.height)} testID={item.testID}
     style={[{ zIndex: dragging ? 6 : 0, backgroundColor: a.card }, dragging ? { borderRadius: 16, overflow: 'hidden', boxShadow: a.lift } : null, move]}>
     {!first && !anyDrag ? <Hair left={managing ? 16 : inset} /> : null}
     {managing ? <ManageRow item={item} first={first} last={last} onStep={onStep} hold={hold} /> :
-    <View style={{ overflow: 'hidden' }} accessible accessibilityRole={item.onPress ? 'button' : undefined} accessibilityLabel={item.label} accessibilityState={item.selected ? { selected: true } : undefined}
-    accessibilityActions={[...(item.onPress ? [{ name: 'activate' as const }] : []), ...item.actions.map(act => ({ name: act.id, label: act.label })),
-      ...(first ? [] : [{ name: 'moveUp', label: tr('saMoveEarlier') }]), ...(last ? [] : [{ name: 'moveDown', label: tr('saMoveLater') }])]}
-    onAccessibilityAction={e => {
-      const name = e.nativeEvent.actionName;
-      if (name === 'activate') item.onPress?.();
-      else if (name === 'moveUp') onStep(-1);
-      else if (name === 'moveDown') onStep(1);
-      else item.actions.find(act => act.id === name)?.run();
-    }}>
-      {n ? <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, flexDirection: 'row', overflow: 'hidden' }, acts]}>
-        {item.actions.map((act, i) => {
-          const [bg, ink] = actColor(act.kind);
-          return <Animated.View key={act.id} style={[{ flexGrow: 1, flexBasis: 0 }, i === n - 1 ? lastAct : null]}>
-            <GestureDetector gesture={Gesture.Tap().runOnJS(true).onEnd((_e, ok) => { if (ok) { onCloseAll(); act.run(); } })}>
-              <View testID={item.testID ? `${item.testID}-${act.id}` : undefined}
-                style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: bg, overflow: 'hidden' }}>
-                <Icon name={act.icon} size={19} color={ink} />
-                <KitText weight={700} size={12} lineHeight={1.1} numberOfLines={1} style={{ color: ink }}>{act.label}</KitText>
-              </View>
-            </GestureDetector>
-          </Animated.View>;
-        })}
-      </Animated.View> : null}
-      <GestureDetector gesture={Gesture.Race(swipe, hold, tap)}>
-        <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', backgroundColor: fill }, slide]}>
-          {item.selected ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: a.accent }} /> : null}
-          <GestureDetector gesture={grip}>
-            <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.75 }}>
-              <Grip color={a.muted} />
-            </View>
-          </GestureDetector>
-          <View style={{ flex: 1, minWidth: 0 }}>{item.content}</View>
-        </Animated.View>
+    <SwipeRow actions={actions} open={open} onOpenChange={on => (on ? onOpen() : onClose())} onPress={item.onPress} anyOpen={anyOpen} onCloseAll={onCloseAll}
+      enabled={n > 0 && !anyDrag} race={hold} tapMs={HOLD_MS} actionTestID={item.testID}
+      contentStyle={{ flexDirection: 'row', alignItems: 'center', backgroundColor: fill }}
+      outerProps={{
+        accessible: true, accessibilityRole: item.onPress ? 'button' : undefined, accessibilityLabel: item.label,
+        accessibilityState: item.selected ? { selected: true } : undefined,
+        accessibilityActions: [...(item.onPress ? [{ name: 'activate' as const }] : []), ...item.actions.map(act => ({ name: act.id, label: act.label })),
+          ...(first ? [] : [{ name: 'moveUp', label: tr('saMoveEarlier') }]), ...(last ? [] : [{ name: 'moveDown', label: tr('saMoveLater') }])],
+        onAccessibilityAction: e => {
+          const name = e.nativeEvent.actionName;
+          if (name === 'activate') item.onPress?.();
+          else if (name === 'moveUp') onStep(-1);
+          else if (name === 'moveDown') onStep(1);
+          else item.actions.find(act => act.id === name)?.run();
+        },
+      }}>
+      {item.selected ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: a.accent }} /> : null}
+      <GestureDetector gesture={grip}>
+        <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.75 }}>
+          <Grip color={a.muted} />
+        </View>
       </GestureDetector>
-    </View>}
+      <View style={{ flex: 1, minWidth: 0 }}>{item.content}</View>
+    </SwipeRow>}
     {item.below ? <Animated.View entering={rm ? undefined : FadeIn.duration(260)} style={{ backgroundColor: fill }}>{item.below}</Animated.View> : null}
   </Animated.View>;
 }

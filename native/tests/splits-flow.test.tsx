@@ -451,6 +451,15 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     await fireEvent.press(screen.getByTestId('split-mode-rotate'));
     expect(store.view()!.def.mode).toBe('rotate');
   });
+  // Will, Dec 10, on the split editor's old swipe: "when i swipe to delete a day or workout it just kinda disappears". Its
+  // rows use the shared SwipeRow now, whose actions sit under the row, out of VoiceOver's way until the row is open.
+  test("the split editor's rows swipe with the shared swipe: its actions sit under the row, hidden until it opens", async () => {
+    await chooseUpperLower();
+    await render(<SplitScreen />, { wrapper });
+    const del = screen.getByTestId('split-day-0-del', { includeHiddenElements: true });
+    expect(del.props.accessibilityLabel).toBe('Remove');
+    expect(screen.queryByTestId('split-day-0-del')).toBeNull();
+  });
   // A swipe's delete runs only once its slide-off ends, so a second delete can start before the first changes the list. Each
   // must still remove its own row, not whatever now sits where it was (Codex review, Dec 10).
   test('a delete that lands after another one removes the row it was started on', async () => {
