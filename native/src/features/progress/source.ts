@@ -148,9 +148,11 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   }
   const appleHeart = !ouraHeart && !!recovery && [...(recovery.hrv ?? []), ...(recovery.restingHeartRate ?? [])].some(finite);
   // Apple Health counts as connected once asked, as on the Connections screen; without that answer, by its own readings.
-  const marked = !!(health?.stepsFrom || health?.sleepFrom), fromApple = !!(health?.stepsFrom?.includes('apple') || health?.sleepFrom?.includes('apple'));
-  const appleOn = appleAccess !== undefined ? appleAccess === 'asked' : !!recovery || (!!health && (!marked || fromApple));
-  d.sources = { oura: !!ring, apple: appleOn, ouraSynced: null, heart: ouraHeart ? 'Oura' : appleHeart ? 'Apple Health' : null };
+  // Oura counts once its recovery or any day of its own has come in: the two are read apart, and either can land first.
+  const from = (k: 'oura' | 'apple') => !!(health?.stepsFrom?.includes(k) || health?.sleepFrom?.includes(k));
+  const marked = [...(health?.stepsFrom ?? []), ...(health?.sleepFrom ?? [])].some(x => x != null);
+  const appleOn = appleAccess !== undefined ? appleAccess === 'asked' : !!recovery || (!!health && (!marked || from('apple')));
+  d.sources = { oura: !!ring || from('oura'), apple: appleOn, ouraSynced: null, heart: ouraHeart ? 'Oura' : appleHeart ? 'Apple Health' : null };
 
   /* food */
   const byDay = new Set(repo.list('food_entries').map(r => String(r.data.day)));

@@ -77,3 +77,8 @@ describe('whether Apple Health itself is connected', () => {
     expect(buildProgress({ store: store(), now: NOW, demo: false, health: days(Array(N).fill(8000)), recovery: null, ring: null }).sources.apple).toBe(true);
   });
 });
+
+test('Oura\'s own days count as Oura connected before its recovery read lands, or when that read fails', () => {
+  const d = buildProgress({ store: new WorkoutStore(memoryRepository()), now: NOW, demo: false, health: mergeHealthDays(null, days(Array(N).fill(6000), 'oura')), recovery: null, ring: null, appleAccess: 'ask' });
+  expect(d.sources).toMatchObject({ oura: true, apple: false });
+});
