@@ -10,6 +10,7 @@ import { coverNumbers, numbersHidden } from '../src/features/home/hide-numbers';
 import { tileEdit } from '../src/features/tiles/store';
 import { resetTileStores } from '../src/features/tiles';
 import { useFocused } from '../src/features/home/use-focused';
+import { BAR_BELOW, barStrength } from '../src/features/home/screen';
 
 jest.mock('../src/features/home/use-focused', () => ({ useFocused: jest.fn(() => true) }));
 jest.mock('../src/auth/provider', () => ({ useAuth: jest.fn() }));
@@ -160,4 +161,39 @@ test('while Home is editing the profile button steps away, so Done is never unde
   expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
   await act(async () => { tileEdit.end(); });
   expect(screen.getByTestId('profile-pin').props.pointerEvents).toBe('box-none');
+});
+
+/* Mockup v32: tiles pass under a frosted bar, never under the bare profile button (Will, Dec 6). */
+test('a frosted bar behind the profile button fades in as Home scrolls, outside the scroll and never taking taps', async () => {
+  expect(barStrength(0)).toBe(0);
+  expect(barStrength(40)).toBe(0);
+  expect(barStrength(65)).toBeCloseTo(0.5);
+  expect(barStrength(90)).toBe(1);
+  expect(barStrength(900)).toBe(1);
+  open(false);
+  await render(<Home />, { wrapper });
+  await settle();
+  const bar = screen.getByTestId('home-top-bar', { includeHiddenElements: true }), scroll = screen.getByTestId('home-scroll');
+  let inScroll = false;
+  for (let n = bar.parent; n; n = n.parent) if (n === scroll) inScroll = true;
+  expect(inScroll).toBe(false);
+  expect(bar.props.pointerEvents).toBe('none');
+  const style = Object.assign({}, ...[bar.props.style].flat(3).filter(Boolean));
+  expect(style).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 });
+  // It reaches below the profile button (top + 6 + 44).
+  const pin = screen.getByTestId('profile-pin');
+  expect(style.height).toBe(pin.props.style.top - 6 + BAR_BELOW);
+  expect(style.height).toBeGreaterThan(pin.props.style.top + 44);
+});
+
+test('while Home is editing, the stuck Done bar carries its own frosted bar', async () => {
+  open(false);
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.queryByTestId('edit-top-bar', { includeHiddenElements: true })).toBeNull();
+  await act(async () => { tileEdit.set('home', true); });
+  const bar = screen.getByTestId('edit-top-bar', { includeHiddenElements: true });
+  expect(bar.props.pointerEvents).toBe('none');
+  await act(async () => { tileEdit.end(); });
+  expect(screen.queryByTestId('edit-top-bar', { includeHiddenElements: true })).toBeNull();
 });
