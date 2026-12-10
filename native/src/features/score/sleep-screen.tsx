@@ -32,9 +32,9 @@ function Track({ f }: { f: SleepFacts }) {
   const goal = goalHm(f.goalMin), aria = f.minutes == null ? fill(t('sleepTrackAriaNone'), { goal })
     : fill(t('sleepTrackAria'), { asleep: asleepHm(f.minutes), score: f.score ?? 0, goal });
   return <View accessible accessibilityRole="image" accessibilityLabel={aria} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
-    <View style={{ height: 22 }}>
-      {w ? <Text numberOfLines={1} style={[font(700, 11), { position: 'absolute', bottom: 4, width: 84, left: lbl(g), textAlign: 'center', color: k.c.text }, near ? { bottom: undefined, top: 44 } : null]}>{fill(t('sleepTrackGoal'), { goal })}</Text> : null}
-      {w && kn != null ? <Text numberOfLines={1} style={[font(700, 11), { position: 'absolute', bottom: 4, width: 84, left: lbl(kn), textAlign: 'center', color: k.c.sleep }]}>{asleepHm(f.minutes!)}</Text> : null}
+    <View style={{ height: 26 }}>
+      {w ? <Text numberOfLines={1} style={[font(700, 11), { position: 'absolute', bottom: 9, width: 84, left: lbl(g), textAlign: 'center', color: k.c.text }, near ? { bottom: undefined, top: 44 } : null]}>{fill(t('sleepTrackGoal'), { goal })}</Text> : null}
+      {w && kn != null ? <Text numberOfLines={1} style={[font(700, 11), { position: 'absolute', bottom: 9, width: 84, left: lbl(kn), textAlign: 'center', color: k.c.sleep }]}>{asleepHm(f.minutes!)}</Text> : null}
     </View>
     <View style={{ height: 10, borderRadius: 5, backgroundColor: k.c['surface-2'] }}>
       {w ? <>
@@ -43,7 +43,7 @@ function Track({ f }: { f: SleepFacts }) {
           <Rect x={at(SCORE_ZERO_MIN)} y={0} width={at(SCORE_FULL_MIN) - at(SCORE_ZERO_MIN)} height={10} rx={5} fill="url(#sl-ramp)" />
           <Rect x={at(SCORE_FULL_MIN)} y={0} width={w - at(SCORE_FULL_MIN)} height={10} rx={5} fill={k.c.sleep} fillOpacity={0.55} />
         </Svg>
-        <View style={{ position: 'absolute', top: -8, bottom: -8, width: 2, marginLeft: -1, left: g, borderRadius: 1, backgroundColor: k.c.text, opacity: 0.7 }} />
+        <View style={{ position: 'absolute', top: -6, bottom: -6, width: 2, marginLeft: -1, left: g, borderRadius: 1, backgroundColor: k.c.text, opacity: 0.7 }} />
         {kn != null ? <View style={{ position: 'absolute', top: -5, width: 20, height: 20, marginLeft: -10, left: kn, borderRadius: 10, backgroundColor: k.c.sleep, borderWidth: 3, borderColor: k.c.surface }} /> : null}
       </> : null}
     </View>

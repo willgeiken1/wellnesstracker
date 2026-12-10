@@ -244,7 +244,7 @@ const allHomeTiles: TilePageConfig = {
       ],
     },
     {
-      id: 'recovery', title: 'Sleep', sub: 'The Sleep part of your day score, against your goal',
+      id: 'recovery', title: 'Sleep score', sub: 'The Sleep part of your day score, against your goal',
       icon: 'sleep', color: 'sleep', group: 'Recovery & Sleep', sizes: ['M', 'S'], size: 'M', head: false, style: 'A',
       label: 'Open Sleep',
       render: pendingTile('home', 'recovery'),

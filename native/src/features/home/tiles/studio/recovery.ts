@@ -944,7 +944,7 @@ export function install(window) {
       '<span style="font:' + (w || 500) + ' 12.5px/16px ' + k.fb + ';color:' + color + ';white-space:nowrap;min-width:0">' + html + '</span></div>';
   }
   let sleepPillarTile = {
-    id: 'recovery', title: 'Sleep',
+    id: 'recovery', title: 'Sleep score',
     versions: [{
       key: 'A', name: 'Score and facts', sizes: ['M', 'S'],
       render: function (o, ctx) {
@@ -953,7 +953,8 @@ export function install(window) {
         let missing = m.minutes == null, wake = P() ? P().clkText(m.wake) : m.wake;
         let big = missing ? k.big('<span style="color:' + T.muted + '">–</span>', 34) : k.big(m.score + k.unit('/ 100', 4), 34);
         let cap = k.t(missing ? 'No night recorded' : 'Sleep score', 12.5, T.muted, 'margin-top:2px');
-        if (k.size === 'S') body = k.stack('<div>' + big + cap + '</div>' + recWeek(k, m.week, T.sleep, k.cw, 36, false) + rline(k, missing ? 'Left out of today' : esc(m.gapShort), T.text, 600));
+        // Small has no room for the caption: the heading and the / 100 already say what the number is.
+        if (k.size === 'S') body = k.stack('<div>' + (missing ? big + cap : big) + '</div>' + recWeek(k, m.week, T.sleep, k.cw, 30, false) + rline(k, missing ? 'Left out of today' : esc(m.gapShort), T.text, 600));
         else {
           let right = recWeek(k, m.week, T.sleep, k.cw - 134, 66, true);
           body = k.stack('<div style="display:flex;gap:18px;align-items:center;height:66px"><div style="width:116px;flex:none">' + big + cap + '</div><div style="flex:1 1 auto;min-width:0">' + right + '</div></div>' +

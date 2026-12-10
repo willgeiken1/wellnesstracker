@@ -1,4 +1,4 @@
-import { SAMPLE_NIGHTS } from '@/features/home/demo-sleep';
+import { SAMPLE_NIGHTS, SAMPLE_WAKES } from '@/features/home/demo-sleep';
 import type { Unit } from '@/features/onboarding/model';
 import { t } from '@/i18n/en';
 import { fill, wtS } from './format';
@@ -68,7 +68,7 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
   d.baseline = { score: 76, training: 70, food: 74, sleep: 84 };
   d.dayNotes = [0, 1, 2, 3, 4, 5, 6].map(i => fill(t(`progressSampleNote${i}` as 'progressSampleNote0'), { squat: wtS(kg(245), unit, 0) }));
   d.night = { min: 413, bed: -32, wake: 381, deep: 72, rem: 94, core: 221, awake: 26, source: 'Oura', segments: HYP };
-  d.wake = [370, 405, 365, 380, 435, 460, 381];
+  d.wake = [...SAMPLE_WAKES];
   d.hrvBand = [46, 62]; d.rhrBand = [54, 60];
   d.sources = { oura: true, apple: true, ouraSynced: '6:40 AM', heart: 'Oura' };
   d.weight = { kg: kg(182.1), day: today, time: '6:52 AM', startKg: kg(186.4), startDay: back(49), goalKg: kg(178) };
