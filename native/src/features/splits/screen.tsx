@@ -88,8 +88,8 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       </View>,
       actions: [
         { id: 'rest', kind: 'rs', label: d.rest ? tr('saTrain') : tr('saRest'), icon: d.rest ? 'workouts' : 'moon',
-          run: () => undoToast(tr(d.rest ? 'saIsTraining' : 'saIsRest', { name }), safely(() => store.setRest(i, !d.rest, d.rest ? tr('sxNewDayName', { n: n + 1 }) : ''))) },
-        { id: 'del', kind: 'del', label: tr('saRemove'), icon: 'trash', run: () => undoToast(tr('saRemovedName', { name }), safely(() => store.removeDay(i))) },
+          run: () => undoToast(tr(d.rest ? 'saIsTraining' : 'saIsRest', { name }), safely(() => store.setRest(store.dayIndex(d.routineId), !d.rest, d.rest ? tr('sxNewDayName', { n: n + 1 }) : ''))) },
+        { id: 'del', kind: 'del', label: tr('saRemove'), icon: 'trash', run: () => undoToast(tr('saRemovedName', { name }), safely(() => store.removeDay(store.dayIndex(d.routineId)))) },
       ],
     };
   });

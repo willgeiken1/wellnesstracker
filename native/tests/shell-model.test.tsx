@@ -1,4 +1,4 @@
-import { DOCK, dockBottom, fadeHeight, fitHint, labelPlace, labelWidth, layoutArc, layoutDock, pageEndSpace } from '../src/features/shell/geometry';
+import { DOCK, dockBottom, fadeHeight, fitTileHint, hintWidth, layoutDock, menuCard, pageEndSpace } from '../src/features/shell/geometry';
 import { ACTIONS, MAX_ACTIONS, PAGES, chosenActions, customizeOrder, defaultActionIds, defaultHint, nextMeal, pageForRoute, toggleDraft, visiblePages } from '../src/features/shell/pages';
 import { EMPTY_PREFS, SHELL_PREFS_KEY, loadPrefs, readPrefs, withActions, withHidden } from '../src/features/shell/prefs';
 
@@ -24,7 +24,8 @@ describe('the pages on the bar', () => {
 describe('quick actions', () => {
   test('each page has the mockup\'s four defaults, in order, closest to the thumb first', () => {
     expect(defaultActionIds('home')).toEqual(['edit', 'add', 'water', 'meal']);
-    expect(defaultActionIds('training')).toEqual(['start', 'empty', 'cardio', 'plan']);
+    // v33: Change split took New plan's place on Training (New plan stays in Customize).
+    expect(defaultActionIds('training')).toEqual(['start', 'empty', 'cardio', 'split']);
     expect(defaultActionIds('food')).toEqual(['meal', 'scan', 'water', 'quick']);
     expect(defaultActionIds('progress')).toEqual(['weigh', 'photo', 'range', 'charts']);
     expect(defaultActionIds('routines')).toEqual(['add', 'due', 'conv', 'order']);
@@ -91,25 +92,21 @@ describe('the bar\'s geometry', () => {
   test('on a narrow screen the bar shrinks to fit', () => {
     expect(layoutDock(320, 640, 0, 5, ALL, 2).scale).toBeLessThan(1);
   });
-  test('the quick actions sweep up from the + exactly where the mockup puts them', () => {
-    const home = layoutArc(W, H, layoutDock(W, H, 0, 5, ALL, 0).plusCenter, 4).items;
-    const want = [[138.4, 688], [160.7, 626], [199.5, 564], [299.9, 502]];
-    home.forEach((item, i) => { expect(item.x).toBeCloseTo(want[i][0], 1); expect(item.y).toBeCloseTo(want[i][1], 1); });
-    const progress = layoutArc(W, H, layoutDock(W, H, 0, 5, ALL, 3).plusCenter, 4).items;
-    [[145.4, 688], [167.7, 626], [206.5, 564], [306.9, 502]].forEach(([x, y], i) => { expect(progress[i].x).toBeCloseTo(x, 1); expect(progress[i].y).toBeCloseTo(y, 1); });
-    // Closed, every action starts on the + itself.
-    expect(home.every(item => item.from.x === 335.5 - 26 && item.from.y === 800 - 26)).toBe(true);
+  test('the + menu is a card 12 pt above the dock, two tiles a row, an odd last tile spanning the row', () => {
+    const plus = layoutDock(W, H, 0, 5, ALL, 0).plusCenter, card = menuCard(W, H, plus, 5);
+    // The dock's top is 5 pt above the 56 pt +, and the card's bottom edge stands 12 pt clear of it.
+    expect(H - card.bottom).toBeCloseTo(plus.y - 28 - 5 - 12, 5);
+    expect(card.rows).toEqual([[0, 1], [2, 3], [4]]);
+    expect(menuCard(W, H, plus, 4).rows).toEqual([[0, 1], [2, 3]]);
+    // A half tile's line is the card less its sides, the gap and each tile's padding.
+    expect(card.room).toBeCloseTo((W - 48 - 8) / 2 - 24, 5);
+    expect(card.wideRoom).toBeCloseTo(W - 48 - 24 - 36 - 10, 5);
   });
-  test('only the top action\'s name goes on the left; every other name sits on the right, in the room its row leaves', () => {
-    expect(labelPlace(W, 138.4, false)).toEqual({ side: 'r', room: W - 12 - (138.4 + 52 + 8) });
-    expect(labelPlace(W, 199.5, false)).toEqual({ side: 'r', room: W - 12 - (199.5 + 52 + 8) });
-    expect(labelPlace(W, 299.9, true)).toEqual({ side: 'l', room: 299.9 - 8 - 12 });
-  });
-  test('the fullest hint that fits is used, then shorter ones, and the last when none fits', () => {
-    expect(labelWidth('Log a meal', 'Dinner is next')).toBeCloseTo(101.9, 0);
-    expect(fitHint('Log a meal', ['Breakfast is next', 'Breakfast next'], 140)).toBe('Breakfast is next');
-    expect(fitHint('Log a meal', ['Breakfast is next', 'Breakfast next'], 120)).toBe('Breakfast next');
-    expect(fitHint('Log a meal', ['Breakfast is next', 'Breakfast next'], 60)).toBe('Breakfast next');
+  test('a tile uses the fullest hint that fits one line, and the shortest wraps when none fits', () => {
+    expect(hintWidth('Dinner is next')).toBeCloseTo(81.9, 0);
+    expect(fitTileHint(['Breakfast is next', 'Breakfast next'], 140)).toEqual({ text: 'Breakfast is next', fits: true });
+    expect(fitTileHint(['Breakfast is next', 'Breakfast next'], 100)).toEqual({ text: 'Breakfast next', fits: true });
+    expect(fitTileHint(['Breakfast is next', 'Breakfast next'], 60)).toEqual({ text: 'Breakfast next', fits: false });
   });
 });
 

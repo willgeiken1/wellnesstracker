@@ -629,6 +629,15 @@ export class SplitStore {
     return this.saveRows(routineId, rows);
   }
   /** Take an exercise out of a day. */
+  /** Where a day is now. A swipe's delete runs after its slide-off, by which time another delete may have moved it. */
+  dayIndex(routineId: string): number {
+    return this.def()?.days.findIndex(d => d.routineId === routineId) ?? -1;
+  }
+  /** Where an exercise is now in its day, by its id (or, for one never saved, its name). */
+  exerciseIndex(routineId: string, row: { id?: string; exercise: string }): number {
+    const rows = this.rowsOf(routineId);
+    return row.id ? rows.findIndex(r => r.id === row.id) : rows.findIndex(r => r.exercise === row.exercise);
+  }
   removeExercise(routineId: string, index: number): Undo {
     const rows = this.rowsOf(routineId);
     if (!rows[index]) return () => {};

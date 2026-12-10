@@ -92,6 +92,8 @@ describe('the + button and its quick actions', () => {
     await fireEvent.press(plus());
     expect(screen.getByTestId('fan-start')).toBeTruthy();
     expect(screen.getByTestId('fan-cardio')).toBeTruthy();
+    // v33: Change split is on Training's + by default.
+    expect(screen.getByTestId('fan-split').props.accessibilityLabel).toBe('Change split, Presets or your own');
     expect(screen.queryByTestId('fan-water')).toBeNull();
   });
   test('a page registers its handlers while it is mounted, and they leave with it', async () => {

@@ -44,7 +44,7 @@ export const ACTIONS: Record<PageKey, QuickAction[]> = {
   ],
   training: [
     act('start', 'start', 'play', 1, { route: '/workout' }), act('empty', 'empty', 'plus', 2, { route: '/workout' }), act('cardio', 'cardio', 'run', 3),
-    act('plan', 'plan', 'clip', 4), act('timer', 'timer', 'timer', undefined), act('repeat', 'repeat', 'repeat', undefined), act('tiles', 'tiles', 'move', undefined),
+    act('split', 'split', 'split', 4), act('plan', 'plan', 'clip', undefined), act('timer', 'timer', 'timer', undefined), act('repeat', 'repeat', 'repeat', undefined), act('tiles', 'tiles', 'move', undefined),
   ],
   food: [
     act('meal', 'meal', 'meal', 1, { route: '/food/log' }), act('scan', 'scan', 'barcode', 2), act('water', 'glass', 'drop', 3), act('quick', 'quick', 'bolt', 4),

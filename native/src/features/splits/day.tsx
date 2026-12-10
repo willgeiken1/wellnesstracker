@@ -64,7 +64,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
     const open = expanded === key, sel = swapping && sheet?.t === 'swap' && sheet.index === i;
     const line = lastLine(last.get(r.exercise), one);
     const doSwap = () => setSheet({ t: 'swap', index: i });
-    const doRemove = () => { if (open) setExpanded(null); undoToast(tr('saRemovedName', { name: label }), safely(() => store.removeExercise(routineId, i))); };
+    const doRemove = () => { if (open) setExpanded(null); undoToast(tr('saRemovedName', { name: label }), safely(() => store.removeExercise(routineId, store.exerciseIndex(routineId, r)))); };
     return {
       key, testID: `split-ex-${i}`, name: label, selected: sel, removeId: 'del',
       manage: <View ref={reveal.ref(`ex:${i}`)} style={{ minHeight: 56, justifyContent: 'center', paddingVertical: 8, paddingRight: 4 }}>
