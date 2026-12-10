@@ -63,6 +63,8 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
   d.weekPillars = dp.map(([training, food, sleep]) => ({ training, food, sleep }));
   d.pillars = { training: 40, food: 62, sleep: 86 };
   d.yesterdayScore = 71;
+  d.usualScore = 76;
+  d.weekUsual = Array(7).fill(76);
   d.baseline = { score: 76, training: 70, food: 74, sleep: 84 };
   d.dayNotes = [0, 1, 2, 3, 4, 5, 6].map(i => fill(t(`progressSampleNote${i}` as 'progressSampleNote0'), { squat: wtS(kg(245), unit, 0) }));
   d.night = { min: 413, bed: -32, wake: 381, deep: 72, rem: 94, core: 221, awake: 26, source: 'Oura', segments: HYP };

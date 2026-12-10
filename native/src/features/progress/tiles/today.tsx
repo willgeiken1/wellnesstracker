@@ -23,20 +23,27 @@ export function GaugeIn({ v, u, fs, us = 11 }: { v: string; u: string; fs: numbe
   </View>;
 }
 
-/** The day score line: against yesterday or your usual. */
-export function scoreLine(today: number | null, ref: number | null, usual: boolean) {
+/** The day score line: against yesterday or your usual. `other`: the reference had a score but counted other pillars than today. */
+export function scoreLine(today: number | null, ref: number | null, usual: boolean, other = false) {
   if (today == null) return t('progressNoScore');
-  if (ref == null) return usual ? t('progressNoUsual') : t('progressNoYesterday');
+  if (ref == null) return other ? t(usual ? 'progressUsualOther' : 'progressYesterdayOther') : usual ? t('progressNoUsual') : t('progressNoYesterday');
   const diff = Math.round(today - ref), n = Math.abs(diff);
   return usual ? fill(t(diff < 0 ? 'progressUnderUsual' : 'progressOverUsual'), { n, usual: Math.round(ref) })
     : fill(t(diff < 0 ? 'progressDownYesterday' : 'progressUpYesterday'), { n });
 }
 
+/** Why today isn't compared: which pillars it counts, said in words. */
+export function otherWhy(p: Pillars) {
+  const names = PIL.filter(([key]) => p[key] != null).map(([, label]) => t(label));
+  const parts = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
+  return fill(t('progressOtherWhy'), { parts });
+}
+
 /* ---------- 1. day score with its pillars ---------- */
 function ScoreTile({ size, options }: TileRenderProps) {
   const d = useProgressData(), k = useKit(), sc = d.days.score, today = sc[sc.length - 1], yest = d.yesterdayScore;
-  const p: Pillars = d.pillars, Bs = d.baseline, usual = options.cmp === 'usual', ref = usual ? Bs.score : yest;
-  const line = scoreLine(today, ref, usual);
+  const p: Pillars = d.pillars, Bs = d.baseline, usual = options.cmp === 'usual', ref = usual ? d.usualScore : yest;
+  const line = scoreLine(today, ref, usual, usual ? d.scoreOther.usual : d.scoreOther.yesterday);
   const pv = (x: number | null) => x == null ? t('progressNoData') : String(Math.round(x));
   const aria = today == null ? line : fill(t('progressScoreAria'), { score: Math.round(today), line, tr: pv(p.training), food: pv(p.food), sleep: pv(p.sleep) });
   const gauge = (sz: number, fs: number, sw: number) => <Gauge frac={(today ?? 0) / 100} notch={ref != null ? ref / 100 : null} size={sz} sw={sw} color="accent" label={aria}>

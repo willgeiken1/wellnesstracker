@@ -1330,7 +1330,7 @@ export const en = {
   progressAboutKcal: 'Calories you logged in Food. Today is still going, so its bar is lighter.',
   progressAboutTraining: 'Minutes of training you logged each day. Rest days show as gaps.',
   progressPTraining: 'Training', progressPFood: 'Food', progressPSleep: 'Sleep',
-  progressNoScore: 'No score yet today', progressNoScoreShort: 'no score yet', progressNoUsual: 'Your usual shows after a week', progressNoYesterday: 'No score yesterday',
+  progressNoScore: 'No score yet today', progressNoScoreShort: 'no score yet', progressNoUsual: 'Your usual shows after a week', progressNoYesterday: 'No score yesterday', progressYesterdayOther: 'Not compared with yesterday', progressUsualOther: 'Not compared with your usual', progressOtherWhy: 'Today counts {parts}, so it is only compared with days that counted the same.',
   progressUnderUsual: '{n} under your usual {usual}', progressOverUsual: '{n} over your usual {usual}', progressDownYesterday: 'Down {n} from yesterday', progressUpYesterday: 'Up {n} from yesterday',
   progressScoreAria: 'Day score {score}. {line}. Training {tr}, Food {food}, Sleep {sleep}. The mark on each bar is your usual from the last 28 days.',
   progressTodayLower: 'today', progressUsualN: 'usual {n}', progressTodaySoFar: 'Today, so far',

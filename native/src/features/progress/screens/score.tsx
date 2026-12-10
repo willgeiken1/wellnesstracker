@@ -6,7 +6,7 @@ import { addDays, dLong, dShort, finite, weekday, type Pillars } from '../model'
 import { fill, fmt, hm } from '../format';
 import { useProgress } from '../use-progress';
 import { Gauge } from '../viz';
-import { PIL, scoreLine } from '../tiles/today';
+import { PIL, otherWhy, scoreLine } from '../tiles/today';
 import { Big, Bold, Cap, Card, Divider, Foot, Ic, Page, Split, Three, Txt, type Scroller } from './parts';
 
 const ICON = { training: 'workouts', food: 'food', sleep: 'sleep' } as const;
@@ -23,7 +23,7 @@ export function DayScoreScreen() {
     food: F.eatenKcal != null && F.goalKcal ? fill(t(F.proteinG != null && F.proteinGoal ? 'progressScoreFoodP' : 'progressScoreFood'), { eaten: fmt(F.eatenKcal), goal: fmt(F.goalKcal), p: Math.round(F.proteinG ?? 0), pg: Math.round(F.proteinGoal ?? 0) }) : t('progressScoreFoodNone'),
     sleep: night ? fill(t(hrv != null && d.hrvBand && hrv >= d.hrvBand[0] && hrv <= d.hrvBand[1] ? 'progressScoreSleepIn' : 'progressScoreSleep'), { hm: hm(Math.max(0, night.min - night.awake) / 60) }) : t('progressScoreSleepNone'),
   };
-  const line = scoreLine(today, d.yesterdayScore, false);
+  const line = scoreLine(today, d.yesterdayScore, false, d.scoreOther.yesterday);
   const known = PIL.filter(([key]) => p[key] != null);
   // Each square is one point: the score is the average of the pillars that have data, so each adds its share of that average.
   const share = known.length || 1;
@@ -40,7 +40,7 @@ export function DayScoreScreen() {
       </Gauge>
       <View style={{ flex: 1 }}>
         <Eyebrow>{fill(t('progressSoFarEyebrow'), { day: dLong(d.today) })}</Eyebrow>
-        <Cap size={14} style={[font(600, 14, 1.45), { marginTop: 8 }]}><Bold>{line}.</Bold>{T0.active && p.training != null ? ` ${t('progressCanRise')}` : ''}</Cap>
+        <Cap size={14} style={[font(600, 14, 1.45), { marginTop: 8 }]}><Bold>{line}.</Bold>{d.scoreOther.yesterday ? ` ${otherWhy(p)}` : ''}{T0.active && p.training != null ? ` ${t('progressCanRise')}` : ''}</Cap>
       </View>
     </View>
     <Card onLayout={e => { aboutY.current = e.nativeEvent.layout.y; }}><Txt><Bold>{t('progressScoreWhatTitle')}</Bold> {t('progressScoreWhat')}</Txt></Card>
@@ -64,7 +64,8 @@ export function DayScoreScreen() {
     </Card>
     <SectionHeader title={t('progressAgainstUsual')} aside={t('progressBaseline28')} />
     <Card>
-      <Split style={{ marginBottom: 14 }}><Cap>{t('progressUsualScore')}</Cap><Big size="sm" v={B.score ?? t('progressNoData')} /></Split>
+      <Split style={{ marginBottom: d.scoreOther.usual ? 6 : 14 }}><Cap>{t('progressUsualScore')}</Cap><Big size="sm" v={d.usualScore ?? t('progressNoData')} /></Split>
+      {d.scoreOther.usual ? <Cap style={{ marginBottom: 14 }}>{otherWhy(p)}</Cap> : null}
       <View style={{ gap: 14 }}>{PIL.map(([key, label, c]) => { const v = p[key], b = B[key]; return <View key={key} accessible accessibilityRole="image" accessibilityLabel={fill(t('progressVsAria'), { name: t(label), v: v == null ? t('progressNoData') : Math.round(v), b: b ?? t('progressNoData') })} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Text style={[font(600, 13.5), { width: 74, color: k.c.text }]}>{t(label)}</Text>
         <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: k.c['surface-2'] }}>
@@ -87,7 +88,7 @@ export function DayScoreScreen() {
         </Tappable>; })}
       </View>
       <Divider />
-      <DayRead i={sel} day={days[sel]} v={sc[sc.length - 7 + sel]} dp={d.weekPillars[sel]} usual={B.score} note={d.dayNotes[sel] ?? ''} />
+      <DayRead i={sel} day={days[sel]} v={sc[sc.length - 7 + sel]} dp={d.weekPillars[sel]} usual={d.weekUsual[sel] ?? null} note={d.dayNotes[sel] ?? ''} />
     </Card>
     <Foot>{t('progressScoreFoot')}</Foot>
   </Page>;

@@ -9,7 +9,7 @@ import type { Recovery } from '@/features/health/recovery';
 import { readProfile } from '@/features/onboarding/model';
 import { weeklyTarget } from '@/features/splits/store';
 import { liftRecords } from '@/features/progress/records';
-import { dayScore } from '@/features/score/day';
+import { dayScore, sameMix, usualFor, USUAL_MIN_DAYS, type DayPillars } from '@/features/score/day';
 import { withDemoSleep } from '@/features/home/demo-sleep';
 import { foodDays, scoreDays } from '@/features/score/days';
 import { loadSettingsPrefs } from '@/features/settings/prefs';
@@ -111,8 +111,8 @@ export function buildProgress({ store, now, demo, health, recovery, ring, sleepG
     d.days.score = d.days.score.map((v, i) => scores[i] ?? v);
     d.pillars = all[HISTORY - 1];
     d.weekPillars = all.slice(-7);
-    { const y = d.days.score[HISTORY - 2]; d.yesterdayScore = finite(y) ? y : null; }
     d.baseline = { ...d.baseline, score: round(avg(d.days.score.slice(-29, -1))) };
+    compareToday(d, all);
     return d;
   }
 
@@ -194,13 +194,13 @@ export function buildProgress({ store, now, demo, health, recovery, ring, sleepG
   const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods });
   d.days.score = all.map(dayScore);
   d.pillars = all[HISTORY - 1];
-  { const y = d.days.score[HISTORY - 2]; d.yesterdayScore = finite(y) ? y : null; }
   d.weekPillars = all.slice(-7);
   const prior = all.slice(-29, -1);
   d.baseline = {
     score: round(avg(d.days.score.slice(-29, -1))), training: round(avg(prior.map(p => p.training))),
     food: round(avg(prior.map(p => p.food))), sleep: round(avg(prior.map(p => p.sleep))),
   };
+  compareToday(d, all);
   d.dayNotes = daysEnding(today, 7).map((day, i) => {
     const parts: string[] = [], n = names.get(day), m = minutes.get(day), h = sleep[HISTORY - 7 + i];
     if (n?.length) parts.push(fill(t('progressNoteWorkout'), { name: n.filter(Boolean).join(', ') || t('progressWorkout'), min: m ?? 0 }));
@@ -212,6 +212,20 @@ export function buildProgress({ store, now, demo, health, recovery, ring, sleepG
   return d;
 }
 const round = (n: number | null) => n == null ? null : Math.round(n);
+/**
+ * What today's score is compared with: yesterday, and the usual from the 28 days before, each only when it counted the same
+ * pillars as today. A day without a sleep reading averages two pillars instead of three, so comparing it with a day that had
+ * all three would show a missing reading as a better or worse day.
+ */
+function compareToday(d: ProgressData, all: readonly DayPillars[]) {
+  const today = all[HISTORY - 1], yest = all[HISTORY - 2], prior = all.slice(-29, -1);
+  const y = d.days.score[HISTORY - 2], yScored = finite(y);
+  d.yesterdayScore = yScored && sameMix(yest, today) ? y : null;
+  d.usualScore = today ? usualFor(today, prior) : null;
+  const scored = prior.filter(p => dayScore(p) != null).length;
+  d.scoreOther = { yesterday: yScored && d.yesterdayScore == null, usual: d.usualScore == null && scored >= USUAL_MIN_DAYS };
+  d.weekUsual = Array.from({ length: 7 }, (_, j) => { const i = HISTORY - 7 + j; return all[i] ? usualFor(all[i], all.slice(Math.max(0, i - 28), i)) : null; });
+}
 function dayKeyOf(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 /** Days in a row with anything logged, ending today (or yesterday, while today is still empty). */
 function streak(today: string, logged: Set<string>) {

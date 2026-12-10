@@ -47,6 +47,7 @@ export interface WaterIn {
   drinks: { at: Date; oz: number }[];
   containers: { id: string; name: string; oz: number; icon: string; quick: boolean }[];
 }
+const sameParts = (a: ScoreDayIn | undefined, b: ScoreDayIn | undefined) => !!a && !!b && (['training', 'food', 'recovery'] as const).every(k => (a[k] == null) === (b[k] == null));
 export interface ScoreDayIn { value: number | null; training: number | null; food: number | null; recovery: number | null }
 export interface HomeInput {
   now: Date;
@@ -240,7 +241,8 @@ export function buildTileData(input: HomeInput): HomeTileData {
     hrv: { unit: 'ms', today: last(hrv) ?? 0, band: band(hrv), series: hrv as number[], source: recovery?.source ?? '' },
     rhr: { unit: 'bpm', today: last(rhr) ?? 0, band: band(rhr), series: rhr as number[], source: recovery?.source ?? '' },
     score: {
-      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) ? sYesterday.value : sToday?.value ?? 0,
+      // Yesterday is only a comparison when it counted the same pillars: a missing sleep reading changes what the average is of.
+      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) && sameParts(sYesterday, sToday) ? sYesterday.value : sToday?.value ?? 0,
       series: series(score.map(s => s.value)) as number[],
       pillars: { training: sToday?.training ?? null, food: sToday?.food ?? null, recovery: sToday?.recovery ?? null },
     },
