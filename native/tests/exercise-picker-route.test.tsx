@@ -89,3 +89,15 @@ test("adding to a split day keeps the split editor's own sheet", async () => {
   expect(screen.getByTestId('split-picker-search')).toBeTruthy();
   expect(screen.getByText('Add to Upper A')).toBeTruthy();
 });
+
+test('a name the library lacks exactly can still be created beside longer matches, and goes into the workout', async () => {
+  mockRepository = memoryRepository();
+  const store = new WorkoutStore(mockRepository);
+  const session = store.start();
+  mockParams = { mode: 'add', session: session.id };
+  await render(<ExercisePickerRoute />, { wrapper });
+  await fireEvent.changeText(screen.getByPlaceholderText('Search exercises'), 'cable cur');
+  expect(screen.getAllByRole('button', { name: /^Cable curl/i }).length).toBeGreaterThan(0);
+  await fireEvent.press(screen.getByRole('button', { name: 'Create “Cable cur”' }));
+  expect(store.entries(session.id).map(e => String(e.data.exercise))).toEqual(['Cable cur']);
+});

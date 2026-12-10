@@ -6,7 +6,7 @@ import { gridTile, studioTile, type DepthShadow } from './depth';
 import { BODY_TOP, FRAMES, HEAD_H, PAD } from './geometry';
 import { optionValues, styleOf } from './model';
 import { isPending } from './pending';
-import { TINT_KEY, tileUnits, tintedColors } from './look';
+import { TILE_UNITS, TINT_KEY, tileUnits, tintedColors } from './look';
 import { UNIT_KEYS, UnitOverrideContext } from '@/features/settings/unit-override';
 import { TileIcon } from './tile-icon';
 import { TileSurface } from './tile-surface';
@@ -43,7 +43,8 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
   // The tile's own colour and units (the tile editor): its colour tokens swapped, its units in force for what it draws.
   const tintKey = entry.options[TINT_KEY], unitKey = UNIT_KEYS.map(k => entry.options[`u.${k}`] ?? '').join('|');
   const colors = useMemo(() => tintedColors(cfg, def, theme, tintKey), [cfg, def, theme, tintKey]);
-  const units = useMemo(() => tileUnits(entry.options), [unitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offered = TILE_UNITS[`${cfg.id}:${def.id}` as keyof typeof TILE_UNITS];
+  const units = useMemo(() => tileUnits(entry.options, offered), [unitKey, offered]); // eslint-disable-line react-hooks/exhaustive-deps
   const f = FRAMES[entry.size] ?? FRAMES.S;
   const v = styleOf(def, entry.style);
   const render = rendererFor(v.render, entry.size);

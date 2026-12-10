@@ -60,6 +60,9 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
         const repo = store.repo, id = active.id;
         repo.atomic(() => { for (const n of picked) { const e = store.addExercise(id, n, 3); noteAdd(repo, id, e.id); } });
         showToast(picked.length === 1 ? tr('trainingAddedOne', { name: exLabel(picked[0]) }) : tr('trainingAddedMany', { n: picked.length }), { color: 'training' });
+      } else if (mode === 'add') {
+        // The workout is gone (ended or deleted elsewhere): keep the picks on screen and say so, rather than drop them.
+        showToast(tr('trainingSaveError'), { color: 'warning' }); return;
       }
       router.back();
     } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); }
@@ -112,7 +115,9 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
       <View style={{ paddingHorizontal: 16 }}>
         {!filtered && recent.length > 0 && <>{group(tr('trainingRecent'))}{list(recent, 'r')}</>}
         {group(filtered ? tr(names.length === 1 ? 'trainingResults_one' : 'trainingResults_other', { n: names.length }) : tr('splitAllExercises', { n: names.length.toLocaleString('en-US') }))}
-        {names.length ? list(names, 'a') : custom ? <View style={{ borderRadius: 20, overflow: 'hidden', backgroundColor: cardBg, boxShadow: k.cardEdge }}>
+        {names.length ? list(names, 'a') : null}
+        {/* A name the library doesn't have exactly can be added as typed, even beside longer names that contain it. */}
+        {custom && !byName.has(custom.toLowerCase()) ? <View style={{ borderRadius: 20, overflow: 'hidden', backgroundColor: cardBg, boxShadow: k.cardEdge }}>
           <Tappable dim="row" accessibilityRole="button" accessibilityLabel={tr('trainingCreate', { name: custom })} onPress={() => commit([custom])}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, paddingHorizontal: 16 }}>
             <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.16) }}><Icon name="plus" size={18} color={k.c.training} /></View>

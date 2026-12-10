@@ -35,8 +35,9 @@ export function lastWeighIn(repo: Repository, upTo?: string): { day: string; at:
   let samples: string[] = [];
   if (repo.owner === 'demo') { try { samples = repo.localGet<string[]>('demoSamples') ?? []; } catch { samples = []; } }
   const dayOf = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  // A time only where one reading stands for the day: with two, the day's value is not the newest one's.
   const at = samples.includes(newest.id) ? parseDay(day).setHours(Math.floor(SAMPLE_WEIGH_MINUTE / 60), SAMPLE_WEIGH_MINUTE % 60)
-    : newest.data.source === 'app' && dayOf(newest.updated_at) === day ? newest.updated_at : null;
+    : on.length === 1 && newest.data.source === 'app' && dayOf(newest.updated_at) === day ? newest.updated_at : null;
   // The sample reads as Apple Health's, as the rest of Look around first shows it.
   if (samples.includes(newest.id)) return { day, at, from: 'health' };
   return { day, at, from: app && health ? 'both' : health ? 'health' : 'app' };

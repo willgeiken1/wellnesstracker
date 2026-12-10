@@ -54,14 +54,21 @@ export function tintedColors(cfg: TilePageConfig, def: TileDef, colors: ThemeCol
 }
 
 /** The tile's own units, or null when it follows Settings. */
-export const tileUnits = (o: TileOptionValues | undefined): UnitOverride | null => unitOverrideOf(o);
+/** The tile's own units. With `offered` (what the editor offers for that tile), a unit saved before the editor stopped
+ * offering it is ignored, so nothing the person can no longer change stays in force. */
+export function tileUnits(o: TileOptionValues | undefined, offered?: readonly UnitKey[]): UnitOverride | null {
+  const all = unitOverrideOf(o);
+  if (!all || !offered) return all;
+  const kept = Object.fromEntries(Object.entries(all).filter(([k]) => offered.includes(k as UnitKey))) as UnitOverride;
+  return Object.keys(kept).length ? kept : null;
+}
 
 /**
  * The units each tile shows, so the editor offers only those. Found by drawing each tile in both units of each kind, and
  * tests/tile-editor-units.test.tsx keeps it honest both ways. Clock times on the Training, Food, Progress and Routines
  * tiles are 12-hour today and follow no setting, so those tiles list no Time. Progress shows lengths in the unit its
  * weights use, so a Progress tile's Weight also sets its lengths and Measurements' Length also sets its weights.
- * Home's Next tile offers Time only, as the design does: its energy follows Settings.
+ * Home's Next tile offers Time only, as the design does: its energy follows Settings, and an energy saved on it before is ignored.
  */
 export const TILE_UNITS: Partial<Record<`${TilePageId}:${string}`, readonly UnitKey[]>> = {
   'home:next': ['clock'], 'home:workout': ['weight'], 'home:volume': ['weight'], 'home:exercise': ['clock'], 'home:active': ['energy', 'clock'],

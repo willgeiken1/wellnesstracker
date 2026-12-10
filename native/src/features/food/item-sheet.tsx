@@ -79,6 +79,8 @@ export function ItemSheet({ repo }: { repo: Repository }) {
 function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
   const { day, today } = useFoodDay(), u = useEnergyUnit();
   const editing = !!target.entryId, inTray = !!currentCart() && !editing;
+  // A tray already holding foods keeps its meal: moving it here would move those foods too, unseen.
+  const [trayFixed] = useState(() => inTray && (currentCart()?.items.length ?? 0) > 0);
   const food = target.food, name = String(food.name ?? '');
   const unit = useFoodWeightUnit(repo), options = servingsOf(food, unit);
   const [si, setSi] = useState(0), [amount, setAmount] = useState(target.servings ?? 1);
@@ -101,7 +103,7 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
       showToast(fill(t('foodSavedNamed'), { name }), { color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { if (before) { repo.save('food_entries', before, target.entryId); showToast(t('foodChangeUndone'), { color: 'food' }); } } } });
       return;
     }
-    if (inTray) { setCartMeal(meal); addToCart([cartItem(foodKey(food), food, mult)]); closeSheet(); return; }
+    if (inTray) { if (!trayFixed) setCartMeal(meal); addToCart([cartItem(foodKey(food), food, mult)]); closeSheet(); return; }
     closeSheet(); quickAdd(repo, day, meal, food, mult);
   };
   const mn = lower(mealName(repo, meal));
@@ -133,7 +135,7 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
         <PillStepper label={t('foodServingsCap')} value={amount} onChange={setAmount} step={0.25} min={0.25} max={10} format={nice} />
       </View>
     </List>
-    {editing ? null : <><SectionLabel title={t('foodAddToCap')} /><MealSeg label={t('foodMealLabel')} meals={meals(repo)} value={meal} onChange={setMeal} /></>}
+    {editing || trayFixed ? null : <><SectionLabel title={t('foodAddToCap')} /><MealSeg label={t('foodMealLabel')} meals={meals(repo)} value={meal} onChange={setMeal} /></>}
     <FactsPanel food={p} grams={grams} servingText={servingText} barcode={target.source === 'barcode'} />
     {editing ? <View style={{ marginTop: 16 }}>
       <Button full variant="danger" icon="trash" label={fill(t('foodRemoveFromMeal'), { meal: mn })} onPress={() => { closeSheet(); removeFood(repo, target.entryId!, meal); }} />

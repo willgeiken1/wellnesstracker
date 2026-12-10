@@ -5,7 +5,7 @@ import { ItemSheet, multipleFor, servingTextOf, servingsOf } from '../src/featur
 import { MealScreen } from '../src/features/food/meal-screen';
 import { saveFood } from '../src/features/food/model';
 import { foodRoutes } from '../src/features/food/nav';
-import { closeCart, currentCart, openCart } from '../src/features/food/cart';
+import { addToCart, cartItem, closeCart, currentCart, openCart } from '../src/features/food/cart';
 import { resetFoodDay } from '../src/features/food/selection';
 import { foodAmount, foodSub } from '../src/features/food/sheet';
 import { OZ_G, foodWeightUnit, gramsOfOz, ozNum, ozOf, weightText } from '../src/features/food/weight';
@@ -137,6 +137,17 @@ describe('food details: meal choice and source', () => {
     expect(currentCart()?.meal).toBe(DINNER);
     expect(currentCart()?.items.map(i => i.food.name)).toEqual(['Synthetic chicken']);
     expect(repo.list('food_entries')).toHaveLength(0); // the tray logs it, not the details sheet
+  });
+
+  test('a tray already holding foods keeps its meal, so Add to is left out and nothing moves', async () => {
+    openCart(LUNCH);
+    addToCart([cartItem('rice', { ...chicken, name: 'Synthetic rice' }, 1)]);
+    foodRoutes.item({ food: chicken, meal: LUNCH, day: DAY, source: 'log' });
+    await render(<ItemSheet repo={memoryRepository()} />, { wrapper });
+    expect(screen.queryByText('Add to')).toBeNull();
+    await fireEvent.press(screen.getByTestId('food-item-add'));
+    expect(currentCart()?.meal).toBe(LUNCH);
+    expect(currentCart()?.items).toHaveLength(2);
   });
 
   test('shows a source only when one is known, never a guessed one', async () => {

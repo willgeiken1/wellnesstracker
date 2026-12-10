@@ -98,7 +98,8 @@ function weighedSub(g: GoalsData, clock: SettingsPrefs['units']['clock']) {
   const day = g.currentDay!, now = new Date(), yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const name = day === localDay(now) ? st('settingsToday') : day === localDay(yesterday) ? st('settingsYesterday') : shortDay(day);
   const when = g.currentAt != null ? st('settingsWeighedWhen', { day: name, time: clockMs(g.currentAt, clock) }) : name;
-  const from = g.currentFrom === 'both' ? t('progressSrcAppleAndInsight') : g.currentFrom === 'health' ? t('progressSrcApple') : g.currentFrom === 'app' ? st('settingsFromInsight') : null;
+  // A source only where every reading that day came from one place: with both, the value shown is only one of them.
+  const from = g.currentFrom === 'health' ? t('progressSrcApple') : g.currentFrom === 'app' ? st('settingsFromInsight') : null;
   return from ? st('settingsWeighedFrom', { when, from }) : when;
 }
 export function GoalsPage() {

@@ -1526,7 +1526,7 @@ export const en = {
   routinesDose: 'Dose', routinesDoseSub: 'Log the amount and unit you type.', routinesDoseHelp: 'The amount and unit are what you type. Nothing here suggests a dose.',
   routinesColAmber: 'Amber', routinesColViolet: 'Violet', routinesColMint: 'Mint', routinesColGold: 'Gold', routinesColCoral: 'Coral', routinesColor: 'Color',
   routinesConvHelp: 'Enter an amount and its unit, then pick the unit you want. The lines below are the arithmetic of what you entered. What you type stays on this screen.',
-  routinesConvNote: 'This converts units only. It is not a recommendation.', routinesConvSub: 'Converts between mg, mcg, IU and mL',
+  routinesConvNote: 'This converts units only. It is not a dose recommendation or medical advice.', routinesConvSub: 'Converts between mg, mcg, IU and mL',
   routinesConvertTo: 'Convert to', routinesConverted: 'Converted', routinesRate: 'Rate', routinesCopyResult: 'Copy result', routinesCopied: 'Copied {v}',
   routinesNothingToCopy: 'Enter an amount and pick both units.', routinesNeedUnits: 'Enter an amount and pick both units.',
   routinesSaveNote: 'Save as note on this item', routinesSaveNoteHelp: 'Saves the conversion on this item. It does not log a dose, and it does not suggest an amount.',
