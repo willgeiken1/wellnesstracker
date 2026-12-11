@@ -117,6 +117,8 @@ export async function deleteRange(admin: Bag, userId: string, body: Bag, now = D
   if (againErr) return { status: 500, body: { error: "Couldn't update the account copy. Try again." } };
   const latest = (again && again.data) || {};
   const data = addPurge(stripRange(latest, from, to, cutoff, now), from, to, cutoff, now);
+  // A new cloud copy: a phone that hasn't seen it merges it before its next push can write.
+  data.serverRev = (typeof latest.serverRev === "number" && Number.isFinite(latest.serverRev) ? latest.serverRev : 0) + 1;
   const { error: writeErr } = await admin.from("user_data").upsert({
     user_id: userId,
     data,

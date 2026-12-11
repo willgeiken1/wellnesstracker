@@ -77,7 +77,10 @@ function userDataBlob() {
   return { machineNotes: app.state.machineNotes || {}, measurements: app.state.measurements || {}, uniEx: app.state.uniEx || {}, layout: app.state.layout || {}, brief: app.state.brief || null, weeklyReports: app.state.weeklyReports || null, muscleMode: app.state.muscleMode, showProgression: app.state.showProgression !== false, settingsAt: app.state.settingsAt || 0, cardio: app.state.cardio ? { ...app.state.cardio, live: null } : null, food: app.state.food, goals: app.state.goals, theme: app.state.theme, profile: app.state.profile, workouts: app.state.workouts, sessions: app.state.sessions, plan: app.state.plan, restSeconds: app.state.restSeconds,
            deleted: app.state.deleted || [], updatedAt: app.state.updatedAt || Date.now(), planAt: app.state.planAt || {},
            appLock: syncedAppLock(app.state.appLock), purges: app.state.purges || [], checkins: app.state.checkins || null, checkinDeleted: app.state.checkinDeleted || [],
-           dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null };
+           dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null,
+           // The cloud copy this phone last merged. Another one comes back to merge first, so a
+           // save from another phone isn't replaced. A restored backup replaces it on purpose.
+           ...(app.restorePending && app.restorePending() ? { restoreId: app.state.restoreId } : { seenRev: +app.state.cloudRev || 0 }) };
 }
 app.userDataBlob = userDataBlob;
 
@@ -166,17 +169,80 @@ async function cloudPushFallback(blob) {
   blob.layout = app.state.layout || {};
   try {
     const { error } = await app.sb.from("user_data").upsert({ user_id: app.session.user.id, data: blob, updated_at: new Date().toISOString() });
-    if (!error) rememberCloudPush();
-    else noteCloudFail();
+    if (!error) {
+      if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;   // the whole copy went up
+      rememberCloudPush();
+    } else noteCloudFail();
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); }
 }
+
+/* JSON with object keys sorted: the server hands objects back in its own key order. */
+function sortedJson(v) {
+  if (Array.isArray(v)) return `[${v.map(sortedJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+/* Another phone restored a backup, which replaced the cloud's meals and cardio, deletions
+   included. A deletion this phone still holds from before that would delete a restored entry
+   again, here and then in the cloud, so it gives way, once per restore. This phone's own
+   restore, still waiting to go up, comes first. */
+function adoptRemoteRestore(r) {
+  const id = r && typeof r.restoreId === "string" && r.restoreId ? r.restoreId : null;
+  if (!id || id === app.state.restoreId) return false;
+  if (app.restorePending && app.restorePending()) return false;
+  const idsOf = (...lists) => new Set(lists.flatMap((l) => (Array.isArray(l) ? l : [])).map((e) => e && e.id).filter((x) => typeof x === "string"));
+  const keep = (marks, held) => (Array.isArray(marks) ? marks.filter((m) => !held.has(markId(m))) : marks);
+  const f = r.food && typeof r.food === "object" ? r.food : null;
+  const c = r.cardio && typeof r.cardio === "object" ? r.cardio : null;
+  if (f && app.state.food) app.state.food.deleted = keep(app.state.food.deleted, idsOf(...Object.values(f.days && typeof f.days === "object" ? f.days : {}), f.saved));
+  if (c && app.state.cardio) app.state.cardio.deleted = keep(app.state.cardio.deleted, idsOf(c.sessions, c.saved));
+  app.state.restoreId = id; app.state.restoreSent = id;   // seen, so it isn't sent back up as this phone's restore
+  return true;
+}
+app.adoptRemoteRestore = adoptRemoteRestore;
+
+/* Merge the reply's meals and cardio into this phone's. True when anything changed, so a
+   reply that only reorders keys doesn't save and push again. */
+function keepEntries(data) {
+  if (app.restorePending && app.restorePending()) return false;
+  const food = data.food && typeof data.food === "object" && app.mergeFood ? data.food : null;
+  const cardio = data.cardio && typeof data.cardio === "object" && app.mergeCardio ? data.cardio : null;
+  if (!food && !cardio) return false;
+  const before = sortedJson([app.state.food, app.state.cardio]);
+  if (food) app.mergeFood(food);
+  if (cardio) app.mergeCardio(cardio);
+  if (app.applyPurges) app.applyPurges(app.state);   // a deleted date range stays deleted, as on a pull
+  if (app.noteEntries) app.noteEntries();   // entries from the reply keep their own edit times
+  return sortedJson([app.state.food, app.state.cardio]) !== before;
+}
+app.keepEntries = keepEntries;
 
 async function cloudPush() {
   if (!app.sb || !app.session) return;
   const blob = userDataBlob();
+  const stamp = authStamp();
+  const restoreGen = app.state.restoreId || null;
   try {
     const { data, error } = await app.sb.rpc("merge_user_data", { p_data: blob });
     if (!error && data && typeof data === "object") {
+      if (!authStill(stamp)) return;   // another account signed in while this push was out: its reply isn't this page's
+      if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this reply is the copy from before it
+      if (data.conflict === true) {
+        // Another phone saved since this one last pulled. Nothing was written: merge its copy, and
+        // the save pushes the merged copy again.
+        if (data.data && typeof data.data === "object") {
+          // This phone is mid-push, so its own workouts, plan and theme are its unsent edits: keep
+          // them, as a push did before. Everything with its own edit times merges as on a pull.
+          adoptRemoteRestore(data.data);   // another phone's restore first, so an old deletion here doesn't undo it
+          app.mergeRemote(data.data, { keepLocalWhole: true });
+          applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+          app.state.cloudRev = +data.data.serverRev || 0;   // exactly the copy just merged, so the next push matches it
+        }
+        app.save();
+        if (typeof app.render === "function") app.render();
+        return;
+      }
+      if (typeof data.serverRev === "number") app.state.cloudRev = data.serverRev;   // the copy this push just wrote
       // A note edited while this push was in flight is newer than the reply, so merge instead of replacing.
       let notesChanged = false;
       if (data.machineNotes && typeof data.machineNotes === "object") {
@@ -185,8 +251,14 @@ async function cloudPush() {
         notesChanged = JSON.stringify(app.state.machineNotes) !== before;
       }
       if (data.layout) keepHomeV2(data.layout);
+      // The server merges meals and cardio entry by entry, so the reply can hold another phone's
+      // newer edit. An edit made here while the push was in flight is newer still and stays.
+      // A restore this push carried has now replaced the cloud's meals and cardio.
+      if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;
+      const adopted = adoptRemoteRestore(data);
+      const entriesChanged = keepEntries(data) || adopted;
       rememberCloudPush();
-      if (notesChanged) {
+      if (notesChanged || entriesChanged) {
         app.save();
         if (typeof app.render === "function") app.render();
       }
@@ -270,8 +342,11 @@ function freestyleBeatsMark(s, marks) {
 }
 
 /* Combines the cloud copy with this phone's copy so nothing logged on either side is lost. */
-function mergeRemote(r) {
+function mergeRemote(r, opts) {
   r = r || {};
+  const keepLocalWhole = !!(opts && opts.keepLocalWhole);
+  const rev = Math.max(+r.serverRev || 0, +r.cloudRev || 0);   // the cloud copy this one has seen
+  if (rev > (+app.state.cloudRev || 0)) app.state.cloudRev = rev;
   if (app.unionPurges) app.state.purges = app.unionPurges(app.state.purges, r.purges);
   if (app.mergeCheckins) {
     const c = app.mergeCheckins(app.state, r);
@@ -309,8 +384,9 @@ function mergeRemote(r) {
   if (r.goals && (!app.state.goals || (r.goals.updatedAt || 0) > (app.state.goals.updatedAt || 0))) app.state.goals = r.goals;
   if (r.brief && (r.brief.updatedAt || 0) > ((app.state.brief && app.state.brief.updatedAt) || 0)) app.state.brief = r.brief;
   if (app.mergeWeeklyReports) app.state.weeklyReports = app.mergeWeeklyReports(app.state.weeklyReports, r.weeklyReports);
-  if (r.food) app.mergeFood(r.food);
-  if (r.cardio) app.mergeCardio(r.cardio);
+  const restoring = app.restorePending && app.restorePending();   // a restored backup's meals and cardio stand until they're backed up
+  if (r.food && !restoring) app.mergeFood(r.food);
+  if (r.cardio && !restoring) app.mergeCardio(r.cardio);
   if (r.measurements) Object.entries(r.measurements).forEach(([d, m]) => { const l = app.meas()[d]; if (!l || (m.at || 0) > (l.at || 0)) app.meas()[d] = m; });
   app.state.machineNotes = app.mergeMachineNotes(app.state.machineNotes, r.machineNotes);
   const layoutBefore = app.state.layout;
@@ -331,7 +407,7 @@ function mergeRemote(r) {
   if (r.profile && app.mergeWeighIns) {
     app.state.profile = app.mergeWeighIns(app.state.profile, r.profile, app.state.purges);
   }
-  if ((r.updatedAt || 0) > (app.state.updatedAt || 0)) {
+  if (!keepLocalWhole && (r.updatedAt || 0) > (app.state.updatedAt || 0)) {
     if (Array.isArray(r.workouts) && r.workouts.length) app.state.workouts = r.workouts;
     if (r.plan) app.state.plan = r.plan;
     if (r.planAt && typeof r.planAt === "object") app.state.planAt = r.planAt;
@@ -344,6 +420,7 @@ function mergeRemote(r) {
   if (app.state.oura && app.state.oura.days && app.datePurged) {
     Object.keys(app.state.oura.days).forEach((d) => { if (app.datePurged(d)) delete app.state.oura.days[d]; });
   }
+  if (app.noteEntries) app.noteEntries();   // entries merged in keep their own edit times
 }
 app.mergeRemote = mergeRemote;
 
@@ -352,13 +429,19 @@ async function cloudPull() {
   if (!app.sb || !app.session) return;
   const stamp = authStamp();
   if (!stamp) return;
+  const restoreGen = app.state.restoreId || null;
+  const restoreWasPending = !!(app.restorePending && app.restorePending());
   try {
     const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
     if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
+    if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this copy is from before it
+    if (restoreWasPending && !app.restorePending()) return;   // the restore went up meanwhile: this copy may be from before it
     if (error) return;
     if (data && data.data) {
+      adoptRemoteRestore(data.data);
       app.mergeRemote(data.data);
       applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+      app.state.cloudRev = +data.data.serverRev || 0;   // exactly the cloud copy just merged
     }
     app.cloudPullOk = true;
     app.save();
@@ -499,7 +582,7 @@ function keptCopyFor(uid) {
 function guestPart(st) {
   if (!st || !st.updatedAt) return null;
   const p = st.profile && typeof st.profile === "object" ? st.profile : {};
-  return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null,
+  return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, cloudRev: 0, purges: [], deleted: [], layout: null, appLock: null,
     goals: null, brief: null, checkinDeleted: [], oura: null,
     profile: { weighIns: Array.isArray(p.weighIns) ? p.weighIns : [], updatedAt: 0 },
     food: st.food ? { ...st.food, deleted: [], updatedAt: 0 } : st.food,
