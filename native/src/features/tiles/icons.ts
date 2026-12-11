@@ -21,6 +21,7 @@ export const TILE_ICONS: Record<string, { stroke: boolean; xml: string }> = {
   "mindful": { stroke: false, xml: "<path d=\"M12 4.5c2.25 2.5 3.25 5 3.25 7.25S14.25 16.5 12 18.75c-2.25-2.25-3.25-4.75-3.25-7S9.75 7 12 4.5zM8.9 10.25c-2-.5-4-.4-5.9.25.25 4.5 3.5 8 9 8.25 5.5-.25 8.75-3.75 9-8.25-1.9-.65-3.9-.75-5.9-.25\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" },
   "minus": { stroke: true, xml: "<path d=\"M5.5 12h13\"/>" },
   "move": { stroke: true, xml: "<rect x=\"4\" y=\"4\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"13\" y=\"13\" width=\"7\" height=\"7\" rx=\"2\"/><path d=\"M16.5 4.5v5M14 7l2.5-2.5L19 7M7.5 19.5v-5M5 17l2.5 2.5L10 17\"/>" },
+  "ring": { stroke: true, xml: "<circle cx=\"12\" cy=\"12\" r=\"8.25\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/>" },
   "pillar-recovery": { stroke: false, xml: "<path d=\"M12 20.25s-8.5-4.75-8.5-10.75a4.75 4.75 0 0 1 8.5-2.9 4.75 4.75 0 0 1 8.5 2.9c0 6-8.5 10.75-8.5 10.75zM7.5 12.25h2.25l1.5-2.75 1.75 5 1.25-2.25h2.25\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>" },
   "plus": { stroke: true, xml: "<path d=\"M12 5v14M5 12h14\"/>" },
   "progress": { stroke: true, xml: "<path d=\"M4 4v16h16\"/><path d=\"m7.5 15 3.5-4.5 3 2.5 4.5-6\"/>" },

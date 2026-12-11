@@ -44,7 +44,7 @@ setAndroidCopy(Platform.OS === 'android');
 configureTileToast((message, action) => showToast(message, { color: 'accent', action }));
 registerHomeTiles();
 /** Names VoiceOver reads for screens whose own bar is hidden. */
-const TITLES: Record<string, () => { title: string }> = { 'food/log': () => ({ title: t('foodLog') }), score: () => ({ title: t('scoreTitle') }) };
+const TITLES: Record<string, () => { title: string }> = { 'food/log': () => ({ title: t('foodLog') }), score: () => ({ title: t('scoreTitle') }), sleep: () => ({ title: t('sleepTitle') }) };
 export function NavigationShell({ access = false, signedIn = false }: {access?: boolean;signedIn?:boolean}) {
   const { colors, mode, reduceMotion, motion } = useTheme();
   const base = mode === 'dark' ? DarkTheme : DefaultTheme;
