@@ -122,6 +122,8 @@ export type OuraRecovery = {
   readiness: (number | null)[]; sleepScore: (number | null)[]; hrv: (number | null)[]; restingHeartRate: (number | null)[];
   /** The night that ended on the last day, by stage. Oura's light sleep is Apple Health's core. */
   night: Night | null;
+  /** When Insight last fetched from Oura (ISO), so a reading can say how fresh it is. Not when the ring itself synced. */
+  checkedAt?: string | null;
 };
 const reading = (value: number | null | undefined) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
 const minutes = (seconds: number | null | undefined) => typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds / 60) : 0;
@@ -141,5 +143,6 @@ export async function readOuraRecovery(source: OuraSource | null, days: readonly
     readiness: each(row => row.readiness), sleepScore: each(row => row.sleepScore),
     hrv: each(row => row.hrv), restingHeartRate: each(row => row.restingHeartRate),
     night: stages && stages.deep + stages.core + stages.rem > 0 ? stages : null,
+    checkedAt: status.lastSync,
   };
 }

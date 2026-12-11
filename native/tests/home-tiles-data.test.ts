@@ -125,6 +125,100 @@ describe('which tiles have a reading to draw', () => {
     expect(html).toContain('–');
     expect(html).not.toMatch(/NaN|>null</);
   });
+  test('the score tile only compares with yesterday when yesterday counted the same pillars', () => {
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 90, training: 100, food: 80, recovery: null } : { value: 71, training: 100, food: 80, recovery: 33 });
+    const d = buildTileData(input({ score }));
+    expect(d.score.yesterday).toBeNull();
+    for (const style of ['A', 'B', 'D'] as const) for (const size of ['S', 'M', 'L'] as const) {
+      const html = drawTile({ id: 'score', style, size, options: {}, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+      expect(html).not.toMatch(/NaN|Infinity|undefined|>null<|\+19|up 19/);
+      // Where the long line wouldn't fit whole with room to spare it says just Not compared: Small Dial and every Medium tile.
+      const long = size === 'L', short = (size === 'S' && style === 'A') || size === 'M';
+      if (long) expect(html).toContain('>Not compared with yesterday<');
+      if (short) expect(html).toContain('>Not compared<');
+    }
+    const same = buildTileData(input({ score: days.map((_, k) => ({ value: k === DAYS - 1 ? 80 : 71, training: 100, food: 80, recovery: 33 })) }));
+    expect(same.score.yesterday).toBe(71);
+    expect(drawTile({ id: 'score', style: 'A', size: 'M', options: {}, colors: createTheme('dark'), mode: 'dark', data: same, uid: 'sc' })).toContain('+9');
+  });
+  test('the score tile\'s averages count only earlier days that counted the same pillars as today', () => {
+    // Today has no sleep reading; eight earlier days had none either (scores 60), the rest counted sleep (scores 90).
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null }
+      : k >= DAYS - 9 ? { value: 60, training: 70, food: 50, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    expect(d.score).toMatchObject({ avg7: 60, avg30: 60 });
+    // A few like days make a week's average but not a month's: the 30-day figure needs 7, as the Score screen's usual does.
+    const few = buildTileData(input({ score: score.map((s, k) => k < DAYS - 4 && k !== DAYS - 1 ? { value: 90, training: 90, food: 90, recovery: 90 } : s) }));
+    expect(few.score).toMatchObject({ avg7: 60, avg14: null, avg30: null });
+    // One stray like day a month back is not an average either.
+    const stray = buildTileData(input({ score: days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null }
+      : k === 2 ? { value: 40, training: 40, food: 40, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 }) }));
+    expect(stray.score).toMatchObject({ avg7: null, avg14: null, avg30: null });
+    const html = drawTile({ id: 'score', style: 'A', size: 'M', options: { compare: 'avg', show: 'readouts' }, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+    expect(html).toContain('+10');
+    expect(html).not.toMatch(/NaN|Infinity|undefined|>null</);
+    // With no earlier day like today, nothing is compared.
+    const alone = buildTileData(input({ score: days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 }) }));
+    expect(alone.score).toMatchObject({ avg7: null, avg30: null });
+    for (const [style, options] of [['A', { compare: 'avg', show: 'readouts' }], ['C', { range: '14' }]] as const) for (const size of ['S', 'M', 'L'] as const) {
+      const out = drawTile({ id: 'score', style, size, options, colors: createTheme('dark'), mode: 'dark', data: alone, uid: 'sc' }) ?? '';
+      expect(out).toContain('Not compared');
+      expect(out).not.toMatch(/NaN|Infinity|undefined|>null<|-20|with yesterday|days at or above/);
+    }
+  });
+  test('the Trend tile\'s change, dashed line, count and spoken label all use the average of days like today', () => {
+    // Today and the 8 days before it had no sleep reading (scores 60, today 70); the rest counted sleep (90).
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null }
+      : k >= DAYS - 9 ? { value: 60, training: 70, food: 50, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    expect(d.score).toMatchObject({ avg7: 60, avg14: 60, avg30: 60 });
+    const html = drawTile({ id: 'score', style: 'C', size: 'L', options: { range: '14' }, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+    expect(html).toContain('+10');
+    expect(html).toContain('10 above your 14-day average of 60.');
+    // The 5 sleep days at 90 aren't counted against a no-sleep average: the line says how many days were compared instead.
+    expect(html).toContain('Average of 8 days like today');
+    expect(html).toContain('That average is of 8 earlier days that counted the same parts of your score.');
+    expect(html).not.toContain('days at or above it');
+    expect(html).toContain('>60<');
+    // Only days like today light up: today and the 8 at 60, never the sleep days at 90.
+    expect(html.match(/<circle [^>]*fill="url\(#ttsc-g-0\)"\/>/g)).toHaveLength(9);
+    // When every day counted the same pillars, the count is of all of them.
+    const all = buildTileData(input({ score: days.map((_, k) => ({ value: k === DAYS - 1 ? 70 : k % 2 ? 80 : 50, training: 80, food: 60, recovery: 60 })) }));
+    const full = drawTile({ id: 'score', style: 'C', size: 'L', options: { range: '14' }, colors: createTheme('dark'), mode: 'dark', data: all, uid: 'sc' }) ?? '';
+    expect(full).toMatch(/\d+ of 14 days at or above it/);
+    expect(full).toContain('14 days were at or above it.');
+    // Over 30 days with one day that counted sleep, the line names the 28 earlier days the average is of, and it fits.
+    const month = buildTileData(input({ score: days.map((_, k) => k === 5 ? { value: 90, training: 90, food: 90, recovery: 90 } : { value: k === DAYS - 1 ? 70 : 60, training: 70, food: 50, recovery: null }) }));
+    const l30 = drawTile({ id: 'score', style: 'C', size: 'L', options: { range: '30' }, colors: createTheme('dark'), mode: 'dark', data: month, uid: 'sc' }) ?? '';
+    expect(l30).toContain('>Average of 28 days like today<');
+    expect(l30).toContain('10 above your 30-day average of 60.');
+  });
+  test('with fewer than 30 days of scores the like-today mask still lines up with the days drawn', () => {
+    // Ten days of scores: today and the two before it had no sleep reading.
+    const score = Array.from({ length: 10 }, (_, k) => k >= 7 ? { value: 60 + k, training: 70, food: 50, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    expect(d.score.like).toHaveLength(d.score.series.length);
+    expect(d.score.like!.slice(-4)).toEqual([false, true, true, true]);
+    expect(d.score.like!.filter(Boolean)).toHaveLength(3);
+  });
+  test('the Trend tile\'s dashed line stays inside the drawing for every range and size', () => {
+    // A like day far below the rest, at the edge of the window: the line is an average of the days drawn, so it stays inside them.
+    const score = days.map((_, k) => k === DAYS - 1 ? { value: 70, training: 80, food: 60, recovery: null }
+      : k === DAYS - 7 ? { value: 30, training: 30, food: 30, recovery: null } : k >= DAYS - 6 ? { value: 90, training: 90, food: 90, recovery: null } : { value: 90, training: 90, food: 90, recovery: 90 });
+    const d = buildTileData(input({ score }));
+    let lines = 0;
+    for (const range of ['7', '14', '30'] as const) for (const size of ['S', 'M', 'L'] as const) {
+      const html = drawTile({ id: 'score', style: 'C', size, options: { range }, colors: createTheme('dark'), mode: 'dark', data: d, uid: 'sc' }) ?? '';
+      expect(html).not.toMatch(/NaN|Infinity|undefined|>null</);
+      const box = [...html.matchAll(/<svg [^>]*height="([\d.]+)" viewBox="0 0 [\d.]+ [\d.]+"[^>]*>(.*?)<\/svg>/g)].find(m => m[2].includes('stroke-dasharray="2 3"'));
+      if (!box) continue;
+      lines++;
+      const y = Number(/<line [^>]*y1="([\d.-]+)"[^>]*stroke-dasharray="2 3"/.exec(box[2])![1]);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(Number(box[1]));
+    }
+    expect(lines).toBe(3); // the 7-day range at each size; the longer ranges have too few like days for an average
+  });
   test('water draws from the app\'s own water model: today, goal, week, drinks by the hour and quick containers', () => {
     const glass = { id: 'glass', name: 'Glass', oz: 8, icon: 'glass', quick: true }, bottle = { id: 'bottle', name: 'Bottle', oz: 16.9, icon: 'bottle', quick: false };
     const i = input({ water: { unit: 'ml', goal: 2.5, litres: days.map((_, k) => k === DAYS - 1 ? 0.71 : k === DAYS - 2 ? 2.6 : 0),

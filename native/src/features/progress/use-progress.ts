@@ -31,9 +31,9 @@ export function useProgress(): ProgressData {
   // Progress counts days: the minute matters only to a workout under way, whose minutes it adds to today. Otherwise it is
   // worked out again when the day turns, not every minute while the screen is in front.
   const clock = store?.active() ? minute : dayStartMinute(minute);
-  const built = useMemo(() => store ? buildProgress({ store, now: new Date(clock * 60_000), demo, health, recovery: recovery.recovery, ring, sleepGoalMin, trainGoalMin }) : null,
+  const built = useMemo(() => store ? buildProgress({ store, now: new Date(clock * 60_000), demo, health, recovery: recovery.recovery, ring, appleAccess: recovery.access, sleepGoalMin, trainGoalMin }) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, clock, demo, health, recovery.recovery, ring, sleepGoalMin, trainGoalMin]);
+    [store, clock, demo, health, recovery.recovery, recovery.access, ring, sleepGoalMin, trainGoalMin]);
   useEffect(() => { if (built) publishProgress(built); }, [built]);
   const shared = useProgressData();
   return built ?? shared;

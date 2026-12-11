@@ -25,7 +25,8 @@ export function Page({ nav, children, testID }: { nav: ReactNode; children: Reac
 
 /** The mockup's `.eyebrow` in a colour: 11 pt bold capitals, spaced 0.12 em. */
 export function ColorEyebrow({ children, color }: { children: string; color: string }) {
-  return <Text style={[font(700, 11, 1, 0.12), capitals, { color }]}>{children}</Text>;
+  // `.eyebrow` tracks .14em of its 10.5 px; the text draws at the 11 pt floor, with the design's 1.47 pt of tracking.
+  return <Text style={[font(700, 11, 1, 1.47 / 11), capitals, { color }]}>{children}</Text>;
 }
 
 /** An eyebrow on its own text line (`<div><span class="eyebrow">`): the design's 21 pt body line, so it has the same air above and below. */

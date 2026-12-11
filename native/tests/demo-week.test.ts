@@ -66,6 +66,23 @@ describe('Explore with sample data: the example week', () => {
     } finally { sqlite.close(); }
   }, 60000);
 
+  test('each sample food is logged to its own meal: the snack under Snack, Dinner still open today', async () => {
+    const { demo, sqlite } = await demoRepo();
+    try {
+      seedDemo(demo, AFTERNOON);
+      const today = days(AFTERNOON)[6], byName = new Map(defaultMeals().map(meal => [meal.name, meal.id]));
+      const names = (meal: string) => demo.list('food_entries').filter(row => row.data.day === today && row.data.meal_id === byName.get(meal)).map(row => String(row.data.name));
+      expect(names('Snack').sort()).toEqual(['Apple, medium', 'Cold brew, black', 'Peanut butter', 'String cheese']);
+      expect(names('Dinner')).toEqual([]);
+      expect(names('Breakfast')).toContain('Granola');
+      // The days before today eat dinner at dinner (salmon) and snack at snack (almonds).
+      const before = days(AFTERNOON).slice(0, 6), earlier = (meal: string) => demo.list('food_entries').filter(row => before.includes(String(row.data.day)) && row.data.meal_id === byName.get(meal)).map(row => String(row.data.name));
+      expect(earlier('Dinner')).toContain('Salmon fillet');
+      expect(earlier('Snack')).toContain('Almonds');
+      expect(earlier('Dinner')).not.toContain('Almonds');
+    } finally { sqlite.close(); }
+  }, 60000);
+
   test('Home shows the day and the week instead of a clear sky', async () => {
     const { demo, sqlite } = await demoRepo();
     try {
