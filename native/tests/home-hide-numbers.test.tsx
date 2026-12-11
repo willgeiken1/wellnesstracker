@@ -10,6 +10,8 @@ import { coverNumbers, numbersHidden } from '../src/features/home/hide-numbers';
 import { tileEdit } from '../src/features/tiles/store';
 import { resetTileStores } from '../src/features/tiles';
 import { useFocused } from '../src/features/home/use-focused';
+import { EDGE_BELOW, edgeStrength } from '../src/features/home/screen';
+import { SOFT_EDGE_STOPS } from '../src/features/shell/fade';
 
 jest.mock('../src/features/home/use-focused', () => ({ useFocused: jest.fn(() => true) }));
 jest.mock('../src/auth/provider', () => ({ useAuth: jest.fn() }));
@@ -160,4 +162,43 @@ test('while Home is editing the profile button steps away, so Done is never unde
   expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
   await act(async () => { tileEdit.end(); });
   expect(screen.getByTestId('profile-pin').props.pointerEvents).toBe('box-none');
+});
+
+/* Mockup v32, Will's pick on Dec 11 ("Soft edge"): tiles fade out under the profile button, with no bar or hairline. */
+test('a soft edge behind the profile button fades in as Home scrolls, outside the scroll, with no line and no taps', async () => {
+  expect(edgeStrength(0)).toBe(0);
+  expect(edgeStrength(40)).toBe(0);
+  expect(edgeStrength(65)).toBeCloseTo(0.5);
+  expect(edgeStrength(90)).toBe(1);
+  expect(edgeStrength(900)).toBe(1);
+  // Page colour near solid at the top, gone at the bottom: an edge, not a bar.
+  expect(SOFT_EDGE_STOPS[0]).toEqual([0, 0.94]);
+  expect(SOFT_EDGE_STOPS[SOFT_EDGE_STOPS.length - 1]).toEqual([1, 0]);
+  open(false);
+  await render(<Home />, { wrapper });
+  await settle();
+  const edge = screen.getByTestId('home-top-edge', { includeHiddenElements: true }), scroll = screen.getByTestId('home-scroll');
+  let inScroll = false;
+  for (let n = edge.parent; n; n = n.parent) if (n === scroll) inScroll = true;
+  expect(inScroll).toBe(false);
+  expect(edge.props.pointerEvents).toBe('none');
+  const style = Object.assign({}, ...[edge.props.style].flat(3).filter(Boolean));
+  expect(style).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 });
+  expect(style.borderBottomWidth).toBeUndefined();
+  expect(style.backgroundColor).toBeUndefined();
+  // It reaches well below the profile button (top + 6 + 44).
+  const pin = screen.getByTestId('profile-pin');
+  expect(style.height).toBe(pin.props.style.top - 6 + EDGE_BELOW);
+  expect(style.height).toBeGreaterThan(pin.props.style.top + 44);
+});
+
+test('while Home is editing, the stuck Done bar carries its own soft edge, and other tabs never get one', async () => {
+  open(false);
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.queryByTestId('edit-top-edge', { includeHiddenElements: true })).toBeNull();
+  await act(async () => { tileEdit.set('home', true); });
+  expect(screen.getByTestId('edit-top-edge', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+  await act(async () => { tileEdit.end(); });
+  expect(screen.queryByTestId('edit-top-edge', { includeHiddenElements: true })).toBeNull();
 });
