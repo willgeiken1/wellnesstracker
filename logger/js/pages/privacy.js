@@ -399,7 +399,15 @@ async function eraseThisPhone() {
   clearTimeout(app.pushTimer);
   await app.clearPhotoStore();
   setLocalLockCred(null);
-  try { if (app.state && app.state.ownerId && app.accountKey) localStorage.removeItem(app.accountKey(app.state.ownerId)); } catch (e) {}   // other accounts' copies stay
+  try {
+    if (app.session && app.state && app.state.ownerId) localStorage.removeItem(app.accountKey(app.state.ownerId));   // deleting an account leaves other accounts' copies
+    else if (!app.session) {   // erasing the device signed out takes every account's copy
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(`${app.KEY}:account:`)) localStorage.removeItem(key);
+      }
+    }
+  } catch (e) {}
   try { localStorage.removeItem(app.KEY); } catch (e) {}
   if (app.clearAllAIConsent) app.clearAllAIConsent();
   try { sessionStorage.removeItem("insight-unlocked"); } catch (e) {}

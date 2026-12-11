@@ -407,11 +407,27 @@ async function ouraRefresh(force) {
 }
 app.ouraRefresh = ouraRefresh;
 
-/* Each account's copy on this phone, kept aside while another account is signed in. */
+/* Each account's copy on this device, kept aside while another account is signed in. */
 const accountKey = (uid) => `${app.KEY}:account:${uid}`;
 app.accountKey = accountKey;
 
-/* Restores what this account last had on this phone, if anything, as load() would read it. */
+/* Everything in it is in the cloud: nothing saved since the last backup, no delete still to send. */
+function backedUp(st) {
+  return !!st.lastCloud && st.lastCloud >= (st.updatedAt || 0) && !(st.purges || []).some((p) => p && !p.synced);
+}
+
+/* Sets the leaving account's copy aside. Only what isn't backed up needs keeping; Oura days come
+   back from the cloud, so they're left out to save space. False when the device has no room. */
+function keepAside(st) {
+  const key = accountKey(st.ownerId);
+  try {
+    if (backedUp(st)) { localStorage.removeItem(key); return true; }
+    localStorage.setItem(key, JSON.stringify({ ...st, oura: { ...(st.oura || {}), days: {} } }));
+    return true;
+  } catch (e) { return false; }
+}
+
+/* What this account last had on this device, if anything, read as load() would read it. */
 function keptCopyFor(uid) {
   try {
     const raw = localStorage.getItem(accountKey(uid));
@@ -421,20 +437,25 @@ function keptCopyFor(uid) {
   return null;
 }
 
-/* Keeps two accounts on one phone from mixing. The account leaving keeps its copy on this phone,
-   changes not yet backed up included, and gets it back on its next sign-in here; the account
-   arriving takes back its own kept copy, or starts from its cloud copy. */
+/* Keeps two accounts on one device from mixing. The account leaving keeps what it hasn't backed up
+   yet and gets it back on its next sign-in here, where the usual sync merges it with the cloud copy.
+   Guest data goes to the account that signs in. False when the leaving account's unsaved changes
+   can't be kept: then nothing changes, and the caller signs the new account back out. */
 function claimLocalFor(uid) {
   app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
-  if (app.state.ownerId && app.state.ownerId !== uid) {
-    const leaving = app.state.ownerId;
-    try { localStorage.setItem(accountKey(leaving), JSON.stringify(app.state)); }
-    catch (e) { app.toast("This phone is full, so the other account's unsaved changes couldn't be kept. Its backed-up data is safe."); }
-    let fresh = keptCopyFor(uid);
-    if (!fresh) { fresh = app.migrate({ sessions: [] }); fresh.ownerId = uid; }
-    app.replaceState(fresh);
+  if (app.state.ownerId === uid) { app.correlationRev = (app.correlationRev || 0) + 1; return true; }
+  const leaving = app.state.ownerId;
+  if (leaving && !keepAside(app.state)) return false;
+  const kept = keptCopyFor(uid);
+  if (leaving || kept) {
+    const guest = !leaving && app.state.updatedAt ? app.userDataBlob() : null;
+    let next = kept;
+    if (!next) { next = app.migrate({ sessions: [] }); next.ownerId = uid; }
+    app.replaceState(next);
+    if (guest) app.mergeRemote(guest);   // a guest's work joins the account's kept copy
+    app.state.ownerId = uid;
     try {
-      localStorage.setItem(app.KEY, JSON.stringify(fresh));
+      localStorage.setItem(app.KEY, JSON.stringify(app.state));
       localStorage.removeItem(accountKey(uid));   // it lives in the main copy now
     } catch (e) { /* the kept copy stays until the next save */ }
     app.applyTheme();
@@ -442,6 +463,12 @@ function claimLocalFor(uid) {
   }
   app.state.ownerId = uid;
   app.correlationRev = (app.correlationRev || 0) + 1;
+  return true;
+}
+/* The device is full and the account signed in here has changes not backed up yet: undo the new sign-in. */
+async function refuseSwitch() {
+  if (app.signOut) await app.signOut({ skipPush: true, quiet: true });
+  app.toast("This device is out of space. Sign in to the other account first so its unsaved changes back up.");
 }
 app.claimLocalFor = claimLocalFor;
 
@@ -461,7 +488,7 @@ async function initCloud() {
       if (app.syncUsageUser) app.syncUsageUser(s);
     });
     if (app.session) {
-      app.claimLocalFor(app.session.user.id);
+      if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); return; }
       await app.cloudPull();
       app.checkProfileGate();
       await app.loadPhotos();
@@ -517,7 +544,7 @@ async function signIn(mode) {
   if (app.syncSentryUser) app.syncSentryUser(app.session);
   if (app.syncUsageUser) app.syncUsageUser(app.session);
   app.ui.sheet = null;
-  app.claimLocalFor(app.session.user.id);
+  if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); return; }
   app.cloudPullOk = false;
   app.toast(mode === "signup" ? "Account created. Your workouts are backing up." : "Signed in.");
   await app.cloudPull();
