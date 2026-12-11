@@ -771,3 +771,19 @@ test("a guest page signing in keeps a newer guest tab's edit to an entry in the 
   assert.equal(app.state.food.days["2026-12-10"][0].kcal, 200);
   assert.equal(JSON.parse(store[app.KEY]).food.days["2026-12-10"][0].kcal, 200);
 });
+
+test("restoring a backup on a page left on an account replaces that account's kept copy instead of joining it", async () => {
+  reset("account-a");
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [] });
+  store[app.ownerKey()] = "account-b";
+  store[app.accountKey("account-a")] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", updatedAt: Date.now() + 1000, sessions: [session("before-restore")] });
+  app.schedulePush = () => {};
+  app.replaceState({ ...app.migrate({ sessions: [] }), ownerId: "account-a", sessions: [session("from-backup")] });
+  app.save({ replace: true });
+  assert.deepEqual(app.state.sessions.map((x) => x.id), ["s-from-backup"]);
+  assert.deepEqual(JSON.parse(store[app.accountKey("account-a")]).sessions.map((x) => x.id), ["s-from-backup"]);
+  const { readFileSync } = await import("node:fs");
+  const actions = readFileSync(new URL("../logger/js/shell/actions.js", import.meta.url), "utf8");
+  const restore = actions.slice(actions.indexOf("Restore this backup?"), actions.indexOf("Backup restored."));
+  assert.match(restore, /app\.save\(\{ replace: true \}\)/, "the restore saves with replace");
+});

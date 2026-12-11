@@ -247,7 +247,7 @@ app.$("#importFile").addEventListener("change", async (ev) => {
     m.lastExport = app.state.lastExport;
     if (app.state.ownerId) m.ownerId = app.state.ownerId;   // the backup replaces this account's copy, so it stays this account's
     app.replaceState(m); app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false; app.applyTheme();
-    app.save(); app.render(); app.toast("Backup restored.");
+    app.save({ replace: true }); app.render(); app.toast("Backup restored.");   // replaces a kept copy too, never joins it
   } catch (e) { app.toast("That file isn't a Insight backup. Choose a workouts-….json file."); }
 });
 

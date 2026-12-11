@@ -381,19 +381,21 @@ app.mainKey = mainKey;
 
 /* Bumps correlationRev before writing. Replacing app.state or wiping logs without
    replaceState or wipeLogs serves the previous rows. */
-function save() {
+function save(opts) {
   if (app.state && Array.isArray(app.state.deleted)) app.state.deleted = pruneDeleted(app.state.deleted);
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  if (!writeLocal()) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  if (!writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
 }
 
 /* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
-   so it's joined, not replaced. False when the write failed. */
-function writeLocal() {
+   so it's joined, not replaced, unless { replace: true } (a restored backup replaces the account's
+   data on purpose). False when the write failed. */
+function writeLocal(opts) {
   const key = mainKey();
-  if (key !== app.KEY && app.joinInto) {
+  const replace = !!(opts && opts.replace === true);
+  if (!replace && key !== app.KEY && app.joinInto) {
     try {
       const other = JSON.parse(localStorage.getItem(key) || "null");
       if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.joinInto(other); bumpCorrelationRev(); }
