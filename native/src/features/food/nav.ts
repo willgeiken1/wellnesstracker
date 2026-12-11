@@ -10,6 +10,8 @@ let item: ItemTarget | null = null;
 export const itemTarget = () => item;
 
 export const foodRoutes = {
+  /** The Food tab itself. */
+  tab: () => router.navigate('/food'),
   log: (meal?: string) => router.push({ pathname: '/food/log', params: meal ? { meal } : {} }),
   meal: (meal: string) => router.push({ pathname: '/food/meal', params: { meal } }),
   item: (target: ItemTarget) => { item = target; router.push('/food/item'); },

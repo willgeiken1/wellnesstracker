@@ -6,6 +6,7 @@ import { ThemeProvider } from '../src/design/theme-provider';
 import type { Repository } from '../src/data/repository';
 import { attributedDay } from '../src/features/food/model';
 import { readWater, litresOn } from '../src/features/food/water';
+import { pickFoodDay } from '../src/features/food/selection';
 import {
   configureTileRoutes, configureTileToast, implementTile, implementTileFeed, loadTileLayout, onTilesNeeded, placedTile, resetTileStores,
   tileEdit, tilePage, tileStoreFor, type TilePageId, type TileRenderProps, type TileStorage,
@@ -254,5 +255,17 @@ describe('a real tile from another tab', () => {
     expect(add.length).toBeGreaterThan(0);
     await fireEvent.press(add[0]);
     expect(litresOn(readWater(repo), attributedDay())).toBeGreaterThan(before);
+  });
+
+  it('a day tapped in Food’s This week on Home picks that day and opens Food, as in the mockup', async () => {
+    const { router } = jest.requireMock('expo-router') as { router: { navigate: jest.Mock } };
+    router.navigate.mockClear();
+    repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['food:week', 'M']] });
+    await render(<AuthContext.Provider value={auth()}><ThemeProvider><TileGrid page="home" /></ThemeProvider></AuthContext.Provider>);
+    const days = screen.getAllByRole('button').filter(b => /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, /.test(String(b.props.accessibilityLabel)) && !b.props.accessibilityState?.disabled);
+    expect(days.length).toBeGreaterThan(0);
+    await fireEvent.press(days[0]);
+    expect(router.navigate).toHaveBeenCalledWith('/food');
+    await act(async () => { pickFoodDay(null); });
   });
 });
