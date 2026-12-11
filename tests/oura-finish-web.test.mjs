@@ -80,3 +80,21 @@ test("a failed request reads as not connected", async () => {
 test("every return word has a dialog", () => {
   for (const word of ["connected", "expired", "other-account", "cancelled", "error"]) assert.ok(ouraReturnDialog(word).body.length > 20, word);
 });
+
+test("the code goes back before the backup, so a failed backup still answers the person", async () => {
+  app.pendingOuraFinish = { code: "c5", state: "s5" };
+  app.pendingOuraConnect = false;
+  asked.length = 0;
+  const calls = signIn("user-e", { data: { status: "connected" }, error: null });
+  app.sb.auth = { getSession: async () => ({ data: { session: app.session } }), onAuthStateChange: () => {} };
+  const claim = app.claimLocalFor, pull = app.cloudPull;
+  app.claimLocalFor = () => true;
+  app.cloudPull = async () => { throw new Error("made-up offline"); };
+  try {
+    await app.initCloud();
+    await flush();
+  } finally { app.claimLocalFor = claim; app.cloudPull = pull; }
+  assert.deepEqual(calls.map((c) => c.opts.body.action), ["finish"]);
+  assert.equal(app.pendingOuraFinish, null);
+  assert.equal(asked[0].title, "Oura connected");
+});

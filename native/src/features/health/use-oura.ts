@@ -3,7 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { HEALTH_TILES, RING_TILES, addHealthTiles, type TileStorage } from '../home/tiles';
 import { oura } from './oura-client';
-import { OURA_RETURN, finishParams, syncNow, type OuraSource, type OuraStatus } from './oura';
+import { OURA_RETURN, finishParams, startedState, syncNow, type OuraSource, type OuraStatus } from './oura';
 import { healthChanged } from './focus-read';
 
 const stateOf = (status: OuraStatus | null): OuraState['state'] => !status ? 'unavailable' : !status.connected ? 'off' : status.expired ? 'expired' : 'on';
@@ -49,9 +49,11 @@ export function useOura(storage: TileStorage | null | undefined, injected?: Oura
     // carries Oura's one-time code, it goes back to the server, which saves the login only for the account that
     // started it. Either way the account is checked again, so what the sheet returns is never trusted on its own.
     // Reconnecting after Oura signed Insight out is the same path.
-    const opened = await WebBrowser.openAuthSessionAsync(await from.connectUrl(), OURA_RETURN);
+    const url = await from.connectUrl();
+    const opened = await WebBrowser.openAuthSessionAsync(url, OURA_RETURN);
     const back = opened.type === 'success' ? finishParams(opened.url) : null;
-    if (back && from.finish) {
+    // A return for a login this phone didn't just start is not sent anywhere.
+    if (back && back.state === startedState(url) && from.finish) {
       const finished = await from.finish(back.code, back.state);
       if (finished !== 'connected') { await check(from); throw new Error('Oura was not connected.'); }
     }

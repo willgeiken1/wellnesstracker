@@ -614,7 +614,7 @@ async function refuseSwitch() {
 app.claimLocalFor = claimLocalFor;
 
 async function initCloud() {
-  if (!app.sb) { await app.loadPhotos(); app.render(); return; }
+  if (!app.sb) { await app.loadPhotos(); app.render(); if (app.pendingOuraFinish) await finishOura(); return; }
   try {
     const { data } = await app.sb.auth.getSession();
     app.session = data.session;
@@ -628,6 +628,8 @@ async function initCloud() {
       if (app.syncSentryUser) app.syncSentryUser(s);
       if (app.syncUsageUser) app.syncUsageUser(s);
     });
+    // Oura's code goes back first, so a slow or failed backup below can't leave the person with no answer.
+    if (app.session && app.pendingOuraFinish) await finishOura();
     if (app.session) {
       if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); await app.loadPhotos(); app.render(); return; }
       await app.cloudPull();
@@ -635,13 +637,15 @@ async function initCloud() {
       await app.loadPhotos();
       await app.syncPhotos();
       if (app.dropPurgedPhotos) await app.dropPurgedPhotos();
-      if (app.pendingOuraFinish) await finishOura();
       await app.ouraRefresh(!!app.pendingOuraConnect);
       app.pendingOuraConnect = false;
       if (app.flushPurges) await app.flushPurges();
     }
-    else { await app.loadPhotos(); app.render(); if (app.pendingOuraFinish) await finishOura(); }
+    else { await app.loadPhotos(); app.render(); }
   } catch (e) { /* offline */ }
+  finally {   // signed out or offline, the person who came back from Oura still gets an answer
+    if (app.pendingOuraFinish) await finishOura().catch(() => {});
+  }
 }
 app.initCloud = initCloud;
 

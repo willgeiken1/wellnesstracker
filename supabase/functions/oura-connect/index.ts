@@ -96,6 +96,8 @@ Deno.serve(async (req) => {
     });
     return json({ url: `https://cloud.ouraring.com/oauth/authorize?${params}` });
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    // Oura's or the database's own words can carry more than the app should see, so they stay in the log.
+    console.error("oura-connect failed:", e instanceof Error ? e.name : "unknown");
+    return json({ error: "Oura request failed." }, 500);
   }
 });

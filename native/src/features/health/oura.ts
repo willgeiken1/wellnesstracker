@@ -51,6 +51,12 @@ export function finishParams(url: unknown): { code: string; state: string } | nu
   return { code, state };
 }
 
+/** The login id in the Oura address this phone opened, so only that login's return is finished. */
+export function startedState(url: unknown): string | null {
+  if (typeof url !== 'string' || !url.includes('?')) return null;
+  return new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('state') || null;
+}
+
 const HOUR = 3_600_000;
 /** How long a refresh from Oura is trusted before the server is asked again, and how soon a failed ask is retried. */
 export const SYNC_EVERY = HOUR, RETRY_AFTER = 10 * 60_000;
