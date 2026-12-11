@@ -3,7 +3,7 @@ import { buildState, tileView } from '../src/features/home/tiles/state';
 import { DEFAULT_UNITS, drawTile, studioVersion } from '../src/features/home/tiles/studio';
 import { parseMarkup } from '../src/features/home/tiles/markup-parse';
 import {
-  compareOf, etaOf, loggingStreak, monthOf, routinesStreak, trainingStreak, vo2Of, weekdayIndex, weighOf,
+  bedOf, compareOf, etaOf, loggingStreak, monthOf, routinesStreak, trainingStreak, vo2Of, weekdayIndex, weighOf,
 } from '../src/features/home/tiles/new-data';
 import { withDemoNewTiles, SAMPLE_GOAL_LB } from '../src/features/home/demo-tiles';
 import { homeTileAction } from '../src/features/home/tiles/use-home-tiles';
@@ -234,6 +234,33 @@ describe('what the new tiles read', () => {
     expect(m.cells[25].kind).toBe('now');
     expect(m.cells[26].kind).toBe('future');
     expect(m.lead).toBe(6); // November 2026 starts on a Sunday
+  });
+  test('bedtime takes both ends of a night from Apple Health, and never sets Oura\'s hours against Apple Health\'s wake time', () => {
+    // Apple Health and Oura both recorded the last 7 nights. Apple Health: 11:00 PM to 6:30 AM. Oura: 9 h asleep, which would
+    // put "bedtime" at 9:30 PM if it were taken off Apple Health's wake time.
+    const at = (i: number, h: number, m: number) => new Date(2026, 10, 26 - (DAYS - 1 - i), h, m).getTime();
+    const wakeAt = days.map((_, i) => at(i, 6, 30)), bedAt = days.map((_, i) => at(i - 1, 23, 0));
+    const sleepFrom = days.map(() => 'oura' as const);
+    const mixed = (over: Partial<HomeInput>) => input({
+      health: { steps: null, activeKcal: null, exerciseMinutes: null, sleepHours: days.map(() => 9), mindfulMinutes: null },
+      sources: { activity: 'Apple Health', sleep: 'Oura', body: 'Apple Health' }, wakeAt, sleepFrom, ...over,
+    });
+    // With Apple Health's own start of each night, both ends are Apple Health's, and the tile says so.
+    const both = bedOf(mixed({ bedAt }))!;
+    expect(both.n).toBe(7);
+    expect(both.nights.every(x => !x.miss && x.fell === -60 && x.wake === 390)).toBe(true);
+    expect(both.src).toBe('Apple Health');
+    // Without it (Oura's bedtimes are dropped, Apple Health's start unread), an Oura night has no data rather than a made-up time.
+    expect(bedOf(mixed({ bedAt: null }))).toBeNull();
+    const some = bedOf(mixed({ bedAt: bedAt.map((ms, i) => (i === DAYS - 1 ? null : ms)) }))!;
+    expect(some.n).toBe(6);
+    expect(some.lastMiss).toBe(true);
+    expect(some.nights.filter(x => !x.miss).every(x => x.fell === -60)).toBe(true);
+    // A night whose hours are Apple Health's own may still be worked out from its wake time.
+    const apple = bedOf(mixed({ bedAt: null, sleepFrom: days.map(() => 'apple' as const), sources: { activity: 'Apple Health', sleep: 'Apple Health', body: 'Apple Health' },
+      health: { steps: null, activeKcal: null, exerciseMinutes: null, sleepHours: days.map(() => 7.5), mindfulMinutes: null } }))!;
+    expect(apple.n).toBe(7);
+    expect(apple.fell).toBe(-60);
   });
   test('sample data fills the new tiles\' missing readings, and a real reading wins', () => {
     const d = buildTileData(input({ weighIns: days.map((day, i) => ({ day, kg: (184.4 - i * 0.08) * KG, at: null })) })).nt!;

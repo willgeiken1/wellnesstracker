@@ -119,6 +119,10 @@ export interface HomeInput {
   goals: { steps: number; exercise: number; active: number; sleepHours: number; mindful: number };
   /** When each night in `days` ended (ms), from Apple Health; null on a night without one. */
   wakeAt?: (number | null)[] | null;
+  /** When each night in `days` started (ms): the first stretch asleep in the same Apple Health records as `wakeAt`. */
+  bedAt?: (number | null)[] | null;
+  /** Where each night's hours in `health.sleepHours` came from, once Apple Health and Oura are merged a night at a time. */
+  sleepFrom?: ('oura' | 'apple' | null)[] | null;
   /** Oura's Readiness for each day in `days` and when Insight last checked Oura (ISO), or null without a ring. */
   readiness?: { values: (number | null)[]; checkedAt: string | null } | null;
   /** For the newer tiles; left out, they show their empty states. */

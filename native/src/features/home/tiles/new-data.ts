@@ -235,25 +235,34 @@ export function heartOf(detail: HomeInput['detail'], rest: number | null, restSr
 /* ---------- bedtime ---------- */
 
 /**
- * When you fell asleep and woke, the last 7 nights. Wake times come from the night's end; falling asleep from the night's
- * first sleep where the source shares it, otherwise the wake time less the time asleep. Minutes after midnight on the
- * morning (a bedtime before midnight is negative). Null when no night has both.
+ * When you fell asleep and woke, the last 7 nights. Both ends of a night come from the same Apple Health records: the wake
+ * time is the end of the last stretch asleep, falling asleep the start of the first; failing that, Apple Health's bedtime,
+ * or the wake time less Apple Health's own time asleep. Oura sends no times, so a night whose hours are Oura's is never
+ * set against Apple Health's wake time: with no Apple Health start for it, that night shows no data. Minutes after
+ * midnight on the morning (a bedtime before midnight is negative). Null when no night has both.
  */
-export function bedOf(input: Pick<HomeInput, 'days' | 'wakeAt' | 'health' | 'detail' | 'sources'>): BedData | null {
+export function bedOf(input: Pick<HomeInput, 'days' | 'wakeAt' | 'bedAt' | 'sleepFrom' | 'health' | 'detail' | 'sources'>): BedData | null {
   const days = input.days.slice(-7), n = input.days.length;
-  const wakes = (input.wakeAt ?? []).slice(-n), sleepH = (input.health?.sleepHours ?? []).slice(-n), beds = (input.detail?.bedtimes ?? []).slice(-n);
+  const tail = <T>(list: readonly T[] | null | undefined) => (list ?? []).slice(-n);
+  const wakes = tail(input.wakeAt), starts = tail(input.bedAt), from = tail(input.sleepFrom), sleepH = tail(input.health?.sleepHours), beds = tail(input.detail?.bedtimes);
   const pick = <T>(list: readonly T[], i: number): T | undefined => list[list.length - 7 + i];
   const nights: BedNight[] = days.map((day, i) => {
-    const label = DOW[dateOf(day).getDay()], ms = pick(wakes, i), h = pick(sleepH, i), bed = pick(beds, i);
-    if (!finite(ms)) return { day: label, miss: true, fell: 0, wake: 0 };
-    const wake = minutesOnMorning(ms, day);
-    const fell = finite(bed) ? Math.round((bed >= 12 ? bed - 24 : bed) * 60) : finite(h) && h > 0 ? Math.round(wake - h * 60) : null;
-    return fell == null || fell >= wake ? { day: label, miss: true, fell: 0, wake: 0 } : { day: label, miss: false, fell, wake };
+    const label = DOW[dateOf(day).getDay()], ms = pick(wakes, i), start = pick(starts, i), h = pick(sleepH, i), bed = pick(beds, i);
+    const miss = { day: label, miss: true, fell: 0, wake: 0 };
+    if (!finite(ms)) return miss;
+    const wake = minutesOnMorning(ms, day), oura = pick(from, i) === 'oura';
+    const fell = finite(start) && start < ms ? minutesOnMorning(start, day)
+      : finite(bed) ? Math.round((bed >= 12 ? bed - 24 : bed) * 60)
+      : !oura && finite(h) && h > 0 ? Math.round(wake - h * 60) : null;
+    if (fell == null || fell >= wake) return miss;
+    return { day: label, miss: false, fell, wake };
   });
   const ok = nights.filter(x => !x.miss);
   if (!ok.length) return null;
   const fell = avg(ok.map(x => x.fell)), wake = avg(ok.map(x => x.wake));
-  return { nights, n: ok.length, fell, wake, spread: Math.round(avg(ok.map(x => Math.abs(x.fell - fell)))), src: input.sources.sleep, lastMiss: !!last(nights)?.miss };
+  // Every time shown is Apple Health's, even when last night's hours asleep came from Oura.
+  const src = input.sources.sleep === 'Oura' ? 'Apple Health' : input.sources.sleep;
+  return { nights, n: ok.length, fell, wake, spread: Math.round(avg(ok.map(x => Math.abs(x.fell - fell)))), src, lastMiss: !!last(nights)?.miss };
 }
 
 /* ---------- all of it ---------- */
