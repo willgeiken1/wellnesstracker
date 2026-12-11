@@ -130,7 +130,7 @@ function rememberCloudPush() {
   app.cloudFailAt = 0;
   app.state.lastCloud = Date.now();
   // Another tab may have put another account in the main copy meanwhile: this page's goes to its own.
-  try { localStorage.setItem(app.mainKey ? app.mainKey() : app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save retries */ }
+  if (app.writeLocal) app.writeLocal(); else { try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save retries */ } }
   refreshCloudStatus();
 }
 
@@ -448,18 +448,26 @@ function keepAside(st) {
   const text = JSON.stringify({ ...best, oura: { ...(best.oura || {}), days: {} } });
   try { localStorage.setItem(key, text); return true; } catch (e) { /* full: try once more with room made */ }
   let main = null;
-  try { main = localStorage.getItem(app.KEY); localStorage.removeItem(app.KEY); localStorage.setItem(key, text); return true; }
-  catch (e) { try { if (main) localStorage.setItem(app.KEY, main); } catch (err) {} return false; }
+  try {
+    main = localStorage.getItem(app.KEY);
+    if (!stored || stored.ownerId !== st.ownerId) return false;   // only a copy of this account's data makes way
+    localStorage.removeItem(app.KEY); localStorage.setItem(key, text); return true;
+  } catch (e) { try { if (main) localStorage.setItem(app.KEY, main); } catch (err) {} return false; }
 }
 
-/* Another tab may have put a different account's data in the main copy since this page loaded.
-   That account's copy is set aside before this page writes over it, so the main copy never holds
-   anything that isn't kept elsewhere when it makes way. False when it can't be kept. */
+/* Another tab may have put a different account's data, or a guest's, in the main copy since this
+   page loaded. It's set aside before this page writes over it. False when it can't be kept. */
 function keepOtherMain(uid) {
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(app.KEY) || "null"); } catch (e) { return true; }   // nothing readable to keep
-  if (!stored || !stored.ownerId || stored.ownerId === uid || stored.ownerId === app.state.ownerId) return true;
-  return keepAside(stored);
+  if (!stored || stored.ownerId === uid || (stored.ownerId || null) === (app.state.ownerId || null)) return true;
+  if (stored.ownerId) return keepAside(stored);
+  if (!stored.updatedAt) return true;   // an untouched guest copy holds nothing to keep
+  try {   // a guest used the device in another tab: their saves wait for the next sign-in
+    const saved = readCopy(GUEST_KEY());
+    localStorage.setItem(GUEST_KEY(), JSON.stringify(saved && !saved.ownerId ? joinCopies([stored, saved]) : stored));
+    return true;
+  } catch (e) { return false; }
 }
 
 /* What this account last had on this device, if anything, read as load() would read it. */
@@ -484,8 +492,20 @@ function guestPart(st) {
   return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null,
     goals: null, brief: null, checkinDeleted: [], oura: null,
     profile: { weighIns: Array.isArray(p.weighIns) ? p.weighIns : [], updatedAt: 0 },
-    food: st.food ? { ...st.food, updatedAt: 0 } : st.food,
-    cardio: st.cardio ? { ...st.cardio, live: null, updatedAt: 0 } : st.cardio };
+    food: st.food ? { ...st.food, deleted: [], updatedAt: 0 } : st.food,
+    cardio: st.cardio ? { ...st.cardio, live: null, deleted: [], updatedAt: 0 } : st.cardio,
+    dailyRoutines: guestRoutines(st.dailyRoutines) };
+}
+/* A guest's routine logs and the routines they made join. Routines the account also has (the
+   defaults share ids) stay the account's, with the account's settings. */
+function guestRoutines(dr) {
+  if (!dr || typeof dr !== "object" || Array.isArray(dr)) return null;
+  const mine = app.state && app.state.dailyRoutines;
+  if (!mine || typeof mine !== "object") return dr;
+  const theirs = (list) => (Array.isArray(list) ? list : []);
+  const only = (k) => { const have = new Set(theirs(mine[k]).map((x) => x && x.id)); return theirs(dr[k]).filter((x) => x && !have.has(x.id)); };
+  return { updatedAt: 0, blocks: only("blocks"), items: only("items"), placements: only("placements"),
+    compounds: only("compounds"), logs: only("logs"), prefs: mine.prefs };
 }
 /* A guest page left open after another tab signed in saves here, and the next sign-in takes it. */
 const GUEST_KEY = () => `${app.KEY}:guest`;
@@ -532,10 +552,11 @@ function claimLocalFor(uid) {
   if (leaving || kept || inMain || guestSaves) {
     /* A guest page whose account has no copy here keeps its own data as the account's. Otherwise only
        what the guest logged joins the account's copy (see guestPart). */
-    const guest = !leaving && (inMain || kept) ? guestPart(app.state) : null;
+    const guestPage = !leaving && (inMain || kept) ? app.state : null;
     let next = inMain || kept || (leaving ? app.migrate({ sessions: [] }) : app.state);
     app.replaceState(next);
     if (inMain && kept) app.mergeRemote(kept);
+    const guest = guestPart(guestPage);   // read against the account's copy, now in place
     if (guest) app.mergeRemote(guest);
     const tookGuest = takeGuestSaves();
     app.state.ownerId = uid;

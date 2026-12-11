@@ -402,8 +402,8 @@ async function eraseThisPhone() {
   try {
     localStorage.removeItem(app.ownerKey());
     if (app.session && app.state && app.state.ownerId) localStorage.removeItem(app.accountKey(app.state.ownerId));   // deleting an account leaves other accounts' copies
-    localStorage.removeItem(`${app.KEY}:guest`);
-    if (!app.session) {   // erasing the device signed out takes every account's copy
+    if (!app.session) {   // erasing the device signed out takes every account's copy, and the guest's
+      localStorage.removeItem(`${app.KEY}:guest`);
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
         if (key && key.startsWith(`${app.KEY}:account:`)) localStorage.removeItem(key);

@@ -386,16 +386,22 @@ function save() {
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
+  if (!writeLocal()) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+}
+
+/* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
+   so it's joined, not replaced. False when the write failed. */
+function writeLocal() {
   const key = mainKey();
-  if (key !== app.KEY && app.mergeRemote) {   // another tab may have saved this copy too: join it, don't replace it
+  if (key !== app.KEY && app.mergeRemote) {
     try {
       const other = JSON.parse(localStorage.getItem(key) || "null");
       if (other && (other.ownerId || null) === (app.state.ownerId || null)) app.mergeRemote(other);
     } catch (e) { /* write ours */ }
   }
-  try { localStorage.setItem(key, JSON.stringify(app.state)); }
-  catch (e) { app.toast("Couldn't save on this phone. Export a backup from Settings now."); }
+  try { localStorage.setItem(key, JSON.stringify(app.state)); return true; } catch (e) { return false; }
 }
+app.writeLocal = writeLocal;
 app.save = save;
 
 let state = app.load();

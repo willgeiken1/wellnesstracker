@@ -165,12 +165,22 @@ test("with room for only one copy, the main copy makes way for the kept one", ()
   assert.equal(JSON.parse(store[app.KEY]).ownerId, "account-b");
 });
 
-test("signing in to the account another tab already put in the main copy keeps that tab's saves", () => {
+test("with no room, the main copy never makes way while it holds the arriving account's data", () => {
   reset("account-a");
   app.state.sessions.push(session("a"));
   store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
   store[app.ownerKey()] = "account-b";
   tight = true;
+  assert.equal(app.claimLocalFor("account-b"), false);
+  assert.equal(JSON.parse(store[app.KEY]).sessions[0].id, "s-b");
+  assert.equal(app.state.ownerId, "account-a");
+});
+
+test("signing in to the account another tab already put in the main copy keeps that tab's saves", () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
+  store[app.ownerKey()] = "account-b";
   assert.equal(app.claimLocalFor("account-b"), true);
   assert.deepEqual(app.state.sessions.map((x) => x.id), ["s-b"]);
   assert.equal(JSON.parse(store[app.KEY]).sessions[0].id, "s-b");
@@ -517,4 +527,94 @@ test("unlocking with a password when there's no room to keep another tab's accou
   assert.equal(app.session, null);
   assert.equal(JSON.parse(store[app.KEY]).ownerId, "account-b");
   assert.match(app.ui.lockMsg, /out of space/);
+});
+
+test("a backup reply for a page left on an account joins that account's kept copy, not over it", async () => {
+  reset("account-a");
+  app.state.sessions.push(session("mine"));
+  pushStub(() => {
+    store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [] });
+    store[app.ownerKey()] = "account-b";
+    store[app.accountKey("account-a")] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", sessions: [session("other-tab")] });
+  });
+  await realPush();
+  assert.deepEqual(JSON.parse(store[app.accountKey("account-a")]).sessions.map((x) => x.id).sort(), ["s-mine", "s-other-tab"]);
+  app.session = null;
+});
+
+test("a guest's routine changes never override the account's routines, but their own routines and logs join", () => {
+  reset("account-a");
+  const t = Date.now() - 60_000;
+  app.state.dailyRoutines = { updatedAt: t, blocks: [{ id: "morning", name: "Wake up", updatedAt: t }], items: [], placements: [], compounds: [], logs: [], prefs: {} };
+  app.state.updatedAt = t;
+  app.claimLocalFor("account-b");
+  app.state = app.migrate({ sessions: [] });
+  const now = Date.now();
+  app.state.dailyRoutines = { updatedAt: now, blocks: [{ id: "morning", name: "Guest rename", updatedAt: now, deletedAt: now }, { id: "g-block", name: "Guest's own", updatedAt: now }],
+    items: [], placements: [], compounds: [], logs: [{ id: "g-log", day: "2026-12-10", status: "done", updatedAt: now }], prefs: {} };
+  app.state.updatedAt = now;
+  app.claimLocalFor("account-a");
+  const blocks = app.state.dailyRoutines.blocks;
+  const morning = blocks.find((b) => b.id === "morning");
+  assert.equal(morning.name, "Wake up");
+  assert.ok(!morning.deletedAt);
+  assert.ok(blocks.some((b) => b.id === "g-block"));
+  assert.ok(app.state.dailyRoutines.logs.some((l) => l.id === "g-log"));
+});
+
+test("a guest's food targets, cardio goal and check-in deletes never override the account's", () => {
+  reset("account-a");
+  app.state.food = { days: {}, saved: [], targets: { kcal: 2500 }, deleted: [], updatedAt: 5 };
+  app.state.checkins = [{ id: "c1", date: "2026-12-01", mood: 4 }];
+  app.state.updatedAt = 5;
+  app.claimLocalFor("account-b");
+  app.state = app.migrate({ sessions: [] });
+  app.state.food = { days: {}, saved: [], targets: { kcal: 1200 }, deleted: [], updatedAt: Date.now() };
+  app.state.checkinDeleted = ["c1"];
+  app.state.sessions.push(session("guest"));
+  app.state.updatedAt = Date.now();
+  app.claimLocalFor("account-a");
+  assert.equal(app.state.food.targets.kcal, 2500);
+  assert.deepEqual(app.state.checkins.map((c) => c.id), ["c1"]);
+});
+
+test("a guest copy saved aside joins whichever account signs in next, even a different one", () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.guestKey()] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: null, updatedAt: Date.now(), sessions: [session("guest")] });
+  app.claimLocalFor("account-b");
+  assert.deepEqual(app.state.sessions.map((x) => x.id), ["s-guest"]);
+  assert.equal(store[app.guestKey()], undefined);
+});
+
+test("a page left on an account sets a guest's saves in the main copy aside before writing over them", () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: null, updatedAt: Date.now(), sessions: [session("guest")] });
+  app.claimLocalFor("account-b");
+  assert.deepEqual(app.state.sessions.map((x) => x.id), ["s-guest"]);
+  assert.equal(JSON.parse(store[app.accountKey("account-a")]).sessions[0].id, "s-a");
+});
+
+test("a page saves only into a kept copy of its own account", () => {
+  reset("account-a");
+  store[app.ownerKey()] = "account-b";
+  store[app.accountKey("account-a")] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-c", sessions: [session("c")] });
+  app.schedulePush = () => {};
+  app.state.sessions.push(session("a"));
+  app.save();
+  assert.deepEqual(app.state.sessions.map((x) => x.id), ["s-a"]);
+});
+
+test("erasing the device signed out removes the guest copy; deleting an account leaves it", async () => {
+  for (const signedIn of [false, true]) {
+    reset("account-a");
+    store[app.guestKey()] = JSON.stringify({ ownerId: null, updatedAt: 1, sessions: [] });
+    app.session = signedIn ? { user: { id: "account-a" } } : null;
+    app.clearPhotoStore = async () => {};
+    app.ui = {};
+    await app.eraseThisPhone();
+    assert.equal(store[app.guestKey()] === undefined, !signedIn);
+  }
+  app.session = null;
 });
