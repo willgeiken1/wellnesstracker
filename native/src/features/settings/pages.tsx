@@ -261,6 +261,13 @@ export function AccountPage() {
     catch (cause) { setError(signOutError(cause)); }
     finally { busy.current = false; }
   };
+  /* Leaving the example data signs the demo out; a sign-out that did not finish says so here, as Sign out does. */
+  const leaveDemo = async () => {
+    if (busy.current) return; busy.current = true; setError(null);
+    try { await auth.signOut(); router.replace('/'); }
+    catch (cause) { setError(signOutError(cause)); }
+    finally { busy.current = false; }
+  };
   return <SetPage back={st('settings')} title={st('settingsAccountTitle')} testID="settings-account">
     <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: 4 }}>
       <View>
@@ -298,7 +305,7 @@ export function AccountPage() {
     {auth.demo ? <List>
         {!auth.phoneOnly && auth.configured ? <ListRow title={t('createAccount')} onPress={() => router.push('/onboarding')} /> : null}
         {!auth.phoneOnly && auth.configured ? <ListRow title={t('haveAccount')} onPress={() => router.push('/sign-in')} /> : null}
-        <ListRow title={st('settingsBackToLog')} chevron={false} onPress={() => { void auth.signOut(); router.replace('/'); }} />
+        <ListRow title={st('settingsBackToLog')} chevron={false} onPress={() => { void leaveDemo(); }} />
       </List>
       : auth.session ? <List><ListRow title={st('settingsSignOut')} danger chevron={false} onPress={() => actionSheet({ title: st('settingsSignOutQ'), message: st('settingsSignOutMsg'),
         acts: [{ label: st('settingsSignOut'), destructive: true, onPress: () => { void signOut(); } }] })} /></List>
