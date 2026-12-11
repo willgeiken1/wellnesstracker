@@ -195,19 +195,7 @@ async function cloudPush() {
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); return; }
   await cloudPushFallback(blob);
 }
-/* Never backs up one account into another's. Notes how far a backup that went through reached:
-   the push reads the state before its first await, so this is what it carried. */
-app.cloudPush = async () => {
-  if (!ownsLocal()) return;
-  const upTo = app.state.updatedAt || 0;
-  const before = app.state.lastCloud;
-  await cloudPush();
-  if (upTo && app.state.lastCloud !== before && ownsLocal() && upTo > (app.state.cloudUpTo || 0)) noteBackedUpTo(upTo);
-};
-function noteBackedUpTo(at) {
-  app.state.cloudUpTo = at;
-  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save keeps it */ }
-}
+app.cloudPush = () => (ownsLocal() ? cloudPush() : Promise.resolve());   // never back up one account into another's
 app.mergeRpcMissing = mergeRpcMissing;
 
 function hasOwn(obj, key) {
@@ -419,28 +407,45 @@ async function ouraRefresh(force) {
 }
 app.ouraRefresh = ouraRefresh;
 
-/* Each account's copy on this device, kept aside while another account is signed in. */
+/* Each account's copy on this device, kept aside while another account is signed in. The owner
+   key says whose data the main copy holds, so a page left on another account never writes over it. */
 const accountKey = (uid) => `${app.KEY}:account:${uid}`;
+const OWNER_KEY = () => `${app.KEY}:owner`;
 app.accountKey = accountKey;
+app.ownerKey = OWNER_KEY;
 
-/* Everything in it is in the cloud: nothing saved since the last backup, no delete still to send. */
-function backedUp(st) {
-  return !!st.cloudUpTo && st.cloudUpTo >= (st.updatedAt || 0) && !(st.purges || []).some((p) => p && !p.synced);
-}
+const savedAt = (raw) => { try { return (JSON.parse(raw || "null") || {}).updatedAt || 0; } catch (e) { return 0; } };
 
-/* Sets the leaving account's copy aside. Only what isn't backed up needs keeping; Oura days come
-   back from the cloud, so they're left out to save space. False when the device has no room. */
+/* Sets the leaving account's copy aside, whichever of this page's, the main copy's (another tab of
+   the account may have saved later) and an existing kept copy is newest. Oura days come back from
+   the cloud, so they're left out. If there's no room, the main copy (the same data) makes way and
+   comes back if that still isn't enough. False when the copy couldn't be kept. */
 function keepAside(st) {
   const key = accountKey(st.ownerId);
+  let best = st;
   try {
-    const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");   // another tab of this account may have saved later
-    if (stored && stored.ownerId === st.ownerId && (stored.updatedAt || 0) > (st.updatedAt || 0)) st = stored;
+    const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");
+    if (stored && stored.ownerId === st.ownerId && (stored.updatedAt || 0) > (best.updatedAt || 0)) best = stored;
   } catch (e) { /* use this page's copy */ }
   try {
-    if (backedUp(st)) { localStorage.removeItem(key); return true; }
-    localStorage.setItem(key, JSON.stringify({ ...st, oura: { ...(st.oura || {}), days: {} } }));
-    return true;
-  } catch (e) { return false; }
+    const existing = localStorage.getItem(key);
+    if (existing && savedAt(existing) > (best.updatedAt || 0)) return true;   // a newer kept copy stays as it is
+  } catch (e) { /* write ours */ }
+  const text = JSON.stringify({ ...best, oura: { ...(best.oura || {}), days: {} } });
+  try { localStorage.setItem(key, text); return true; } catch (e) { /* full: try once more with room made */ }
+  let main = null;
+  try { main = localStorage.getItem(app.KEY); localStorage.removeItem(app.KEY); localStorage.setItem(key, text); return true; }
+  catch (e) { try { if (main) localStorage.setItem(app.KEY, main); } catch (err) {} return false; }
+}
+
+/* Another tab may have put a different account's data in the main copy since this page loaded.
+   That account's copy is set aside before this page writes over it, so the main copy never holds
+   anything that isn't kept elsewhere when it makes way. False when it can't be kept. */
+function keepOtherMain(uid) {
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(app.KEY) || "null"); } catch (e) { return true; }   // nothing readable to keep
+  if (!stored || !stored.ownerId || stored.ownerId === uid || stored.ownerId === app.state.ownerId) return true;
+  return keepAside(stored);
 }
 
 /* What this account last had on this device, if anything, read as load() would read it. */
@@ -459,29 +464,53 @@ function keptCopyFor(uid) {
    can't be kept: then nothing changes, and the caller signs the new account back out. */
 function claimLocalFor(uid) {
   app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
-  if (app.state.ownerId === uid) { app.correlationRev = (app.correlationRev || 0) + 1; return true; }
+  if (app.state.ownerId === uid) {
+    let owner = null;
+    try { owner = localStorage.getItem(OWNER_KEY()); } catch (e) {}
+    const leftover = keptCopyFor(uid);   // saved by a page that was left on this account meanwhile
+    if (leftover || owner !== uid) {   // this page's account takes the main copy back
+      if (!keepOtherMain(uid)) return false;
+      if (leftover) app.mergeRemote(leftover);
+      try {
+        localStorage.setItem(app.KEY, JSON.stringify(app.state));
+        localStorage.setItem(OWNER_KEY(), uid);
+        if (leftover) localStorage.removeItem(accountKey(uid));
+      } catch (e) { /* the kept copy stays until the next switch */ }
+    }
+    app.correlationRev = (app.correlationRev || 0) + 1;
+    return true;
+  }
   const leaving = app.state.ownerId;
+  let inMain = null;   // another tab already signed this account in here and saved to the main copy
+  try {
+    const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");
+    if (stored && stored.ownerId === uid) { inMain = app.migrate(stored); if (app.applyHomeMigration) inMain = app.applyHomeMigration(inMain); }
+  } catch (e) { /* start from the kept copy */ }
+  if (!keepOtherMain(uid)) return false;
   if (leaving && !keepAside(app.state)) return false;
   const kept = keptCopyFor(uid);
-  if (leaving || kept) {
+  if (leaving || kept || inMain) {
     /* Only what the guest logged joins: their default workouts, plan, theme and settings never
        outrank the account's own, and their deletes don't reach its data. */
     const guest = !leaving && app.state.updatedAt
       ? { ...app.userDataBlob(), updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null }
       : null;
-    let next = kept;
+    let next = inMain || kept;
     if (!next) { next = app.migrate({ sessions: [] }); next.ownerId = uid; }
     app.replaceState(next);
+    if (inMain && kept) app.mergeRemote(kept);
     if (guest) app.mergeRemote(guest);   // a guest's work joins the account's kept copy
     app.state.ownerId = uid;
     try {
       localStorage.setItem(app.KEY, JSON.stringify(app.state));
+      localStorage.setItem(OWNER_KEY(), uid);
       localStorage.removeItem(accountKey(uid));   // it lives in the main copy now
-    } catch (e) { /* the kept copy stays until the next save */ }
+    } catch (e) { /* the kept copy stays until the next switch */ }
     app.applyTheme();
     app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false;
   }
   app.state.ownerId = uid;
+  try { localStorage.setItem(OWNER_KEY(), uid); } catch (e) {}
   app.correlationRev = (app.correlationRev || 0) + 1;
   return true;
 }
@@ -590,10 +619,8 @@ async function signOut(opts) {
   if (app.syncSentryUser) app.syncSentryUser(null);
   if (app.syncUsageUser) app.syncUsageUser(null);
   app.ui.onboard = false; app.renderOnboard();
-  const wasBackedUp = backedUp(app.state);
   app.state.oura = { connected: false, lastSync: null, days: {} };
   app.save(); app.render();
-  if (wasBackedUp) noteBackedUpTo(app.state.updatedAt);   // Oura isn't backed up from here, so this save changed nothing to keep
   if (!(opts && opts.quiet)) app.toast("Signed out. Your workouts are still saved on this phone.");
 }
 app.signOut = signOut;

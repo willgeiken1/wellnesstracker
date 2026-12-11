@@ -313,7 +313,7 @@ function migrate(d) {
   const settled = settleDeleted(sessions, pruneDeleted(d.deleted || []));
   return { version: 2, workouts, sessions: settled.sessions, plan: d.plan || {}, planAt: d.planAt && typeof d.planAt === "object" && !Array.isArray(d.planAt) ? d.planAt : {}, restSeconds: d.restSeconds || 120, lastExport: d.lastExport || null,
     oura: d.oura || { connected: false, lastSync: null, days: {} }, demo: !!d.demo,
-    deleted: settled.deleted, updatedAt: d.updatedAt || 0, lastCloud: d.lastCloud || null, cloudUpTo: d.cloudUpTo || 0,
+    deleted: settled.deleted, updatedAt: d.updatedAt || 0, lastCloud: d.lastCloud || null,
     profile, ownerId: d.ownerId || null,
     theme: d.theme || { mode: "dark", accent: "citrus" },
     goals: d.goals || { sessionsPerWeek: null, lifts: {}, weightDir: null, updatedAt: 0 },
@@ -366,6 +366,18 @@ function wipeLogs(apply) {
 }
 app.wipeLogs = wipeLogs;
 
+/* Where this page's data is saved. When another tab has put a different account's data in the main
+   copy, this page's account saves to its own kept copy, so neither overwrites the other. */
+function mainKey() {
+  try {
+    const owner = localStorage.getItem(`${app.KEY}:owner`);
+    const mine = app.state && app.state.ownerId;
+    if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
+  } catch (e) { /* the main copy */ }
+  return app.KEY;
+}
+app.mainKey = mainKey;
+
 /* Bumps correlationRev before writing. Replacing app.state or wiping logs without
    replaceState or wipeLogs serves the previous rows. */
 function save() {
@@ -373,10 +385,7 @@ function save() {
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  /* Another tab signed this device in as someone else: this page's data goes to its own account's
-     kept copy, so it neither overwrites theirs nor gets lost. */
-  const key = app.session && app.ownsLocal && !app.ownsLocal() && app.accountKey ? app.accountKey(app.state.ownerId) : app.KEY;
-  try { localStorage.setItem(key, JSON.stringify(app.state)); }
+  try { localStorage.setItem(mainKey(), JSON.stringify(app.state)); }
   catch (e) { app.toast("Couldn't save on this phone. Export a backup from Settings now."); }
 }
 app.save = save;

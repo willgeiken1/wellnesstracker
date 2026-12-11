@@ -400,8 +400,9 @@ async function eraseThisPhone() {
   await app.clearPhotoStore();
   setLocalLockCred(null);
   try {
+    localStorage.removeItem(app.ownerKey());
     if (app.session && app.state && app.state.ownerId) localStorage.removeItem(app.accountKey(app.state.ownerId));   // deleting an account leaves other accounts' copies
-    else if (!app.session) {   // erasing the device signed out takes every account's copy
+    if (!app.session) {   // erasing the device signed out takes every account's copy
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
         if (key && key.startsWith(`${app.KEY}:account:`)) localStorage.removeItem(key);
@@ -680,7 +681,7 @@ async function unlockWithPassword() {
     return;
   }
   app.session = res.data.session;
-  app.state.ownerId = app.state.ownerId || uid;
+  app.claimLocalFor(uid);   // same account or none yet, so nothing is set aside
   app.markUnlocked();
   app.toast("Unlocked.");
 }

@@ -49,6 +49,7 @@ function quiet() {
   app.ui = {};
   app.toast = () => {};
   app.render = () => {};
+  app.applyTheme = () => {};   // the theme module isn't loaded here
   app.today = () => "2026-12-11";
   app.addDays = (day) => day;
 }
