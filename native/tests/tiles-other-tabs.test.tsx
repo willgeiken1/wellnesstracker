@@ -19,6 +19,10 @@ import { TileGrid } from '../src/features/tiles/tile-grid';
 import { TileTraySheet } from '../src/features/tiles/tray-sheet';
 import { memoryRepository } from './workout-repository';
 import { setFoodTileRepo } from '../src/features/food/tiles';
+import '../src/features/routines/tiles';
+import { toggleDone } from '../src/features/routines/actions';
+import { byType, isDone, nextItem, nowOf, rById, todayItems } from '../src/features/routines/model';
+import { activeRoutinesStore, routinesStoreFor, setActiveRoutinesStore } from '../src/features/routines/store';
 
 /* Add a tile offers tiles from other tabs (mockup v32, tilelib.js; Will, Dec 10): Home every tile in the app, each other tab
    its own plus its FIT list. A tile from another tab is kept as '<tab>:<id>' and draws, taps and edits as on its own tab. */
@@ -271,6 +275,32 @@ describe('a real tile from another tab', () => {
     expect(left()).not.toBe(first);
     expect(screen.getByText(left())).toBeTruthy();
     expect(screen.queryByText(first)).toBeNull();
+  });
+
+  it('Routines tiles on Home say their counts and the next routine from their first draw, and again after an item is checked off', async () => {
+    repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['routines:overview', 'M'], ['routines:meds', 'M'], ['routines:next', 'M']] });
+    routinesStoreFor(repo).addItem({ name: 'Sample tablet', type: 'Medication', kind: 'dose', amt: 1, unit: 'tablet', routines: ['morning'], time: 8, hand: '', mixed: '', note: null });
+    setActiveRoutinesStore(null); // as on a cold start: the Routines tab has not opened the store yet
+    await render(<AuthContext.Provider value={auth()}><ThemeProvider><TileGrid page="home" /></ThemeProvider></AuthContext.Provider>);
+    const store = activeRoutinesStore()!;
+    const heads = () => {
+      const s = store.read(), n = nowOf(), today = todayItems(s, n), meds = byType(s, 'Medication'), nx = nextItem(s, n);
+      return { today: `${today.filter(i => isDone(s, n, i)).length} of ${today.length}`, meds: `${meds.filter(i => isDone(s, n, i)).length} of ${meds.length}`,
+        next: nx ? rById(s, nx.routines[0])!.name : null };
+    };
+    const first = heads();
+    expect(byType(store.read(), 'Medication').length).toBeGreaterThan(0);
+    expect(screen.getByText(first.today)).toBeTruthy();
+    expect(screen.getByText(first.meds)).toBeTruthy();
+    if (first.next) expect(screen.getAllByText(first.next).length).toBeGreaterThan(0);
+    // A medication checked off (on Home, or on Routines with Home kept up) moves both counts.
+    const med = byType(store.read(), 'Medication').find(i => !isDone(store.read(), nowOf(), i))!;
+    await act(async () => { toggleDone(store, med.id); });
+    const after = heads();
+    expect(after.meds).not.toBe(first.meds);
+    expect(screen.getByText(after.meds)).toBeTruthy();
+    expect(screen.queryByText(first.meds)).toBeNull();
+    expect(screen.getByText(after.today)).toBeTruthy();
   });
 
   it('a day tapped in Food’s This week on Home picks that day and opens Food, as in the mockup', async () => {

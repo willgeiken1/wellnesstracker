@@ -6,18 +6,18 @@ import { tokens } from '@/design/tokens';
 import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { WellBar } from '../../food/tiles/well-bar';
-import { implementTile, implementTileFeed } from '../../tiles/registry';
+import { implementTile, implementTileFeed, type TileFeedProps } from '../../tiles/registry';
 import { useTileRepository } from '../../tiles/use-tiles';
 import type { TileOpenAt, TileRenderProps } from '../../tiles/types';
 import { fill } from '../../tiles/ui';
 import {
   WD, addDays, bestRun, byType, count, dateOf, h12, hist, isDone, isPaused, markOf, monthDay, nextItem, nowOf, peptides, currentPause,
-  rById, rItems, shortDate, stats, supplies, todayItems, until, weekData, weekLetter, weekdayOf, win, win12, shortDate as sd,
+  rById, rItems, shortDate, stats, supplies, tileHeadKey, todayItems, until, weekData, weekLetter, weekdayOf, win, win12, shortDate as sd,
   type Now, type Routine, type RoutinesState,
 } from '../model';
 import { routinesRoutes, routinesTab, type RoutinesTab } from '../nav';
 import { SunPath, Thumb } from '../sun-path';
-import { activeRoutinesStore, routinesStoreFor, useActiveRoutinesStore, useRoutines } from '../store';
+import { activeRoutinesStore, routinesStoreFor, useActiveRoutinesStore, useRoutines, type RoutinesStore } from '../store';
 import { B, Caption, Ck, Dot, Hair, Head, IRow, Ic, Kick, Num, OffIRow, RingG, Segs, Sub, TBtn, Title, type Ctx } from './parts';
 
 /* Registers the Routines tab's eleven tiles with the tile engine: what each draws, the grey text in its header and what
@@ -545,12 +545,19 @@ const TILES: Record<string, { render: Body; meta?: (p: TileRenderProps) => strin
 /** Every tile id this file builds, for tests. */
 export const ROUTINES_TILE_IDS = Object.keys(TILES);
 
-/** A Routines tile on another tab reads the shared routines store, which the Routines tab opens; the page holding the
- * tile opens it in the tab's place, so the tile draws and its check-offs work before Routines is ever opened. */
-export function RoutinesTileFeed() {
-  const repo = useTileRepository();
-  useEffect(() => { if (repo) routinesStoreFor(repo); }, [repo]);
+function Live({ store, refresh }: TileFeedProps & { store: RoutinesStore }) {
+  const { s, n } = useRoutines(store), key = tileHeadKey(s, n);
+  useEffect(() => { refresh?.(key); }, [key, refresh]);
   return null;
+}
+/** A Routines tile on another tab reads the shared routines store, which the Routines tab opens; the page holding the
+ * tile opens it in the tab's place, so the tile draws and its check-offs work before Routines is ever opened. Its header
+ * (Today's routines' count, Medications' count, Next up's routine) is worked out again when an item is checked off or the
+ * clock moves on, as the Routines tab does with its own grid. */
+export function RoutinesTileFeed({ refresh }: TileFeedProps) {
+  const repo = useTileRepository(), store = useActiveRoutinesStore();
+  useEffect(() => { if (repo) routinesStoreFor(repo); }, [repo]);
+  return repo && store ? <Live store={store} refresh={refresh} /> : null;
 }
 
 let done = false;
