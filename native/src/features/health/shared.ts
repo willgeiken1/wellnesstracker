@@ -53,6 +53,7 @@ export function shared(source: HealthSource | null): HealthSource | null {
     value.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
     return value;
   }
+  const vo2History = source.vo2MaxHistory?.bind(source);
   const made: HealthSource = {
     access: () => once('access', [], null, () => source.access()),
     async request() { try { await source.request(); } finally { forgetHealthReads(); } },
@@ -66,6 +67,7 @@ export function shared(source: HealthSource | null): HealthSource | null {
     mindful: (from, to) => once('mindful', [from, to], to, () => source.mindful(from, to)),
     bodyFat: since => once('bodyFat', [since], null, () => source.bodyFat(since)),
     vo2Max: () => once('vo2Max', [], null, () => source.vo2Max()),
+    ...(vo2History ? { vo2MaxHistory: (since: Date) => once('vo2MaxHistory', [since], null, () => vo2History(since)) } : null),
     workouts: (from, to) => once('workouts', [from, to], to, () => source.workouts(from, to)),
   };
   wrapped.set(source, made);

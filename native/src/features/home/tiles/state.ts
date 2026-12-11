@@ -25,7 +25,7 @@ export interface HomeTileState {
   scores?: readonly (number | null)[];
 }
 
-const HEALTH = new Set(['steps', 'active', 'exercise', 'mindful']), NIGHT = new Set(['sleep', 'sleepScore', 'hrv', 'rhr', 'recovery', 'readiness']);
+const HEALTH = new Set(['steps', 'active', 'exercise', 'mindful', 'vo2', 'heart']), NIGHT = new Set(['sleep', 'sleepScore', 'hrv', 'rhr', 'recovery', 'readiness']);
 /** The empty-state reason for each tile that is not ready. */
 export function reasons(input: HomeInput, ready: TileReady): Record<string, EmptyReason> {
   const connected = !!input.health || !!input.recovery, unknown = foodUnknown(input), today = input.food[input.food.length - 1];

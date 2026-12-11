@@ -7,10 +7,12 @@ import { drinksOn, litresOn, readWater } from '@/features/food/water';
 import type { HealthDays } from '@/features/health/days';
 import { dayScore } from '@/features/score/day';
 import { lastOf, scoreDays } from '@/features/score/days';
-import { nextPlanDay } from '@/features/workout/training-data';
+import { nextPlanDay, TrainingData } from '@/features/workout/training-data';
+import { demoState, nextItem, nowOf, stats, type RoutinesState } from '@/features/routines/model';
+import { readStoredRoutines } from '@/features/routines/store';
 import { entryVolumeKg } from '@/features/workout/volume';
 import { pluralize } from '@/i18n/en';
-import { DAYS, type ActiveWorkoutIn, type FoodDayIn, type HomeInput, type ScoreDayIn, type WaterIn } from './data';
+import { DAYS, type ActiveWorkoutIn, type FoodDayIn, type HomeInput, type NewTilesIn, type ScoreDayIn, type WaterIn } from './data';
 
 const KJ = 4.184;
 const num = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -118,6 +120,37 @@ export function readWaterIn(repo: WorkoutStore['repo'], days: string[], now: Dat
   };
 }
 
+/** This account's routines: the saved ones, or the sample routines for the sample account (the Routines tab seeds the same). */
+function readRoutines(repo: WorkoutStore['repo'], now: Date): RoutinesState | null {
+  try { return readStoredRoutines(repo) ?? (repo.owner === 'demo' ? demoState(nowOf(now)) : null); } catch { return null; }
+}
+
+/**
+ * What the newer Home tiles read from the app's own stores: training minutes by day (finished workouts, logged cardio and
+ * the workout going now), strength sessions by week against the plan, the days with food logged, routine days and the
+ * first weigh-in. Read-only; held in memory.
+ */
+export function readNewTiles(store: WorkoutStore, now: Date, weighIns: { kg: number }[]): NewTilesIn {
+  const repo = store.repo;
+  let trainingByDay: Record<string, number> = {}, weekHits: number[] = [], perWeek: number | null = null, nextWorkout: string | null = null;
+  try {
+    const td = new TrainingData(repo, now.getTime());
+    trainingByDay = Object.fromEntries([...td.minutesByDay()].filter(([, m]) => Number.isFinite(m) && m > 0));
+    weekHits = td.weekHits().map(([, n]) => n);
+    const plan = td.plan();
+    perWeek = plan.perWeek;
+    nextWorkout = plan.next?.name || null;
+  } catch { /* no training data: the tiles say so */ }
+  const foodDays = [...new Set(repo.list('food_entries').filter(r => r.deleted_at === null).map(r => String(r.data.day)))].sort();
+  const rs = readRoutines(repo, now);
+  let routines: NewTilesIn['routines'] = null;
+  if (rs && rs.items.length) {
+    const n = nowOf(now), st = stats(rs, rs.items, n), next = nextItem(rs, n);
+    routines = { days: st.days, from: st.from, streak: st.streak, next: next ? next.name : null };
+  }
+  return { trainingByDay, weekHits, perWeek, foodDays, routines, weightStartKg: weighIns[0]?.kg ?? null, nextWorkout };
+}
+
 /** Everything Home's tiles read from the app's own stores (food, workouts, weigh-ins, plans), for the window ending today. */
 export function readAppData(store: WorkoutStore, now: Date, health: HealthDays | null) {
   const days = windowDays(now);
@@ -133,6 +166,6 @@ export function readAppData(store: WorkoutStore, now: Date, health: HealthDays |
     days, food, nextMeal, recentFoods: recent, weighIns, water: readWaterIn(store.repo, days, now),
     volumeKg: training.volumeKg, volumeByGroupKg: training.byGroup, volumeLastWeekKg: training.lastWeek, workoutsThisWeek: training.workouts,
     active: readActive(store), upNext: readUpNext(store, now), score: readScores(store, days, health),
-    weightUnit: store.unit(),
+    weightUnit: store.unit(), newTiles: readNewTiles(store, now, weighIns),
   };
 }

@@ -41,6 +41,8 @@ export interface HealthSource {
   bodyFat(since: Date): Promise<{ at: Date; percent: number }[]>;
   /** The newest VO2 max estimate, in mL/(kg·min), with when it was recorded. Null when there is none. */
   vo2Max(): Promise<{ value: number; at: Date } | null>;
+  /** VO2 max estimates since a date, oldest first, in mL/(kg·min). Optional: a source without a history leaves it out. */
+  vo2MaxHistory?(since: Date): Promise<{ value: number; at: Date }[]>;
   /** Workouts that started between two instants, oldest first. */
   workouts(from: Date, to: Date): Promise<HealthWorkout[]>;
 }
