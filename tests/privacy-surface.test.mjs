@@ -159,7 +159,7 @@ test("delete account requires DELETE and removes the known tables", () => {
   assert.match(edge, /body\.confirm !== "DELETE"/);
   assert.match(privacy, /typed !== "DELETE"/);
   assert.match(privacy, /Type DELETE in capital letters to confirm/);
-  assert.match(privacy, /invoke\("delete-account", \{ body: \{ confirm: "DELETE" \} \}\)/);
+  assert.match(privacy, /invoke\("delete-account", \{ body: \{ confirm: "DELETE" \}, headers: app\.authHeaders\(app\.authStamp\(\)\) \}\)/);
 });
 
 function routineFixture() {

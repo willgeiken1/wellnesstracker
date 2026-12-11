@@ -155,11 +155,16 @@ test("an Oura read that answers after another account signs in keeps that accoun
   const pending = app.ouraRefresh(false);
   app.claimLocalFor("account-b");
   app.session = B();
+  const askedB = [];
+  const none = { select: () => none, eq: (c, v) => { askedB.push(v); return none; }, maybeSingle: async () => ({ data: null }) };
+  app.sb = { from: () => none, functions: { invoke: async () => ({ error: null }) } };
   held.release();
   await pending;
+  await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked, ["account-a"]);
-  assert.deepEqual(app.state.oura, kept);
-  assert.equal(saved, 0);
+  assert.deepEqual(askedB, ["account-b"]);
+  assert.deepEqual(app.state.oura.days, kept.days);
+  assert.equal(saved, 1);   // only account B's own read saves
   assert.equal(app.ouraBusy, false);
   assert.equal(app.ui.ouraSyncing, false);
 });
@@ -206,9 +211,11 @@ test("pending deletes are never sent once another account signs in", async () =>
     },
   };
   const pending = app.flushPurges();
+  const first = release;
   app.claimLocalFor("account-b");
   app.session = B();
-  release();
+  app.sb.functions.invoke = (name, opts) => { sent.push(opts.body); return Promise.resolve({ error: null }); };
+  first();
   await pending;
   assert.equal(sent.length, 1);
   assert.equal(purges[0].synced, false);
@@ -231,4 +238,131 @@ test("pending deletes all go out when the account stays the same", async () => {
   assert.equal(sent, 2);
   assert.deepEqual(app.state.purges.map((p) => p.synced), [true, true]);
   assert.equal(saved, 1);
+});
+
+test("a delete goes out with the token of the account that made it, not a newer one", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.purges = [{ from: "2026-11-01", to: "2026-11-02", synced: false }];
+  app.session = A();
+  const headers = [];
+  app.save = () => {};
+  app.sb = { functions: { invoke: async (name, opts) => { headers.push(opts.headers); return { error: null }; } } };
+  await app.flushPurges();
+  assert.deepEqual(headers, [{ Authorization: "Bearer a-1" }]);
+});
+
+test("a delete that failed is not retried once another account signs in", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.purges = [
+    { from: "2026-11-01", to: "2026-11-02", synced: false },
+    { from: "2026-11-05", to: "2026-11-06", synced: false },
+  ];
+  app.session = A();
+  let sent = 0;
+  app.save = () => {};
+  app.sb = {
+    functions: {
+      invoke: async () => {
+        sent += 1;
+        app.claimLocalFor("account-b");
+        app.session = B();
+        throw new Error("offline");
+      },
+    },
+  };
+  await app.flushPurges();
+  assert.equal(sent, 1);
+});
+
+function armOura(steps) {
+  let calls = 0;
+  const reads = [];
+  app.sb = {
+    from: () => {
+      const q = heldQuery(steps[calls++]());
+      reads.push(q);
+      return q.q;
+    },
+    functions: { invoke: steps.invoke },
+  };
+  return reads;
+}
+
+test("an Oura sync that finishes after another account signs in reads nothing more", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.oura = { connected: true, lastSync: null, days: { "2026-12-01": { score: 1 } } };
+  app.session = A();
+  app.ouraBusy = false;
+  let toasts = 0;
+  let reads = 0;
+  let renders = 0;
+  app.toast = () => { toasts += 1; };
+  app.render = () => { renders += 1; };
+  app.save = () => {};
+  const syncHeaders = [];
+  app.sb = {
+    from: () => {
+      reads += 1;
+      const q = { select: () => q, eq: () => q, gte: () => q, maybeSingle: async () => ({ data: reads === 1 ? { last_sync: null, last_error: null } : null }), then: (ok) => Promise.resolve({ data: [{ day: "2026-12-10", data: { score: 9 } }] }).then(ok) };
+      return q;
+    },
+    functions: {
+      invoke: async (name, opts) => {
+        syncHeaders.push(opts.headers);
+        app.claimLocalFor("account-b");
+        app.session = null;
+        return { error: new Error("late") };
+      },
+    },
+  };
+  await app.ouraRefresh(true);
+  assert.deepEqual(syncHeaders, [{ Authorization: "Bearer a-1" }]);
+  assert.equal(reads, 1);
+  assert.equal(toasts, 0);
+  assert.deepEqual(app.state.oura.days, { "2026-12-01": { score: 1 } });
+  assert.equal(app.ouraBusy, false);
+  assert.equal(app.ui.ouraSyncing, false);
+  assert.ok(renders >= 2);
+});
+
+test("Oura days that arrive after another account signs in are dropped, and that account reads its own", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.oura = { connected: true, lastSync: null, days: {} };
+  app.session = A();
+  app.ouraBusy = false;
+  app.save = () => {};
+  const asked = [];
+  let step = 0;
+  const daysHeld = heldQuery({ data: [{ day: "2026-12-10", data: { score: 2 } }] });
+  app.sb = {
+    from: () => {
+      step += 1;
+      if (step === 1) {
+        const q = { select: () => q, eq: (c, v) => { asked.push(v); return q; }, maybeSingle: async () => ({ data: { last_sync: new Date().toISOString(), last_error: null } }) };
+        return q;
+      }
+      if (step === 2) {
+        const q = { select: () => q, eq: (c, v) => { asked.push(v); return q; }, gte: () => q, then: (ok, bad) => daysHeld.q.then(ok, bad) };
+        return q;
+      }
+      const q = { select: () => q, eq: (c, v) => { asked.push(v); return q; }, gte: () => q, maybeSingle: async () => ({ data: null }), then: (ok) => Promise.resolve({ data: [] }).then(ok) };
+      return q;
+    },
+    functions: { invoke: async () => ({ error: null }) },
+  };
+  const pending = app.ouraRefresh(false);
+  await new Promise((r) => setTimeout(r, 0));
+  app.claimLocalFor("account-b");
+  app.state.oura = { connected: false, lastSync: null, days: {} };
+  app.session = B();
+  daysHeld.release();
+  await pending;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(app.state.oura.days, {});
+  assert.deepEqual(asked.slice(0, 2), ["account-a", "account-a"]);
+  assert.equal(asked[2], "account-b");
 });

@@ -22,9 +22,15 @@ app.authEpoch = app.authEpoch || 0;
 
 /* Which sign-in a request belongs to. A token refresh keeps the same account and the same
    count, so its reply still lands; a sign-out or a sign-in moves the count on. */
+/* A function call carries the token of the sign-in it was made for. Left to itself the client
+   reads the newest stored token, which another tab may already have switched to another account. */
+function authHeaders(stamp) {
+  return stamp && stamp.token ? { Authorization: `Bearer ${stamp.token}` } : undefined;
+}
+app.authHeaders = authHeaders;
 function authStamp() {
   const s = app.session;
-  return s && s.user ? { uid: s.user.id, epoch: app.authEpoch } : null;
+  return s && s.user ? { uid: s.user.id, epoch: app.authEpoch, token: s.access_token } : null;
 }
 function authStill(stamp) {
   const s = app.session;
@@ -353,23 +359,24 @@ app.cloudPull = cloudPull;
 async function ouraRefresh(force) {
   if (!app.sb || !app.session || app.ouraBusy) return;
   const stamp = authStamp();
+  let dropped = false;
   app.ouraBusy = true;
   try {
     const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", stamp.uid).maybeSingle();
-    if (!authStill(stamp)) return;
+    if (!authStill(stamp)) { dropped = true; return; }
     noteOuraConnected(app.state, !!c, { seed: !!app.cloudPullOk });
     app.state.oura.lastError = c ? c.last_error : null;
     if (c) {
       const stale = !c.last_sync || Date.now() - new Date(c.last_sync).getTime() > 3 * 3600_000;
       if (force || stale) {
         app.ui.ouraSyncing = true; app.render();
-        const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 } });
+        const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 }, headers: authHeaders(stamp) });
         app.ui.ouraSyncing = false;
-        if (!authStill(stamp)) return;
+        if (!authStill(stamp)) { dropped = true; return; }
         if (error) app.toast("Couldn't sync Oura right now. Try Sync now in Settings.");
       }
       const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", stamp.uid).gte("day", app.addDays(app.today(), -150));
-      if (!authStill(stamp)) return;
+      if (!authStill(stamp)) { dropped = true; return; }
       if (rows) {
         const days = {};
         rows.forEach((r) => { if (!(app.datePurged && app.datePurged(r.day))) days[r.day] = r.data; });
@@ -383,6 +390,8 @@ async function ouraRefresh(force) {
     app.ui.ouraSyncing = false;
     app.ouraBusy = false;
     app.render();
+    // The account that is signed in now was turned away while this one was busy: read its own.
+    if (dropped && app.session) app.ouraRefresh(false);
   }
 }
 app.ouraRefresh = ouraRefresh;
