@@ -568,12 +568,13 @@ function loadScript(src) {
 }
 app.loadScript = loadScript;
 
+/* Served from this site, pinned, so the scanner never runs a copy from another host. */
+const ZXING_SRC = "js/lib/zxing-library-0.21.3.min.js";
+
 async function loadZXing() {
   if (window.ZXing) return;
-  for (const src of ["https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js", "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"]) {
-    try { await app.loadScript(src); if (window.ZXing) return; } catch (e) { /* try the next source */ }
-  }
-  throw new Error("scanner unavailable");
+  try { await app.loadScript(ZXING_SRC); } catch (e) { /* reported below */ }
+  if (!window.ZXing) throw new Error("scanner unavailable");
 }
 app.loadZXing = loadZXing;
 

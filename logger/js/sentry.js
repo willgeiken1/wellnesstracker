@@ -4,7 +4,7 @@ import { onDevHost } from "./usage-events.js";
 import { usageSharingOn } from "./usage-pref.js";
 
 /* Insight shell release. Bump this together with the CACHE name in sw.js. */
-export const SENTRY_RELEASE = "insight-shell-v81";
+export const SENTRY_RELEASE = "insight-shell-v82";
 
 /* Errors only. The tracing build is larger and this app does not send traces. */
 const SENTRY_SRC = "https://browser.sentry-cdn.com/10.42.0/bundle.min.js";
@@ -96,6 +96,30 @@ function boot() {
     return;
   }
   applyUser();
+  watchPolicy();
+}
+
+/* index.html sets a content security policy in a meta tag, which cannot send
+   reports itself. A blocked load is reported here as the directive and the host
+   only, once each per page, so a request the policy forgot shows up. */
+let policyWatched = false;
+const policySeen = new Set();
+function watchPolicy() {
+  if (policyWatched || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  policyWatched = true;
+  document.addEventListener("securitypolicyviolation", (e) => {
+    const Sentry = window.Sentry;
+    if (!booted || !sentryAllowed() || !Sentry || typeof Sentry.captureMessage !== "function") return;
+    let where = "inline";
+    try {
+      if (/^https?:/i.test(e.blockedURI || "")) where = new URL(e.blockedURI).host;
+      else if (e.blockedURI) where = String(e.blockedURI).split(":")[0].slice(0, 20);
+    } catch (err) { /* keep "inline" */ }
+    const key = String(e.effectiveDirective || e.violatedDirective || "unknown").slice(0, 40) + " " + where;
+    if (policySeen.has(key) || policySeen.size >= 20) return;
+    policySeen.add(key);
+    Sentry.captureMessage("Security policy blocked " + key, "warning");
+  });
 }
 
 function watch() {
