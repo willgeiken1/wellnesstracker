@@ -5,10 +5,12 @@ import { KJ, dayView, goalsFor } from '@/features/food/day';
 import { setTargets } from '@/features/food/model';
 import { readWater, setWaterGoal } from '@/features/food/water';
 import { today } from '@/features/onboarding/model';
+import { lastWeighIn } from '@/features/progress/local';
 
 /** Goals and targets on the app's own data: food targets (food_targets), the water goal, and the weight goal (goals, kind weight). */
 export interface GoalsData { kcal: number; protein: number; set: boolean; waterL: number; drankL: number; /** Null when food was logged without its energy. */ eaten: number | null; proteinSoFar: number | null;
-  goalKg: number | null; currentKg: number | null; currentDay: string | null; startKg: number | null }
+  goalKg: number | null; currentKg: number | null; currentDay: string | null; startKg: number | null;
+  /** When on its day the newest weigh-in was taken, where known, and where that day's readings came from. */ currentAt: number | null; currentFrom: 'app' | 'health' | 'both' | null }
 
 const LB = 2.2046226218487757;
 
@@ -24,10 +26,10 @@ export function weightGoalKg(repo: Pick<Repository, 'list'>): number | null {
 export function readGoalsData(repo: Repository, day = today()): GoalsData {
   const g = goalsFor(repo, day), v = dayView(repo, day, { today: day }), water = readWater(repo);
   const weighs = repo.list('weigh_ins'), daily = dailyWeights(weighs);
-  const goalKg = weightGoalKg(repo);
+  const goalKg = weightGoalKg(repo), last = lastWeighIn(repo);
   const drank = (water.log[day] ?? []).reduce((a, d) => a + (Number(d.oz) || 0), 0) / 33.814;
   return { kcal: Math.round(g.kcal), protein: Math.round(g.p), set: g.set, waterL: water.goal, drankL: drank, eaten: v.eaten == null ? null : Math.round(v.eaten), proteinSoFar: v.p == null ? null : Math.round(v.p),
-    goalKg, currentKg: lastWeight(weighs), currentDay: daily.at(-1)?.day ?? null, startKg: daily[0]?.kg ?? null };
+    goalKg, currentKg: lastWeight(weighs), currentDay: daily.at(-1)?.day ?? null, startKg: daily[0]?.kg ?? null, currentAt: last?.at ?? null, currentFrom: last?.from ?? null };
 }
 
 /** Sets today's calorie or protein target; the other targets stay as they are. */

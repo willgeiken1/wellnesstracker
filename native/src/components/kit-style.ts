@@ -115,3 +115,6 @@ export function useKit() {
   const tint = (color: string, weight: number) => alpha(color, weight);
   return { ...theme, c, dark, surface, cardBg, controlBg, tok, tint, ...derived };
 }
+
+/** The face for a mockup `<b>` inside 600 text, which the browser draws one step bolder (900, so the face's heaviest, 800). */
+export const EXTRA_BOLD = 'PlusJakartaSans_800ExtraBold';

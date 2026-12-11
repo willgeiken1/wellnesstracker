@@ -450,21 +450,39 @@ function save(opts) {
 /* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
    so it's joined, not replaced, unless { replace: true } (a restored backup replaces the account's
    data on purpose). False when the write failed. */
+const WRITE_MARK = () => `${app.KEY}:written`;
+let lastMark = null;   // the mark this page left with its last write of the main copy
 function writeLocal(opts) {
   const key = mainKey();
   const replace = !!(opts && opts.replace === true);
-  if (!replace && key !== app.KEY && app.joinInto) {
+  let join = !replace && key !== app.KEY;
+  if (!replace && key === app.KEY) {
+    // Another tab of this account saved the main copy since this page last did: join its saves too.
+    try { const mark = localStorage.getItem(WRITE_MARK()); join = !!mark && mark !== lastMark; } catch (e) { join = false; }
+  }
+  if (join && app.joinInto) {
     try {
       const other = JSON.parse(localStorage.getItem(key) || "null");
       if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.joinInto(other); bumpCorrelationRev(); }
     } catch (e) { /* write ours */ }
   }
-  try { localStorage.setItem(key, JSON.stringify(app.state)); return true; } catch (e) { return false; }
+  try {
+    localStorage.setItem(key, JSON.stringify(app.state));
+    if (key === app.KEY) markMainWrite();
+    return true;
+  } catch (e) { return false; }
 }
+/* Called after any write of the main copy, so other tabs of the account join it on their next save. */
+function markMainWrite() {
+  lastMark = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  try { localStorage.setItem(WRITE_MARK(), lastMark); } catch (e) { lastMark = null; }
+}
+app.markMainWrite = markMainWrite;
 app.writeLocal = writeLocal;
 app.save = save;
 
 let state = app.load();
+try { lastMark = localStorage.getItem(WRITE_MARK()); } catch (e) { lastMark = null; }   // what this page just loaded
 app.replaceState(state);
 
 function freestyleSetCount(s) {

@@ -33,6 +33,18 @@ export function dayPillars(d: DayInput): DayPillars {
   const sleep = d.sleepHours != null && d.sleepHours > 0 ? Math.round(100 * sleepScore(d.sleepHours)) : null;
   return { training, food, sleep };
 }
+/** Which pillars a day counted, as a key such as 'training+food'. Two day scores only say anything about each other when
+ * their keys match: leaving a pillar out changes what the average is of (100 Training, 80 Food and 5h asleep make 71,
+ * the same day with no sleep reading makes 90), so a missing reading must never read as a better or worse day. */
+export const pillarMix = (p: DayPillars) => (['training', 'food', 'sleep'] as const).filter(k => p[k] != null).join('+');
+export const sameMix = (a: DayPillars | null | undefined, b: DayPillars | null | undefined) => !!a && !!b && pillarMix(a) === pillarMix(b);
+/** A usual needs this many earlier days that counted the same pillars as the day it is compared with. */
+export const USUAL_MIN_DAYS = 7;
+/** The average day score of `prior` days that counted the same pillars as `day`, or null with fewer than `USUAL_MIN_DAYS`. */
+export function usualFor(day: DayPillars, prior: readonly DayPillars[]): number | null {
+  const same = prior.filter(p => sameMix(p, day)).map(dayScore).filter((n): n is number => n != null);
+  return same.length >= USUAL_MIN_DAYS ? Math.round(same.reduce((a, b) => a + b, 0) / same.length) : null;
+}
 /** The average of the pillars that have something to go on, or null. */
 export function dayScore(p: DayPillars): number | null {
   const got = [p.training, p.food, p.sleep].filter((n): n is number => n != null);
