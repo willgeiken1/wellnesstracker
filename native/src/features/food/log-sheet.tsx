@@ -42,7 +42,7 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
 
   const toggle = (food: Food) => { const key = foodKey(food); if (inCart(key)) removeFromCart(key); else addToCart([cartItem(key, food)]); };
   const toggleSaved = (c: Combo) => { const key = savedKey(c); if (inCart(key)) removeFromCart(key); else addToCart(c.foods.map(f => cartItem(key, f))); };
-  const open = (food: Food, mineFood = false) => foodRoutes.item({ food, meal, day, source: mineFood || food.saved_food_id ? 'mine' : undefined });
+  const open = (food: Food, mineFood = false) => foodRoutes.item({ food, meal, day, source: mineFood || food.saved_food_id ? 'mine' : 'log' });
   const foodRow = (food: Food, i: number, mineFood = false) => {
     const name = String(food.name ?? ''), kcal = foodKcal(food), on = inCart(foodKey(food)), amount = foodAmount(food, unit);
     return <FoodRow key={`${foodKey(food)}-${i}`} first={i === 0} title={name} sub={foodSub(food, mineFood, unit)} kcal={kcal} on={on}

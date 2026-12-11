@@ -3,7 +3,7 @@ import { AuthContext, type AuthState } from '../src/auth/provider';
 import { ThemeProvider, useTheme } from '../src/design/theme-provider';
 import { seedDemo } from '../fixtures/demo';
 import { TileFrame, tilePage, type TilePageId, type TileSize } from '../src/features/tiles';
-import { TILE_UNITS } from '../src/features/tiles/look';
+import { TILE_UNITS, tileUnits } from '../src/features/tiles/look';
 import { optionValues, optionsOf, sizesOf, stylesOf } from '../src/features/tiles/model';
 import type { UnitKey } from '../src/features/settings/unit-override';
 import type { Repository } from '../src/data/repository';
@@ -80,6 +80,9 @@ async function drawn(p: Parameters<typeof Frame>[0]) {
 }
 
 describe('tile units', () => {
+  it('offers Time only on Home\'s Next tile, as the design does (its energy follows Settings)', () => {
+    expect(TILE_UNITS['home:next']).toEqual(['clock']);
+  });
   const rows = Object.entries(TILE_UNITS).flatMap(([k, units]) => units!.map(u => [k, u] as const));
   it.each(rows)('%s follows its own %s unit', async (key, unit) => {
     const [page, id] = key.split(':') as [TilePageId, string];
@@ -103,4 +106,10 @@ describe('tile units', () => {
     }
     expect(changed).toBe(true);
   });
+});
+
+test('a unit the editor no longer offers on a tile is ignored, so a kJ saved on Home\'s Next tile before stays off', () => {
+  expect(tileUnits({ 'u.energy': 'kJ', 'u.clock': '24' }, TILE_UNITS['home:next'])).toEqual({ clock: '24' });
+  expect(tileUnits({ 'u.energy': 'kJ' }, TILE_UNITS['home:next'])).toBeNull();
+  expect(tileUnits({ 'u.energy': 'kJ' })).toEqual({ energy: 'kJ' });
 });

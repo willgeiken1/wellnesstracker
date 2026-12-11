@@ -138,7 +138,7 @@ function adoptLegacyLockCred() {
   if (!app.syncedAppLock || !L || typeof L !== "object" || !Object.prototype.hasOwnProperty.call(L, "credentialId")) return;
   if (L.credentialId && L.enabled && L.method !== "passcode" && !localLockCred()) setLocalLockCred(L.credentialId);
   app.state.appLock = app.syncedAppLock(L);
-  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) {}
+  if (app.writeLocal) app.writeLocal(); else { try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) {} }
 }
 app.adoptLegacyLockCred = adoptLegacyLockCred;
 adoptLegacyLockCred();
@@ -377,32 +377,55 @@ async function purgeRange(from, to) {
 }
 app.purgeRange = purgeRange;
 
-async function clearPhotoStore() {
+/* With an owner, only that account's photos go; other accounts' and the guest's stay. Without one,
+   every photo on this phone goes. */
+async function clearPhotoStore(owner) {
+  const mine = (p) => !owner || (p && p.owner) === owner;
   try {
     const db = await app.idb();
     await new Promise((res, rej) => {
       const t = db.transaction("photos", "readwrite");
-      t.objectStore("photos").clear();
+      const store = t.objectStore("photos");
+      if (!owner) store.clear();
+      else {
+        const q = store.openCursor();
+        q.onsuccess = () => { const c = q.result; if (!c) return; if (mine(c.value)) c.delete(); c.continue(); };
+      }
       t.oncomplete = () => res();
       t.onerror = () => rej(t.error);
     });
   } catch (e) { /* no photo database yet */ }
   if (app.PH) {
-    Object.keys(app.PH.urls || {}).forEach((k) => { try { URL.revokeObjectURL(app.PH.urls[k]); } catch (err) {} });
-    app.PH.list = [];
-    app.PH.urls = {};
+    const gone = (app.PH.list || []).filter(mine).map((p) => p.id);
+    Object.keys(app.PH.urls || {}).forEach((k) => {
+      if (owner && !gone.some((id) => k.startsWith(id))) return;
+      try { URL.revokeObjectURL(app.PH.urls[k]); } catch (err) {}
+      delete app.PH.urls[k];
+    });
+    app.PH.list = (app.PH.list || []).filter((p) => !mine(p));
   }
 }
 app.clearPhotoStore = clearPhotoStore;
 
+/* Signed in, this deletes one account: its copies, photos, Face ID link and AI consent on this phone.
+   Other accounts' copies and the guest's stay, wherever they are. Signed out, it erases the phone. */
 async function eraseThisPhone() {
   clearTimeout(app.pushTimer);
-  await app.clearPhotoStore();
-  setLocalLockCred(null);
+  const account = app.session && app.state && app.state.ownerId ? app.state.ownerId : null;
+  await app.clearPhotoStore(account);
+  if (account) setLocalLockCred(null, account);
+  else setLocalLockCred(null);
+  let mainIsOthers = false;
   try {
-    localStorage.removeItem(app.ownerKey());
-    if (app.session && app.state && app.state.ownerId) localStorage.removeItem(app.accountKey(app.state.ownerId));   // deleting an account leaves other accounts' copies
-    if (!app.session) {   // erasing the device signed out takes every account's copy, and the guest's
+    const owner = localStorage.getItem(app.ownerKey());
+    if (account) {
+      localStorage.removeItem(app.accountKey(account));
+      let stored = null;
+      try { stored = JSON.parse(localStorage.getItem(app.KEY) || "null"); } catch (e) { stored = null; }
+      mainIsOthers = !!stored && (stored.ownerId || null) !== account;
+      if (!mainIsOthers && (owner === account || !owner)) localStorage.removeItem(app.ownerKey());
+    } else {   // erasing the device signed out takes every account's copy, and the guest's
+      localStorage.removeItem(app.ownerKey());
       localStorage.removeItem(`${app.KEY}:guest`);
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
@@ -410,10 +433,11 @@ async function eraseThisPhone() {
       }
     }
   } catch (e) {}
-  try { localStorage.removeItem(app.KEY); } catch (e) {}
-  if (app.clearAllAIConsent) app.clearAllAIConsent();
+  if (account && app.clearAIConsent) app.clearAIConsent(account);
+  else if (app.clearAllAIConsent) app.clearAllAIConsent();
   try { sessionStorage.removeItem("insight-unlocked"); } catch (e) {}
-  app.replaceState(app.load());
+  if (mainIsOthers) { app.replaceState(app.migrate({ sessions: [] })); }   // another account's main copy stays, and this page starts empty
+  else { try { localStorage.removeItem(app.KEY); } catch (e) {} app.replaceState(app.load()); }
   app.applyTheme();
   app.ui.sheet = null;
   app.ui.drafts = {};
