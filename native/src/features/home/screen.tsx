@@ -4,7 +4,6 @@ import { View } from 'react-native';
 import Animated, { useAnimatedRef, useAnimatedStyle, useScrollOffset, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/design/theme-provider';
-import { BarBackdrop } from '@/components/blur-bar';
 import { t } from '@/i18n/en';
 import { readProfile } from '@/features/onboarding/model';
 import { NudgeCard } from '@/features/onboarding/nudge/nudge-card';
@@ -50,13 +49,6 @@ export function waterHints(w: { today: number; goal: number; unit: string } | un
 
 /** The page's top: the status bar's safe area, at least 47 points so a frame that reports none still clears it. */
 const MIN_TOP = 47;
-/**
- * The frosted bar behind the profile button (mockup v32): clear at rest and while only the hero passes the button, full by
- * 90 pt of scroll, so tiles pass under the bar and never under the bare button (Will, Dec 6). It covers the status bar and
- * the button's row, which is also where the edit bar sticks. Its strength follows the scroll, so it is not an animation.
- */
-export const BAR_FROM = 40, BAR_FULL = 90, BAR_BELOW = 58;
-export function barStrength(y: number) { 'worklet'; return Math.min(1, Math.max(0, (y - BAR_FROM) / (BAR_FULL - BAR_FROM))); }
 
 /**
  * Home: the hero (date, greeting, today's map and the week), the tiles, and the profile button pinned at the top right. The + offers Edit tiles,
@@ -90,8 +82,6 @@ export function Home() {
   const pinShown = useSharedValue(1);
   useEffect(() => { pinShown.value = reduceMotion ? (editing ? 0 : 1) : withTiming(editing ? 0 : 1, { duration: 200 }); }, [editing, reduceMotion, pinShown]);
   const pinStyle = useAnimatedStyle(() => ({ opacity: pinShown.value, transform: [{ scale: 0.8 + 0.2 * pinShown.value }] }));
-  // While editing, the edit bar brings its own frosted bar (tile-grid), so this one steps away with the button.
-  const barStyle = useAnimatedStyle(() => ({ opacity: barStrength(scrollY.value) * pinShown.value }));
   const go = (href: string) => router.push(href as unknown as Href);
   useQuickActions('home', {
     edit: { run: () => tileEdit.set('home', true) },
@@ -115,11 +105,6 @@ export function Home() {
       <NudgeCard store={repo} />
       <TileGrid page="home" scrollRef={scrollRef} />
     </Animated.ScrollView>
-    {/* The frosted bar the page scrolls under, behind the profile button and the edit bar. */}
-    <Animated.View pointerEvents="none" testID="home-top-bar" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: Math.max(insets.top, MIN_TOP) + BAR_BELOW, borderBottomWidth: 0.5, borderBottomColor: colors['hair-2'] }, barStyle]}>
-      <BarBackdrop color={colors.bg} />
-    </Animated.View>
     {/* Pinned over the page, so it stays at the top right while the page scrolls under it. Its own fill keeps it legible. */}
     {/* While Home is editing it steps away, so it never sits over the edit bar's Done as that bar sticks to the top. */}
     <View ref={avatarRef} collapsable={false} testID="profile-pin" pointerEvents={editing ? 'none' : 'box-none'}

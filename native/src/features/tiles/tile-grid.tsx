@@ -8,7 +8,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { selectionTick } from '@/components/selection-haptic';
-import { BarBackdrop } from '@/components/blur-bar';
 import { useTheme } from '@/design/theme-provider';
 import { tokens, type ThemeColors, type ThemeMode } from '@/design/tokens';
 import { t } from '@/i18n/en';
@@ -50,9 +49,6 @@ export interface TileGridProps {
    * works out its header again in place. Used to be a key on the grid, which took every tile down and built it again. */
   refresh?: string;
 }
-
-/** How far the frosted bar behind Home's stuck Done bar reaches below the pill's top: the pill (48 pt) and 6 pt. */
-const BAR_BELOW_EDIT = 54;
 
 /** A page made of tiles: the grid, its edit mode (Done bar, wiggle, remove, resize, drag to reorder), the empty state and the Edit page / Add a tile buttons. */
 export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: TileGridProps) {
@@ -218,13 +214,6 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
     if (!scrollRef || Number.isNaN(rootY0.value)) return { transform: [{ translateY: 0 }] };
     return { transform: [{ translateY: Math.max(0, stick - (rootY0.value - offset.value)) }] };
   });
-  // Home only (mockup v32): once the Done bar sticks, a frosted bar fills the screen's top behind it, so tiles pass under the
-  // bar and never under the bare pill (Will, Dec 6). It firms up over the first 24 pt of scroll after the pill sticks.
-  const stuckStyle = useAnimatedStyle(() => {
-    if (!scrollRef || Number.isNaN(rootY0.value)) return { opacity: 0 };
-    const past = offset.value - (rootY0.value - stick);
-    return { opacity: Math.max(0, Math.min(1, past / 24)) };
-  });
 
   const height = useSharedValue(L.h * k);
   useEffect(() => { height.value = rm ? L.h * k : withTiming(L.h * k, { duration: 440, easing: EASE }); }, [L.h, k, rm, height]);
@@ -235,10 +224,6 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   return <TileRefreshContext.Provider value={refresh}><GestureHandlerRootView style={styles.ghr}>
     <View ref={rootRef} collapsable={false} onLayout={(e: LayoutChangeEvent) => { setWidth(e.nativeEvent.layout.width); measureRoot(); }}>
       {editing ? <Animated.View style={[styles.barWrap, barStyle]}>
-        {isHome ? <Animated.View pointerEvents="none" testID="edit-top-bar" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-          style={[{ position: 'absolute', left: -16, right: -16, top: -stick, height: stick + BAR_BELOW_EDIT, borderBottomWidth: 0.5, borderBottomColor: colors['hair-2'] }, stuckStyle]}>
-          <BarBackdrop color={colors.bg} />
-        </Animated.View> : null}
         <TileEditBar colors={colors} mode={mode} hidden={!!customizing} onAdd={() => tileRoutes().tray(page)} onDone={() => tileEdit.set(page, false)} />
       </Animated.View> : null}
       <Animated.View style={[styles.box, boxStyle]}>
