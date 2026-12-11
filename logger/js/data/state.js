@@ -393,10 +393,10 @@ function save() {
    so it's joined, not replaced. False when the write failed. */
 function writeLocal() {
   const key = mainKey();
-  if (key !== app.KEY && app.mergeRemote) {
+  if (key !== app.KEY && app.joinInto) {
     try {
       const other = JSON.parse(localStorage.getItem(key) || "null");
-      if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.mergeRemote(other); bumpCorrelationRev(); }
+      if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.joinInto(other); bumpCorrelationRev(); }
     } catch (e) { /* write ours */ }
   }
   try { localStorage.setItem(key, JSON.stringify(app.state)); return true; } catch (e) { return false; }

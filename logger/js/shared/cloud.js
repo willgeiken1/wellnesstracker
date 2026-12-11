@@ -430,6 +430,15 @@ function joinCopies(copies) {
   } finally { app.replaceState(live); }
 }
 app.joinCopies = joinCopies;
+/* Joins another copy of this page's data into it. When the other copy is newer it's the base, so its
+   edits to the same entries win; when it isn't, it merges in place as before. */
+function joinInto(other) {
+  if ((other.updatedAt || 0) <= (app.state.updatedAt || 0)) { app.mergeRemote(other); return; }
+  const lastCloud = Math.max(app.state.lastCloud || 0, other.lastCloud || 0);
+  app.replaceState(joinCopies([app.state, other]));
+  if (lastCloud) app.state.lastCloud = lastCloud;
+}
+app.joinInto = joinInto;
 
 /* Sets the leaving account's copy aside: this page's, the main copy's (another tab of the account
    may have saved later) and any kept copy already there, joined. Oura days come back from the
@@ -463,7 +472,7 @@ function keepOtherMain(uid) {
   if (!stored || stored.ownerId === uid) return true;
   if ((stored.ownerId || null) === (app.state.ownerId || null)) {
     // Another tab of the same guest may have saved since this page loaded: it's the same person's data.
-    if (!stored.ownerId && stored.updatedAt) app.mergeRemote(stored);
+    if (!stored.ownerId && stored.updatedAt) joinInto(stored);
     return true;
   }
   if (stored.ownerId) return keepAside(stored);

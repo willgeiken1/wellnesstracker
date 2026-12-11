@@ -736,3 +736,38 @@ test("a newer kept copy's edit to an entry wins over this page's older copy when
     assert.equal(JSON.parse(store[app.accountKey("account-b")]).sessions[0].id, "s-b");
   }
 });
+
+test("a backup reply for a stale page keeps the newer kept copy's edit to an entry", async () => {
+  reset("account-a");
+  app.state = withMeal("account-a", 10, 100);
+  pushStub(() => {
+    store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [] });
+    store[app.ownerKey()] = "account-b";
+    store[app.accountKey("account-a")] = JSON.stringify(withMeal("account-a", 20, 200));
+  });
+  await realPush();
+  const kept = JSON.parse(store[app.accountKey("account-a")]);
+  assert.equal(kept.food.days["2026-12-10"].find((e) => e.id === "meal-1").kcal, 200);
+  assert.ok(kept.lastCloud, "the backup still counts as done");
+  app.session = null;
+});
+
+test("a save on a page left on an account still writes its own edit over the kept copy's older one", () => {
+  reset("account-a");
+  app.state = withMeal("account-a", 10, 300);
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [] });
+  store[app.ownerKey()] = "account-b";
+  store[app.accountKey("account-a")] = JSON.stringify(withMeal("account-a", 20, 200));
+  app.schedulePush = () => {};
+  app.save();
+  assert.equal(JSON.parse(store[app.accountKey("account-a")]).food.days["2026-12-10"][0].kcal, 300);
+});
+
+test("a guest page signing in keeps a newer guest tab's edit to an entry in the main copy", () => {
+  reset(null);
+  app.state = withMeal(null, 10, 100);
+  store[app.KEY] = JSON.stringify(withMeal(null, 20, 200));
+  app.claimLocalFor("account-a");
+  assert.equal(app.state.food.days["2026-12-10"][0].kcal, 200);
+  assert.equal(JSON.parse(store[app.KEY]).food.days["2026-12-10"][0].kcal, 200);
+});
