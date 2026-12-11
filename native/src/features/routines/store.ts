@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { useAwayStore } from '@/features/shell/scene-away';
 import type { Repository } from '@/data/repository';
 import {
-  ALL_DAYS, MAX_ON_HAND, addDays, clock, demoState, emptyState, itemById, normalize, nowOf, pretty, rById,
+  ALL_DAYS, MAX_ON_HAND, clock, demoState, emptyState, itemById, normalize, nowOf, pretty, rById,
   type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type Now, type Routine, type RoutineColor, type RoutinesState,
 } from './model';
 import { dropWhenOwnerChanges } from '@/core/session-memory';
@@ -17,8 +17,6 @@ import { guardRoutinesStore, peekRoutinesState, routineTablesIo } from './data/s
  */
 
 export const ROUTINES_KEY = 'routines';
-/** History older than this many days is dropped on write. */
-const KEEP_DAYS = 120;
 
 export interface NewItem {
   name: string; type: ItemType | ''; kind: ItemKind; amt: number | null; unit: string;
@@ -80,8 +78,8 @@ export function createRoutinesStore(io: { get(): unknown; save(s: RoutinesState)
   /** True while this store saves, so the change it reports back is not read as another writer's. */
   let saving = false;
   const write = (next: RoutinesState) => {
-    const today = nowOf().day, keepFrom = addDays(today, -KEEP_DAYS);
-    const keep = <T,>(byDay: Record<string, Record<string, T>>) => Object.fromEntries(Object.entries(byDay).filter(([d, m]) => d >= keepFrom && Object.keys(m).length));
+    // Every day's history is kept, however old: nothing is removed unless the person removes it. Only empty days go.
+    const keep = <T,>(byDay: Record<string, Record<string, T>>) => Object.fromEntries(Object.entries(byDay).filter(([, m]) => Object.keys(m).length));
     next.log = keep(next.log);
     if (next.used) next.used = keep(next.used);
     // Only a state that saved is shown: if the save throws, the last saved state stays in place.

@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useMemo, type ReactNode } from 'react';
+import { Component, createContext, memo, useContext, useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { WithColors } from '@/design/theme-provider';
 import { tokens, type ThemeColors, type ThemeMode } from '@/design/tokens';
@@ -10,6 +10,7 @@ import { TILE_UNITS, TINT_KEY, tileUnits, tintedColors } from './look';
 import { UNIT_KEYS, UnitOverrideContext } from '@/features/settings/unit-override';
 import { TileIcon } from './tile-icon';
 import { TileSurface } from './tile-surface';
+import { reportCrash } from '@/telemetry/sdk';
 import type { LayoutEntry, TileDef, TilePageConfig, TileRender, TileRenderer, TileRenderProps, TileSize } from './types';
 
 /** What a page's tile headers depend on (TileGrid's `refresh`). When it changes each tile works out its header again in
@@ -19,6 +20,18 @@ export const TileRefreshContext = createContext('');
 function rendererFor(render: TileRender, size: TileSize): TileRenderer | null {
   if (typeof render === 'function') return render;
   return render[size] ?? render.M ?? render.S ?? render.L ?? null;
+}
+
+/** Catches a tile body that throws while it draws or in its effects, which the try around `render` can't: the tile keeps
+ *  its frame and header with an empty body, and the rest of the page keeps working. It tries again when `reset` changes
+ *  (the page's data, or the tile's size or style). */
+export class TileCatch extends Component<{ reset: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  // Reported like any crash, so a tile that keeps failing shows up (scrubbed, and only while crash reports are on).
+  componentDidCatch(error: Error) { try { reportCrash(error); } catch { /* reporting never adds a second failure */ } }
+  componentDidUpdate(prev: { reset: string }) { if (this.state.failed && prev.reset !== this.props.reset) this.setState({ failed: false }); }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 export interface TileFrameProps {
@@ -77,7 +90,8 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
         {meta ? <Text numberOfLines={1} style={[styles.meta, { color: colors['text-muted'] }]}>{meta}</Text> : null}
       </View> : null}
       <View pointerEvents={editing || preview ? 'none' : 'box-none'} style={[styles.body, { top: head ? BODY_TOP : PAD, width: body.w, height: body.h }]}>
-        {tinted(units ? <UnitOverrideContext.Provider value={units}>{content}</UnitOverrideContext.Provider> : content)}</View>
+        <TileCatch reset={`${refresh}\u0000${entry.size}\u0000${v.key}`}>
+          {tinted(units ? <UnitOverrideContext.Provider value={units}>{content}</UnitOverrideContext.Provider> : content)}</TileCatch></View>
     </View>
   </View>;
 });
