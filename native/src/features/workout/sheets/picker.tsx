@@ -45,7 +45,9 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
   const filtered = !!q.trim() || muscle !== 'All' || !!equip;
   const title = tr(mode === 'replace' ? 'trainingReplace' : mode === 'browse' ? 'trainingExercises' : 'trainingAddExercise');
 
-  const commit = (picked: string[]) => {
+  const commit = (chosen: string[]) => {
+    // An exercise already in the workout or day can't be added a second time from here (it shows Added and can't be ticked).
+    const picked = single ? chosen : chosen.filter(n => !inNow.has(n));
     if (!store || !picked.length) return;
     try {
       if (mode === 'browse') { router.back(); router.push({ pathname: trainingRoutes.exercise, params: { name: picked[0] } }); return; }
@@ -67,13 +69,13 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
       router.back();
     } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); }
   };
-  const press = (name: string) => single ? commit([name]) : setSel(s => s.includes(name) ? s.filter(x => x !== name) : [...s, name]);
+  const press = (name: string) => single ? commit([name]) : inNow.has(name) ? undefined : setSel(s => s.includes(name) ? s.filter(x => x !== name) : [...s, name]);
   const cardBg = k.dark ? k.c['surface-2'] : k.c.surface;
 
   const row = (e: Exercise, i: number, list: string) => {
-    const on = sel.includes(e.name), label = exLabel(e.name), group = groupsOf(e)[0];
+    const has = !single && inNow.has(e.name), on = !has && sel.includes(e.name), label = exLabel(e.name), group = groupsOf(e)[0];
     const initial = label.charAt(0).toUpperCase();
-    return <Tappable key={`${list}-${e.name}`} dim="row" accessibilityRole="button" accessibilityState={single ? undefined : { selected: on }}
+    return <Tappable key={`${list}-${e.name}`} dim="row" accessibilityRole="button" disabled={has} accessibilityState={single ? undefined : { selected: on, disabled: has }}
       accessibilityLabel={`${label}, ${group ?? tr('trainingOther')}, ${equipmentName(e.equipment)}${inNow.has(e.name) ? `, ${tr('trainingAdded')}` : ''}`}
       onPress={() => press(e.name)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 59, paddingLeft: 16, paddingRight: 16 }}>
       <View style={{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? k.c.training : alpha(k.c.training, 0.14) }}>
@@ -84,7 +86,7 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
         <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" numberOfLines={1} style={{ marginTop: 2 }}>{`${group ?? tr('trainingOther')} · ${equipmentName(e.equipment)}`}</KitText>
       </View>
       {inNow.has(e.name) && <View style={{ alignSelf: 'center' }}><Badge label={tr('trainingAdded')} color="training" /></View>}
-      {single ? <View style={{ marginHorizontal: -4 }}><Icon name="chevron-right" size={16} color={k.c.ghost} /></View>
+      {has ? null : single ? <View style={{ marginHorizontal: -4 }}><Icon name="chevron-right" size={16} color={k.c.ghost} /></View>
         : <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? k.c.training : 'transparent',
           boxShadow: on ? undefined : `inset 0px 0px 0px 2px ${k.c['hair-2']}` }}>{on && <Icon name="check" size={15} color={k.c['on-accent']} />}</View>}
       {i > 0 && <View style={{ position: 'absolute', top: 0, left: 64, right: 0, height: 1, backgroundColor: k.c.hair }} />}
