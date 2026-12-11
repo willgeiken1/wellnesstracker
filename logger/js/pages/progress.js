@@ -92,9 +92,11 @@ async function deletePhoto(id) {
   await app.idbDel(id);
   app.PH.list = app.PH.list.filter((x) => x.id !== id);
   Object.keys(app.PH.urls).forEach((k) => { if (k.startsWith(id)) { URL.revokeObjectURL(app.PH.urls[k]); delete app.PH.urls[k]; } });
-  if (p && app.sb && app.session && app.ownsLocal()) {
+  const stamp = app.authStamp();
+  if (p && app.sb && stamp) {
     try {
-      await app.sb.storage.from("progress").remove([`${app.session.user.id}/${id}.jpg`]);
+      await app.sb.storage.from("progress").remove([`${stamp.uid}/${id}.jpg`]);
+      if (!app.authStill(stamp)) return;
       await app.sb.from("progress_photos").delete().eq("id", id);
     } catch (e) { /* offline: it's gone locally; the cloud copy is cleaned up on the next sync */ }
   }
@@ -102,26 +104,29 @@ async function deletePhoto(id) {
 app.deletePhoto = deletePhoto;
 
 /* ---- cloud: private bucket "progress", one folder per account ---- */
-async function uploadPhoto(p) {
-  if (!app.sb || !app.session || p.synced || !app.ownsLocal()) return;
+async function uploadPhoto(p, stamp = app.authStamp()) {
+  if (!app.sb || !app.session || p.synced || !app.authStill(stamp)) return;   // never into another account's folder
   try {
-    const path = `${app.session.user.id}/${p.id}.jpg`;
+    const path = `${stamp.uid}/${p.id}.jpg`;
     const { error } = await app.sb.storage.from("progress").upload(path, p.blob, { contentType: "image/jpeg", upsert: true });
-    if (error) return;
-    const { error: e2 } = await app.sb.from("progress_photos").upsert({ id: p.id, user_id: app.session.user.id, day: p.date, pose: p.pose, path, taken_at: p.at });
-    if (e2) return;
-    p.synced = true; p.owner = app.session.user.id;
+    if (error || !app.authStill(stamp)) return;
+    const { error: e2 } = await app.sb.from("progress_photos").upsert({ id: p.id, user_id: stamp.uid, day: p.date, pose: p.pose, path, taken_at: p.at });
+    if (e2 || !app.authStill(stamp)) return;
+    p.synced = true; p.owner = stamp.uid;
     await app.idbPut(p);
   } catch (e) { /* retry next time */ }
 }
 app.uploadPhoto = uploadPhoto;
 
 async function syncPhotos() {
-  if (!app.sb || !app.session || !app.PH.ready || !app.ownsLocal()) return;   // another tab's account never gets these photos
+  if (!app.sb || !app.session || !app.PH.ready) return;
+  const stamp = app.authStamp();
+  if (!stamp) return;   // another tab's account never gets these photos
   try {
-    for (const p of app.myPhotos()) if (!p.synced) await app.uploadPhoto(p);
-    const { data: rows } = await app.sb.from("progress_photos").select("id, day, pose, path, taken_at").eq("user_id", app.session.user.id);
-    if (!rows) return;
+    for (const p of app.myPhotos()) if (!p.synced) await app.uploadPhoto(p, stamp);
+    if (!app.authStill(stamp)) return;
+    const { data: rows } = await app.sb.from("progress_photos").select("id, day, pose, path, taken_at").eq("user_id", stamp.uid);
+    if (!rows || !app.authStill(stamp)) return;   // signed out or switched meanwhile: keep this page's photos as they are
     const have = new Set(app.PH.list.map((p) => p.id));
     const remoteIds = new Set(rows.map((r) => r.id));
     // photos deleted from another phone disappear here too
@@ -129,10 +134,12 @@ async function syncPhotos() {
     for (const r of rows) {
       if (have.has(r.id)) continue;
       const { data: blob, error } = await app.sb.storage.from("progress").download(r.path);
+      if (!app.authStill(stamp)) return;
       if (error || !blob) continue;
       const img = await app.fileToBitmap(blob);
       const thumb = await app.drawTo(img, 240, 0.7);
-      const p = { id: r.id, owner: app.session.user.id, date: r.day, pose: r.pose || "Front", blob, thumb, at: r.taken_at, synced: true };
+      if (!app.authStill(stamp)) return;
+      const p = { id: r.id, owner: stamp.uid, date: r.day, pose: r.pose || "Front", blob, thumb, at: r.taken_at, synced: true };
       await app.idbPut(p); app.PH.list.push(p);
     }
     if (app.ui.tab === "photos") app.render();

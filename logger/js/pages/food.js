@@ -497,7 +497,7 @@ async function analyzeFoodPhoto(file, reuse) {
     if (!app.sb || !app.session) throw new Error("Sign in (Settings → Account) to use food photos.");
     const id = app.session.user && app.session.user.id;
     const image = reuse || await app.compressForAI(file);
-    if (!app.aiConsentGiven() || !app.session || !app.session.user || app.session.user.id !== id) {
+    if (!app.aiConsentGiven() || !app.session || !app.session.user || app.session.user.id !== id || (app.ownsLocal && !app.ownsLocal())) {
       throw new Error("Nothing was sent because the account changed. Try again.");
     }
     app.ui.sd.image = image;
@@ -531,6 +531,7 @@ async function analyzeFoodText() {
   app.renderSheet();
   try {
     if (!app.sb || !app.session) throw new Error("Sign in (Settings → Account) to describe a meal.");
+    if (app.ownsLocal && !app.ownsLocal()) throw new Error(app.OTHER_ACCOUNT);
     const { data, error } = await app.sb.functions.invoke("food-describe", { body: { text, ...app.aiClock() } });
     if (error) {
       let msg = "Couldn't reach the food analysis service. Check your connection and try again.";

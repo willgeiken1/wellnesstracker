@@ -372,7 +372,7 @@ async function purgeRange(from, to) {
       } catch (e) { cloud = false; }
     }
     app.render();
-    app.toast(cloud ? "That range was deleted." : "Removed on this phone. The account copy will finish deleting when you're back online.");
+    app.toast(cloud ? "That range was deleted." : app.session && !app.ownsLocal() ? `Removed on this phone. ${app.OTHER_ACCOUNT}` : "Removed on this phone. The account copy will finish deleting when you're back online.");
   } finally { app.purgeBusy = false; }
 }
 app.purgeRange = purgeRange;

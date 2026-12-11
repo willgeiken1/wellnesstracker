@@ -529,7 +529,10 @@ app.signOut = signOut;
 async function connectOura() {
   if (!app.sb) { app.toast("Can't reach the server. Check your connection."); return; }
   if (!app.session) { app.ui.sheet = "auth"; app.ui.sd = { mode: "signin", email: "" }; app.renderSheet(); app.toast("Sign in first, then connect Oura."); return; }
-  const { data, error } = await app.sb.functions.invoke("oura-connect", { body: {} });
+  const stamp = authStamp();
+  if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
+  const { data, error } = await app.sb.functions.invoke("oura-connect", { body: {}, headers: authHeaders(stamp) });
+  if (!authStill(stamp)) return;
   if (error || !data || !data.url) { app.toast("Couldn't start the Oura connection. Check that the functions are deployed."); return; }
   app.state.demo = false; app.save();
   window.location.href = data.url;

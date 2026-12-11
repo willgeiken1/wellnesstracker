@@ -25,6 +25,7 @@ await import("../logger/js/data/state.js");
 await import("../logger/js/shared/cloud.js");
 await import("../logger/js/pages/privacy.js");
 await import("../logger/js/pages/progress.js");
+await import("../logger/js/pages/food.js");
 const realPush = app.cloudPush;
 
 const A = () => ({ user: { id: "account-a" }, access_token: "a-1" });
@@ -578,4 +579,92 @@ test("a guest's data with no owner yet still syncs once signed in", async () => 
   app.session = A();
   assert.equal(app.ownsLocal(), true);
   assert.ok(app.authStamp());
+});
+
+test("a guest's data is backed up once they sign in", async () => {
+  quiet();
+  app.cloudPush = realPush;
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = null;
+  app.session = A();
+  const rpcs = [];
+  app.sb = { rpc: async (name) => { rpcs.push(name); return { data: null, error: null }; } };
+  await app.cloudPush();
+  assert.deepEqual(rpcs, ["merge_user_data"]);
+});
+
+test("Oura connect and disconnect go out with the page's own account token, and refuse another tab's", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = "account-a";
+  app.state.oura = { connected: true, lastSync: null, days: {} };
+  app.session = A();
+  app.ask = async () => true;
+  app.save = () => {};
+  const sent = [];
+  app.sb = { functions: { invoke: async (name, opts) => { sent.push([opts.body.action || "connect", opts.headers]); return { data: null, error: { message: "stop" } }; } } };
+  await app.disconnectOura();
+  await app.connectOura();
+  assert.deepEqual(sent, [["disconnect", { Authorization: "Bearer a-1" }], ["connect", { Authorization: "Bearer a-1" }]]);
+  app.session = B();
+  const toasts = [];
+  app.toast = (m) => toasts.push(m);
+  await app.connectOura();
+  assert.equal(sent.length, 2);
+  assert.match(toasts[0], /different account/);
+});
+
+test("a photo sync that sees another account sign in partway keeps this page's photos and takes none of theirs", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = "account-a";
+  app.session = A();
+  app.PH = { ready: true, urls: {}, list: [
+    { id: "p1", owner: "account-a", date: "2026-12-01", pose: "Front", synced: false },
+    { id: "p2", owner: "account-a", date: "2026-12-02", pose: "Front", synced: true },
+  ] };
+  const puts = [];
+  const dels = [];
+  app.idbPut = async (p) => { puts.push(p.id); };
+  app.idbDel = async (id) => { dels.push(id); };
+  const rows = [];
+  app.sb = {
+    storage: { from: () => ({ upload: async () => { app.authEpoch += 1; app.session = B(); return { error: null }; } }) },
+    from: (t) => { rows.push(t); const q = { upsert: async () => ({ error: null }), select: () => q, eq: () => q, then: (ok) => Promise.resolve({ data: [{ id: "b9", path: "account-b/b9.jpg" }] }).then(ok) }; return q; },
+  };
+  await app.syncPhotos();
+  assert.deepEqual(rows, []);
+  assert.deepEqual(puts, []);
+  assert.deepEqual(dels, []);
+  assert.equal(app.PH.list.length, 2);
+  assert.equal(app.PH.list[0].synced, false);
+});
+
+test("a range delete on a page whose data isn't the signed-in account's says to reload", async () => {
+  const sent = armRange(() => {});
+  app.state.ownerId = "account-a";
+  app.session = B();
+  const toasts = [];
+  app.toast = (m) => toasts.push(m);
+  await app.purgeRange("2026-11-01", "2026-11-02");
+  assert.equal(sent.length, 0);
+  assert.match(toasts[0], /different account/);
+  assert.equal(app.state.purges[0].synced, false);
+});
+
+test("a meal description from a page whose data isn't the signed-in account's is not sent", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = "account-a";
+  app.session = B();
+  app.ui = { sheet: "food-describe", sd: { meal: "breakfast", text: "2 eggs" } };
+  app.renderSheet = () => {};
+  app.aiClock = () => ({});
+  app.aiConsentGiven = () => true;
+  app.describeBusy = false;
+  const calls = [];
+  app.sb = { functions: { invoke: async (name) => { calls.push(name); return { data: null, error: null }; } } };
+  await app.analyzeFoodText();
+  assert.deepEqual(calls, []);
+  assert.match(String(app.ui.sd.error), /different account/);
 });
