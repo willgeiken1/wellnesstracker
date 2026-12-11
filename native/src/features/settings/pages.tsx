@@ -15,6 +15,10 @@ import { useWorkoutStore } from '@/features/workout/use-workout';
 import { saveWorkoutRest, workoutRest } from './workout-data';
 import { trainingMinutes } from '@/features/home/hero/data';
 import { localDay } from '@/core/workout/rules';
+import { useHealthDays } from '@/features/health/use-health-days';
+import { withDemoSleep } from '@/features/home/demo-sleep';
+import { useFocused } from '@/features/home/use-focused';
+import { clockMs } from './clock';
 import { readGoalsData, saveFoodTarget, saveGoalWeight, saveWaterGoal, type GoalsData } from './goals-data';
 import { useTheme } from '@/design/theme-provider';
 import { showToast } from '@/features/shell/toast';
@@ -90,8 +94,21 @@ export function weightGoalStatus(nowLb: number | null, startLb: number | null, g
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+/** The Current weight line: "Today, 6:52 AM · Apple Health". The time shows only where the weigh-in has one. */
+function weighedSub(g: GoalsData, clock: SettingsPrefs['units']['clock']) {
+  const day = g.currentDay!, now = new Date(), yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const name = day === localDay(now) ? st('settingsToday') : day === localDay(yesterday) ? st('settingsYesterday') : shortDay(day);
+  const when = g.currentAt != null ? st('settingsWeighedWhen', { day: name, time: clockMs(g.currentAt, clock) }) : name;
+  // A source only where every reading that day came from one place: with both, the value shown is only one of them.
+  const from = g.currentFrom === 'health' ? t('progressSrcApple') : g.currentFrom === 'app' ? st('settingsFromInsight') : null;
+  return from ? st('settingsWeighedFrom', { when, from }) : when;
+}
 export function GoalsPage() {
-  const repo = useAuth().repository;
+  const auth = useAuth(), repo = auth.repository;
+  // Last night's sleep, read the way Home reads it (never prompting); in Look around first, the sample's night.
+  const focused = useFocused(), read = useHealthDays(focused && !auth.demo, undefined, 1);
+  const nights = withDemoSleep(read, auth.demo === true && repo?.owner === 'demo' ? 'demo' : null, 1)?.sleepHours;
+  const lastNight = nights?.length ? nights[nights.length - 1] : null;
   const [p, set] = useSettingsPrefs();
   const [, bump] = useState(0);
   const [now] = useState(() => Date.now());
@@ -125,7 +142,7 @@ export function GoalsPage() {
         right={<RowStepper label={st('settingsDailyProtein')} value={protein} step={5} min={40} max={300} unit="g"
         onChange={v => { if (repo) save(() => saveFoodTarget(repo, 'protein', v)); else set('goals.protein', v); }} />} />
       <ListRow title={st('settingsTraining')} sub={trained != null ? st('settingsMinToday', { v: trained }) : undefined} right={<RowStepper label={st('settingsDailyTraining')} value={p.goals.train} step={5} min={10} max={180} unit="min" onChange={v => set('goals.train', v)} />} />
-      <PickRow title={st('settingsSleep')} value={p.goals.sleep} options={sleep} onPick={v => set('goals.sleep', v)} />
+      <PickRow title={st('settingsSleep')} sub={typeof lastNight === 'number' && lastNight > 0 ? st('settingsLastNight', { v: hm(lastNight * 60) }) : undefined} value={p.goals.sleep} options={sleep} onPick={v => set('goals.sleep', v)} />
       {g && waterV != null ? <ListRow title={st('settingsWater')} sub={st('settingsSoFar', { v: ml ? `${formatNumber(Math.round(g.drankL * 1000))} mL` : `${Math.round(g.drankL * FLOZ)} oz` })}
         right={<RowStepper label={st(ml ? 'settingsDailyWaterMl' : 'settingsDailyWaterOz')} value={waterV} step={ml ? 100 : 4} min={ml ? 1000 : 32} max={ml ? 6000 : 200} unit={ml ? 'mL' : 'oz'}
           onChange={v => save(() => saveWaterGoal(repo!, ml ? v / 1000 : v / FLOZ))} />} /> : null}
@@ -146,7 +163,7 @@ export function GoalsPage() {
       <Cl first={!hasProgress}><ListRow title={st('settingsGoalWeight')} right={<RowStepper label={st('settingsGoalWeight')} value={kg ? Number((goalLb / KG).toFixed(1)) : Number(goalLb.toFixed(1))}
         step={0.5} dec={1} min={kg ? 36 : 80} max={kg ? 180 : 400} unit={kg ? 'kg' : 'lb'}
         onChange={v => { set('goals.weight', kg ? Math.round(v * KG * 2) / 2 : v); if (repo) save(() => saveGoalWeight(repo, v, kg ? 'kg' : 'lb')); }} />} /></Cl>
-      {nowLb != null && g?.currentDay ? <Cl><ListRow title={st('settingsCurrentWeight')} sub={shortDay(g.currentDay)} value={wt(nowLb, p)}
+      {nowLb != null && g?.currentDay ? <Cl><ListRow title={st('settingsCurrentWeight')} sub={weighedSub(g, p.units.clock)} value={wt(nowLb, p)}
         onPress={() => router.push('/progress' as never)} /></Cl> : null}
       <Cl><PickRow title={st('settingsWeeklyPace')} value={p.goals.pace} options={pace} short={v => paceLabel(v, p)} onPick={v => set('goals.pace', v)} /></Cl>
     </Panel>

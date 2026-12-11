@@ -6,7 +6,7 @@ import { Button, Icon, KitText, List, ListFooter, SegmentedControl, Sheet, Sheet
 import { useTheme } from '@/design/theme-provider';
 import { showToast } from '@/features/shell/toast';
 import { iconArt, iconId } from './app-icon';
-import { readPhotos } from '@/features/progress/local';
+import { photoCount } from '@/features/progress/local';
 import { combos } from '@/features/food/model';
 import { st } from './copy';
 import { deletionError } from './auth-errors';
@@ -41,7 +41,7 @@ export function PrivacyCenterPage() {
   const auth = useAuth(), phone = auth.phoneOnly;
   // The plan's name and the saved meal count are said where there are any, as the design words these lines.
   let photos = 0, saved = 0, plan = '';
-  try { photos = auth.repository ? readPhotos(auth.repository).length : 0; } catch { photos = 0; }
+  try { photos = auth.repository ? photoCount(auth.repository, !!auth.demo) : 0; } catch { photos = 0; }
   try { saved = auth.repository ? combos(auth.repository).length : 0; } catch { saved = 0; }
   try { plan = (auth.repository?.localGet<string>('plans:name') || '').trim(); } catch { plan = ''; }
   return <SetPage back={st('settingsPrivacyShort')} title={st('settingsPrivacyCenter')} testID="settings-privacy-center">
@@ -92,7 +92,7 @@ export function DeleteAccountPage() {
   // What goes with the account, counted where the app keeps a count: saved meals and progress photos.
   let saved = 0, photos = 0;
   try { saved = auth.repository ? combos(auth.repository).length : 0; } catch { saved = 0; }
-  try { photos = auth.repository ? readPhotos(auth.repository).length : 0; } catch { photos = 0; }
+  try { photos = auth.repository ? photoCount(auth.repository, !!auth.demo) : 0; } catch { photos = 0; }
   let plan = '';
   try { plan = (auth.repository?.localGet<string>('plans:name') || '').trim(); } catch { plan = ''; }
   const final = () => {
@@ -135,9 +135,9 @@ export function DeleteAccountPage() {
         </Panel>
         <KitText weight={500} size={15} lineHeight={1.5} color="text-muted" style={{ marginTop: 10 }}>{st('settingsDeleteFoot')}</KitText>
         <View style={{ gap: 10, marginTop: 22 }}>
-          <Button label={st('settingsBackupFirst')} variant="secondary" icon="download" full disabled={!backup} onPress={() => backup?.()} />
+          <Button label={st('settingsBackupFirst')} variant="secondary" color="sleep" icon="download" full disabled={!backup} onPress={() => backup?.()} />
           <Button testID="delete-continue" label={st('settingsContinue')} variant="destructive" full onPress={() => setStep(2)} />
-          <Button label={st('settingsKeepAccount')} variant="plain" full onPress={() => router.back()} />
+          <Button label={st('settingsKeepAccount')} variant="plain" color="sleep" full onPress={() => router.back()} />
         </View>
       </>}
     </View>
@@ -240,7 +240,6 @@ export function WhatsNewPage() {
           </View>
         </View>; })}
     </Panel>
-    <View style={{ marginTop: 20 }}><Button label={st('settingsContinue')} full onPress={() => router.back()} /></View>
   </Sheet>;
 }
 

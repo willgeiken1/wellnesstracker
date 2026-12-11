@@ -112,7 +112,7 @@ export function install(window) {
   let STAGES = ['awake', 'rem', 'core', 'deep'];
   let STAGE_NAME = { awake: 'Awake', rem: 'REM', core: 'Core', deep: 'Deep' };
   let STAGE_GI = { deep: 0, core: 1, rem: 2, awake: 3 };
-  function showOpt() { return { id: 'show', label: 'Shows', tray: true, choices: [['hours', 'Hours'], ['score', 'Sleep score']] }; }
+  function showOpt() { return { id: 'show', label: 'Shows', tray: true, choices: [['hours', 'Hours'], ['score', 'Oura score']] }; }
   function sleepModel(d) {
     let s = d.sleep, last = s.last, tot = { awake: 0, rem: 0, core: 0, deep: 0 }, sc = s.score || { today: 0, series: [], parts: {} };
     last.stages.forEach(function (g) { tot[g[0]] += g[2] - g[1]; });
@@ -137,7 +137,7 @@ export function install(window) {
     return { avgDur: avg(d) * 60, avgBed: ab, avgScore: Math.round(avg(S.scores.slice(-n))), spread: Math.round(avg(b.map(function (v) { return Math.abs(v - ab); })) * 60) };
   }
   function stageKey(k, S, list) { return list.map(function (st) { return '<span>' + k.swatch(stageCols(k)[STAGE_GI[st]]) + STAGE_NAME[st] + ' ' + k.num(dur(S.tot[st]), 11) + '</span>'; }).join(''); }
-  function sleepAria(S, sc) { return sc ? 'Sleep score last night: ' + S.score + ', from ' + dur(S.total) + ' asleep. ' : 'Sleep last night: ' + dur(S.total) + ' of an ' + S.needH + ' hour need. '; }
+  function sleepAria(S, sc) { return sc ? 'Oura sleep score last night: ' + S.score + ', from ' + dur(S.total) + ' asleep. ' : 'Sleep last night: ' + dur(S.total) + ' of an ' + S.needH + ' hour need. '; }
 
   /* A. hypnogram: four stage lanes cut into one recessed well; each stretch of sleep is a raised capsule at its depth */
   function hypno(k, S, W, H, gutter, axis) {
@@ -419,7 +419,7 @@ export function install(window) {
   }
 
   let sleepScoreTile = {
-    id: 'sleepScore', title: 'Sleep score', group: 'Recovery & Sleep',
+    id: 'sleepScore', title: 'Oura sleep score', group: 'Recovery & Sleep',
 
     versions: [
       {
@@ -435,8 +435,8 @@ export function install(window) {
           else body = k.stack('<div style="display:flex;justify-content:center">' + scoreRing(k, M, 164, 16, 40, esc(dur(M.total) + ' asleep')) + '</div>' +
             '<div style="display:flex;gap:16px">' + M.parts.map(function (p) { return '<div style="flex:1 1 0;min-width:0">' + partRow(k, p, (k.cw - 32) / 3, 6, 11) + '</div>'; }).join('') + '</div>' +
             k.foot(M.src, k.fact('30-night avg', String(M.avg30))));
-          return k.root('ts2-sleepScore-A', 'Sleep score last night: ' + M.today + ', from ' + dur(M.total) + ' asleep. ' + M.parts.map(function (p) { return p[0] + ' ' + p[1]; }).join(', ') + '.',
-            k.head('sleep', T.sleep, 'Sleep score', k.size === 'S' ? '' : 'Last night'), body);
+          return k.root('ts2-sleepScore-A', 'Oura sleep score last night: ' + M.today + ', from ' + dur(M.total) + ' asleep. ' + M.parts.map(function (p) { return p[0] + ' ' + p[1]; }).join(', ') + '.',
+            k.head('sleep', T.sleep, 'Oura sleep score', k.size === 'S' ? '' : 'Last night'), body);
         }
       },
       {
@@ -451,8 +451,8 @@ export function install(window) {
           else if (k.size === 'M') body = k.split(k.hero(scoreBig(k, M), esc(dur(M.total) + ' asleep')) + k.t('30-night avg ' + k.num(String(M.avg30), 11), 11),
             rows(k.cw - 136, 7, 11, 10), 120);
           else body = k.stack(k.hero(scoreBig(k, M), esc(dur(M.total) + ' asleep, ' + M.bed + ' to ' + M.wake)) + rows(k.cw, 10, 13, 16) + k.foot(M.src, k.fact('30-night avg', String(M.avg30))));
-          return k.root('ts2-sleepScore-B', 'Sleep score last night: ' + M.today + '. ' + M.parts.map(function (p) { return p[0] + ' ' + p[1]; }).join(', ') + '.',
-            k.head('sleep', T.sleep, 'Sleep score', k.size === 'S' ? '' : 'Last night'), body);
+          return k.root('ts2-sleepScore-B', 'Oura sleep score last night: ' + M.today + '. ' + M.parts.map(function (p) { return p[0] + ' ' + p[1]; }).join(', ') + '.',
+            k.head('sleep', T.sleep, 'Oura sleep score', k.size === 'S' ? '' : 'Last night'), body);
         }
       },
       {
@@ -466,8 +466,8 @@ export function install(window) {
           else if (k.size === 'M') body = horizon(k, M, { s: 1, r: 17, cx: 0.70, hy: 90 }) + front(k.hero(scoreBig(k, M), esc(dur(M.total) + ' asleep')) + k.t('30-night avg ' + k.num(String(M.avg30), 11), 11, null, 'margin-top:4px'));
           else body = horizon(k, M, { s: 1.35, r: 24, cx: 0.64, hy: 206 }) + front(k.stack(k.hero(scoreBig(k, M), esc(dur(M.total) + ' asleep, ' + M.bed + ' to ' + M.wake)) +
             k.foot(M.src, M.parts.map(function (p) { return k.fact(p[0], String(p[1])); }).join(''))));
-          return k.root('ts2-sleepScore-C', 'Sleep score last night: ' + M.today + ', from ' + dur(M.total) + ' asleep. 30-night average ' + M.avg30 + '.',
-            k.head('sleep', T.sleep, 'Sleep score', k.size === 'S' ? '' : 'Last night'), body);
+          return k.root('ts2-sleepScore-C', 'Oura sleep score last night: ' + M.today + ', from ' + dur(M.total) + ' asleep. 30-night average ' + M.avg30 + '.',
+            k.head('sleep', T.sleep, 'Oura sleep score', k.size === 'S' ? '' : 'Last night'), body);
         }
       },
       {
@@ -483,7 +483,7 @@ export function install(window) {
           else body = k.stack(k.hero(scoreBig(k, M), esc(dur(M.total) + ' asleep, ' + M.bed + ' to ' + M.wake)) + weekPlates(k, M, k.cw, 7, 50, true, 2) +
             k.foot(M.src, k.fact('7-night avg', String(M.avg7)) + k.fact('30-night avg', String(M.avg30))));
           return k.root('ts2-sleepScore-D', 'Sleep scores, last ' + (k.size === 'L' ? 14 : k.size === 'S' ? 4 : 7) + ' nights: ' + M.series.slice(k.size === 'L' ? -14 : k.size === 'S' ? -4 : -7).join(', ') + '. Last night ' + M.today + '.',
-            k.head('sleep', T.sleep, 'Sleep score', k.size === 'S' ? '' : k.size === 'L' ? '14 nights' : '7 nights'), body);
+            k.head('sleep', T.sleep, 'Oura sleep score', k.size === 'S' ? '' : k.size === 'L' ? '14 nights' : '7 nights'), body);
         }
       }
     ]
@@ -917,7 +917,78 @@ export function install(window) {
     ]
   };
 
+  /* =====================================================================
+     THE SLEEP PILLAR AND OURA READINESS (Cole's plan, mockup v31)
+     The Sleep pillar is the day score's third part: its score, the last 7 nights, hours asleep against the person's goal and the
+     wake time against their usual (a description, never scored). Oura Readiness is Oura's own number on its own card, with the
+     day it is for and when Insight last checked Oura; it is never part of the Insight Score and never stands in for a missing night.
+     Both read ctx.data.sleepPillar / ctx.data.readiness (../data.ts), worded once so every surface says the same.
+     ===================================================================== */
+  if (TS2.icons && !TS2.icons.ring) TS2.icons.ring = '<circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.75" fill="none"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.75" fill="none"/>';
+  /* 7 slim columns, the last raised in full colour, the rest softer; a night or morning with no reading leaves an empty groove */
+  function recWeek(k, vals, c, W, H, labels) {
+    let T = k.T, n = 7, pitch = W / n, bw = Math.min(14, pitch * 0.5), ph = H - (labels ? 16 : 0);
+    return k.svg(W, H, [c, mixc(c, T.surface, k.dark ? 0.45 : 0.5)], function (u) {
+      let out = '', cols = '';
+      for (let i = 0; i < n; i++) {
+        let v = vals[vals.length - n + i], cx = i * pitch + pitch / 2, last = i === n - 1;
+        out += k.wellR(u, cx - bw / 2, 0, bw, ph, Math.min(bw / 2, 5));
+        if (typeof v === 'number' && isFinite(v)) cols += k.rR(u, cx - bw / 2, ph - ph * Math.max(4, v) / 100, bw, ph * Math.max(4, v) / 100, Math.min(bw / 2, 5), last ? 0 : 1);
+        if (labels) out += k.st(cx, H - 2, String(k.dayLabels[k.dayLabels.length - 7 + i] || '').charAt(0), 'middle', last ? { fill: T.text, w: 600 } : null);
+      }
+      return out + k.lift(u, cols);
+    });
+  }
+  function rline(k, html, color, w, dot) {
+    return '<div style="display:flex;align-items:center;gap:7px;height:16px;min-width:0">' + (dot ? '<span style="flex:none;width:6px;height:6px;border-radius:3px;background:' + dot + '"></span>' : '') +
+      '<span style="font:' + (w || 500) + ' 12.5px/16px ' + k.fb + ';color:' + color + ';white-space:nowrap;min-width:0">' + html + '</span></div>';
+  }
+  let sleepPillarTile = {
+    id: 'recovery', title: 'Sleep score',
+    versions: [{
+      key: 'A', name: 'Score and facts', sizes: ['M', 'S'],
+      render: function (o, ctx) {
+        let k = kit(o, ctx), T = k.T, m = ctx.data.sleepPillar, body;
+        if (!m) return k.root('ts2-rec-A', 'Sleep', k.head('sleep', T.sleep, 'Sleep', ''), '');
+        let missing = m.minutes == null, wake = m.wake == null ? null : P() ? P().clkText(m.wake) : m.wake;
+        let big = missing ? k.big('<span style="color:' + T.muted + '">–</span>', 34) : k.big(m.score + k.unit('/ 100', 4), 34);
+        let cap = k.t(missing ? 'No night recorded' : 'Sleep score', 12.5, T.muted, 'margin-top:2px');
+        // Small has no room for the caption: the heading and the / 100 already say what the number is.
+        if (k.size === 'S') body = k.stack('<div>' + (missing ? big + cap : big) + '</div>' + recWeek(k, m.week, T.sleep, k.cw, 30, false) + rline(k, missing ? 'Left out of today' : esc(m.gapShort), T.text, 600));
+        else {
+          let right = recWeek(k, m.week, T.sleep, k.cw - 134, 66, true);
+          body = k.stack('<div style="display:flex;gap:18px;align-items:center;height:66px"><div style="width:116px;flex:none">' + big + cap + '</div><div style="flex:1 1 auto;min-width:0">' + right + '</div></div>' +
+            '<div style="display:flex;flex-direction:column;gap:3px">' +
+            rline(k, missing ? 'No sleep recorded · left out today' : esc(m.asleep) + ' asleep · ' + esc(m.gapLong), T.text, 600) +
+            (missing ? rline(k, 'Nothing stands in for a missing night', T.muted) : wake ? rline(k, esc(wake), T.muted) : '') + '</div>');
+        }
+        let aria = missing ? 'Sleep: no night recorded. Sleep is left out of today’s day score.' : 'Sleep score ' + m.score + ' of 100. ' + m.asleep + ' asleep, ' + m.gapLong + '.' + (wake ? ' ' + wake + '.' : '');
+        return k.root('ts2-rec-A', aria, k.head('sleep', T.sleep, 'Sleep', k.size === 'S' ? '' : 'Last night'), body);
+      }
+    }]
+  };
+  let readinessTile = {
+    id: 'readiness', title: 'Oura Readiness',
+    versions: [{
+      key: 'A', name: 'Number and week', sizes: ['M', 'S'],
+      render: function (o, ctx) {
+        let k = kit(o, ctx), T = k.T, r = ctx.data.readiness, c = T.recovery, body;
+        if (!r) return k.root('ts2-ready-A', 'Oura Readiness: no ring connected.', k.head('ring', c, 'Oura Readiness', ''),
+          '<div style="height:100%;display:flex;flex-direction:column;justify-content:center;gap:4px">' + k.t('No ring connected', 14, T.text, 'font-weight:600') + k.t('Oura’s Readiness shows here when an Oura ring is connected.', 12.5, T.muted, 'white-space:normal') + '</div>');
+        let at = r.checked ? cs(r.checked) : '';
+        let big = k.big((r.stale ? '<span style="color:' + T.muted + '">' + r.value + '</span>' : r.value) + k.unit('/ 100', 4), 34);
+        let cap = k.t(k.size !== 'S' ? 'Readiness' : (r.stale ? 'Yesterday’s reading' : 'This morning'), 12.5, T.muted, 'margin-top:2px');
+        let checked = r.stale ? 'Today’s shows once your ring syncs' : (at ? 'From your ring · checked ' + esc(at) : 'From your ring');
+        if (k.size === 'S') body = k.stack('<div>' + big + cap + '</div>' + recWeek(k, r.week, c, k.cw, 36, false) + rline(k, r.stale ? 'Not in yet today' : (at ? 'Checked ' + esc(at) : 'From your ring'), T.muted));
+        else body = k.stack('<div style="display:flex;gap:18px;align-items:center;height:66px"><div style="width:116px;flex:none">' + big + cap + '</div><div style="flex:1 1 auto;min-width:0">' + recWeek(k, r.week, c, k.cw - 134, 66, true) + '</div></div>' +
+          '<div style="display:flex;flex-direction:column;gap:3px">' + rline(k, checked, r.stale ? T.text : T.muted, r.stale ? 600 : 500) + rline(k, 'Oura’s own number, not in your Insight Score', T.muted) + '</div>');
+        let aria = 'Oura Readiness ' + r.value + ' of 100, ' + (r.stale ? 'yesterday’s reading; today’s shows once your ring syncs with Oura' : 'this morning' + (at ? ', checked ' + at : '')) + '. Not part of the Insight Score.';
+        return k.root('ts2-ready-A', aria, k.head('ring', c, 'Oura Readiness', k.size === 'S' ? '' : (r.stale ? 'Yesterday' : 'This morning')), body);
+      }
+    }]
+  };
+
   let root = (typeof window !== 'undefined' ? window : globalThis);
   root.TS2 = root.TS2 || { tiles: [] }; root.TS2.tiles = root.TS2.tiles || [];
-  root.TS2.tiles.push(sleepTile, sleepScoreTile, mindfulTile, hrvTile, rhrTile);
+  root.TS2.tiles.push(sleepTile, sleepScoreTile, mindfulTile, hrvTile, rhrTile, sleepPillarTile, readinessTile);
 }

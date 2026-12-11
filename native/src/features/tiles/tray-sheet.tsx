@@ -147,7 +147,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
       {shelf('suggest', suggest.map(x => card(x.def, x.group, 'wide')), true)}
     </> : null}
     {groups.map(g => <View key={g.name || 'all'}>
-      <ShelfHead title={g.title || cfg.label} colors={colors} more={g.defs.length > 2 ? {
+      <ShelfHead title={g.title || cfg.label} count={g.defs.length} colors={colors} more={g.defs.length > 2 ? {
         label: fill(t('tilesLibSeeAllLabel'), { n: g.defs.length, group: g.title || cfg.label }),
         onPress: () => setAll(g.name),
       } : undefined} />
@@ -176,13 +176,17 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   return back ? <SlideIn from={-1} rm={rm}>{list}</SlideIn> : list;
 }
 
-/** A shelf's heading, with See all on the right when the shelf has more than fits. */
-function ShelfHead({ title, more, colors }: { title: string; more?: { label: string; onPress: () => void }; colors: ThemeColors }) {
-  return <View style={s.shHead}>
-    <Text accessibilityRole="header" style={[s.shTitle, { color: colors.text }]}>{title}</Text>
+/** A shelf's heading with its tile count (`.tlb-sec`), and See all with its chevron on the right when the shelf has more than fits. */
+function ShelfHead({ title, count, more, colors }: { title: string; count?: number; more?: { label: string; onPress: () => void }; colors: ThemeColors }) {
+  return <View style={[s.shHead, more ? s.shHeadAside : null]}>
+    <View style={s.shTitleRow}>
+      <Text accessibilityRole="header" style={[s.shTitle, { color: colors.text }]}>{title}</Text>
+      {count != null ? <Text style={[s.shCount, { color: colors['text-muted'] }]}>{count}</Text> : null}
+    </View>
     {more ? <Pressable accessibilityRole="button" accessibilityLabel={more.label} onPress={more.onPress} hitSlop={8}
       style={({ pressed }) => [s.seeAll, pressed && { opacity: 0.55 }]}>
       <Text style={[s.seeAllT, { color: colors.accent }]}>{t('tilesLibSeeAll')}</Text>
+      <EdGlyph name="chevron-right" size={15} color={colors.accent} />
     </Pressable> : null}
   </View>;
 }
@@ -191,13 +195,18 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   pad: { paddingHorizontal: 16 },
   search: { paddingBottom: 10 },
-  meta: { marginHorizontal: 4, marginTop: 2, marginBottom: 4, ...font(500, 13, 1.4) },
-  shHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 22, marginBottom: 10, marginHorizontal: 4 },
-  shTitle: { fontFamily: tokens.font.heading, fontSize: 18, lineHeight: 22, letterSpacing: -0.4, flexShrink: 1 },
-  seeAll: { minHeight: 32, justifyContent: 'center' },
+  meta: { marginHorizontal: 4, marginTop: 2, marginBottom: 0, ...font(500, 13, 1.4) },
+  // The mockup's `.tlb-sec`: 26 pt above, 10 under, a 20 pt title and, with See all, a 36 pt row.
+  shHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 26, marginBottom: 10, marginHorizontal: 4 },
+  shHeadAside: { minHeight: 36 },
+  shTitleRow: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 1 },
+  shTitle: { fontFamily: tokens.font.heading, fontSize: 20, lineHeight: 23, letterSpacing: -0.5, flexShrink: 1 },
+  shCount: { marginLeft: 7, fontFamily: tokens.font.bodyStrong, fontSize: 14 },
+  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 1, minHeight: 36, paddingLeft: 8, paddingRight: 2 },
   seeAllT: { fontFamily: tokens.font.bodyStrong, fontSize: 14 },
   shelf: { marginHorizontal: -16, flexGrow: 0 },
-  shelfIn: { gap: 10, paddingHorizontal: 16 },
+  // `.tlb-shelf` pads 2 pt over the cards and 8 under them, so the next shelf's heading sits as far down as the mockup's.
+  shelfIn: { gap: 10, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 8 },
   grid: { gap: 10, marginTop: 8 },
   gridRow: { flexDirection: 'row', gap: 10 },
   cellGap: { flex: 1 },

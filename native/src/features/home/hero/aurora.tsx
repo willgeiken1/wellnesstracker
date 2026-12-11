@@ -248,9 +248,9 @@ export function AuroraHero(p: AuroraProps) {
     },
   });
 
-  // 12 pt above the map keeps the day's caption clear of the greeting now that the score has its full line height.
+  // 3 pt above the map puts the day's caption, the arcs and everything under them where the mockup has them (`.s9-hero`).
   return <GestureDetector gesture={pan}>
-    <View style={{ height: HERO_H, marginTop: 12, marginHorizontal: -16, marginBottom: -40 }} testID="home-hero-aurora">
+    <View style={{ height: HERO_H, marginTop: 3, marginHorizontal: -16, marginBottom: -40 }} testID="home-hero-aurora">
       <View accessible accessibilityRole="summary" accessibilityLabel={view.label} accessibilityHint={p.onSwipeDay ? t('homeHeroSwipeHint') : undefined}
         style={{ position: 'absolute', left: 0, top: 0, width: w, height: HERO_H }} />
       {Canvas ? <Canvas motion={motion} width={w} dpr={PixelRatio.get()} mode={p.mode} colors={p.colors} levels={p.levels} glow={p.glow}

@@ -94,6 +94,8 @@ const OPEN: Record<string, { open: Open; label?: string }> = {
   bodyFat: { open: () => go('/progress/body') },
   sleep: { open: () => go('/progress/sleep') },
   sleepScore: { open: () => go('/progress/sleep') },
+  recovery: { open: () => go('/sleep') },
+  readiness: { open: () => go('/sleep') },
   mindful: { open: () => showToast(t('homeMindfulFromHealth'), { color: 'sleep' }), label: t('homeMindfulFromHealth') },
   hrv: { open: () => go('/progress/trend?metric=hrv') },
   rhr: { open: () => go('/progress/trend?metric=rhr') },

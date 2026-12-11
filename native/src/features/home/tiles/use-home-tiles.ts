@@ -154,6 +154,8 @@ export function useHomeTiles({ store, focused, health, apple, oura }: HomeTileSo
       detail: detailFor(detailRaw, today.ouraSleep, today.ouraSteps), recovery,
       sources: { activity: appleAccess === 'asked' || !oura ? 'Apple Health' : 'Oura', steps: today.steps, sleep: today.sleep, body: 'Apple Health' },
       goals: homeGoals(sleepGoal, trainGoal),
+      wakeAt: health?.sleepWakeAt ?? null,
+      readiness: oura ? { values: oura.readiness, checkedAt: oura.checkedAt ?? null } : null,
     };
     const nextMeal = input.nextMeal;
     const scores = weekScores(reader, now, health);
