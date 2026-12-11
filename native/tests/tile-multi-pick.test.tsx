@@ -132,4 +132,14 @@ describe('Hide numbers over the new tiles', () => {
     setHomeTileState(state(false));
     expect(tileCovered('weighin')).toBe(false);
   });
+  test('Week vs last is covered only while its number is Calories', () => {
+    setHomeTileState(state(true));
+    expect(tileCovered('compare', { metric: 'cal' })).toBe(true);
+    expect(numbersCover('compare').covered({ metric: 'cal' })).toBe(true);
+    for (const metric of ['steps', 'sleep', 'train']) expect(tileCovered('compare', { metric })).toBe(false);
+    // A new one starts on Steps, so it starts uncovered.
+    expect(showsNumbers('compare')).toBe(false);
+    setHomeTileState(state(false));
+    expect(tileCovered('compare', { metric: 'cal' })).toBe(false);
+  });
 });

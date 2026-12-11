@@ -156,6 +156,25 @@ test('with Hide numbers on, a tile from another tab that shows weight is covered
   expect(screen.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
 });
 
+test('with Hide numbers on, Week vs last is covered while it shows calories, and VoiceOver does not hear them', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['compare', 'M', 'A', { metric: 'cal' }], ['protein', 'S']] });
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.getByRole('button', { name: 'Week vs last hidden. Show numbers' })).toBeTruthy();
+  expect(screen.getAllByTestId('home-numbers-cover', { includeHiddenElements: true }).length).toBeGreaterThan(0);
+});
+
+test('with Hide numbers on, Week vs last on steps is not covered', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['compare', 'M', 'A', { metric: 'steps' }], ['protein', 'S']] });
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.queryByRole('button', { name: 'Week vs last hidden. Show numbers' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Week vs last\. / })).toBeTruthy();
+  expect(screen.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
+});
+
 test('Hide numbers is Home\'s: Home\'s Weight placed on Training is not covered there', async () => {
   const repo = open(true);
   repo.localSave('tiles-training', { v: 1, rev: 1, tiles: [['home:weight', 'S', 'A'], ['goal', 'S']] });
