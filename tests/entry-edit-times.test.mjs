@@ -159,3 +159,43 @@ test("a restored backup's entries beat newer cloud edits made before the restore
   app.mergeRemote(remote);
   assert.equal(kcalOf(app.state), 100);
 });
+
+const realPush = app.cloudPush;
+function signIn(id) { app.session = { user: { id }, access_token: `${id}-token` }; }
+
+test("a push's reply brings another phone's newer meal edit, and a reply that only reorders keys saves nothing", async () => {
+  reset("account-a", (st) => { st.food.days["2026-12-09"] = [{ ...meal(50, 3), id: "meal-0" }]; st.food.days[DAY] = [meal(100, 5)]; });
+  signIn("account-a");
+  let saves = 0;
+  const realSave = app.save;
+  app.save = (o) => { saves += 1; return realSave(o); };
+  const reply = JSON.parse(JSON.stringify({ food: { ...app.state.food, days: { ...app.state.food.days, [DAY]: [meal(200, 9)] } }, cardio: app.state.cardio }));
+  app.sb = { rpc: async () => ({ data: reply, error: null }) };
+  await realPush();
+  assert.equal(kcalOf(app.state), 200);
+  assert.equal(app.state.food.days[DAY][0].mod, 9, "the pulled edit keeps its own time");
+  assert.equal(saves, 1);
+  const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().reverse().map((k) => [k, sorted(v[k])])) : v;
+  app.sb = { rpc: async () => ({ data: sorted(JSON.parse(JSON.stringify({ food: app.state.food, cardio: app.state.cardio }))), error: null }) };
+  await realPush();
+  assert.equal(saves, 1, "same entries in another key order");
+  app.save = realSave;
+});
+
+test("an edit made while the push was out stays over the reply", async () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, 5)]; });
+  signIn("account-a");
+  const reply = JSON.parse(JSON.stringify({ food: app.state.food, cardio: app.state.cardio }));
+  app.sb = { rpc: async () => { app.state.food.days[DAY][0].base.kcal = 300; app.foodTouch(); return { data: reply, error: null }; } };
+  await realPush();
+  assert.equal(kcalOf(app.state), 300);
+});
+
+test("a reply that lands after another account signed in is not merged into that account", async () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, 5)]; });
+  signIn("account-a");
+  const reply = { food: { days: { [DAY]: [{ ...meal(999, Date.now()), id: "a-only" }] }, saved: [], deleted: [], updatedAt: 1 }, cardio: null };
+  app.sb = { rpc: async () => { signIn("account-b"); app.authEpoch = (app.authEpoch || 0) + 1; return { data: reply, error: null }; } };
+  await realPush();
+  assert.equal(app.state.food.days[DAY].some((e) => e.id === "a-only"), false);
+});

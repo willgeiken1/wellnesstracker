@@ -171,12 +171,34 @@ async function cloudPushFallback(blob) {
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); }
 }
 
+/* JSON with object keys sorted: the server hands objects back in its own key order. */
+function sortedJson(v) {
+  if (Array.isArray(v)) return `[${v.map(sortedJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+/* Merge the reply's meals and cardio into this phone's. True when anything changed, so a
+   reply that only reorders keys doesn't save and push again. */
+function keepEntries(data) {
+  const food = data.food && typeof data.food === "object" && app.mergeFood ? data.food : null;
+  const cardio = data.cardio && typeof data.cardio === "object" && app.mergeCardio ? data.cardio : null;
+  if (!food && !cardio) return false;
+  const before = sortedJson([app.state.food, app.state.cardio]);
+  if (food) app.mergeFood(food);
+  if (cardio) app.mergeCardio(cardio);
+  if (app.noteEntries) app.noteEntries();   // entries from the reply keep their own edit times
+  return sortedJson([app.state.food, app.state.cardio]) !== before;
+}
+app.keepEntries = keepEntries;
+
 async function cloudPush() {
   if (!app.sb || !app.session) return;
   const blob = userDataBlob();
+  const stamp = authStamp();
   try {
     const { data, error } = await app.sb.rpc("merge_user_data", { p_data: blob });
     if (!error && data && typeof data === "object") {
+      if (!authStill(stamp)) return;   // another account signed in while this push was out: its reply isn't this page's
       // A note edited while this push was in flight is newer than the reply, so merge instead of replacing.
       let notesChanged = false;
       if (data.machineNotes && typeof data.machineNotes === "object") {
@@ -185,8 +207,11 @@ async function cloudPush() {
         notesChanged = JSON.stringify(app.state.machineNotes) !== before;
       }
       if (data.layout) keepHomeV2(data.layout);
+      // The server merges meals and cardio entry by entry, so the reply can hold another phone's
+      // newer edit. An edit made here while the push was in flight is newer still and stays.
+      const entriesChanged = keepEntries(data);
       rememberCloudPush();
-      if (notesChanged) {
+      if (notesChanged || entriesChanged) {
         app.save();
         if (typeof app.render === "function") app.render();
       }
