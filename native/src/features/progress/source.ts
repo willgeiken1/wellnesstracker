@@ -17,7 +17,7 @@ import { loadSettingsPrefs } from '@/features/settings/prefs';
 import { entryVolumeKg } from '@/features/workout/volume';
 import { t } from '@/i18n/en';
 import { fill, hm } from './format';
-import { readBodyFat, readMeasures, readPhotos } from './local';
+import { lastWeighIn, readBodyFat, readMeasures, readPhotos } from './local';
 import { addDays, avg, daysEnding, emptyProgress, finite, HISTORY, LB, parseDay, type Daily, type ProgressData } from './model';
 import { sampleProgress } from './sample';
 import { minutesOnMorning } from '@/features/score/sleep-facts';
@@ -84,7 +84,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     if (demo) d.days.weight = d.days.weight.slice();
     for (const w of weighed) { const i = index.get(w.day); if (i != null) d.days.weight[i] = w.kg; }
     const last = weighed[weighed.length - 1];
-    if (!demo || last.day >= (d.weight.day ?? '')) d.weight = { ...d.weight, kg: last.kg, day: last.day, time: null };
+    if (!demo || last.day >= (d.weight.day ?? '')) d.weight = { ...d.weight, kg: last.kg, day: last.day, at: lastWeighIn(repo, today)?.at ?? null };
     if (!demo) { d.weight.startKg = weighed[0].kg; d.weight.startDay = weighed[0].day; }
   }
   if (!demo) {

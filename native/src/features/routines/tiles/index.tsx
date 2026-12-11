@@ -107,7 +107,7 @@ function Plate({ children }: { children: ReactNode }) {
 /* 2. Next up */
 const Next: Body = ({ p, c }) => {
   const k = useKit(), { s, n } = c, nx = nextItem(s, n);
-  if (!nx) return <View style={[col, { justifyContent: 'flex-end' }]}><Ic name="check" color={k.c.sleep} /><Title style={{ marginTop: 10 }}>{t('routinesAllDoneToday')}</Title><Sub>{t('routinesAllLogged')}</Sub></View>;
+  if (!nx) return <View style={[col, { justifyContent: 'flex-end' }]}><Ic name="check" color={k.c.sleep} /><Title style={{ marginTop: 10 }}>{t('routinesAllDoneToday')}</Title><Sub lines={2}>{t('routinesAllLogged')}</Sub></View>;
   const r = rById(s, nx.routines[0]), color = cOf(k, r), dose = nx.kind === 'dose';
   const go = <TBtn kind="fill" color={color} icon="check" label={dose ? fill(t('routinesLogDose'), { dose: nx.dose }) : t('routinesDone')} full={p.size === 'S'} live={c.live}
     spoken={dose ? fill(t('routinesLogName'), { name: nx.name, dose: nx.dose }) : fill(t('routinesMarkDone'), { name: nx.name, dose: nx.dose })} onPress={() => c.store.toggleDone(nx.id)} />;
@@ -166,8 +166,9 @@ const RoutineTile: Body = ({ p, c }) => {
   }
   const rows = [...its, ...off].slice(0, 5), rh = Math.min(46, Math.floor(176 / rows.length));
   return <View style={col}><Head icon={rIcon(r)} title={r.name} meta={win12(r, c.c24)} color={color} />
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 12 }}>
-      <View style={{ flex: 1 }}><Num v={cn.done} unit={fill(t('routinesOfNDone'), { n: cn.n })} fs={26} /></View>
+    {/* "4 items left" shares the count's baseline, as in the mockup. */}
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: 12 }}>
+      <Num v={cn.done} unit={fill(t('routinesOfNDone'), { n: cn.n })} fs={26} style={{ flex: 1 }} />
       <Sub>{open.length ? fill(t('routinesNItemsLeft'), { n: plural(open.length, t('routinesItem'), t('routinesItems')) }) : t('routinesAllDone')}</Sub>
     </View>
     <View style={{ marginTop: 9 }}><Segs s={s} n={n} items={its} color={color} /></View>

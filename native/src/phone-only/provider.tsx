@@ -4,7 +4,7 @@ import { openLocalDatabase } from '../data/database';
 import type { Repository } from '../data/repository';
 import { clearSessionMemory } from '../core/session-memory';
 import { seedDemo } from '../../fixtures/demo';
-const AuthContext = createContext<AuthState | null>(null);
+export const AuthContext = createContext<AuthState | null>(null);
 export function useAuth() {
   const value = useContext(AuthContext);
   if (!value) throw new Error('AuthProvider is required.');
