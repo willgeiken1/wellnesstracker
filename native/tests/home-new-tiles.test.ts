@@ -184,6 +184,29 @@ describe('what the new tiles read', () => {
     expect(c.lastOnly).toBe(true);
     expect(c.n).toBe(7);
   });
+  test('on a Monday, Week vs last names last week and the week before, in both styles, their keys and for VoiceOver', () => {
+    const mon = { ...full(), now: new Date(2026, 10, 23, 9) };
+    const aria = (html: string) => [...html.matchAll(/aria-label="([^"]*)"/g)].map(x => x[1]).join(' ');
+    for (const metric of ['steps', 'train']) {
+      for (const [style, size] of [['A', 'S'], ['A', 'M'], ['A', 'L'], ['B', 'M'], ['B', 'L']] as const) {
+        const html = draw(mon, 'compare', style, size, { metric })!, words = texts(html).join(' ');
+        expect(words).toMatch(/Last week|last week/);
+        expect(words).toMatch(/Week before/);
+        expect(words).not.toMatch(/This week|vs last week|Same days last week/);
+        expect(aria(html)).toMatch(/Last week .+, week before /);
+        expect(aria(html)).not.toMatch(/This week/);
+        if (size === 'L') expect(html).toMatch(/Week before<\/span>/);
+      }
+    }
+    expect(texts(draw(mon, 'compare', 'A', 'L')!).join(' ')).toMatch(/vs week before/);
+    // Any other day keeps this week against last week.
+    const thu = draw(full(), 'compare', 'A', 'L')!;
+    expect(texts(thu).join(' ')).toMatch(/This week.*Last week/);
+    expect(texts(thu).join(' ')).not.toMatch(/Week before/);
+    // With nothing to set against on a Monday, it names the week that is missing.
+    const none = texts(draw(input({ now: new Date(2026, 10, 23, 9) }), 'compare', 'A', 'M')!).join(' ');
+    expect(none).toMatch(/The week before has no steps recorded, so there is nothing to set last week against/);
+  });
   test('streaks: training weeks on plan, logging days, routine days', () => {
     const t = trainingStreak([3, 2, 3, 4, 3, 3, 4, 1], 3);
     expect(t.n).toBe(5);

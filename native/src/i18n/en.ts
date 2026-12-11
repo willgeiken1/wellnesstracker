@@ -800,6 +800,9 @@ export const en = {
   homeEditNote: 'Number tiles show once there is something to show. Your layout is saved on this phone.',
   homeNothingOn: 'Home is empty', homeNothingOnBody: 'Add tiles to see your day here.',
   homeTileMap: 'Today map', homeTileWeek: 'This week', homeTileNext: 'What is next',
+  // Week vs last on a Monday, when the last full week is set against the one before.
+  homeCmpLastWeek: 'Last week', homeCmpWeekBefore: 'Week before', homeCmpVsWeekBefore: 'vs week before',
+  homeCmpNoneBeforeS: 'The week before has no {name} to set against.', homeCmpNoneBefore: 'The week before has no {name} recorded, so there is nothing to set last week against.',
   homeTileMapAbout: 'Training and food for the day as a contour map.', homeTileWeekAbout: 'Seven small maps. Tap a day to see it.',
   homeTileNextAbout: 'Resume, start today\'s workout or check in on food.', homeTileCaloriesAbout: 'Calories today with the last 7 days.',
   homeTileProteinAbout: 'Protein today with the last 7 days.', homeTileVolumeAbout: 'Weight lifted over the last 7 days.',

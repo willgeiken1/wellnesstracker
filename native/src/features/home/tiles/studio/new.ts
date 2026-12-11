@@ -6,6 +6,7 @@
    current state has a second cue besides colour. Buttons inside a tile (data-ql="nt") open the app's own sheets and screens;
    while the page is being edited, or the tile is a preview, they step aside (see ../markup.tsx and ../use-home-tiles.ts). */
 import { TILE_ICONS as CATALOG_ICONS } from '@/features/tiles/icons';
+import { t } from '@/i18n/en';
 
 export function install(window) {
   'use strict';
@@ -250,12 +251,20 @@ export function install(window) {
   function cmpName(m) { return { steps: 'Steps', cal: enP(1).u === 'kJ' ? 'Energy' : 'Calories', sleep: 'Sleep', train: 'Training' }[m.m]; }
   function cmpPer(m) { return m.tot ? 'in total' : m.sleep ? 'a night' : 'a day'; }
   function cmpSrc(m, ctx) { return { steps: (ctx.data.steps && ctx.data.steps.source) || 'Apple Health', cal: 'Your food log', sleep: (ctx.data.sleep && ctx.data.sleep.source) || 'Apple Health', train: 'Your workouts' }[m.m]; }
+  // On a Monday compareOf sets the last full week against the one before (lastOnly): the two are named for what they are.
+  function cmpA(m) { return m.lastOnly ? t('homeCmpLastWeek') : 'This week'; }
+  function cmpB(m) { return m.lastOnly ? t('homeCmpWeekBefore') : 'Last week'; }
+  function cmpVs(m) { return m.lastOnly ? t('homeCmpVsWeekBefore') : 'vs last week'; }
   function pctTxt(p) { let r = Math.round(p * 100); return r === 0 ? 'Same' : (r > 0 ? '+' : MINUS) + Math.abs(r) + '%'; }
-  function cmpAria(m) { return 'Week versus last, ' + cmpName(m) + '. ' + (m.pct == null ? 'Nothing to compare yet.' : 'This week ' + cmpTxt(m, m.ta) + ' ' + cmpPer(m) + ', last week ' + cmpTxt(m, m.tb) + ', ' + (Math.round(m.pct * 100) === 0 ? 'the same' : pctTxt(m.pct)) + ', ' + m.span + '.'); }
-  function cmpEmpty(k, m) { return emptyBody(k, 'Nothing to compare yet', k.size === 'S' ? 'Last week has no ' + cmpName(m).toLowerCase() + ' to set against.' : 'Last week has no ' + cmpName(m).toLowerCase() + ' recorded, so there is nothing to set this week against. It shows from next week.'); }
+  function cmpAria(m) { return 'Week versus last, ' + cmpName(m) + '. ' + (m.pct == null ? 'Nothing to compare yet.' : cmpA(m) + ' ' + cmpTxt(m, m.ta) + ' ' + cmpPer(m) + ', ' + cmpB(m).toLowerCase() + ' ' + cmpTxt(m, m.tb) + ', ' + (Math.round(m.pct * 100) === 0 ? 'the same' : pctTxt(m.pct)) + ', ' + m.span + '.'); }
+  function cmpEmpty(k, m) {
+    let name = cmpName(m).toLowerCase();
+    if (m.lastOnly) return emptyBody(k, 'Nothing to compare yet', t(k.size === 'S' ? 'homeCmpNoneBeforeS' : 'homeCmpNoneBefore').replace('{name}', name));
+    return emptyBody(k, 'Nothing to compare yet', k.size === 'S' ? 'Last week has no ' + name + ' to set against.' : 'Last week has no ' + name + ' recorded, so there is nothing to set this week against. It shows from next week.');
+  }
   function cmpHero(k, m, px, words) {
     let T = k.T, p = m.pct, up = p > 0.005, dn = p < -0.005, arrow = up ? '↑' : dn ? '↓' : '=';
-    return '<div style="display:flex;flex-direction:row;align-items:baseline;gap:6px">' + val(k, Math.round(p * 100) === 0 ? '0%' : pctTxt(p), '', px) + lab(k, arrow + (words ? ' vs last week' : ''), T.muted, 12.5, 600) + '</div>';
+    return '<div style="display:flex;flex-direction:row;align-items:baseline;gap:6px">' + val(k, Math.round(p * 100) === 0 ? '0%' : pctTxt(p), '', px) + lab(k, arrow + (words ? ' ' + cmpVs(m) : ''), T.muted, 12.5, 600) + '</div>';
   }
   function ghostC(k) { return mixc(k.T.ghost, k.T.surface, k.dark ? 0.15 : 0.3); }
   function cmpCols(k, m, W, H, labels) {
@@ -274,9 +283,9 @@ export function install(window) {
       return out + k.lift(u, cols);
     });
   }
-  function cmpKey(k) {
+  function cmpKey(k, m) {
     let T = k.T;
-    return '<span>' + k.swatch(T.accent) + 'This week</span><span>' + k.swatch(ghostC(k)) + 'Last week</span>';
+    return '<span>' + k.swatch(T.accent) + cmpA(m) + '</span><span>' + k.swatch(ghostC(k)) + cmpB(m) + '</span>';
   }
   let compareTile = {
     id: 'compare', title: 'Week vs last',
@@ -289,19 +298,19 @@ export function install(window) {
           let hi = Math.max(m.ta, m.tb);
           body = k.stack('<div>' + cmpHero(k, m, 26) + k.t(esc(cmpName(m) + ', ' + m.span), 12, T.muted, 'margin-top:1px') + '</div>' +
             '<div style="display:flex;flex-direction:column;gap:7px">' +
-              '<div><div style="display:flex;flex-direction:row;justify-content:space-between;margin-bottom:3px">' + lab(k, 'This week', T.text, 11.5) + lab(k, esc(cmpTxt(m, m.ta)), T.text, 11.5, 700) + '</div>' + bar(k, m.ta / hi, T.accent, 6) + '</div>' +
-              '<div><div style="display:flex;flex-direction:row;justify-content:space-between;margin-bottom:3px">' + lab(k, 'Last week', T.muted, 11.5) + lab(k, esc(cmpTxt(m, m.tb)), T.muted, 11.5, 700) + '</div>' + bar(k, m.tb / hi, mixc(T.ghost, T.surface, k.dark ? 0.1 : 0.25), 6) + '</div></div>');
+              '<div><div style="display:flex;flex-direction:row;justify-content:space-between;margin-bottom:3px">' + lab(k, cmpA(m), T.text, 11.5) + lab(k, esc(cmpTxt(m, m.ta)), T.text, 11.5, 700) + '</div>' + bar(k, m.ta / hi, T.accent, 6) + '</div>' +
+              '<div><div style="display:flex;flex-direction:row;justify-content:space-between;margin-bottom:3px">' + lab(k, cmpB(m), T.muted, 11.5) + lab(k, esc(cmpTxt(m, m.tb)), T.muted, 11.5, 700) + '</div>' + bar(k, m.tb / hi, mixc(T.ghost, T.surface, k.dark ? 0.1 : 0.25), 6) + '</div></div>');
         } else if (k.size === 'M') {
-          body = k.split('<div>' + cmpHero(k, m, 28) + k.t('vs last week', 12, T.muted, 'margin-top:1px') + '</div>' +
-            '<div>' + cmpFmt(m, m.ta, k, 17) + k.t(esc(cmpPer(m) + ', ' + m.span), 11.5, T.muted, 'margin-top:1px;white-space:normal;line-height:14px') + k.t('Last week ' + esc(cmpTxt(m, m.tb)), 11.5, T.muted, 'margin-top:3px') + '</div>', cmpCols(k, m, k.cw - 140, k.bh, true), 124);
+          body = k.split('<div>' + cmpHero(k, m, 28) + k.t(cmpVs(m), 12, T.muted, 'margin-top:1px') + '</div>' +
+            '<div>' + cmpFmt(m, m.ta, k, 17) + k.t(esc(cmpPer(m) + ', ' + (m.lastOnly ? cmpA(m).toLowerCase() : m.span)), 11.5, T.muted, 'margin-top:1px;white-space:normal;line-height:14px') + k.t(cmpB(m) + ' ' + esc(cmpTxt(m, m.tb)), 11.5, T.muted, 'margin-top:3px') + '</div>', cmpCols(k, m, k.cw - 140, k.bh, true), 124);
         } else {
           body = '<div style="height:100%;display:flex;flex-direction:column">' +
             '<div>' + cmpHero(k, m, 34, true) + k.t(esc(cmpName(m) + ' ' + cmpPer(m) + ', ' + m.span), 12.5, T.muted, 'margin-top:2px') + '</div>' +
             '<div style="display:flex;flex-direction:row;gap:18px;margin:12px 0 10px">' +
-              '<div>' + k.t('This week', 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.ta, k, 20) + '</div></div>' +
-              '<div>' + k.t('Last week', 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.tb, k, 20, T.muted) + '</div></div></div>' +
+              '<div>' + k.t(cmpA(m), 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.ta, k, 20) + '</div></div>' +
+              '<div>' + k.t(cmpB(m), 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.tb, k, 20, T.muted) + '</div></div></div>' +
             '<div style="flex:1;min-height:0;display:flex;flex-direction:row;align-items:flex-end">' + cmpCols(k, m, k.cw, 112, true) + '</div>' +
-            '<div style="margin-top:8px">' + k.foot(cmpSrc(m, ctx), cmpKey(k)) + '</div></div>';
+            '<div style="margin-top:8px">' + k.foot(cmpSrc(m, ctx), cmpKey(k, m)) + '</div></div>';
         }
         return k.root('ts2-cmp-A', cmpAria(m), k.head('x-swap', T.accent, 'Week vs last', k.size === 'S' ? '' : cmpName(m)), body);
       }
@@ -325,9 +334,9 @@ export function install(window) {
           });
           let lead = '<div>' + cmpHero(k, m, big ? 34 : 28) + k.t(big ? esc(cmpName(m) + ' so far, added up day by day') : 'Running total', 12, T.muted, 'margin-top:1px') + '</div>';
           if (big) body = '<div style="height:100%;display:flex;flex-direction:column">' + lead + '<div style="display:flex;flex-direction:row;gap:18px;margin:10px 0 8px">' +
-              '<div>' + k.t('This week, ' + esc(m.span), 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.ta, k, 18) + '</div></div><div>' + k.t('Same days last week', 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.tb, k, 18) + '</div></div></div>' +
-              '<div style="flex:1;min-height:0;display:flex;flex-direction:row;align-items:flex-end">' + chart + '</div><div style="margin-top:8px">' + k.foot(cmpSrc(m, ctx), '<span>' + k.swatch(T.accent) + 'This week</span><span style="display:flex;flex-direction:row;align-items:center;gap:5px"><svg width="16" height="4" aria-hidden="true"><path d="M1 2H15" stroke="' + cg + '" stroke-width="2.5" stroke-dasharray="1 5" stroke-linecap="round"/></svg>Last week</span>') + '</div></div>';
-          else body = k.split(lead + '<div>' + k.t('This week', 11.5, T.muted) + '<div style="margin-top:1px">' + cmpFmt(m, m.ta, k, 16) + '</div>' + k.t('Last week ' + esc(cmpTxt(m, m.tb)), 11.5, T.muted, 'margin-top:2px') + '</div>', chart, 124);
+              '<div>' + k.t(m.lastOnly ? cmpA(m) : 'This week, ' + esc(m.span), 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.ta, k, 18) + '</div></div><div>' + k.t(m.lastOnly ? cmpB(m) : 'Same days last week', 11.5, T.muted) + '<div style="margin-top:2px">' + cmpFmt(m, m.tb, k, 18) + '</div></div></div>' +
+              '<div style="flex:1;min-height:0;display:flex;flex-direction:row;align-items:flex-end">' + chart + '</div><div style="margin-top:8px">' + k.foot(cmpSrc(m, ctx), '<span>' + k.swatch(T.accent) + cmpA(m) + '</span><span style="display:flex;flex-direction:row;align-items:center;gap:5px"><svg width="16" height="4" aria-hidden="true"><path d="M1 2H15" stroke="' + cg + '" stroke-width="2.5" stroke-dasharray="1 5" stroke-linecap="round"/></svg>' + cmpB(m) + '</span>') + '</div></div>';
+          else body = k.split(lead + '<div>' + k.t(cmpA(m), 11.5, T.muted) + '<div style="margin-top:1px">' + cmpFmt(m, m.ta, k, 16) + '</div>' + k.t(cmpB(m) + ' ' + esc(cmpTxt(m, m.tb)), 11.5, T.muted, 'margin-top:2px') + '</div>', chart, 124);
         }
         return k.root('ts2-cmp-B', cmpAria(m), k.head('x-swap', T.accent, 'Week vs last', cmpName(m)), body);
       }
