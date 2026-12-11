@@ -344,6 +344,7 @@ function mergeRemote(r) {
   if (app.state.oura && app.state.oura.days && app.datePurged) {
     Object.keys(app.state.oura.days).forEach((d) => { if (app.datePurged(d)) delete app.state.oura.days[d]; });
   }
+  if (app.noteEntries) app.noteEntries();   // entries merged in keep their own edit times
 }
 app.mergeRemote = mergeRemote;
 

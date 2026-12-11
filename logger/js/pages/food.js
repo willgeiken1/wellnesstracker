@@ -684,6 +684,10 @@ async function lookupBarcode(code) {
 app.lookupBarcode = lookupBarcode;
 
 /* merge cloud copy: union of entries per day, deletions respected, favorites by id */
+/* True when a was edited before b (see the edit times in data/state.js). */
+const olderEdit = (a, b) => (a.mod || 0) < (b.mod || 0);
+app.olderEdit = olderEdit;
+
 function mergeFood(r) {
   if (!r) return;
   const f = app.food(), del = new Set([...(f.deleted || []), ...(r.deleted || [])]);
@@ -692,10 +696,10 @@ function mergeFood(r) {
     if (del.has(e.id)) return;
     const arr = (days[d] = days[d] || []);
     const k = arr.findIndex((x) => x.id === e.id);
-    if (k >= 0) arr[k] = e; else arr.push(e);
+    if (k < 0) arr.push(e); else if (!olderEdit(e, arr[k])) arr[k] = e;   // the newer edit wins; a tie keeps this phone's
   })));
   const saved = new Map();
-  [...(r.saved || []), ...f.saved].forEach((s) => { if (!del.has(s.id)) saved.set(s.id, s); });
+  [...(r.saved || []), ...f.saved].forEach((s) => { if (!del.has(s.id) && !(saved.has(s.id) && olderEdit(s, saved.get(s.id)))) saved.set(s.id, s); });
   const newerRemote = (r.updatedAt || 0) > (f.updatedAt || 0);
   app.state.food = { days, saved: [...saved.values()], targets: newerRemote && r.targets ? r.targets : f.targets, deleted: [...del], updatedAt: Math.max(r.updatedAt || 0, f.updatedAt || 0) };
 }

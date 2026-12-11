@@ -355,8 +355,43 @@ function bumpCorrelationRev() {
 function replaceState(next) {
   app.state = next;
   bumpCorrelationRev();
+  noteEntries();
 }
 app.replaceState = replaceState;
+
+/* Meal and cardio entries carry when they were last changed (mod), so a merge keeps the newer
+   edit of the same entry instead of whichever copy it starts from. A change is found at save by
+   comparing each entry with how it was last saved, loaded or merged in, so no edit path has to
+   remember to stamp it. */
+let seenEntries = new Map();
+function eachEntry(st, fn) {
+  const f = st && st.food, c = st && st.cardio;
+  if (f && f.days && typeof f.days === "object") {
+    Object.values(f.days).forEach((list) => { if (Array.isArray(list)) list.forEach((e) => e && e.id && fn(`fd:${e.id}`, e)); });
+  }
+  if (f && Array.isArray(f.saved)) f.saved.forEach((e) => e && e.id && fn(`fs:${e.id}`, e));
+  if (c && Array.isArray(c.sessions)) c.sessions.forEach((e) => e && e.id && fn(`cs:${e.id}`, e));
+  if (c && Array.isArray(c.saved)) c.saved.forEach((e) => e && e.id && fn(`cv:${e.id}`, e));
+}
+function entrySig(e) {
+  const { mod, ...rest } = e;
+  return JSON.stringify(rest);
+}
+function noteEntries() {
+  const seen = new Map();
+  eachEntry(app.state, (k, e) => seen.set(k, entrySig(e)));
+  seenEntries = seen;
+}
+function stampEntryEdits() {
+  const now = Date.now(), seen = new Map();
+  eachEntry(app.state, (k, e) => {
+    const sig = entrySig(e);
+    if (seenEntries.get(k) !== sig) e.mod = now;
+    seen.set(k, sig);
+  });
+  seenEntries = seen;
+}
+app.noteEntries = noteEntries;
 
 /* In-place wipes keep the same object, so the identity check would serve the
    old rows. apply mutates app.state. Callers that delete logs go through here. */
@@ -383,6 +418,7 @@ app.mainKey = mainKey;
    replaceState or wipeLogs serves the previous rows. */
 function save(opts) {
   if (app.state && Array.isArray(app.state.deleted)) app.state.deleted = pruneDeleted(app.state.deleted);
+  stampEntryEdits();
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }

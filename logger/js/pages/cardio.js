@@ -306,11 +306,14 @@ function updateLogTotals() {
 }
 app.updateLogTotals = updateLogTotals;
 
+const olderEdit = (a, b) => (a.mod || 0) < (b.mod || 0);   // see the edit times in data/state.js
+
 function mergeCardio(r) {
   if (!r) return;
   const c = app.cardio(), del = new Set([...(c.deleted || []), ...(r.deleted || [])]);
-  const by = new Map(); [...(r.sessions || []), ...c.sessions].forEach((s) => { if (!del.has(s.id)) by.set(s.id, s); });
-  const sv = new Map(); [...(r.saved || []), ...c.saved].forEach((s) => { if (!del.has(s.id)) sv.set(s.id, s); });
+  const keep = (m, s) => { if (!del.has(s.id) && !(m.has(s.id) && olderEdit(s, m.get(s.id)))) m.set(s.id, s); };   // the newer edit wins; a tie keeps this phone's
+  const by = new Map(); [...(r.sessions || []), ...c.sessions].forEach((s) => keep(by, s));
+  const sv = new Map(); [...(r.saved || []), ...c.saved].forEach((s) => keep(sv, s));
   const newer = (r.updatedAt || 0) > (c.updatedAt || 0);
   app.state.cardio = { sessions: [...by.values()], saved: [...sv.values()], deleted: [...del], goalMin: newer && r.goalMin ? r.goalMin : c.goalMin, live: c.live, updatedAt: Math.max(r.updatedAt || 0, c.updatedAt || 0) };
 }
