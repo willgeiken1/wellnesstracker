@@ -701,3 +701,38 @@ test("a guest's saves set aside earlier join the next guest copy set aside, not 
   app.claimLocalFor("account-b");
   assert.deepEqual(app.state.sessions.map((x) => x.id).sort(), ["s-earlier", "s-later"]);
 });
+
+const withMeal = (ownerId, updatedAt, kcal) => {
+  const st = { ...app.migrate({ sessions: [] }), ownerId, updatedAt };
+  st.food = { ...st.food, days: { "2026-12-10": [{ id: "meal-1", name: "Oats", kcal }] }, updatedAt };
+  return st;
+};
+
+test("a newer kept copy's edit to an entry wins over the older main copy when the account signs in", () => {
+  for (const keptIsNewer of [true, false]) {
+    reset("account-a");
+    store[app.KEY] = JSON.stringify(withMeal("account-b", keptIsNewer ? 10 : 20, 100));
+    store[app.ownerKey()] = "account-b";
+    store[app.accountKey("account-b")] = JSON.stringify(withMeal("account-b", keptIsNewer ? 20 : 10, 200));
+    assert.equal(app.claimLocalFor("account-b"), true);
+    const kcal = app.state.food.days["2026-12-10"].find((e) => e.id === "meal-1").kcal;
+    assert.equal(kcal, keptIsNewer ? 200 : 100);
+    assert.equal(JSON.parse(store[app.KEY]).food.days["2026-12-10"][0].kcal, kcal);
+    assert.equal(store[app.accountKey("account-b")], undefined);
+  }
+});
+
+test("a newer kept copy's edit to an entry wins over this page's older copy when its account signs in again", () => {
+  for (const keptIsNewer of [true, false]) {
+    reset("account-a");
+    app.state = withMeal("account-a", keptIsNewer ? 10 : 20, 100);
+    store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
+    store[app.ownerKey()] = "account-b";
+    store[app.accountKey("account-a")] = JSON.stringify(withMeal("account-a", keptIsNewer ? 20 : 10, 200));
+    assert.equal(app.claimLocalFor("account-a"), true);
+    const kcal = app.state.food.days["2026-12-10"].find((e) => e.id === "meal-1").kcal;
+    assert.equal(kcal, keptIsNewer ? 200 : 100);
+    assert.equal(app.state.ownerId, "account-a");
+    assert.equal(JSON.parse(store[app.accountKey("account-b")]).sessions[0].id, "s-b");
+  }
+});

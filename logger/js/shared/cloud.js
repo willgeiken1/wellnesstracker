@@ -544,8 +544,10 @@ function claimLocalFor(uid) {
     const leftover = keptCopyFor(uid);   // saved by a page that was left on this account meanwhile
     const guestSaves = !!readCopy(GUEST_KEY());
     if (leftover || guestSaves || owner !== uid) {   // this page's account takes the main copy back
+      let joined = null;   // the newer of the two is the base, so its edits to the same entries win
+      try { joined = leftover ? joinCopies([app.state, leftover]) : null; } catch (e) { return false; }
       if (!keepOtherMain(uid)) return false;
-      if (leftover) app.mergeRemote(leftover);
+      if (joined) app.replaceState(joined);
       const tookGuest = takeGuestSaves();
       try {
         localStorage.setItem(app.KEY, JSON.stringify(app.state));
@@ -563,17 +565,17 @@ function claimLocalFor(uid) {
     const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");
     if (stored && stored.ownerId === uid) { inMain = app.migrate(stored); if (app.applyHomeMigration) inMain = app.applyHomeMigration(inMain); }
   } catch (e) { /* start from the kept copy */ }
+  const kept = keptCopyFor(uid);
+  let mine;   // the account's own copy: with both here, the newer is the base, so its edits to the same entries win
+  try { mine = inMain && kept ? joinCopies([inMain, kept]) : inMain || kept; } catch (e) { return false; }
   if (!keepOtherMain(uid)) return false;
   if (leaving && !keepAside(app.state)) return false;
-  const kept = keptCopyFor(uid);
   const guestSaves = !!readCopy(GUEST_KEY());
-  if (leaving || kept || inMain || guestSaves) {
+  if (leaving || mine || guestSaves) {
     /* A guest page whose account has no copy here keeps its own data as the account's. Otherwise only
        what the guest logged joins the account's copy (see guestPart). */
-    const guestPage = !leaving && (inMain || kept) ? app.state : null;
-    let next = inMain || kept || (leaving ? app.migrate({ sessions: [] }) : app.state);
-    app.replaceState(next);
-    if (inMain && kept) app.mergeRemote(kept);
+    const guestPage = !leaving && mine ? app.state : null;
+    app.replaceState(mine || (leaving ? app.migrate({ sessions: [] }) : app.state));
     const guest = guestPart(guestPage);   // read against the account's copy, now in place
     if (guest) app.mergeRemote(guest);
     const tookGuest = takeGuestSaves();
