@@ -223,28 +223,42 @@ const allHomeTiles: TilePageConfig = {
       versions: [
         { key: 'A', name: 'Hypnogram', sizes: ['S', 'M', 'L'],
           options: [
-            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Sleep score']] },
+            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Oura score']] },
           ],
           render: pendingTile('home', 'sleep', 'A') },
         { key: 'B', name: 'Nights', sizes: ['S', 'M', 'L'],
           options: [
-            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Sleep score']] },
+            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Oura score']] },
           ],
           render: pendingTile('home', 'sleep', 'B') },
         { key: 'C', name: 'Night arc', sizes: ['S', 'M', 'L'],
           options: [
-            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Sleep score']] },
+            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Oura score']] },
           ],
           render: pendingTile('home', 'sleep', 'C') },
         { key: 'D', name: 'Stages', sizes: ['S', 'M', 'L'],
           options: [
-            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Sleep score']] },
+            { id: 'show', label: 'Shows', choices: [['hours', 'Hours'], ['score', 'Oura score']] },
           ],
           render: pendingTile('home', 'sleep', 'D') },
       ],
     },
     {
-      id: 'sleepScore', title: 'Sleep score', sub: 'Last night as one score',
+      id: 'recovery', title: 'Sleep score', sub: 'The Sleep part of your day score, against your goal',
+      icon: 'sleep', color: 'sleep', group: 'Recovery & Sleep', sizes: ['M', 'S'], size: 'M', head: false, style: 'A',
+      label: 'Open Sleep',
+      render: pendingTile('home', 'recovery'),
+      versions: [{ key: 'A', name: 'Score and facts', sizes: ['M', 'S'], render: pendingTile('home', 'recovery', 'A') }],
+    },
+    {
+      id: 'readiness', title: 'Oura Readiness', sub: 'Oura’s own number, not part of the Insight Score',
+      icon: 'ring', color: 'recovery', group: 'Recovery & Sleep', sizes: ['M', 'S'], size: 'M', head: false, style: 'A',
+      label: 'Open Sleep',
+      render: pendingTile('home', 'readiness'),
+      versions: [{ key: 'A', name: 'Number and week', sizes: ['M', 'S'], render: pendingTile('home', 'readiness', 'A') }],
+    },
+    {
+      id: 'sleepScore', title: 'Oura sleep score', sub: 'Oura’s own score for last night',
       icon: 'sleep', color: 'sleep', group: 'Recovery & Sleep', sizes: ['S', 'M', 'L'], size: 'S', head: false, style: 'C',
       render: pendingTile('home', 'sleepScore'),
       versions: [

@@ -41,8 +41,14 @@ export interface ProgressData {
   days: Record<MetricKey, Daily>;
   /** Today's pillars and the last 7 days' (oldest first, today last). */
   pillars: Pillars;
-  /** Yesterday's day score, the gauge's comparison mark. */
+  /** Yesterday's day score, the gauge's comparison mark; null when yesterday counted other pillars than today. */
   yesterdayScore: number | null;
+  /** Today's usual: the average score of the 28 days before today that counted the same pillars, or null. */
+  usualScore: number | null;
+  /** True when yesterday, or enough days for a usual, had a score but counted other pillars than today, so it isn't compared. */
+  scoreOther: { yesterday: boolean; usual: boolean };
+  /** For each of the last 7 days, the usual from the 28 days before it that counted the same pillars, or null. */
+  weekUsual: (number | null)[];
   weekPillars: Pillars[];
   /** The usual from the 28 days before today. */
   baseline: { score: number | null; training: number | null; food: number | null; sleep: number | null };
@@ -51,16 +57,20 @@ export interface ProgressData {
   night: Night | null;
   /** Wake time for the last 7 nights, minutes after midnight. */
   wake: Daily;
+  /** When each of the last 7 nights' sleep began, minutes after midnight on that morning (negative: the evening before). */
+  bed?: Daily;
   hrvBand: readonly [number, number] | null; rhrBand: readonly [number, number] | null;
   sleepGoalMin: number; stepGoal: number;
   /** heart: where the HRV and resting heart rate shown came from, which can be Apple Health even with Oura connected. */
   sources: { oura: boolean; apple: boolean; ouraSynced: string | null; heart: 'Oura' | 'Apple Health' | null };
   /** Where each day of `days.sleep` came from, when the health reading says (Oura, or Apple Health filling a gap). */
   sleepFrom?: ('Oura' | 'Apple Health' | null)[];
+  /** Oura Readiness for the last 7 mornings, oldest first, and when Insight last fetched from Oura. Only with a ring connected. */
+  readiness?: (number | null)[]; ouraCheckedAt?: string | null;
   /** Where each day of `days.steps` came from, when Oura's steps are among them. */
   stepsFrom?: ('Oura' | 'Apple Health' | null)[];
   /** `from` is where the weigh-ins shown came from: Apple Health, typed into Insight, or both; unset with none. */
-  weight: { kg: number | null; day: string | null; time: string | null; startKg: number | null; startDay: string | null; goalKg: number | null; from?: 'health' | 'app' | 'both' };
+  weight: { kg: number | null; day: string | null; /** When on its day the newest weigh-in was taken, where this phone knows it (epoch ms). */ at: number | null; startKg: number | null; startDay: string | null; goalKg: number | null; from?: 'health' | 'app' | 'both' };
   /** Body fat readings, oldest first; `health` marks one from a smart scale through Apple Health. */
   bodyFat: { day: string; pct: number; health?: boolean }[];
   measures: Measured[];
@@ -231,11 +241,11 @@ export function emptyProgress(today: string, unit: Unit, now = Date.now()): Prog
   return {
     today, now, demo: false, unit,
     days: { weight: blank(), sleep: blank(), hrv: blank(), rhr: blank(), steps: blank(), active: blank(), kcal: blank(), training: blank(), score: blank() },
-    pillars: { training: null, food: null, sleep: null }, yesterdayScore: null, weekPillars: Array.from({ length: 7 }, () => ({ training: null, food: null, sleep: null })),
+    pillars: { training: null, food: null, sleep: null }, yesterdayScore: null, usualScore: null, scoreOther: { yesterday: false, usual: false }, weekUsual: Array(7).fill(null), weekPillars: Array.from({ length: 7 }, () => ({ training: null, food: null, sleep: null })),
     baseline: { score: null, training: null, food: null, sleep: null }, dayNotes: Array(7).fill(''),
     night: null, wake: Array(7).fill(null), hrvBand: null, rhrBand: null, sleepGoalMin: 480, stepGoal: 8000,
     sources: { oura: false, apple: false, ouraSynced: null, heart: null },
-    weight: { kg: null, day: null, time: null, startKg: null, startDay: null, goalKg: null },
+    weight: { kg: null, day: null, at: null, startKg: null, startDay: null, goalKg: null },
     bodyFat: [], measures: [], photos: [],
     training: { goalMin: null, weekVolumeKg: 0, lastWeekVolumeKg: 0, sessions: 0, perDay: Array(HISTORY).fill(0), active: null, plan: { name: null, perWeek: 3, done: 0 }, next: null, records: [], streak: 0 },
     food: { goalKcal: null, eatenKcal: null, proteinG: null, proteinGoal: null },
