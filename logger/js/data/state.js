@@ -382,14 +382,15 @@ function noteEntries() {
   eachEntry(app.state, (k, e) => seen.set(k, entrySig(e)));
   seenEntries = seen;
 }
-/* When an entry was last changed. Entries saved before edit times existed fall back to the times
-   they already carry: a food edit's updatedAt, a cardio session's loggedAt. */
+/* When an entry was last changed: the latest of its edit time (mod) and the times entries
+   already carry, a food edit's updatedAt and a cardio session's loggedAt. An app version from
+   before edit times still sets updatedAt on a food edit and keeps the old mod, so neither time
+   alone is enough. */
 function entryEditTime(e) {
   if (!e) return 0;
-  if (e.mod) return e.mod;
-  if (typeof e.updatedAt === "number") return e.updatedAt;
-  const t = e.updatedAt ? Date.parse(e.updatedAt) : NaN;
-  return Number.isFinite(t) ? t : e.loggedAt || 0;
+  const n = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const iso = typeof e.updatedAt === "string" ? Date.parse(e.updatedAt) : NaN;
+  return Math.max(n(e.mod), n(e.updatedAt), Number.isFinite(iso) && iso > 0 ? iso : 0, n(e.loggedAt));
 }
 /* An edit is always newer than the copy it was made from, even when another device's clock ran
    ahead when that copy was stamped. all: stamp every entry, as when a backup replaces them. */
