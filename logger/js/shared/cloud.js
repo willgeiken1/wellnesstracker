@@ -560,6 +560,7 @@ function claimLocalFor(uid) {
       const tookGuest = takeGuestSaves();
       try {
         localStorage.setItem(app.KEY, JSON.stringify(app.state));
+        if (app.markMainWrite) app.markMainWrite();
         localStorage.setItem(OWNER_KEY(), uid);
         if (leftover) localStorage.removeItem(accountKey(uid));
         if (tookGuest) localStorage.removeItem(GUEST_KEY());
@@ -591,6 +592,7 @@ function claimLocalFor(uid) {
     app.state.ownerId = uid;
     try {
       localStorage.setItem(app.KEY, JSON.stringify(app.state));
+      if (app.markMainWrite) app.markMainWrite();
       localStorage.setItem(OWNER_KEY(), uid);
       localStorage.removeItem(accountKey(uid));   // it lives in the main copy now
       if (tookGuest) localStorage.removeItem(GUEST_KEY());
@@ -601,8 +603,11 @@ function claimLocalFor(uid) {
   app.state.ownerId = uid;
   try {   // anything else that was in the main copy is in this page's data or kept aside by now
     localStorage.setItem(app.KEY, JSON.stringify(app.state));
+    if (app.markMainWrite) app.markMainWrite();
     localStorage.setItem(OWNER_KEY(), uid);
-  } catch (e) { /* the next save retries */ }
+  } catch (e) {   // the kept copies stay; the next save retries, and says so if the phone is full
+    if (app.toast) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  }
   app.correlationRev = (app.correlationRev || 0) + 1;
   return true;
 }
@@ -735,6 +740,7 @@ async function disconnectOura() {
   const stamp = authStamp();
   if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
   const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" }, headers: authHeaders(stamp) });
+  if (!authStill(stamp)) return;   // another account signed in meanwhile: its Oura stays as it is
   if (error) { app.toast("Couldn't disconnect right now."); return; }
   app.state.oura = { connected: false, lastSync: null, days: {} };
   // Leave homeV2 items and hidden alone. Oura widgets hide while the ring is off.
