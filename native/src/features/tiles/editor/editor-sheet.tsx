@@ -223,7 +223,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
         {add ? <AddHeader onBack={add.onBack} colors={colors} mode={mode} />
           : <EditorHeader dirty={dirty} onDone={close} onRevert={revert} colors={colors} mode={mode} />}
       </View>
-      <View>
+      <View style={s.te}>
         <View style={s.id}>
           <View style={[s.ic, { backgroundColor: rgba(tint, 0.15) }]}><TileIcon name={def.icon} size={17} color={tint} /></View>
           <View style={s.idT}>
@@ -429,6 +429,8 @@ function Swatch({ k, half, sel, label, onPress, colors }: { k: string; half?: st
 const s = StyleSheet.create({
   root: { flex: 1 },
   pad: { paddingHorizontal: 16 },
+  /** `.te`: the editor's body starts 2 pt below the header. */
+  te: { paddingTop: 2 },
   sh: { flexDirection: 'row', alignItems: 'center', minHeight: 56 + GRABBER_ROOM, marginHorizontal: -16, marginBottom: 4, paddingTop: 4 + GRABBER_ROOM, paddingBottom: 4, paddingHorizontal: 8 },
   side: { flex: 1, minWidth: 80, alignItems: 'flex-start' },
   shBtn: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' },
@@ -449,8 +451,8 @@ const s = StyleSheet.create({
   rowS: { marginTop: 2, ...font(500, 12.5, 1.35) },
   useSet: font(600, 12.5),
   seg: { flexDirection: 'row', flexShrink: 0, gap: 2, padding: 2, borderRadius: 12 },
-  segBtn: { minHeight: 32, minWidth: 52, paddingHorizontal: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  segT: font(600, 13),
+  segBtn: { minHeight: 34, minWidth: 52, paddingHorizontal: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  segT: font(600, 13.5, undefined, -0.005),
   sts: { marginHorizontal: -16 },
   stsIn: { gap: 8, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
   st: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 15, borderRadius: 999 },

@@ -127,11 +127,12 @@ describe('routines store', () => {
     expect(rById(store.read(), 'morning')!.remind).toBe(true);
   });
 
-  it('drops history older than four months when it saves', () => {
-    const m = memory(() => { const s = demoState(); s.log[addDays(nowOf().day, -200)] = { mag: 'd' }; return s; });
+  it('keeps history older than four months when it saves (nothing is removed unless the person removes it)', () => {
+    const old = addDays(nowOf().day, -200);
+    const m = memory(() => { const s = demoState(); s.log[old] = { mag: 'd' }; return s; });
     const store = createRoutinesStore(m.io);
     store.toggleDone('read');
-    expect(Object.keys(m.stored()!.log).every(d => d >= addDays(nowOf().day, -120))).toBe(true);
+    expect(m.stored()!.log[old]).toEqual({ mag: 'd' });
   });
 });
 

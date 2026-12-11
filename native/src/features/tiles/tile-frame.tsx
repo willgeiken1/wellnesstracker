@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useMemo, type ReactNode } from 'react';
+import { Component, createContext, memo, useContext, useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { WithColors } from '@/design/theme-provider';
 import { tokens, type ThemeColors, type ThemeMode } from '@/design/tokens';
@@ -6,10 +6,11 @@ import { gridTile, studioTile, type DepthShadow } from './depth';
 import { BODY_TOP, FRAMES, HEAD_H, PAD } from './geometry';
 import { optionValues, styleOf } from './model';
 import { isPending } from './pending';
-import { TINT_KEY, tileUnits, tintedColors } from './look';
+import { TILE_UNITS, TINT_KEY, tileUnits, tintedColors } from './look';
 import { UNIT_KEYS, UnitOverrideContext } from '@/features/settings/unit-override';
 import { TileIcon } from './tile-icon';
 import { TileSurface } from './tile-surface';
+import { reportCrash } from '@/telemetry/sdk';
 import type { LayoutEntry, TileDef, TilePageConfig, TileRender, TileRenderer, TileRenderProps, TileSize } from './types';
 
 /** What a page's tile headers depend on (TileGrid's `refresh`). When it changes each tile works out its header again in
@@ -19,6 +20,18 @@ export const TileRefreshContext = createContext('');
 function rendererFor(render: TileRender, size: TileSize): TileRenderer | null {
   if (typeof render === 'function') return render;
   return render[size] ?? render.M ?? render.S ?? render.L ?? null;
+}
+
+/** Catches a tile body that throws while it draws or in its effects, which the try around `render` can't: the tile keeps
+ *  its frame and header with an empty body, and the rest of the page keeps working. It tries again when `reset` changes
+ *  (the page's data, or the tile's size or style). */
+export class TileCatch extends Component<{ reset: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  // Reported like any crash, so a tile that keeps failing shows up (scrubbed, and only while crash reports are on).
+  componentDidCatch(error: Error) { try { reportCrash(error); } catch { /* reporting never adds a second failure */ } }
+  componentDidUpdate(prev: { reset: string }) { if (this.state.failed && prev.reset !== this.props.reset) this.setState({ failed: false }); }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 export interface TileFrameProps {
@@ -43,7 +56,8 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
   // The tile's own colour and units (the tile editor): its colour tokens swapped, its units in force for what it draws.
   const tintKey = entry.options[TINT_KEY], unitKey = UNIT_KEYS.map(k => entry.options[`u.${k}`] ?? '').join('|');
   const colors = useMemo(() => tintedColors(cfg, def, theme, tintKey), [cfg, def, theme, tintKey]);
-  const units = useMemo(() => tileUnits(entry.options), [unitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offered = TILE_UNITS[`${cfg.id}:${def.id}` as keyof typeof TILE_UNITS];
+  const units = useMemo(() => tileUnits(entry.options, offered), [unitKey, offered]); // eslint-disable-line react-hooks/exhaustive-deps
   const f = FRAMES[entry.size] ?? FRAMES.S;
   const v = styleOf(def, entry.style);
   const render = rendererFor(v.render, entry.size);
@@ -76,7 +90,8 @@ export const TileFrame = memo(function TileFrame({ cfg, def, entry, colors: them
         {meta ? <Text numberOfLines={1} style={[styles.meta, { color: colors['text-muted'] }]}>{meta}</Text> : null}
       </View> : null}
       <View pointerEvents={editing || preview ? 'none' : 'box-none'} style={[styles.body, { top: head ? BODY_TOP : PAD, width: body.w, height: body.h }]}>
-        {tinted(units ? <UnitOverrideContext.Provider value={units}>{content}</UnitOverrideContext.Provider> : content)}</View>
+        <TileCatch reset={`${refresh}\u0000${entry.size}\u0000${v.key}`}>
+          {tinted(units ? <UnitOverrideContext.Provider value={units}>{content}</UnitOverrideContext.Provider> : content)}</TileCatch></View>
     </View>
   </View>;
 });

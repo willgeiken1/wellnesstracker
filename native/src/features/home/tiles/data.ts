@@ -1,4 +1,7 @@
 import type { HomeTileData } from './data-types';
+import { minutesOnMorning, readinessNow, sleepFacts, wakeSummary } from '@/features/score/sleep-facts';
+import { asleepHm, clockOf, gapLong, gapShort, wakeLine } from '@/features/score/sleep-words';
+import { USUAL_MIN_DAYS } from '@/features/score/day';
 
 /**
  * Home's tile data, built from what the app has read: logged food, workouts and weigh-ins, plus health readings held in
@@ -47,6 +50,18 @@ export interface WaterIn {
   drinks: { at: Date; oz: number }[];
   containers: { id: string; name: string; oz: number; icon: string; quick: boolean }[];
 }
+const sameParts = (a: ScoreDayIn | undefined, b: ScoreDayIn | undefined) => !!a && !!b && (['training', 'food', 'recovery'] as const).every(k => (a[k] == null) === (b[k] == null));
+/**
+ * The usual score for an `n`-day window that ends today: the rounded mean of the earlier days in it (n - 1 at most) that
+ * counted the same pillars as today, so the line drawn on the tile is an average of the days drawn. Null when fewer than
+ * half of those days, or fewer than the Score screen's USUAL_MIN_DAYS for the long windows, are like today: one stray day
+ * is not an average.
+ */
+function usualOf(score: readonly (ScoreDayIn | undefined)[], n: number): number | null {
+  const today = score[score.length - 1];
+  const like = score.slice(Math.max(0, score.length - n), -1).filter(s => finite(s?.value) && sameParts(s, today)).map(s => s!.value as number);
+  return like.length >= Math.min(USUAL_MIN_DAYS, Math.ceil((n - 1) / 2)) ? Math.round(like.reduce((a, b) => a + b, 0) / like.length) : null;
+}
 export interface ScoreDayIn { value: number | null; training: number | null; food: number | null; recovery: number | null }
 export interface HomeInput {
   now: Date;
@@ -78,6 +93,10 @@ export interface HomeInput {
   /** `steps` names where today's steps came from, when it differs from the other activity readings. */
   sources: { activity: string; steps?: string; sleep: string; body: string };
   goals: { steps: number; exercise: number; active: number; sleepHours: number; mindful: number };
+  /** When each night in `days` ended (ms), from Apple Health; null on a night without one. */
+  wakeAt?: (number | null)[] | null;
+  /** Oura's Readiness for each day in `days` and when Insight last checked Oura (ISO), or null without a ring. */
+  readiness?: { values: (number | null)[]; checkedAt: string | null } | null;
 }
 export type TileReady = Record<string, boolean>;
 
@@ -151,6 +170,9 @@ export function tileReady(input: HomeInput): TileReady {
     // Hours asleep are enough: a source that shares no stage timeline (Oura's nightly total) still draws, as its nights.
     sleep: has(h?.sleepHours),
     sleepScore: has(input.recovery?.sleepScore),
+    // The Sleep pillar says "no night recorded" itself, so it only waits for a sleep source to be connected.
+    recovery: !!input.health || !!input.recovery,
+    readiness: !!readinessNow(input.readiness?.values),
     mindful: has(h?.mindfulMinutes),
     hrv: has(input.recovery?.hrv),
     rhr: has(input.recovery?.rhr),
@@ -233,6 +255,8 @@ export function buildTileData(input: HomeInput): HomeTileData {
       series: sleepH as number[], bedtimes: bedtimes as number[], source: input.sources.sleep,
       score: { today: last(sleepScore) ?? 0, parts: { duration: 0, stages: 0, consistency: 0 }, source: recovery?.source ?? '', series: sleepScore as number[] },
     },
+    sleepPillar: sleepPillarOf(sleepH, input.wakeAt, days, goals.sleepHours),
+    readiness: readinessOf(input.readiness),
     mindful: {
       unit: 'min', goal: goals.mindful, today: last(mindful) ?? 0, series: mindful as number[], source: input.sources.activity,
       sessions: (detail?.mindful ?? []).map(s => ({ at: clock12(s.start), min: Math.round(s.minutes) })),
@@ -240,8 +264,13 @@ export function buildTileData(input: HomeInput): HomeTileData {
     hrv: { unit: 'ms', today: last(hrv) ?? 0, band: band(hrv), series: hrv as number[], source: recovery?.source ?? '' },
     rhr: { unit: 'bpm', today: last(rhr) ?? 0, band: band(rhr), series: rhr as number[], source: recovery?.source ?? '' },
     score: {
-      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) ? sYesterday.value : sToday?.value ?? 0,
+      // Yesterday is only a comparison when it counted the same pillars: a missing sleep reading changes what the average is of.
+      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) && sameParts(sYesterday, sToday) ? sYesterday.value : null,
       series: series(score.map(s => s.value)) as number[],
+      // The averages count only earlier days that counted the same pillars as today, for the same reason as yesterday.
+      avg7: usualOf(score, 7), avg14: usualOf(score, 14), avg30: usualOf(score, 30),
+      // Lined up with `series`, which keeps the last DAYS days and pads the front of a shorter list.
+      like: Array.from({ length: DAYS }, (_, i) => { const s = score[score.length - DAYS + i]; return finite(s?.value) && sameParts(s, sToday); }),
       pillars: { training: sToday?.training ?? null, food: sToday?.food ?? null, recovery: sToday?.recovery ?? null },
     },
     week,
@@ -269,6 +298,24 @@ function whenText(day: string, at: Date | null, days: string[]): string {
   if (day === y) return 'Yesterday';
   const d = dateOf(day);
   return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+/** The Sleep pillar's facts for the tiles: the score and the last 7 nights, and the same words the Sleep screen uses. */
+function sleepPillarOf(sleepH: (number | null)[], wakeAt: HomeInput['wakeAt'], days: string[], goalHours: number): NonNullable<HomeTileData['sleepPillar']> {
+  const goalMin = Math.round(goalHours * 60), week = sleepH.slice(-7).map(h => sleepFacts(h, goalMin)), f = week[week.length - 1];
+  const wakes = series(wakeAt).slice(-7).map((ms, i) => finite(ms) ? minutesOnMorning(ms, days[days.length - 7 + i]) : null);
+  return {
+    score: f.score, minutes: f.minutes, week: week.map(x => x.score),
+    asleep: f.minutes == null ? null : asleepHm(f.minutes), gapShort: gapShort(f), gapLong: gapLong(f),
+    // No wake time anywhere in the week (Oura alone sends none) leaves the line out, rather than saying "No wake time" every day.
+    wake: wakes.some(m => m != null) ? wakeLine(wakeSummary(wakes), m => clockOf(m, false), true) : null,
+  };
+}
+/** Oura's Readiness for the tile, with when Insight last checked Oura as "h:mm AM". */
+function readinessOf(input: HomeInput['readiness']): HomeTileData['readiness'] {
+  const r = readinessNow(input?.values, input?.checkedAt);
+  if (!r) return null;
+  return { value: r.value, stale: r.day === 'yesterday', checked: r.checkedAt ? clock12(r.checkedAt) : null, week: r.week };
 }
 
 export const _test = { series, band, plural };

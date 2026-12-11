@@ -1,9 +1,11 @@
-// oura-callback: Oura sends the browser here after you approve access.
-// Swaps the one-time code for tokens, stores them privately, then sends you back to the app:
-// the iPhone app (insight://oura) when the login was started there, otherwise the web logger.
+// oura-callback: Oura sends the browser here after you approve access (or cancel).
+// It checks the login was started here in the last 15 minutes, then hands Oura's one-time code back to where the
+// login started: the iPhone app (insight://oura) or the web logger. It swaps nothing and saves nothing. The app,
+// signed in, asks oura-connect to finish, which saves the login only for the account that started it
+// (see _shared/oura-login.js for why).
 // Deploy with JWT verification OFF (Oura can't sign in to Supabase).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { saveLogin } from "../_shared/oura-store.js";
+import { callbackTarget, returnBase, returnTo } from "../_shared/oura-login.js";
 
 const APP_URL = Deno.env.get("APP_URL") ?? "https://willgeiken1.github.io/wellnesstracker/logger/";
 
@@ -18,52 +20,21 @@ function serverKey(): string {
 }
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SUPABASE_URL, serverKey(), { auth: { persistSession: false } });
-// Must match oura-connect. Only picks one of two fixed places to return to, so it is safe to read before
-// the state is checked; the state itself is still checked against the table below.
-const APP_STATE_PREFIX = "app.";
-const PHONE_RETURN = "insight://oura";
-const backTo = (phone: boolean) => (status: string) =>
-  new Response(null, { status: 302, headers: { Location: `${phone ? PHONE_RETURN : APP_URL}?oura=${status}` } });
+const go = (location: string) => new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 
 Deno.serve(async (req) => {
-  let back = backTo(false);
+  let params = new URLSearchParams();
   try {
-    const url = new URL(req.url);
-    const code = url.searchParams.get("code");
-    const state = url.searchParams.get("state");
-    back = backTo(!!state?.startsWith(APP_STATE_PREFIX));
-    if (url.searchParams.get("error") || !code || !state) return back("cancelled");
-
-    // The state must match a login this server started in the last 15 minutes.
-    const { data: st } = await admin.from("oura_oauth_states").select("user_id, created_at").eq("state", state).maybeSingle();
-    await admin.from("oura_oauth_states").delete().eq("state", state);
-    if (!st || Date.now() - new Date(st.created_at).getTime() > 15 * 60_000) return back("expired");
-
-    const res = await fetch("https://api.ouraring.com/oauth/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: `${SUPABASE_URL}/functions/v1/oura-callback`,
-        client_id: Deno.env.get("OURA_CLIENT_ID") ?? "",
-        client_secret: Deno.env.get("OURA_CLIENT_SECRET") ?? "",
-      }),
-    });
-    if (!res.ok) {
-      // Status only: Oura's answer body is never logged.
-      console.error("Oura token exchange failed", res.status);
-      return back("error");
-    }
-    const t = await res.json();
-    // Only say "connected" when the login and its connection were saved together (one transaction).
-    return back(await saveLogin(admin, st.user_id, {
-      access_token: t.access_token,
-      refresh_token: t.refresh_token,
-      expires_at: new Date(Date.now() + (t.expires_in ?? 86400) * 1000).toISOString(),
-    }));
-  } catch (e) {
-    console.error(e);
-    return back("error");
+    params = new URL(req.url).searchParams;
+    // Read only: the state is used up when the app finishes, not here.
+    const findState = async (state: string) => {
+      const { data, error } = await admin.from("oura_oauth_states").select("created_at").eq("state", state).maybeSingle();
+      if (error) throw new Error("state lookup failed");
+      return data;
+    };
+    return go(await callbackTarget(params, findState, APP_URL));
+  } catch {
+    console.error("Oura callback failed");
+    return go(returnTo(returnBase(params.get("state"), APP_URL), "error"));
   }
 });

@@ -119,6 +119,8 @@ export const ROOT_ROUTES: Record<string, { mock: string; options: NativeStackNav
   'progress/trend': { mock: 'trend', options: pushedScreen },
   'progress/weekly': { mock: 'weekly-report', options: pushedScreen },
   'progress/sleep': { mock: 'sleep', options: pushedScreen },
+  // The day score's Sleep pillar, opened from the score and Home's Sleep score tile.
+  sleep: { mock: 'sleep-pillar', options: pushedScreen },
   'progress/body': { mock: 'body', options: pushedScreen },
   'progress/photos': { mock: 'photos', options: pushedScreen },
   'progress/log-weight': { mock: 'log-weight', options: centredCard },

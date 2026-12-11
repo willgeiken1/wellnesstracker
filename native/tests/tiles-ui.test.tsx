@@ -69,7 +69,7 @@ describe('tile grid screens', () => {
     const storage = fakeStorage();
     await wrap(<TileTraySheet page="training" storage={storage} />);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    expect(screen.getByText('12 tiles, 10 on Training. Tap + to add one as it is, or a tile to choose how it looks.')).toBeTruthy();
+    expect(screen.getByText('12 tiles, 10 on Training. Tap + to add one as it is, or tap a tile to choose its style and size first.')).toBeTruthy();
     expect(screen.getByLabelText('Search tiles')).toBeTruthy();
     expect(screen.getByText('Suggested for you')).toBeTruthy();
     expect(screen.getByText('Reset Training tiles')).toBeTruthy();

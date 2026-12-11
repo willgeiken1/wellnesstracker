@@ -187,7 +187,11 @@ export class Repository {
   private state(key: string) { return this.db.get<{value:string}>(sql`SELECT value FROM sync_state WHERE owner_id=${this.owner} AND key=${key}`)?.value; }
   private setState(key: string, value: string) { this.db.run(sql`INSERT INTO sync_state(owner_id,key,value) VALUES(${this.owner},${key},${value}) ON CONFLICT(owner_id,key) DO UPDATE SET value=excluded.value`); }
   private decode(table: Table, physical: Physical): Row {
-    const { owner_id, id, updated_at, deleted_at, device_id, ...data } = physical;
+    const { owner_id, id, updated_at, deleted_at, device_id, ...stored } = physical;
+    // Only the columns this build knows: one a newer build added (before a rollback) stays in the database untouched,
+    // and never reaches a row this build saves or sends, which the row check would refuse.
+    const known = columns[table] as Record<string, string>;
+    const data = Object.fromEntries(Object.entries(stored).filter(([key]) => Object.hasOwn(known, key)));
     return shared({ table, owner_id: String(owner_id), id: String(id), updated_at: Number(updated_at), deleted_at: deleted_at === null ? null : Number(deleted_at), device_id: String(device_id), data });
   }
   /** Newest first. */

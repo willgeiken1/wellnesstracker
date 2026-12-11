@@ -37,14 +37,16 @@ jobs:
           cache-dependency-path: native/package-lock.json
       - run: npm ci
       - run: node --test plugins/*.test.js
-      - run: npx expo install --check
-      # 1.21.7 (published Nov 11) fails on start with "Cannot find module @expo/env"; unpin once fixed upstream.
-      - run: npx expo-doctor@1.21.6
       - run: npx tsc --noEmit
       - run: npx expo lint
       - run: npm test -- --ci
       - name: Inspect free iPhone config and bundle
         run: npm run check:free-iphone
+      # Expo publishes patch releases often; when it does, this check fails until package versions are updated.
+      # It runs last so typecheck, lint and tests always run. It still fails the job, so an outdated Expo shows.
+      - run: npx expo install --check
+      # 1.21.7 (published Nov 11) fails on start with "Cannot find module @expo/env"; unpin once fixed upstream.
+      - run: npx expo-doctor@1.21.6
 
   plistbuddy:
     name: Native real PlistBuddy tests

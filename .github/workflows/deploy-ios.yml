@@ -114,6 +114,14 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: bash ../scripts/deploy-ios-plan.sh
 
+      # Nothing reaches phones unless the app typechecks and its tests pass on this exact commit.
+      - name: Typecheck and test before shipping
+        if: steps.plan.outputs.action == 'build' || steps.plan.outputs.action == 'update'
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+          npm test -- --ci
+
       - name: Build and send to TestFlight
         if: steps.plan.outputs.action == 'build'
         env:
