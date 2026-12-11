@@ -50,6 +50,8 @@ Store builds upload their source maps and debug symbols to Sentry, so crash repo
    npx eas-cli@latest env:create --environment production --visibility secret --name SENTRY_AUTH_TOKEN --value "PASTE_SENTRY_TOKEN_HERE"
    ```
 
+4. Over-the-air updates publish from GitHub, not from EAS, so they read their own copy of the token. Add the same token as the `SENTRY_AUTH_TOKEN` repository secret on GitHub (Settings, Secrets and variables, Actions). Each update's source maps then go to Sentry right after it publishes. Without the secret the step is skipped and the update still publishes.
+
 ## Build and upload (Will's Mac, after the PR merges)
 
 From `native/` on an up-to-date `main`:

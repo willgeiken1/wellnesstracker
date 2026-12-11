@@ -951,6 +951,7 @@ export const en = {
   welcome: 'Your daily space', welcomeBody: 'The foundation is ready. Workout and food logging arrive in M2/M3.',
   workout: 'Active workout', foodLog: 'Food log', segments: 'Sections',
   fontError: 'The heading font could not load. System text is available.',
+  crashTitle: 'Something went wrong', crashBody: "Insight ran into a problem showing this screen. What you've saved is still here.", crashRestart: 'Restart Insight',
   // About and Licenses.
   privacyPolicy: 'Privacy policy', termsOfUse: 'Terms of use', supportPage: 'Help and support',
   linkFailed: 'The page did not open. Check your connection and try again.',

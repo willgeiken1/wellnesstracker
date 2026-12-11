@@ -22,6 +22,8 @@ export interface OuraSource {
   status(): Promise<OuraStatus | null>;
   /** The Oura page where the person approves the connection. */
   connectUrl(): Promise<string>;
+  /** Hands Oura's one-time code back to the server, which saves the login only if this account started it. */
+  finish?(code: string, state: string): Promise<OuraFinish>;
   /** Asks the server to fetch the last `days` days from Oura. */
   sync(days: number): Promise<void>;
   days(from: string, to: string): Promise<OuraDay[]>;
@@ -36,6 +38,24 @@ export const isOuraUrl = (url: unknown): url is string => typeof url === 'string
 
 /** Where oura-callback sends a login that was started from this app; reaching it closes the sign-in sheet. */
 export const OURA_RETURN = 'insight://oura';
+/** The server's answer to `finish`. Anything else it might say reads as `error`. */
+export type OuraFinish = 'connected' | 'expired' | 'other-account' | 'cancelled' | 'error';
+const FINISHES: readonly OuraFinish[] = ['connected', 'expired', 'other-account', 'cancelled', 'error'];
+export const ouraFinish = (value: unknown): OuraFinish => (FINISHES as readonly unknown[]).includes(value) ? value as OuraFinish : 'error';
+/** The code and state in the address the sign-in sheet closed on, when the server asks the app to finish; else null. */
+export function finishParams(url: unknown): { code: string; state: string } | null {
+  if (typeof url !== 'string' || !url.toLowerCase().startsWith(`${OURA_RETURN}?`)) return null;
+  const params = new URLSearchParams(url.slice(url.indexOf('?') + 1));
+  const code = params.get('code'), state = params.get('state');
+  if (params.get('oura') !== 'finish' || !code || !state || code.length > 512 || state.length > 64) return null;
+  return { code, state };
+}
+
+/** The login id in the Oura address this phone opened, so only that login's return is finished. */
+export function startedState(url: unknown): string | null {
+  if (typeof url !== 'string' || !url.includes('?')) return null;
+  return new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('state') || null;
+}
 
 const HOUR = 3_600_000;
 /** How long a refresh from Oura is trusted before the server is asked again, and how soon a failed ask is retried. */

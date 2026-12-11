@@ -114,6 +114,14 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: bash ../scripts/deploy-ios-plan.sh
 
+      # Nothing reaches phones unless the app typechecks and its tests pass on this exact commit.
+      - name: Typecheck and test before shipping
+        if: steps.plan.outputs.action == 'build' || steps.plan.outputs.action == 'update'
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+          npm test -- --ci
+
       - name: Build and send to TestFlight
         if: steps.plan.outputs.action == 'build'
         env:
@@ -130,3 +138,27 @@ jobs:
           set -euo pipefail
           message=$(printf '%s\n' "$COMMIT_MESSAGE" | head -n 1 | cut -c1-200)
           npx --yes "$EAS_CLI" update --channel production --platform ios --environment production --message "$message" --non-interactive
+
+      # The update's bundle and source maps go to Sentry, so a crash from an update points to real file names and
+      # lines, as a store build's already do. Only with the SENTRY_AUTH_TOKEN repository secret (a Sentry organization
+      # token, upload-only), which is added only once crash reporting is approved (native/docs/testflight.md). The
+      # update is already live by now, so a failed upload warns and leaves the deploy green.
+      - name: Send the update's source maps to Sentry
+        if: steps.plan.outputs.action == 'update'
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SENTRY_AUTH_TOKEN:-}" ]; then
+            echo "Source maps not sent: no SENTRY_AUTH_TOKEN secret (native/docs/testflight.md)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The org, project and address come from app.json, where the store builds read them.
+          sentry() { node -p "require('./app.json').expo.plugins.find(p => Array.isArray(p) && p[0] === './plugins/withSentryUploads')[1].$1"; }
+          SENTRY_ORG=$(sentry organization) SENTRY_PROJECT=$(sentry project) SENTRY_URL=$(sentry url) \
+            npx --no-install sentry-expo-upload-sourcemaps dist || {
+              echo "::warning::The update is live, but its source maps did not reach Sentry."
+              echo "Source maps not sent: the upload failed (see the log)." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            }

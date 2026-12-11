@@ -5,7 +5,7 @@ import { OnboardingDraftProvider } from '../src/features/onboarding/screen';
 import { Welcome } from '../src/features/onboarding/welcome';
 import { AuthForm } from '../src/features/onboarding/auth-form';
 import { Profile } from '../src/features/onboarding/profile';
-import { AuthContext, type AuthState } from '../src/auth/provider';
+import { AuthContext, GOOGLE_SIGN_IN_ENABLED, type AuthState } from '../src/auth/provider';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { createTheme } from '../src/design/tokens';
 import { t } from '../src/i18n/en';
@@ -32,22 +32,23 @@ describe('Welcome',()=>{
   expect(screen.getByText(/By continuing you agree to the/)).toBeTruthy();
   expect(screen.queryByText(/Plus|Subscribe/)).toBeNull();
  });
- test('email, Google and Skip for now come in that order, each going its own way',async()=>{
+ test('email and Skip for now come in that order, each going its own way; Google stays hidden until it is set up',async()=>{
   const signInWithGoogle=jest.fn(async()=>({ok:false as const,reason:'notConfigured' as const}));
   await wrap(<Welcome/>,{...state(),signInWithGoogle});
+  expect(GOOGLE_SIGN_IN_ENABLED).toBe(false);
   const names=screen.getAllByRole('button').map(b=>b.props.accessibilityLabel as string);
-  expect(names.filter(n=>[t('obaEmail'),t('obaGoogle'),t('obaSkip')].includes(n))).toEqual([t('obaEmail'),t('obaGoogle'),t('obaSkip')]);
+  expect(names.filter(n=>[t('obaEmail'),t('obaGoogle'),t('obaSkip')].includes(n))).toEqual([t('obaEmail'),t('obaSkip')]);
+  expect(screen.queryByTestId('welcome-google')).toBeNull();
+  expect(screen.queryByRole('button',{name:t('obaGoogle')})).toBeNull();
   await fireEvent.press(screen.getByRole('button',{name:t('obaEmail')}));expect(router.push).toHaveBeenLastCalledWith('/auth/email');
   await fireEvent.press(screen.getByRole('button',{name:t('obaSkip')}));expect(router.push).toHaveBeenLastCalledWith('/auth/skip');
   expect(screen.queryByTestId('welcome-google-notice')).toBeNull();
-  await fireEvent.press(screen.getByRole('button',{name:t('obaGoogle')}));
-  expect(signInWithGoogle).toHaveBeenCalledTimes(1);
-  expect(await screen.findByTestId('welcome-google-notice')).toHaveTextContent(t('obaGoogleOff'));
+  expect(signInWithGoogle).not.toHaveBeenCalled();
   for(const old of ['getStarted','haveAccount','importChoose','lookAround'] as const)expect(screen.queryByRole('button',{name:t(old)})).toBeNull();
  });
  test('every way in is at least 44 points tall',async()=>{
   await wrap(<Welcome/>);
-  for(const name of [t('obaEmail'),t('obaGoogle'),t('obaSkip')])
+  for(const name of [t('obaEmail'),t('obaSkip')])
    expect(Number(flat(screen.getByRole('button',{name})).minHeight??flat(screen.getByRole('button',{name})).height)).toBeGreaterThanOrEqual(44);
  });
  test('the auth landing route shows this screen and sign-in routes show the form',()=>{

@@ -5,6 +5,8 @@ import type { Repository } from '../data/repository';
 import { clearSessionMemory } from '../core/session-memory';
 import { seedDemo } from '../../fixtures/demo';
 export const AuthContext = createContext<AuthState | null>(null);
+/** The phone-only build has no accounts, so no Google sign-in (same name as auth/provider.tsx's switch). */
+export const GOOGLE_SIGN_IN_ENABLED = false;
 export function useAuth() {
   const value = useContext(AuthContext);
   if (!value) throw new Error('AuthProvider is required.');

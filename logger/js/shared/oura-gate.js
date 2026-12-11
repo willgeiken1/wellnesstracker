@@ -221,7 +221,9 @@ export function ouraReturnDialog(code) {
   }
   const body = code === "expired"
     ? "That login took too long. Open Settings and tap Connect Oura again."
-    : "The connection was cancelled or didn't finish. Open Settings and tap Connect Oura to try again.";
+    : code === "other-account"
+      ? "That Oura link was started from a different Insight account, so nothing was connected. Open Settings and tap Connect Oura here."
+      : "The connection was cancelled or didn't finish. Open Settings and tap Connect Oura to try again.";
   return { title: "Oura wasn't connected", body };
 }
 

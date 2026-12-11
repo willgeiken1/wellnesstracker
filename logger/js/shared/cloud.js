@@ -702,7 +702,7 @@ async function refuseSwitch() {
 app.claimLocalFor = claimLocalFor;
 
 async function initCloud() {
-  if (!app.sb) { await app.loadPhotos(); app.render(); return; }
+  if (!app.sb) { await app.loadPhotos(); app.render(); if (app.pendingOuraFinish) await finishOura(); return; }
   try {
     const { data } = await app.sb.auth.getSession();
     app.session = data.session;
@@ -716,6 +716,8 @@ async function initCloud() {
       if (app.syncSentryUser) app.syncSentryUser(s);
       if (app.syncUsageUser) app.syncUsageUser(s);
     });
+    // Oura's code goes back first, so a slow or failed backup below can't leave the person with no answer.
+    if (app.session && app.pendingOuraFinish) await finishOura();
     if (app.session) {
       if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); await app.loadPhotos(); app.render(); return; }
       await app.cloudPull();
@@ -729,6 +731,9 @@ async function initCloud() {
     }
     else { await app.loadPhotos(); app.render(); }
   } catch (e) { /* offline */ }
+  finally {   // signed out or offline, the person who came back from Oura still gets an answer
+    if (app.pendingOuraFinish) await finishOura().catch(() => {});
+  }
 }
 app.initCloud = initCloud;
 
@@ -831,12 +836,37 @@ async function disconnectOura() {
 }
 app.disconnectOura = disconnectOura;
 
+/* Oura's one-time code, handed back by oura-callback. The server saves the login only for the account that
+   started it, so a link someone else started can't pull this person's Oura data into their account. Runs once
+   the sign-in is back; signed out, nothing is sent and the person is asked to connect again. */
+async function finishOura() {
+  const pending = app.pendingOuraFinish;
+  app.pendingOuraFinish = null;
+  const stamp = app.session ? authStamp() : null;
+  let status = "cancelled";
+  if (pending && stamp) {
+    status = "error";
+    try {
+      const { data, error } = await app.sb.functions.invoke("oura-connect", { body: { action: "finish", code: pending.code, state: pending.state }, headers: authHeaders(stamp) });
+      if (!error && data && typeof data.status === "string") status = data.status;
+    } catch (e) { /* shown as not connected */ }
+    if (!authStill(stamp)) return;
+  }
+  if (status === "connected") app.pendingOuraConnect = true;
+  const dialog = ouraReturnDialog(status);
+  setTimeout(() => app.ask({ title: dialog.title, body: dialog.body, ok: "OK", cancel: "Close" }), 300);
+}
+app.finishOura = finishOura;
+
 /* After Oura's login page sends you back here */
 (function handleOuraReturn() {
   if (typeof location === "undefined" || !location.search) return;
-  const p = new URLSearchParams(location.search).get("oura");
+  const params = new URLSearchParams(location.search);
+  const p = params.get("oura");
   if (!p) return;
   history.replaceState(null, "", location.pathname);
+  const code = params.get("code"), state = params.get("state");
+  if (p === "finish" && code && state) { app.pendingOuraFinish = { code, state }; return; }
   const dialog = ouraReturnDialog(p);
   if (p === "connected") app.pendingOuraConnect = true;
   setTimeout(() => app.ask({ title: dialog.title, body: dialog.body, ok: "OK", cancel: "Close" }), 300);
