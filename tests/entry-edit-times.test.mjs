@@ -199,3 +199,10 @@ test("a reply that lands after another account signed in is not merged into that
   await realPush();
   assert.equal(app.state.food.days[DAY].some((e) => e.id === "a-only"), false);
 });
+test("an older app's edit to a meal that already has an edit time still counts", () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [{ ...meal(300, 1000), updatedAt: new Date(5000).toISOString() }]; });
+  const remote = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  remote.food.days[DAY] = [meal(200, 3000)];
+  app.mergeRemote(remote);
+  assert.equal(kcalOf(app.state), 300);
+});

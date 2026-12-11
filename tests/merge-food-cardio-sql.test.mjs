@@ -232,7 +232,7 @@ test("the server keeps the same entries the web app keeps, across random copies"
     const c = cardio([], { goalMin: 100 + rnd(100), updatedAt: rnd(5) });
     for (const id of ids) {
       if (rnd(3) === 0) continue;
-      const stamp = rnd(4) === 0 ? {} : { mod: 1 + rnd(4) };
+      const stamp = rnd(4) === 0 ? {} : rnd(3) === 0 ? { mod: 1 + rnd(4), updatedAt: new Date(1 + rnd(4)).toISOString() } : { mod: 1 + rnd(4) };
       f.days[days[ids.indexOf(id) % 2]].push(meal(id, rnd(900), stamp));
       if (rnd(2)) f.saved.push({ id: `s${id}`, name: String(rnd(99)), ...stamp });
       if (rnd(2)) c.sessions.push({ id: `c${id}`, segments: [{ min: rnd(60) }], ...stamp });
@@ -275,4 +275,10 @@ test("only merge_user_data can be called; the helpers can't", { timeout: 120_000
            has_function_privilege('anon', 'public.merge_user_data(jsonb)', 'execute');
   `).trim();
   assert.equal(out, "f|f|f|t|f");
+});
+
+test("an older app's edit to a meal that already has an edit time still counts on the server", { timeout: 120_000 }, () => {
+  const stored = { food: food({ [DAY]: [meal("x", 200, { mod: 3000 })] }) };
+  const incoming = { food: food({ [DAY]: [meal("x", 300, { mod: 1000, updatedAt: new Date(5000).toISOString() })] }) };
+  assert.equal(push(stored, incoming).food.days[DAY][0].base.kcal, 300);
 });

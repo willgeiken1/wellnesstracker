@@ -20,9 +20,11 @@ begin
     return;
   end if;
   execute $migration$
--- When an entry was last changed, in ms. Older entries fall back to the times
--- they already carry: a food edit's updatedAt (ISO or ms), a cardio
--- session's loggedAt.
+-- When an entry was last changed, in ms: the latest of its edit time (mod)
+-- and the times entries already carry, a food edit's updatedAt (ISO or ms)
+-- and a cardio session's loggedAt. An app version from before edit times
+-- still sets updatedAt on a food edit and keeps the old mod, so neither time
+-- alone is enough. Matches entryEditTime in logger/js/data/state.js.
 create or replace function public.entry_edit_time(p_entry jsonb)
 returns numeric
 language plpgsql
@@ -31,30 +33,30 @@ set search_path = public
 as $$
 declare
   v jsonb;
+  best numeric := 0;
 begin
   if p_entry is null or jsonb_typeof(p_entry) <> 'object' then
     return 0;
   end if;
   v := p_entry->'mod';
-  if jsonb_typeof(v) = 'number' and (v)::numeric > 0 then
-    return (v)::numeric;
+  if jsonb_typeof(v) = 'number' then
+    best := greatest(best, (v)::numeric);
   end if;
   v := p_entry->'updatedAt';
-  if jsonb_typeof(v) = 'number' and (v)::numeric > 0 then
-    return (v)::numeric;
-  end if;
-  if jsonb_typeof(v) = 'string' and (v #>> '{}') ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}' then
+  if jsonb_typeof(v) = 'number' then
+    best := greatest(best, (v)::numeric);
+  elsif jsonb_typeof(v) = 'string' and (v #>> '{}') ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}' then
     begin
-      return floor(extract(epoch from (v #>> '{}')::timestamptz) * 1000);
+      best := greatest(best, floor(extract(epoch from (v #>> '{}')::timestamptz) * 1000));
     exception when others then
       null;
     end;
   end if;
   v := p_entry->'loggedAt';
-  if jsonb_typeof(v) = 'number' and (v)::numeric > 0 then
-    return (v)::numeric;
+  if jsonb_typeof(v) = 'number' then
+    best := greatest(best, (v)::numeric);
   end if;
-  return 0;
+  return best;
 end;
 $$;
 
