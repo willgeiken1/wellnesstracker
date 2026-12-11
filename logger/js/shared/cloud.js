@@ -22,12 +22,6 @@ app.authEpoch = app.authEpoch || 0;
 
 /* Which sign-in a request belongs to. A token refresh keeps the same account and the same
    count, so its reply still lands; a sign-out or a sign-in moves the count on. */
-/* A function call carries the token of the sign-in it was made for. Left to itself the client
-   reads the newest stored token, which another tab may already have switched to another account. */
-function authHeaders(stamp) {
-  return stamp && stamp.token ? { Authorization: `Bearer ${stamp.token}` } : undefined;
-}
-app.authHeaders = authHeaders;
 function authStamp() {
   const s = app.session;
   return s && s.user ? { uid: s.user.id, epoch: app.authEpoch, token: s.access_token } : null;
@@ -36,8 +30,16 @@ function authStill(stamp) {
   const s = app.session;
   return !!stamp && !!s && !!s.user && s.user.id === stamp.uid && app.authEpoch === stamp.epoch;
 }
+/* A function call carries this sign-in's own token. Left to itself the client reads the newest
+   stored token, which another tab may already have switched to another account. Same sign-in:
+   its current token, so one refreshed since the stamp still works. */
+function authHeaders(stamp) {
+  const token = authStill(stamp) ? app.session.access_token : stamp && stamp.token;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
 app.authStamp = authStamp;
 app.authStill = authStill;
+app.authHeaders = authHeaders;
 
 try {
   if (window.supabase && window.supabase.createClient) {
@@ -391,7 +393,7 @@ async function ouraRefresh(force) {
     app.ouraBusy = false;
     app.render();
     // The account that is signed in now was turned away while this one was busy: read its own.
-    if (dropped && app.session) app.ouraRefresh(false);
+    if (dropped && app.session && app.session.user && app.state.ownerId === app.session.user.id) app.ouraRefresh(false);
   }
 }
 app.ouraRefresh = ouraRefresh;

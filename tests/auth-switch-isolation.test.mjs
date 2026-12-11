@@ -366,3 +366,109 @@ test("Oura days that arrive after another account signs in are dropped, and that
   assert.deepEqual(asked.slice(0, 2), ["account-a", "account-a"]);
   assert.equal(asked[2], "account-b");
 });
+
+function armRange(onPush) {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.purges = [];
+  app.purgeBusy = false;
+  app.fmtDate = (day) => day;
+  app.ask = async () => true;
+  app.save = () => {};
+  app.dropPhotosInRange = async () => {};
+  app.cloudPush = async () => { onPush(); };
+  const sent = [];
+  app.sb = { functions: { invoke: async (name, opts) => { sent.push(opts.headers); return { error: null }; } } };
+  return sent;
+}
+
+test("a range delete is not sent when the account changes during its backup push", async () => {
+  const sent = armRange(() => { app.claimLocalFor("account-b"); app.session = B(); });
+  app.session = A();
+  app.state.ownerId = "account-a";
+  const purges = app.state.purges;
+  await app.purgeRange("2026-11-01", "2026-11-02");
+  assert.equal(sent.length, 0);
+  assert.equal(purges.length, 1);
+  assert.equal(purges[0].synced, false);
+});
+
+test("a range delete uses the token its own sign-in has now, refreshed or not", async () => {
+  const sent = armRange(() => { app.session = { user: { id: "account-a" }, access_token: "a-refreshed" }; });
+  app.session = A();
+  await app.purgeRange("2026-11-01", "2026-11-02");
+  assert.deepEqual(sent, [{ Authorization: "Bearer a-refreshed" }]);
+  assert.equal(app.state.purges[0].synced, true);
+});
+
+test("an Oura sync that finishes after another account signs in ends with B reading only its own data", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.oura = { connected: true, lastSync: null, days: {} };
+  app.session = A();
+  app.ouraBusy = false;
+  app.save = () => {};
+  const asked = [];
+  const table = (name) => {
+    const q = { uid: null };
+    const chain = {
+      select: () => chain,
+      eq: (col, val) => { q.uid = val; return chain; },
+      gte: () => chain,
+      maybeSingle: async () => { asked.push(`${name}:${q.uid}`); return { data: { last_sync: null, last_error: null } }; },
+      then: (ok, bad) => { asked.push(`${name}:${q.uid}`); return Promise.resolve({ data: [{ day: "2026-12-10", data: { score: 7 } }] }).then(ok, bad); },
+    };
+    return chain;
+  };
+  let syncs = 0;
+  app.sb = {
+    from: table,
+    functions: {
+      invoke: async () => {
+        syncs += 1;
+        if (syncs === 1) {
+          app.claimLocalFor("account-b");
+          app.state.oura = { connected: false, lastSync: null, days: {} };
+          app.session = B();
+        }
+        return { error: null };
+      },
+    },
+  };
+  await app.ouraRefresh(true);
+  for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0));
+  assert.ok(!asked.includes("oura_days:account-a"), "A's days are never read after the switch");
+  assert.equal(asked[0], "oura_connections:account-a");
+  assert.ok(asked.includes("oura_connections:account-b"), "B reads its own connection");
+  for (const day of Object.keys(app.state.oura.days)) assert.notEqual(day, undefined);
+});
+
+test("when another tab signs in as someone else, this tab's data never gets their Oura days", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = "account-a";
+  app.state.oura = { connected: true, lastSync: null, days: {} };
+  app.session = A();
+  app.ouraBusy = false;
+  app.save = () => {};
+  const asked = [];
+  const table = (name) => {
+    const q = { uid: null };
+    const chain = {
+      select: () => chain,
+      eq: (col, val) => { q.uid = val; return chain; },
+      gte: () => chain,
+      maybeSingle: async () => { asked.push(`${name}:${q.uid}`); return { data: { last_sync: null, last_error: null } }; },
+      then: (ok, bad) => { asked.push(`${name}:${q.uid}`); return Promise.resolve({ data: [{ day: "2026-12-10", data: { score: 7 } }] }).then(ok, bad); },
+    };
+    return chain;
+  };
+  app.sb = {
+    from: table,
+    functions: { invoke: async () => { if (app.session.user.id === "account-a") { app.authEpoch += 1; app.session = B(); } return { error: null }; } },
+  };
+  await app.ouraRefresh(true);
+  for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(asked, ["oura_connections:account-a"]);
+  assert.deepEqual(app.state.oura.days, {});
+});
