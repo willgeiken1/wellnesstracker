@@ -409,10 +409,12 @@ async function cloudPull() {
   const stamp = authStamp();
   if (!stamp) return;
   const restoreGen = app.state.restoreId || null;
+  const restoreWasPending = !!(app.restorePending && app.restorePending());
   try {
     const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
     if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
     if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this copy is from before it
+    if (restoreWasPending && !app.restorePending()) return;   // the restore went up meanwhile: this copy may be from before it
     if (error) return;
     if (data && data.data) {
       app.mergeRemote(data.data);
