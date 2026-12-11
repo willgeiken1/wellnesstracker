@@ -331,11 +331,14 @@ app.dropPhotosInRange = dropPhotosInRange;
 
 async function flushPurges() {
   if (!app.sb || !app.session) return;
+  const stamp = app.authStamp();
   const pending = (app.state.purges || []).filter((p) => p && !p.synced);
   let any = false;
   for (const p of pending) {
+    if (!app.authStill(stamp)) return;   // a delete belongs to the account that made it, never the next one
     try {
       const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(p.from, p.to) });
+      if (!app.authStill(stamp)) return;
       if (!error) { p.synced = true; any = true; }
     } catch (e) { /* next launch tries again */ }
   }

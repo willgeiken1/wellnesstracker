@@ -18,6 +18,20 @@ app.session = session;
 app.pushTimer = pushTimer;
 app.ouraBusy = ouraBusy;
 app.cloudPullOk = false;
+app.authEpoch = app.authEpoch || 0;
+
+/* Which sign-in a request belongs to. A token refresh keeps the same account and the same
+   count, so its reply still lands; a sign-out or a sign-in moves the count on. */
+function authStamp() {
+  const s = app.session;
+  return s && s.user ? { uid: s.user.id, epoch: app.authEpoch } : null;
+}
+function authStill(stamp) {
+  const s = app.session;
+  return !!stamp && !!s && !!s.user && s.user.id === stamp.uid && app.authEpoch === stamp.epoch;
+}
+app.authStamp = authStamp;
+app.authStill = authStill;
 
 try {
   if (window.supabase && window.supabase.createClient) {
@@ -320,8 +334,10 @@ app.mergeRemote = mergeRemote;
 async function cloudPull() {
   app.cloudPullOk = false;
   if (!app.sb || !app.session) return;
+  const stamp = authStamp();
   try {
-    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", app.session.user.id).maybeSingle();
+    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
     if (error) return;
     if (data && data.data) {
       app.mergeRemote(data.data);
@@ -336,9 +352,11 @@ app.cloudPull = cloudPull;
 
 async function ouraRefresh(force) {
   if (!app.sb || !app.session || app.ouraBusy) return;
+  const stamp = authStamp();
   app.ouraBusy = true;
   try {
-    const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", app.session.user.id).maybeSingle();
+    const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) return;
     noteOuraConnected(app.state, !!c, { seed: !!app.cloudPullOk });
     app.state.oura.lastError = c ? c.last_error : null;
     if (c) {
@@ -347,9 +365,11 @@ async function ouraRefresh(force) {
         app.ui.ouraSyncing = true; app.render();
         const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 } });
         app.ui.ouraSyncing = false;
+        if (!authStill(stamp)) return;
         if (error) app.toast("Couldn't sync Oura right now. Try Sync now in Settings.");
       }
-      const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", app.session.user.id).gte("day", app.addDays(app.today(), -150));
+      const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", stamp.uid).gte("day", app.addDays(app.today(), -150));
+      if (!authStill(stamp)) return;
       if (rows) {
         const days = {};
         rows.forEach((r) => { if (!(app.datePurged && app.datePurged(r.day))) days[r.day] = r.data; });
@@ -358,14 +378,18 @@ async function ouraRefresh(force) {
       }
     }
     app.save();
-  } catch (e) { app.ui.ouraSyncing = false; }
-  app.ouraBusy = false;
-  app.render();
+  } catch (e) { /* offline */ }
+  finally {
+    app.ui.ouraSyncing = false;
+    app.ouraBusy = false;
+    app.render();
+  }
 }
 app.ouraRefresh = ouraRefresh;
 
 /* Keeps two accounts on one phone from mixing: a different account starts from its own cloud copy. */
 function claimLocalFor(uid) {
+  app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
   if (app.state.ownerId && app.state.ownerId !== uid) {
     const fresh = app.migrate({ sessions: [] });
     fresh.ownerId = uid;
@@ -386,6 +410,9 @@ async function initCloud() {
     if (app.syncSentryUser) app.syncSentryUser(app.session);
     if (app.syncUsageUser) app.syncUsageUser(app.session);
     app.sb.auth.onAuthStateChange((_event, s) => {
+      const before = app.session && app.session.user ? app.session.user.id : null;
+      const after = s && s.user ? s.user.id : null;
+      if (before !== after) app.authEpoch += 1;   // a token refresh keeps the account, so it keeps the count
       app.session = s;
       if (app.syncSentryUser) app.syncSentryUser(s);
       if (app.syncUsageUser) app.syncUsageUser(s);
@@ -466,6 +493,7 @@ async function signOut(opts) {
   if (!skipPush) { try { await app.cloudPush(); } catch (e) {} }   // make sure the latest is backed up first
   if (app.sb) { try { await app.sb.auth.signOut(); } catch (e) {} }
   app.session = null;
+  app.authEpoch += 1;
   app.cloudFailAt = 0; lastCloudFailToast = 0;   // the next account starts with a clean backup status
   if (app.clearAIConsent) { app.clearAIConsent(id); app.clearAIConsent("local"); }
   app.cloudPullOk = false;
