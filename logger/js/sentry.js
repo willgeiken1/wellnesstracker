@@ -101,7 +101,17 @@ function boot() {
 
 /* index.html sets a content security policy in a meta tag, which cannot send
    reports itself. A blocked load is reported here as the directive and the host
-   only, once each per page, so a request the policy forgot shows up. */
+   only, once each per page, so a request the policy forgot shows up. The message
+   text is scrubbed to a label, so both travel as the csp.* tags sentry-scrub.js keeps. */
+export function cspBlocked(uri) {
+  const raw = String(uri || "");
+  if (/^https?:/i.test(raw)) {
+    try { return new URL(raw).host; } catch (err) { return "unknown"; }
+  }
+  const kind = raw.split(":")[0].toLowerCase();
+  return /^(?:eval|wasm-eval|data|blob)$/.test(kind) ? kind : "inline";
+}
+
 let policyWatched = false;
 const policySeen = new Set();
 function watchPolicy() {
@@ -110,15 +120,12 @@ function watchPolicy() {
   document.addEventListener("securitypolicyviolation", (e) => {
     const Sentry = window.Sentry;
     if (!booted || !sentryAllowed() || !Sentry || typeof Sentry.captureMessage !== "function") return;
-    let where = "inline";
-    try {
-      if (/^https?:/i.test(e.blockedURI || "")) where = new URL(e.blockedURI).host;
-      else if (e.blockedURI) where = String(e.blockedURI).split(":")[0].slice(0, 20);
-    } catch (err) { /* keep "inline" */ }
-    const key = String(e.effectiveDirective || e.violatedDirective || "unknown").slice(0, 40) + " " + where;
+    const directive = String(e.effectiveDirective || e.violatedDirective || "unknown").slice(0, 40);
+    const blocked = cspBlocked(e.blockedURI);
+    const key = directive + " " + blocked;
     if (policySeen.has(key) || policySeen.size >= 20) return;
     policySeen.add(key);
-    Sentry.captureMessage("Security policy blocked " + key, "warning");
+    Sentry.captureMessage("Security policy blocked a load", { level: "warning", tags: { "csp.directive": directive, "csp.blocked": blocked } });
   });
 }
 

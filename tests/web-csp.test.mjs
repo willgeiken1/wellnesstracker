@@ -133,3 +133,33 @@ test("GitHub Pages publishes js/lib", () => {
   const excludes = [...cfg.matchAll(/^\s*-\s*(\S+)\s*$/gm)].map((m) => m[1]);
   for (const ex of excludes) assert.ok(!"logger/js/lib/".startsWith(ex.replace(/\/?$/, "/")), `_config.yml excludes ${ex}`);
 });
+
+test("a blocked load reaches Sentry as two checked tags and nothing else", async () => {
+  const { scrubEvent } = await import("../logger/js/sentry-scrub.js");
+  const sentry = read("logger/js/sentry.js");
+  assert.match(sentry, /captureMessage\("Security policy blocked a load", \{ level: "warning", tags: \{ "csp\.directive": directive, "csp\.blocked": blocked \} \}\)/);
+
+  const kept = scrubEvent({ message: "Security policy blocked a load", level: "warning", tags: { "csp.directive": "connect-src", "csp.blocked": "evil.example.com:8443" } });
+  assert.deepEqual(kept.tags, { "csp.directive": "connect-src", "csp.blocked": "evil.example.com:8443" });
+  assert.equal(kept.message, "message");
+
+  for (const blocked of ["inline", "eval", "data", "blob"]) {
+    assert.equal(scrubEvent({ tags: { "csp.blocked": blocked } }).tags["csp.blocked"], blocked);
+  }
+  const junk = scrubEvent({ tags: { "csp.directive": "connect-src ate 3 eggs", "csp.blocked": "https://x.example.com/path?email=a@b.c" } });
+  assert.equal(junk.tags, undefined);
+});
+
+test("the blocked source is reduced to a host or a kind", async () => {
+  globalThis.window = globalThis.window || {};
+  const src = read("logger/js/sentry.js");
+  const body = src.match(/export function cspBlocked\(uri\) \{[\s\S]*?\n\}/)[0].replace("export ", "");
+  const cspBlocked = new Function(body + "; return cspBlocked;")();
+  assert.equal(cspBlocked("https://evil.example.com/steal?token=abc"), "evil.example.com");
+  assert.equal(cspBlocked("inline"), "inline");
+  assert.equal(cspBlocked("eval"), "eval");
+  assert.equal(cspBlocked("data:text/javascript,alert(1)"), "data");
+  assert.equal(cspBlocked("blob:https://x/1"), "blob");
+  assert.equal(cspBlocked(""), "inline");
+  assert.equal(cspBlocked("weird-thing"), "inline");
+});
