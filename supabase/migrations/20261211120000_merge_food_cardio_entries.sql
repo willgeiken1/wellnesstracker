@@ -10,18 +10,18 @@
 -- side whose food or cardio updatedAt is newer (tie: the caller's), the same
 -- as mergeFood and mergeCardio in the web app. Everything else in the blob is
 -- unchanged. Entries without an id stay as the caller sent them.
--- A restored backup replaces meals and cardio everywhere, deletions
--- included: a push whose restoreAt is newer than the stored one keeps the
--- caller's food and cardio whole, as before. The stored restoreAt is the
--- newest one seen, so the same restore applies once.
--- No-ops until 20261121183000_daily_routines_undo_keeps_dose.sql has run.
--- Safe to run more than once.
+-- A restored backup replaces meals and cardio, deletions included: a push
+-- that carries a restoreId other than the stored one keeps the caller's food
+-- and cardio whole, as before, and stores that restoreId, so a retry of the
+-- same push merges as usual. The id is random, so no clock is involved.
+-- Fails until 20261121183000_daily_routines_undo_keeps_dose.sql has run, so
+-- it is never recorded as applied without taking effect. Safe to run more
+-- than once.
 
 do $migrate$
 begin
   if to_regprocedure('public.daily_routines_apply_purges(jsonb, jsonb, numeric)') is null then
-    raise notice '20261211120000 skipped; apply 20261121183000_daily_routines_undo_keeps_dose.sql first';
-    return;
+    raise exception '20261211120000 needs 20261121183000_daily_routines_undo_keeps_dose.sql first';
   end if;
   execute $migration$
 -- When an entry was last changed, in ms: the latest of its edit time (mod)
@@ -66,9 +66,10 @@ $$;
 
 -- One list of entries: the caller's order first, then stored entries the
 -- caller doesn't have. The newer edit of a shared id wins; a tie keeps the
--- caller's. Deleted ids are dropped. Entries without a string id keep the
--- caller's copy only, as before. Set-based, so long lists stay fast.
-create or replace function public.merge_entries_by_id(p_stored jsonb, p_incoming jsonb, p_deleted text[])
+-- caller's. Ids in p_deleted (an object whose keys are deleted ids) are
+-- dropped. Entries without a string id keep the caller's copy only, as
+-- before. Set-based, so long lists stay fast.
+create or replace function public.merge_entries_by_id(p_stored jsonb, p_incoming jsonb, p_deleted jsonb)
 returns jsonb
 language sql
 stable
@@ -91,7 +92,7 @@ as $$
            row_number() over (partition by id order by public.entry_edit_time(e) desc, src, ord desc) as rn,
            min(src * 1000000000 + ord) over (partition by id) as pos
     from keyed
-    where id is not null and not (id = any(coalesce(p_deleted, '{}')))
+    where id is not null and not (coalesce(p_deleted, '{}'::jsonb) ? id)
   )
   select coalesce(jsonb_agg(e order by pos), '[]'::jsonb)
   from (
@@ -101,16 +102,17 @@ as $$
   ) kept;
 $$;
 
--- Ids in a deleted list: plain strings, or { id } marks.
+-- Ids in a deleted list, plain strings or { id } marks, as the keys of one
+-- object, so a lookup is a key check.
 create or replace function public.entry_deleted_ids(p_list jsonb)
-returns text[]
+returns jsonb
 language sql
 immutable
 set search_path = public
 as $$
-  select coalesce(array_agg(x), '{}')
+  select coalesce(jsonb_object_agg(x, true), '{}'::jsonb)
   from (
-    select case
+    select distinct case
       when jsonb_typeof(value) = 'string' then value #>> '{}'
       when jsonb_typeof(value) = 'object' and jsonb_typeof(value->'id') = 'string' then value->>'id'
     end as x
@@ -152,30 +154,28 @@ declare
   i jsonb;
   m jsonb;
   del jsonb;
-  ids text[];
+  ids jsonb;
   days jsonb;
-  d text;
   newer_stored boolean;
-  restore_in numeric := case when jsonb_typeof(p_result->'restoreAt') = 'number' then (p_result->>'restoreAt')::numeric else 0 end;
-  restore_stored numeric := case when jsonb_typeof(p_existing->'restoreAt') = 'number' then (p_existing->>'restoreAt')::numeric else 0 end;
+  restore_in text := case when jsonb_typeof(p_result->'restoreId') = 'string' and length(p_result->>'restoreId') between 1 and 64 then p_result->>'restoreId' end;
+  restore_stored text := case when jsonb_typeof(p_existing->'restoreId') = 'string' then p_existing->>'restoreId' end;
 begin
-  result := jsonb_set(result, '{restoreAt}', to_jsonb(greatest(restore_in, restore_stored)), true);
-  if restore_in > restore_stored then
-    return result;
+  if restore_in is not null and restore_in is distinct from restore_stored then
+    return jsonb_set(result, '{restoreId}', to_jsonb(restore_in), true);
+  end if;
+  result := result - 'restoreId';
+  if restore_stored is not null then
+    result := jsonb_set(result, '{restoreId}', to_jsonb(restore_stored), true);
   end if;
   s := p_existing->'food';
   i := p_result->'food';
   if jsonb_typeof(s) = 'object' and jsonb_typeof(i) = 'object' then
     del := public.entry_join_deleted(s->'deleted', i->'deleted');
     ids := public.entry_deleted_ids(del);
-    days := '{}'::jsonb;
-    for d in
-      select key from jsonb_each(case when jsonb_typeof(i->'days') = 'object' then i->'days' else '{}'::jsonb end)
-      union
-      select key from jsonb_each(case when jsonb_typeof(s->'days') = 'object' then s->'days' else '{}'::jsonb end)
-    loop
-      days := days || jsonb_build_object(d, public.merge_entries_by_id(s->'days'->d, i->'days'->d, ids));
-    end loop;
+    select coalesce(jsonb_object_agg(coalesce(a.key, b.key), public.merge_entries_by_id(b.value, a.value, ids)), '{}'::jsonb)
+    into days
+    from jsonb_each(case when jsonb_typeof(i->'days') = 'object' then i->'days' else '{}'::jsonb end) a
+    full join jsonb_each(case when jsonb_typeof(s->'days') = 'object' then s->'days' else '{}'::jsonb end) b on a.key = b.key;
     newer_stored := coalesce(case when jsonb_typeof(s->'updatedAt') = 'number' then (s->>'updatedAt')::numeric end, 0)
                   > coalesce(case when jsonb_typeof(i->'updatedAt') = 'number' then (i->>'updatedAt')::numeric end, 0);
     m := i || jsonb_build_object(
@@ -357,7 +357,7 @@ begin
 end;
 $$;
 revoke all on function public.entry_edit_time(jsonb) from public, anon, authenticated;
-revoke all on function public.merge_entries_by_id(jsonb, jsonb, text[]) from public, anon, authenticated;
+revoke all on function public.merge_entries_by_id(jsonb, jsonb, jsonb) from public, anon, authenticated;
 revoke all on function public.entry_deleted_ids(jsonb) from public, anon, authenticated;
 revoke all on function public.entry_join_deleted(jsonb, jsonb) from public, anon, authenticated;
 revoke all on function public.merge_food_cardio(jsonb, jsonb) from public, anon, authenticated;

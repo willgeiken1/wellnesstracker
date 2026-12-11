@@ -78,7 +78,7 @@ function userDataBlob() {
            deleted: app.state.deleted || [], updatedAt: app.state.updatedAt || Date.now(), planAt: app.state.planAt || {},
            appLock: syncedAppLock(app.state.appLock), purges: app.state.purges || [], checkins: app.state.checkins || null, checkinDeleted: app.state.checkinDeleted || [],
            dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null,
-           restoreAt: +app.state.restoreAt || 0 };
+           ...(app.restorePending && app.restorePending() ? { restoreId: app.state.restoreId } : {}) };
 }
 app.userDataBlob = userDataBlob;
 
@@ -168,7 +168,7 @@ async function cloudPushFallback(blob) {
   try {
     const { error } = await app.sb.from("user_data").upsert({ user_id: app.session.user.id, data: blob, updated_at: new Date().toISOString() });
     if (!error) {
-      if (blob.restoreAt > (+app.state.restoreSent || 0) && blob.restoreAt <= (+app.state.restoreAt || 0)) app.state.restoreSent = blob.restoreAt;   // the whole copy went up
+      if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;   // the whole copy went up
       rememberCloudPush();
     } else noteCloudFail();
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); }
@@ -215,8 +215,7 @@ async function cloudPush() {
       // The server merges meals and cardio entry by entry, so the reply can hold another phone's
       // newer edit. An edit made here while the push was in flight is newer still and stays.
       // A restore this push carried has now replaced the cloud's meals and cardio.
-      const restoreLanded = blob.restoreAt > (+app.state.restoreSent || 0) && blob.restoreAt <= (+app.state.restoreAt || 0);
-      if (restoreLanded) app.state.restoreSent = blob.restoreAt;
+      if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;
       const entriesChanged = keepEntries(data);
       rememberCloudPush();
       if (notesChanged || entriesChanged) {
