@@ -3,7 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { HEALTH_TILES, RING_TILES, addHealthTiles, type TileStorage } from '../home/tiles';
 import { oura } from './oura-client';
-import { OURA_RETURN, syncNow, type OuraSource, type OuraStatus } from './oura';
+import { OURA_RETURN, finishParams, syncNow, type OuraSource, type OuraStatus } from './oura';
 import { healthChanged } from './focus-read';
 
 const stateOf = (status: OuraStatus | null): OuraState['state'] => !status ? 'unavailable' : !status.connected ? 'off' : status.expired ? 'expired' : 'on';
@@ -45,10 +45,16 @@ export function useOura(storage: TileStorage | null | undefined, injected?: Oura
   };
   const connect = () => { void run(async from => {
     // Oura's own page opens in a sign-in sheet. Once the person approves (or cancels), the server sends the sheet
-    // to insight://oura, which closes it and comes back here; closing it by hand does the same. Either way the
-    // account is checked again, so what the sheet returns is never trusted on its own.
+    // to insight://oura, which closes it and comes back here; closing it by hand does the same. When the address
+    // carries Oura's one-time code, it goes back to the server, which saves the login only for the account that
+    // started it. Either way the account is checked again, so what the sheet returns is never trusted on its own.
     // Reconnecting after Oura signed Insight out is the same path.
-    await WebBrowser.openAuthSessionAsync(await from.connectUrl(), OURA_RETURN);
+    const opened = await WebBrowser.openAuthSessionAsync(await from.connectUrl(), OURA_RETURN);
+    const back = opened.type === 'success' ? finishParams(opened.url) : null;
+    if (back && from.finish) {
+      const finished = await from.finish(back.code, back.state);
+      if (finished !== 'connected') { await check(from); throw new Error('Oura was not connected.'); }
+    }
     const status = await check(from);
     if (!status?.connected || status.expired) return;
     // Connecting puts the Steps and Sleep tiles on Home. They can be removed again from Home's Edit.
