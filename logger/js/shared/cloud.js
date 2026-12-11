@@ -233,6 +233,7 @@ async function cloudPush() {
         if (data.data && typeof data.data === "object") {
           // This phone is mid-push, so its own workouts, plan and theme are its unsent edits: keep
           // them, as a push did before. Everything with its own edit times merges as on a pull.
+          adoptRemoteRestore(data.data);   // another phone's restore first, so an old deletion here doesn't undo it
           app.mergeRemote(data.data, { keepLocalWhole: true });
           applyHomeMigration(app.state, Date.now(), { afterMerge: true });
           app.state.cloudRev = +data.data.serverRev || 0;   // exactly the copy just merged, so the next push matches it

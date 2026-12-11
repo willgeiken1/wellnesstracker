@@ -294,6 +294,20 @@ test("another phone's restore wins over a deletion this phone kept from before i
   assert.deepEqual(app.state.food.deleted, []);
 });
 
+test("a turned-back push adopts another phone's restore before it merges", async () => {
+  reset("account-a", (st) => { st.food.deleted = ["meal-1"]; st.food.days[DAY] = []; st.cloudRev = 4; });
+  signIn("account-a");
+  const restored = { ...app.migrate({ sessions: [] }), ownerId: "account-a", restoreId: "r-a", serverRev: 5 };
+  restored.food.days[DAY] = [meal(100, 5)];
+  let sent = null;
+  app.sb = { rpc: async (_, { p_data }) => { sent = p_data; return { data: { conflict: true, data: JSON.parse(JSON.stringify(restored)) }, error: null }; } };
+  await realPush();
+  assert.equal(sent.seenRev, 4);
+  assert.equal(kcalOf(app.state), 100, "the restored meal stays");
+  assert.deepEqual(app.state.food.deleted, [], "so the next push can't delete it again");
+  assert.equal(app.state.cloudRev, 5);
+});
+
 test("restore times survive a reload and an old copy without them isn't restoring", () => {
   const m = app.migrate({ sessions: [], restoreId: "r-2", restoreSent: "r-1" });
   assert.equal(m.restoreId, "r-2"); assert.equal(m.restoreSent, "r-1");
