@@ -226,6 +226,30 @@ test("a restored backup's meals stand through a pull until its backup lands, the
   assert.deepEqual(app.state.food.days[DAY] || [], [], "afterwards a deletion from another phone applies again");
 });
 
+test("a reply or a pull from before a restore never undoes the restored meals", async () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, 5)]; });
+  signIn("account-a");
+  const before = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  before.food.deleted = ["meal-1"]; before.food.days[DAY] = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  app.sb = { rpc: async () => { await gate; return { data: { food: before.food, cardio: before.cardio }, error: null }; } };
+  const old = realPush();   // went out before the restore
+  app.state.restoreId = "r-9"; app.state.restoreSent = null;   // the restore
+  app.sb = { rpc: async (_, { p_data }) => ({ data: { food: p_data.food, cardio: p_data.cardio, restoreId: "r-9" }, error: null }) };
+  await realPush();   // the restore's own push lands first
+  assert.equal(app.restorePending(), false);
+  release(); await old;
+  assert.equal(kcalOf(app.state), 100, "the earlier push's reply doesn't delete the restored meal");
+  let answer;
+  const pulled = new Promise((r) => { answer = r; });
+  app.sb = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => pulled }) }) }) };
+  const pull = app.cloudPull();
+  app.state.restoreId = "r-10"; app.state.restoreSent = "r-10";
+  answer({ data: { data: before }, error: null }); await pull;
+  assert.equal(kcalOf(app.state), 100, "a pull that started before a restore doesn't apply");
+});
+
 test("restore times survive a reload and an old copy without them isn't restoring", () => {
   const m = app.migrate({ sessions: [], restoreId: "r-2", restoreSent: "r-1" });
   assert.equal(m.restoreId, "r-2"); assert.equal(m.restoreSent, "r-1");
