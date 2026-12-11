@@ -270,7 +270,7 @@ test("a year of meals and cardio merges well under the statement timeout", { tim
 test("only merge_user_data can be called; the helpers can't", { timeout: 120_000 }, () => {
   const out = query(`
     select has_function_privilege('authenticated', 'public.merge_food_cardio(jsonb, jsonb)', 'execute'),
-           has_function_privilege('authenticated', 'public.merge_entries_by_id(jsonb, jsonb, text[])', 'execute'),
+           has_function_privilege('authenticated', 'public.merge_entries_by_id(jsonb, jsonb, jsonb)', 'execute'),
            has_function_privilege('authenticated', 'public.entry_edit_time(jsonb)', 'execute'),
            has_function_privilege('authenticated', 'public.merge_user_data(jsonb)', 'execute'),
            has_function_privilege('anon', 'public.merge_user_data(jsonb)', 'execute');
@@ -285,18 +285,35 @@ test("an older app's edit to a meal that already has an edit time still counts o
 });
 
 test("a restored backup replaces meals and cardio once, even over a synced deletion", { timeout: 120_000 }, () => {
-  const stored = { food: food({ [DAY]: [meal("y", 50, { mod: 9 })] }, { deleted: ["x"] }), cardio: cardio([], { deleted: ["r"] }), restoreAt: 100 };
-  const restored = { food: food({ [DAY]: [meal("x", 100, { mod: 20 })] }), cardio: cardio([{ id: "r", mod: 20 }]), restoreAt: 200 };
+  const stored = { food: food({ [DAY]: [meal("y", 50, { mod: 9 })] }, { deleted: ["x"] }), cardio: cardio([], { deleted: ["r"] }), restoreId: "r-old" };
+  const restored = { food: food({ [DAY]: [meal("x", 100, { mod: 20 })] }), cardio: cardio([{ id: "r", mod: 20 }]), restoreId: "r-new" };
   const out = push(stored, restored);
   assert.deepEqual(out.food.days[DAY].map((e) => e.id), ["x"]);
   assert.deepEqual(out.food.deleted, []);
   assert.deepEqual(out.cardio.sessions.map((e) => e.id), ["r"]);
-  assert.equal(out.restoreAt, 200);
-  const again = push({ ...stored, restoreAt: 200 }, restored);
-  assert.deepEqual(again.food.days[DAY].map((e) => e.id), [], "the same restore again merges as usual");
-  const older = push({ ...stored, restoreAt: 300 }, restored);
-  assert.equal(older.restoreAt, 300);
-  assert.deepEqual(older.food.deleted, ["x"]);
+  assert.equal(out.restoreId, "r-new");
+  const again = push({ ...stored, restoreId: "r-new" }, restored);
+  assert.deepEqual(again.food.days[DAY].map((e) => e.id), [], "a retry of the same restore merges as usual");
+  const plain = push({ ...stored, restoreId: "r-new" }, { food: food({ [DAY]: [] }) });
+  assert.equal(plain.restoreId, "r-new", "a push without a restore keeps the stored id");
+  const odd = push(stored, { ...restored, restoreId: "x".repeat(65) });
+  assert.deepEqual(odd.food.deleted, ["x"], "an id that isn't one the app makes doesn't replace anything");
+});
+
+test("a long-time heavy user's meals and cardio merge fast", { timeout: 120_000 }, () => {
+  const days = {};
+  for (let d = 0; d < 1500; d += 1) {
+    const key = `day-${d}`;
+    days[key] = Array.from({ length: 12 }, (_, i) => meal(`${key}-${i}`, i, { mod: d }));
+  }
+  const deleted = Array.from({ length: 2000 }, (_, i) => `gone-${i}`);
+  const sessions = Array.from({ length: 2000 }, (_, i) => ({ id: `c${i}`, segments: [{ min: 20 }], mod: i }));
+  const big = { food: food(days, { deleted }), cardio: cardio(sessions, { deleted }) };
+  const t = Date.now();
+  const out = push(big, JSON.parse(JSON.stringify(big)));
+  const ms = Date.now() - t;
+  assert.equal(Object.keys(out.food.days).length, 1500);
+  assert.ok(ms < 4000, `took ${ms} ms`);
 });
 
 /* Run several pushes against one stored row; returns each reply. */

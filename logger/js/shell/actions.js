@@ -245,7 +245,7 @@ app.$("#importFile").addEventListener("change", async (ev) => {
     if (!m) throw new Error("bad file");
     if (!(await app.ask({ title: "Restore this backup?", body: `Everything on this phone will be replaced with the backup's ${app.pl(m.sessions.length, "workout")}.`, ok: "Restore", danger: true }))) return;
     m.lastExport = app.state.lastExport;
-    m.restoreAt = Date.now(); m.restoreSent = app.session ? 0 : m.restoreAt;   // signed in: the next backup replaces the cloud's meals and cardio with these
+    m.restoreId = `${app.uid()}${Math.random().toString(36).slice(2, 8)}`; m.restoreSent = app.session ? null : m.restoreId;   // signed in: the next backup replaces the cloud's meals and cardio with these, once
     if (app.state.ownerId) m.ownerId = app.state.ownerId;   // the backup replaces this account's copy, so it stays this account's
     app.replaceState(m); app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false; app.applyTheme();
     app.save({ replace: true }); app.render(); app.toast("Backup restored.");   // replaces a kept copy too, never joins it
