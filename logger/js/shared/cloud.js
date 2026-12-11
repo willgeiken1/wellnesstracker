@@ -190,6 +190,7 @@ function keepEntries(data) {
   const before = sortedJson([app.state.food, app.state.cardio]);
   if (food) app.mergeFood(food);
   if (cardio) app.mergeCardio(cardio);
+  if (app.applyPurges) app.applyPurges(app.state);   // a deleted date range stays deleted, as on a pull
   if (app.noteEntries) app.noteEntries();   // entries from the reply keep their own edit times
   return sortedJson([app.state.food, app.state.cardio]) !== before;
 }

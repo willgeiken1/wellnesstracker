@@ -236,3 +236,16 @@ test("the restore handler marks a signed-in restore for the next backup", async 
   const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../logger/js/shell/actions.js", import.meta.url), "utf8"));
   assert.match(src, /m\.restoreAt = Date\.now\(\); m\.restoreSent = app\.session \? 0 : m\.restoreAt;/);
 });
+
+test("a push's reply can't bring back a meal or cardio session from a deleted date range", async () => {
+  const at = Date.now();
+  reset("account-a", (st) => { st.purges = [{ from: DAY, to: DAY, at, deletedAt: at, synced: true }]; });
+  signIn("account-a");
+  const reply = JSON.parse(JSON.stringify({ food: app.state.food, cardio: app.state.cardio }));
+  reply.food.days[DAY] = [{ ...meal(400), id: "old-meal", updatedAt: new Date(at - 60000).toISOString() }];
+  reply.cardio.sessions = [{ ...run(30), id: "old-run", loggedAt: at - 60000 }];
+  app.sb = { rpc: async () => ({ data: reply, error: null }) };
+  await realPush();
+  assert.equal((app.state.food.days[DAY] || []).some((e) => e.id === "old-meal"), false);
+  assert.equal(app.state.cardio.sessions.some((e) => e.id === "old-run"), false);
+});
