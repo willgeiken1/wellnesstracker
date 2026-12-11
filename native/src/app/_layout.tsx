@@ -3,7 +3,7 @@ import { AI_FEATURES_ENABLED } from '../features/ai-launch';
 import { TelemetryRuntime } from '../telemetry/runtime';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { router, Stack, ThemeProvider as NavigationThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
+import { router, Stack, ThemeProvider as NavigationThemeProvider, DarkTheme, DefaultTheme, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Lexend_300Light } from '@expo-google-fonts/lexend/300Light';
@@ -35,6 +35,7 @@ import { PrivacyCover } from '@/features/privacy-lock/cover';
 import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
 import { ReminderSync } from '@/features/reminders/sync';
 import { LaunchOverlay } from '@/features/onboarding/launch';
+import { CrashScreen } from '@/features/shell/crash-screen';
 
 import { LegacyImportPrompt, SharedImportEntry } from '../features/importer/screen';
 void SplashScreen.preventAutoHideAsync();
@@ -109,6 +110,9 @@ function Application() {
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
   </ThemeProvider>;
 }
+/** Anything that throws while the app draws lands here instead of a white screen: a calm message, Try again, and a restart
+ * where the build can. Each tile also catches its own failures (features/tiles/tile-frame.tsx). */
+export function ErrorBoundary(props: ErrorBoundaryProps) { return <CrashScreen {...props} />; }
 export default function RootLayout() {
   const [loaded, error] = useFonts({ Lexend_300Light, Lexend_500Medium, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold });
   useEffect(() => { if (loaded || error) void SplashScreen.hideAsync(); }, [loaded, error]);
