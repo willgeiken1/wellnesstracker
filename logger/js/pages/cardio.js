@@ -306,7 +306,7 @@ function updateLogTotals() {
 }
 app.updateLogTotals = updateLogTotals;
 
-const olderEdit = (a, b) => (a.mod || 0) < (b.mod || 0);   // see the edit times in data/state.js
+const olderEdit = (a, b) => app.entryEditTime(a) < app.entryEditTime(b);   // see the edit times in data/state.js
 
 function mergeCardio(r) {
   if (!r) return;

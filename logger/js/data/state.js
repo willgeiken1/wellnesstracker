@@ -382,16 +382,28 @@ function noteEntries() {
   eachEntry(app.state, (k, e) => seen.set(k, entrySig(e)));
   seenEntries = seen;
 }
-function stampEntryEdits() {
+/* When an entry was last changed. Entries saved before edit times existed fall back to the times
+   they already carry: a food edit's updatedAt, a cardio session's loggedAt. */
+function entryEditTime(e) {
+  if (!e) return 0;
+  if (e.mod) return e.mod;
+  if (typeof e.updatedAt === "number") return e.updatedAt;
+  const t = e.updatedAt ? Date.parse(e.updatedAt) : NaN;
+  return Number.isFinite(t) ? t : e.loggedAt || 0;
+}
+/* An edit is always newer than the copy it was made from, even when another device's clock ran
+   ahead when that copy was stamped. all: stamp every entry, as when a backup replaces them. */
+function stampEntryEdits(all) {
   const now = Date.now(), seen = new Map();
   eachEntry(app.state, (k, e) => {
     const sig = entrySig(e);
-    if (seenEntries.get(k) !== sig) e.mod = now;
+    if (all || seenEntries.get(k) !== sig) e.mod = Math.max(now, entryEditTime(e) + 1);
     seen.set(k, sig);
   });
   seenEntries = seen;
 }
 app.noteEntries = noteEntries;
+app.entryEditTime = entryEditTime;
 
 /* In-place wipes keep the same object, so the identity check would serve the
    old rows. apply mutates app.state. Callers that delete logs go through here. */
@@ -418,7 +430,7 @@ app.mainKey = mainKey;
    replaceState or wipeLogs serves the previous rows. */
 function save(opts) {
   if (app.state && Array.isArray(app.state.deleted)) app.state.deleted = pruneDeleted(app.state.deleted);
-  stampEntryEdits();
+  stampEntryEdits(!!(opts && opts.replace === true));   // a restored backup is the newest copy of every entry
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }

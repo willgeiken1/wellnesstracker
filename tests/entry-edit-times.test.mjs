@@ -125,3 +125,37 @@ test("a delete still beats any edit", () => {
   app.mergeRemote(remote);
   assert.deepEqual(app.state.food.days[DAY] || [], []);
 });
+
+test("an edit beats the copy it was made from even when that copy's device clock ran ahead", () => {
+  const ahead = Date.now() + 10 * 60 * 1000;
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, ahead)]; });
+  app.state.food.days[DAY][0].base.kcal = 120; app.foodTouch();
+  const fixed = app.state.food.days[DAY][0];
+  assert.ok(fixed.mod > ahead);
+  const remote = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  remote.food.days[DAY] = [meal(100, ahead)];
+  app.mergeRemote(remote);
+  assert.equal(kcalOf(app.state), 120);
+});
+
+test("entries saved before edit times use the times they already carry", () => {
+  reset("account-a", (st) => {
+    st.food.days[DAY] = [{ ...meal(100), updatedAt: "2026-12-01T10:00:00.000Z" }];
+    st.cardio = { sessions: [{ ...run(20), loggedAt: 1000 }], saved: [], deleted: [], goalMin: 150, live: null, updatedAt: 0 };
+  });
+  const remote = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  remote.food.days[DAY] = [{ ...meal(200), updatedAt: "2026-12-02T10:00:00.000Z" }];
+  remote.cardio = { sessions: [{ ...run(40), loggedAt: 500 }], saved: [], deleted: [], goalMin: 150, live: null, updatedAt: 0 };
+  app.mergeRemote(remote);
+  assert.equal(kcalOf(app.state), 200);
+  assert.equal(app.state.cardio.sessions[0].segments[0].min, 20);
+});
+
+test("a restored backup's entries beat newer cloud edits made before the restore", () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, 5)]; });
+  app.save({ replace: true });
+  const remote = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  remote.food.days[DAY] = [meal(200, Date.now() - 1000)];
+  app.mergeRemote(remote);
+  assert.equal(kcalOf(app.state), 100);
+});

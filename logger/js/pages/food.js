@@ -685,7 +685,7 @@ app.lookupBarcode = lookupBarcode;
 
 /* merge cloud copy: union of entries per day, deletions respected, favorites by id */
 /* True when a was edited before b (see the edit times in data/state.js). */
-const olderEdit = (a, b) => (a.mod || 0) < (b.mod || 0);
+const olderEdit = (a, b) => app.entryEditTime(a) < app.entryEditTime(b);
 app.olderEdit = olderEdit;
 
 function mergeFood(r) {
