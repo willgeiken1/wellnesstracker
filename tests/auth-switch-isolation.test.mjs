@@ -54,6 +54,7 @@ function quiet() {
   app.render = () => {};
   app.applyTheme = () => {};   // the theme module isn't loaded here
   app.mergeRemote = realMerge;
+  for (const k of Object.keys(store)) delete store[k];   // each test starts with no other tab's copies on the device
   app.today = () => "2026-12-11";
   app.addDays = (day) => day;
 }

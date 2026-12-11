@@ -50,6 +50,7 @@ function reset(ownerId) {
   app.toast = (m) => toasts.push(m);
   app.render = () => {};
   app.applyTheme = () => {};
+  app.meas = () => (app.state.measurements ||= {});   // settings.js isn't loaded here
   app.state = app.migrate({ sessions: [] });
   app.state.ownerId = ownerId;
 }
@@ -617,4 +618,86 @@ test("erasing the device signed out removes the guest copy; deleting an account 
     assert.equal(store[app.guestKey()] === undefined, !signedIn);
   }
   app.session = null;
+});
+
+test("a guest page signing in takes what another guest tab saved in the main copy", () => {
+  reset(null);
+  app.state.sessions.push(session("this-tab"));
+  app.state.updatedAt = Date.now();
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: null, updatedAt: Date.now(), sessions: [session("other-tab")] });
+  app.claimLocalFor("account-a");
+  assert.deepEqual(app.state.sessions.map((x) => x.id).sort(), ["s-other-tab", "s-this-tab"]);
+  assert.deepEqual(JSON.parse(store[app.KEY]).sessions.map((x) => x.id).sort(), ["s-other-tab", "s-this-tab"]);
+});
+
+test("a guest's notes and measurements join only where the account has none", () => {
+  reset("account-a");
+  app.state.machineNotes = { leg: { text: "seat 4", at: 5 } };
+  app.state.measurements = { "2026-12-01": { waist: 32, at: 5 } };
+  app.state.updatedAt = 5;
+  app.claimLocalFor("account-b");
+  app.state = app.migrate({ sessions: [] });
+  app.state.machineNotes = { leg: { text: "guest", at: Date.now() }, row: { text: "guest row", at: Date.now() } };
+  app.state.measurements = { "2026-12-01": { waist: 40, at: Date.now() }, "2026-12-02": { waist: 41, at: Date.now() } };
+  app.state.updatedAt = Date.now();
+  app.claimLocalFor("account-a");
+  assert.equal(app.state.machineNotes.leg.text, "seat 4");
+  assert.equal(app.state.machineNotes.row.text, "guest row");
+  assert.equal(app.state.measurements["2026-12-01"].waist, 32);
+  assert.equal(app.state.measurements["2026-12-02"].waist, 41);
+});
+
+test("a guest's food and cardio deletes never reach the account's entries", () => {
+  reset("account-a");
+  app.state.food = { days: {}, saved: [{ id: "meal-1", name: "Oats" }], targets: {}, deleted: [], updatedAt: 5 };
+  app.state.cardio = { sessions: [{ id: "run-1", date: "2026-12-01" }], saved: [], deleted: [], updatedAt: 5 };
+  app.state.updatedAt = 5;
+  app.claimLocalFor("account-b");
+  app.state = app.migrate({ sessions: [] });
+  app.state.food = { days: {}, saved: [], targets: {}, deleted: ["meal-1"], updatedAt: Date.now() };
+  app.state.cardio = { sessions: [], saved: [], deleted: ["run-1"], updatedAt: Date.now() };
+  app.state.sessions.push(session("guest"));
+  app.state.updatedAt = Date.now();
+  app.claimLocalFor("account-a");
+  assert.deepEqual(app.state.food.saved.map((x) => x.id), ["meal-1"]);
+  assert.deepEqual(app.state.cardio.sessions.map((x) => x.id), ["run-1"]);
+});
+
+test("a guest's routine settings and edits to routines the account has stay out, and so do edits to the defaults", () => {
+  const now = Date.now();
+  const guestDR = () => ({ updatedAt: now,
+    blocks: [{ id: "block_default_morning", name: "Guest edit", updatedAt: now, deletedAt: now }, { id: "g-block", name: "Guest's own", updatedAt: now }],
+    items: [{ id: "acct-item", name: "Guest rename", updatedAt: now }, { id: "g-item", name: "Guest item", updatedAt: now }],
+    placements: [{ id: "acct-place", blockId: "g-block", itemId: "acct-item", updatedAt: now, deletedAt: now }],
+    compounds: [], logs: [], prefs: { lastBlockId: "g-block", updatedAt: now } });
+  for (const accountHasRoutines of [true, false]) {
+    reset("account-a");
+    const t = now - 60_000;
+    app.state.dailyRoutines = accountHasRoutines
+      ? { updatedAt: t, blocks: [], items: [{ id: "acct-item", name: "Creatine", updatedAt: t }], placements: [{ id: "acct-place", blockId: "x", itemId: "acct-item", updatedAt: t }], compounds: [], logs: [], prefs: { lastBlockId: "x", updatedAt: t } }
+      : null;
+    app.state.updatedAt = t;
+    app.claimLocalFor("account-b");
+    app.state = app.migrate({ sessions: [] });
+    app.state.dailyRoutines = guestDR();
+    app.state.updatedAt = now;
+    app.claimLocalFor("account-a");
+    const dr = app.state.dailyRoutines;
+    assert.ok(!dr.blocks.some((b) => b.id === "block_default_morning" && b.deletedAt), "a default block keeps the account's version");
+    assert.ok(dr.blocks.some((b) => b.id === "g-block"));
+    assert.ok(dr.items.some((i) => i.id === "g-item"));
+    assert.notEqual(dr.prefs && dr.prefs.lastBlockId, "g-block");
+    if (accountHasRoutines) {
+      assert.equal(dr.items.find((i) => i.id === "acct-item").name, "Creatine");
+      assert.ok(!dr.placements.find((p) => p.id === "acct-place").deletedAt);
+    }
+  }
+});
+
+test("a guest's saves set aside earlier join the next guest copy set aside, not replaced by it", () => {
+  reset("account-a");
+  store[app.guestKey()] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: null, updatedAt: 1, sessions: [session("earlier")] });
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: null, updatedAt: Date.now(), sessions: [session("later")] });
+  app.claimLocalFor("account-b");
+  assert.deepEqual(app.state.sessions.map((x) => x.id).sort(), ["s-earlier", "s-later"]);
 });

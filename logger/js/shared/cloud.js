@@ -1,7 +1,7 @@
 import { app } from "../runtime.js";
 import { applyHomeMigration, homeV2Migrated, pickHomeV2 } from "./home-migrate.js";
 import { noteOuraConnected, ouraReturnDialog } from "./oura-gate.js";
-import { mergeDailyRoutines, wellFormedDeep } from "./daily-routines-store.js";
+import { DEFAULT_ROUTINE_BLOCKS, mergeDailyRoutines, wellFormedDeep } from "./daily-routines-store.js";
 
 /* Supabase account, backup, and Oura sync. */
 /* ================= Cloud: account, backup, Oura ================= */
@@ -460,7 +460,12 @@ function keepAside(st) {
 function keepOtherMain(uid) {
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(app.KEY) || "null"); } catch (e) { return true; }   // nothing readable to keep
-  if (!stored || stored.ownerId === uid || (stored.ownerId || null) === (app.state.ownerId || null)) return true;
+  if (!stored || stored.ownerId === uid) return true;
+  if ((stored.ownerId || null) === (app.state.ownerId || null)) {
+    // Another tab of the same guest may have saved since this page loaded: it's the same person's data.
+    if (!stored.ownerId && stored.updatedAt) app.mergeRemote(stored);
+    return true;
+  }
   if (stored.ownerId) return keepAside(stored);
   if (!stored.updatedAt) return true;   // an untouched guest copy holds nothing to keep
   try {   // a guest used the device in another tab: their saves wait for the next sign-in
@@ -480,10 +485,6 @@ function keptCopyFor(uid) {
   return null;
 }
 
-/* Keeps two accounts on one device from mixing. The account leaving keeps what it hasn't backed up
-   yet and gets it back on its next sign-in here, where the usual sync merges it with the cloud copy.
-   Guest data goes to the account that signs in. False when the leaving account's unsaved changes
-   can't be kept: then nothing changes, and the caller signs the new account back out. */
 /* What a guest logged, for an account to take in. Their defaults, settings, profile and deletes
    never outrank the account's own: only their own logs and weigh-ins join. */
 function guestPart(st) {
@@ -494,16 +495,29 @@ function guestPart(st) {
     profile: { weighIns: Array.isArray(p.weighIns) ? p.weighIns : [], updatedAt: 0 },
     food: st.food ? { ...st.food, deleted: [], updatedAt: 0 } : st.food,
     cardio: st.cardio ? { ...st.cardio, live: null, deleted: [], updatedAt: 0 } : st.cardio,
-    dailyRoutines: guestRoutines(st.dailyRoutines) };
+    dailyRoutines: guestRoutines(st.dailyRoutines),
+    machineNotes: onlyNew(st.machineNotes, app.state && app.state.machineNotes),
+    measurements: onlyNew(st.measurements, app.state && app.state.measurements) };
+}
+/* The entries the account has none of: a guest's note or measurement never replaces the account's. */
+function onlyNew(theirs, mine) {
+  const out = {};
+  const have = mine && typeof mine === "object" ? mine : {};
+  if (theirs && typeof theirs === "object") for (const [k, v] of Object.entries(theirs)) if (!Object.hasOwn(have, k)) out[k] = v;
+  return out;
 }
 /* A guest's routine logs and the routines they made join. Routines the account also has (the
    defaults share ids) stay the account's, with the account's settings. */
 function guestRoutines(dr) {
   if (!dr || typeof dr !== "object" || Array.isArray(dr)) return null;
-  const mine = app.state && app.state.dailyRoutines;
-  if (!mine || typeof mine !== "object") return dr;
+  let mine = app.state && app.state.dailyRoutines;
+  if (!mine || typeof mine !== "object") mine = { prefs: null };
   const theirs = (list) => (Array.isArray(list) ? list : []);
-  const only = (k) => { const have = new Set(theirs(mine[k]).map((x) => x && x.id)); return theirs(dr[k]).filter((x) => x && !have.has(x.id)); };
+  const only = (k) => {
+    const have = new Set(theirs(mine[k]).map((x) => x && x.id));
+    if (k === "blocks") DEFAULT_ROUTINE_BLOCKS.forEach((b) => have.add(b.id));   // the defaults stay the account's own
+    return theirs(dr[k]).filter((x) => x && !have.has(x.id));
+  };
   return { updatedAt: 0, blocks: only("blocks"), items: only("items"), placements: only("placements"),
     compounds: only("compounds"), logs: only("logs"), prefs: mine.prefs };
 }
@@ -518,6 +532,10 @@ function takeGuestSaves() {
   return true;
 }
 
+/* Keeps two accounts on one device from mixing. The account leaving keeps what it hasn't backed up
+   yet and gets it back on its next sign-in here, where the usual sync merges it with the cloud copy.
+   Guest data goes to the account that signs in. False when the leaving account's unsaved changes
+   can't be kept: then nothing changes, and the caller signs the new account back out. */
 function claimLocalFor(uid) {
   app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
   if (app.state.ownerId === uid) {
@@ -570,7 +588,10 @@ function claimLocalFor(uid) {
     app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false;
   }
   app.state.ownerId = uid;
-  try { localStorage.setItem(OWNER_KEY(), uid); } catch (e) {}
+  try {   // anything else that was in the main copy is in this page's data or kept aside by now
+    localStorage.setItem(app.KEY, JSON.stringify(app.state));
+    localStorage.setItem(OWNER_KEY(), uid);
+  } catch (e) { /* the next save retries */ }
   app.correlationRev = (app.correlationRev || 0) + 1;
   return true;
 }

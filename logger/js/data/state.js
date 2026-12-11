@@ -396,7 +396,7 @@ function writeLocal() {
   if (key !== app.KEY && app.mergeRemote) {
     try {
       const other = JSON.parse(localStorage.getItem(key) || "null");
-      if (other && (other.ownerId || null) === (app.state.ownerId || null)) app.mergeRemote(other);
+      if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.mergeRemote(other); bumpCorrelationRev(); }
     } catch (e) { /* write ours */ }
   }
   try { localStorage.setItem(key, JSON.stringify(app.state)); return true; } catch (e) { return false; }
