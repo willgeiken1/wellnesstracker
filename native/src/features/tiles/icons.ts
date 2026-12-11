@@ -1,6 +1,11 @@
 /* Line icons for tile chrome and the tile catalogue: the app's icon set 1 (24 grid, 1.75 stroke, round caps). */
 /** Inner SVG for a 0 0 24 24 view box. `stroke` icons take the stroke defaults; the others carry their own attributes. */
 export const TILE_ICONS: Record<string, { stroke: boolean; xml: string }> = {
+  "bed": { stroke: true, xml: "<path d=\"M3.5 7.5v11.25M3.5 15h17v3.75M20.5 15v-2.75a3 3 0 0 0-3-3H11V15M6.75 11.75a1.75 1.75 0 1 0 0-.01\"/>" },
+  "pin": { stroke: true, xml: "<path d=\"M9 3.75h6M10 3.75v5.5L6.75 12.5v1.75h10.5V12.5L14 9.25v-5.5M12 14.25V20.5\"/>" },
+  "pulse": { stroke: true, xml: "<path d=\"M3 12.5h3.75l2-4.75 3.5 9.5 2.25-5.75 1.25 1h5.25\"/>" },
+  "target": { stroke: true, xml: "<circle cx=\"12\" cy=\"12\" r=\"8.25\"/><circle cx=\"12\" cy=\"12\" r=\"4.25\"/><path d=\"M12 12l6.5-6.5M15.75 5.5h2.75v2.75\"/>" },
+  "vo2": { stroke: true, xml: "<path d=\"M12 4v7.5M12 11.5c-1.25 0-2-1-2.25-2.25M12 11.5c1.25 0 2-1 2.25-2.25M9.25 7.5C7 7.5 4.5 10.75 4.5 15.25c0 2.5 1 4 2.75 4 2 0 2.75-1.5 2.75-4V9.75M14.75 7.5c2.25 0 4.75 3.25 4.75 7.75 0 2.5-1 4-2.75 4-2 0-2.75-1.5-2.75-4V9.75\"/>" },
   "bolt": { stroke: true, xml: "<path d=\"M13 3 5.5 13.5H12L11 21l7.5-10.5H12z\"/>" },
   "bookmark": { stroke: true, xml: "<path d=\"M7 4h10a1 1 0 0 1 1 1v15.5l-6-4-6 4V5a1 1 0 0 1 1-1z\"/>" },
   "cal": { stroke: true, xml: "<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"3\"/><path d=\"M8 3v4M16 3v4M4 10h16M8.5 14h7\"/>" },

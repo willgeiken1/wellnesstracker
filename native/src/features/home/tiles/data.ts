@@ -2,6 +2,7 @@ import type { HomeTileData } from './data-types';
 import { minutesOnMorning, readinessNow, sleepFacts, wakeSummary } from '@/features/score/sleep-facts';
 import { asleepHm, clockOf, gapLong, gapShort, wakeLine } from '@/features/score/sleep-words';
 import { USUAL_MIN_DAYS } from '@/features/score/day';
+import { buildNewTiles } from './new-data';
 
 /**
  * Home's tile data, built from what the app has read: logged food, workouts and weigh-ins, plus health readings held in
@@ -34,6 +35,12 @@ export interface HealthDetailIn {
   mindful: { start: Date; minutes: number }[] | null;
   /** Body-fat readings with when each was taken, oldest first. */
   bodyFat: { at: Date; percent: number }[] | null;
+  /** Today's heart rate so far: average, lowest and highest, beats a minute. */
+  heartDay?: { average: number; min: number; max: number } | null;
+  /** Today's heart rate by the hour, [lowest, highest], up to now; null for an hour without a reading. */
+  heartHours?: ([number, number] | null)[] | null;
+  /** VO2 max estimates from the last six months, oldest first, mL/(kg·min). */
+  vo2?: { at: Date; value: number }[] | null;
 }
 export interface RecoveryIn { hrv: (number | null)[] | null; rhr: (number | null)[] | null; sleepScore: (number | null)[] | null; source: string }
 /**
@@ -61,6 +68,23 @@ function usualOf(score: readonly (ScoreDayIn | undefined)[], n: number): number 
   const today = score[score.length - 1];
   const like = score.slice(Math.max(0, score.length - n), -1).filter(s => finite(s?.value) && sameParts(s, today)).map(s => s!.value as number);
   return like.length >= Math.min(USUAL_MIN_DAYS, Math.ceil((n - 1) / 2)) ? Math.round(like.reduce((a, b) => a + b, 0) / like.length) : null;
+}
+/** What the newer tiles read from the app's own stores (read.ts readNewTiles). */
+export interface NewTilesIn {
+  /** Training minutes on each local day that has any (YYYY-MM-DD). */
+  trainingByDay: Record<string, number>;
+  /** Strength sessions in each Monday-to-Sunday week, the 8 weeks ending this week, oldest first. */
+  weekHits: number[];
+  /** Workouts a week the plan asks for, or null when it could not be read. */
+  perWeek: number | null;
+  /** Every day with food logged, oldest first. */
+  foodDays: string[];
+  /** Routine days (scheduled and done items, the last 30 days, today last), or null with no routine items. */
+  routines: { days: { s: number; d: number }[]; from: number; streak: number; next: string | null } | null;
+  /** The first weigh-in ever, where the goal's progress starts. */
+  weightStartKg: number | null;
+  /** The plan's next workout, by name. */
+  nextWorkout: string | null;
 }
 export interface ScoreDayIn { value: number | null; training: number | null; food: number | null; recovery: number | null }
 export interface HomeInput {
@@ -95,8 +119,14 @@ export interface HomeInput {
   goals: { steps: number; exercise: number; active: number; sleepHours: number; mindful: number };
   /** When each night in `days` ended (ms), from Apple Health; null on a night without one. */
   wakeAt?: (number | null)[] | null;
+  /** When each night in `days` started (ms): the first stretch asleep in the same Apple Health records as `wakeAt`. */
+  bedAt?: (number | null)[] | null;
+  /** Where each night's hours in `health.sleepHours` came from, once Apple Health and Oura are merged a night at a time. */
+  sleepFrom?: ('oura' | 'apple' | null)[] | null;
   /** Oura's Readiness for each day in `days` and when Insight last checked Oura (ISO), or null without a ring. */
   readiness?: { values: (number | null)[]; checkedAt: string | null } | null;
+  /** For the newer tiles; left out, they show their empty states. */
+  newTiles?: NewTilesIn | null;
 }
 export type TileReady = Record<string, boolean>;
 
@@ -176,6 +206,10 @@ export function tileReady(input: HomeInput): TileReady {
     mindful: has(h?.mindfulMinutes),
     hrv: has(input.recovery?.hrv),
     rhr: has(input.recovery?.rhr),
+    // The newer tiles say what is missing themselves (No data, No weigh-ins yet, No goal weight yet), so they always draw;
+    // the two that only Apple Health fills wait for it to be connected.
+    pinned: true, streaks: true, compare: true, calendar: true, weighin: true, eta: true, bedtime: true, actions: true,
+    vo2: !!input.health || !!input.detail, heart: !!input.health || !!input.detail,
   };
 }
 
@@ -282,6 +316,7 @@ export function buildTileData(input: HomeInput): HomeTileData {
       activeWorkout: aw ? { name: aw.name, elapsed: elapsedText, setsDone: aw.setsDone, setsTotal: Math.max(aw.setsTotal, aw.setsDone, 1) } : null,
     },
     nextup: { routine: '', window: '', item: '', amount: '', due: '', doneToday: 0, totalToday: 0, routineDone: 0, routineTotal: 0, upcoming: [] },
+    nt: buildNewTiles(input),
     mealLog: {
       goal: goalKcal, eaten, pGoal: goalProtein, pEaten: Math.round(today?.protein ?? 0), next: nextMeal?.id ?? '',
       meals: (today?.meals ?? []).map(m => ({ id: m.id, name: m.name, time: m.loggedAt ? clock12(m.loggedAt) : null, kcal: finite(m.kcal) ? Math.round(m.kcal) : m.count ? null : 0, p: finite(m.protein) ? Math.round(m.protein) : m.count ? null : 0, n: m.count })),

@@ -41,7 +41,9 @@ const HOME: HomeInput = {
   health: { steps: each(7000), activeKcal: each(480), exerciseMinutes: each(32), sleepHours: each(7), mindfulMinutes: each(10) },
   detail: { stepsHourly: Array(24).fill(300), activeHourly: Array(24).fill(20), exerciseHourly: Array(24).fill(1), bedtimes: days.map(() => 23),
     night: { bed: new Date(2026, 10, 21, 23), wake: at(6, 45), stages: [['core', 0, 2], ['deep', 2, 3.5], ['rem', 3.5, 5], ['core', 5, 7.75]] },
-    mindful: [{ start: at(7), minutes: 10 }], bodyFat: days.map((_, i) => ({ at: new Date(2026, 10, 22 - (DAYS - 1 - i), 7), percent: 18 - i * 0.02 })) },
+    mindful: [{ start: at(7), minutes: 10 }], bodyFat: days.map((_, i) => ({ at: new Date(2026, 10, 22 - (DAYS - 1 - i), 7), percent: 18 - i * 0.02 })),
+    heartDay: { average: 72, min: 52, max: 148 }, heartHours: Array.from({ length: 24 }, (_, h) => (h <= 16 ? [52 + h, 80 + h * 4] as [number, number] : null)) },
+  wakeAt: days.map((_, i) => new Date(2026, 10, 22 - (DAYS - 1 - i), 6, 40).getTime()),
   recovery: { hrv: each(55), rhr: each(58), sleepScore: each(80), source: 'Apple Health' },
   score: days.map(() => ({ value: 72, training: 70, food: 75, recovery: 71 })),
   sources: { activity: 'Apple Health', sleep: 'Apple Health', body: 'Apple Health' },
@@ -98,7 +100,9 @@ describe('tile units', () => {
     // Some style, size and Shows choice of the tile draws the unit; most draw it in every one.
     let changed = false;
     for (const st of stylesOf(def!)) {
-      const picks: Record<string, string>[] = [{}, ...optionsOf(def!, st.key).flatMap(op => op.choices.map(c => ({ [op.id]: String(c[0]) })))];
+      // A multi-pick option (Pinned numbers' numbers) shows each choice beside its starting list.
+      const picks: Record<string, string>[] = [{}, ...optionsOf(def!, st.key).flatMap(op => op.choices.map(c => ({ [op.id]: op.multi
+        ? [String(c[0]), ...op.def.split(',').filter(x => x !== String(c[0]))].slice(0, op.max).join(',') : String(c[0]) })))];
       for (const size of sizesOf(def!, st.key)) for (const pick of picks) {
         if (changed) break;
         changed = await drawn({ page, id, style: st.key, size, pick, unit, v: a }) !== await drawn({ page, id, style: st.key, size, pick, unit, v: b });

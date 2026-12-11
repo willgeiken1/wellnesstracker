@@ -17,13 +17,13 @@ import { t, type MessageKey } from '@/i18n/en';
 import { colorMix, rgba } from '../depth';
 import { FRAMES } from '../geometry';
 import { SWATCHES, TILE_UNITS, TINT_KEY, canTint, isSwatch, ownToken, tileGoals, tileUnits, type GoalKey } from '../look';
-import { defaultStyle, firstSize, optionValues, optionsOf, sameOptions, sizesOf, stylesOf } from '../model';
+import { defaultStyle, firstSize, optionPicks, optionValue, optionValues, optionsOf, sameOptions, sizesOf, stylesOf, toggleMulti } from '../model';
 import { tileRoutes } from '../nav';
-import { isTilePage } from '../registry';
+import { isTilePage, placedTile, type PlacedTile } from '../registry';
 import { tileEdit, type TileStorage } from '../store';
 import { TileFrame } from '../tile-frame';
 import { TileIcon } from '../tile-icon';
-import type { LayoutEntry, TileDef, TileOptionValues, TilePageConfig, TilePageId, TileSize } from '../types';
+import type { LayoutEntry, TileDef, TileMultiOption, TileOptionValues, TilePageConfig, TilePageId, TileSize } from '../types';
 import { EmptyBlock, SheetHeader, fill, sheetBg } from '../ui';
 import { useTileRepository, useTileStore } from '../use-tiles';
 import { EdGlyph, SizeGlyph } from './glyphs';
@@ -36,7 +36,8 @@ export type Pick0 = Pick<LayoutEntry, 'style' | 'size' | 'options'>;
  * header goes back to the tiles, there is no goal, Reset or Remove, and a button pinned to the bottom adds it as shown.
  */
 export interface AddMode {
-  def: TileDef;
+  /** The tile as the page would hold it: its own, or another tab's. */
+  tile: PlacedTile;
   pick: Pick0;
   onPick: (p: Pick0) => void;
   onBack: () => void;
@@ -94,16 +95,19 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
   const repo = useTileRepository();
   const [prefs, setPref] = useSettingsPrefs();
   // An id that is not on the page opens the page's first tile, as the grid's customize did.
-  const entry: LayoutEntry | null = add ? { id: add.def.id, ...add.pick } : state.tiles.find(e => e.id === id) ?? state.tiles[0] ?? null;
-  const def = add ? add.def : entry ? cfg.tiles.find(d => d.id === entry.id) ?? null : null;
+  const entry: LayoutEntry | null = add ? { id: add.tile.key, ...add.pick } : state.tiles.find(e => e.id === id) ?? state.tiles[0] ?? null;
+  // A tile from another tab ('food:cal' on Home) edits as on its own tab: its styles, sizes, options, units, goal and colour.
+  const tile = add ? add.tile : entry ? placedTile(page, entry.id) ?? null : null;
+  const def = tile?.def ?? null, own0 = tile?.origin ?? page;
   // Closing the sheet (Done, a swipe down or Remove) takes the outline off the tile.
   const adding = !!add;
   useEffect(() => () => { if (!adding && tileEdit.get().customizing) tileEdit.customize(page, null); }, [page, adding]);
   const [goalRev, bump] = useState(0);
   const [change, setChange] = useState<{ c: Change; seq: number }>({ c: null, seq: 0 });
-  const units = def ? TILE_UNITS[`${page}:${def.id}`] ?? [] : [], goalKeys = def && !add ? tileGoals(page, def.id, entry?.options) : [];
-  // Food targets are those of the day Food shows, or of today as food counts it (until 4 am, yesterday), as Home reads them.
-  const foodSel = useFoodDay(), goalDay = page === 'food' ? foodSel.day : foodSel.today;
+  const units = def ? TILE_UNITS[`${own0}:${def.id}`] ?? [] : [], goalKeys = def && !add ? tileGoals(own0, def.id, entry?.options) : [];
+  // Food targets are those of the day a Food tile shows (the day Food picked), or of today as food counts it (until 4 am,
+  // yesterday) for every other tile, as Home reads them.
+  const foodSel = useFoodDay(), goalDay = own0 === 'food' ? foodSel.day : foodSel.today;
   const ctx = useMemo<GoalCtx>(() => ({ repo, prefs, set: setPref, units: { ...prefs.units, ...(tileUnits(entry?.options) ?? {}) }, day: goalDay }),
     [repo, prefs, setPref, entry?.options, goalDay]);
   // What the tile and its goals were when the sheet opened, for Revert.
@@ -121,13 +125,14 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const miniStyle = useAnimatedStyleSafe(mini);
 
-  if (!entry || !def || !was) return <NoTile colors={colors} mode={mode} close={close} />;
-  const home = cfg.variant === 'home';
+  if (!entry || !tile || !def || !was) return <NoTile colors={colors} mode={mode} close={close} />;
+  // How the tile picks a size when its style changes, its colours and where it starts: as on its own tab.
+  const tcfg = tile.cfg, home = tcfg.variant === 'home';
   const styles = stylesOf(def), ok = sizesOf(def, entry.style), opts = optionsOf(def, entry.style);
   const cur = optionValues(def, entry.style, entry.options);
-  const own = ownToken(cfg, def), tintKey = isSwatch(entry.options[TINT_KEY]) ? entry.options[TINT_KEY] : '';
+  const own = ownToken(tcfg, def), tintKey = isSwatch(entry.options[TINT_KEY]) ? entry.options[TINT_KEY] : '';
   const tint = colors[(tintKey || own) as keyof ThemeColors] as string ?? colors.accent;
-  const start = startOf(cfg, def);
+  const start = startOf(tcfg, def);
   const idx = Math.max(0, styles.findIndex(v => v.key === entry.style));
   void goalRev;
 
@@ -231,7 +236,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
             {def.sub ? <Text numberOfLines={2} style={[s.idS, { color: colors['text-muted'] }]}>{def.sub}</Text> : null}
           </View>
         </View>
-        <TileStage cfg={cfg} def={def} pick={entry} styles={styles} change={change.c} seq={change.seq} colors={colors} mode={mode} rm={rm} tint={tint}
+        <TileStage cfg={tcfg} def={def} host={page} cover={tile.cover} pick={entry} styles={styles} change={change.c} seq={change.seq} colors={colors} mode={mode} rm={rm} tint={tint}
           onStep={step} onLayoutBottom={y => setStageBottom(y + headH)} sizes={ok} onSize={setSize} onResizing={on => setResizing(on)} />
 
         {/* Size sits right under the preview, small and quiet (Will, Dec 3); the tile's corner can also be dragged. */}
@@ -256,8 +261,10 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
 
         {opts.length ? <>
           {head(t('teShows'))}
-          <View style={[s.card, card]}>{opts.map((op, i) => row(op.id, op.label, null,
-            seg(op.label, op.choices.map(c => ({ v: String(c[0]), short: c[2] ?? c[1], spoken: c[1] })), String(cur[op.id]), v => setOption(op.id, v)), i))}</View>
+          <View style={[s.card, card]}>{opts.map((op, i) => op.multi
+            ? <MultiRow key={op.id} op={op} value={cur[op.id]} first={i === 0} onChange={v => setOption(op.id, v)} colors={colors} tint={tint} dark={dark} toastTint={toastColor(def.color)} />
+            : row(op.id, op.label, null,
+              seg(op.label, op.choices.map(c => ({ v: String(c[0]), short: c[2] ?? c[1], spoken: c[1] })), String(cur[op.id]), v => setOption(op.id, v)), i))}</View>
         </> : null}
 
         {units.length ? <>
@@ -283,7 +290,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
           })}</View>
         </> : null}
 
-        {canTint(cfg, def) ? <>
+        {canTint(tcfg, def) ? <>
           {head(t('teColour'))}
           <View style={[s.card, card]}>
             <View style={s.sw} accessibilityRole="radiogroup" accessibilityLabel={t('teColour')}>
@@ -317,7 +324,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
       style={[s.mb, miniStyle, { top: headH, backgroundColor: sheetBg(colors, mode), boxShadow: `0 1px 0 ${colors.hair}` }]}>
       <View style={{ width: f.w * mk, height: f.h * mk, borderRadius: 14, overflow: 'hidden' }}>
         <View style={{ width: f.w, height: f.h, transform: [{ scale: mk }], transformOrigin: 'left top' }}>
-          <TileFrame cfg={cfg} def={def} entry={entry} colors={colors} mode={mode} reduceMotion={rm} preview />
+          <TileFrame cfg={tcfg} def={def} host={page} cover={tile.cover} entry={entry} colors={colors} mode={mode} reduceMotion={rm} preview />
         </View>
       </View>
       <View style={s.mt}>
@@ -408,6 +415,55 @@ function StyleChips({ styles, value, onPick, colors, card, on, tint, rm }: {
   </ScrollView>;
 }
 
+type MultiRowProps = {
+  op: TileMultiOption; value: string | undefined; first: boolean; onChange: (value: string) => void;
+  colors: ThemeColors; tint: string; dark: boolean; toastTint: (typeof TOAST_COLORS)[number];
+};
+/**
+ * An option where several choices are picked (Pinned numbers' numbers, Quick actions' buttons): a wrap of chips, each a
+ * checkbox. A picked chip is filled and carries its place in the order and a check, so it never relies on colour alone;
+ * the counter says how many are picked and the limits. A tap that would go below the least or past the most changes
+ * nothing and says why, and VoiceOver hears the same reason before the tap.
+ */
+function MultiRow({ op, value, first, onChange, colors, tint, dark, toastTint }: MultiRowProps) {
+  const picks = optionPicks(op, optionValue(op, value)), atMin = picks.length <= op.min, atMax = picks.length >= op.max;
+  const keep = op.min === 1 ? t('teMultiKeepOne') : fill(t('teMultiKeep'), { min: op.min }), most = fill(t('teMultiMost'), { max: op.max });
+  const tap = (choice: string) => {
+    const r = toggleMulti(op, value, choice);
+    switch (r.kind) {
+      case 'set': onChange(r.value); return;
+      case 'atMin': showToast(keep, { color: toastTint }); return;
+      case 'atMax': showToast(most, { color: toastTint }); return;
+      default: { const never: never = r; return never; }
+    }
+  };
+  const count = fill(t('teMultiCount'), { n: picks.length, max: op.max }) + (op.min > 1 ? fill(t('teMultiAtLeast'), { min: op.min }) : '');
+  const group = op.min > 1 ? fill(t('teMultiGroup'), { label: op.label, min: op.min, max: op.max }) : fill(t('teMultiGroupUpTo'), { label: op.label, max: op.max });
+  const offBg = dark ? rgba(colors.text, 0.07) : colorMix(colors.text, 0.06, colors.surface);
+  return <View style={[s.mRow, !first && { boxShadow: `inset 0 1px 0 ${colors.hair}` }]}>
+    <View style={s.mHead}>
+      <Text style={[s.rowT, { color: colors.text, flexShrink: 1 }]}>{op.label}</Text>
+      <Text accessibilityLiveRegion="polite" style={[s.mCount, { color: colors['text-muted'] }]}>{count}</Text>
+    </View>
+    <View style={s.chips} accessibilityLabel={group}>
+      {op.choices.map(c => {
+        const v = String(c[0]), at = picks.indexOf(v), on = at >= 0, stuck = on ? atMin : atMax;
+        return <Tappable key={v} dim="fill" testID={`te-multi-${op.id}-${v}`} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+          accessibilityLabel={on ? fill(t('teMultiNumber'), { name: c[1], n: at + 1 }) : c[1]} accessibilityHint={stuck ? (on ? keep : most) : undefined}
+          onPress={() => tap(v)} hitSlop={4}
+          style={[s.chip, { backgroundColor: on ? colorMix(tint, dark ? 0.2 : 0.16, dark ? colors['surface-2'] : colors.surface) : offBg,
+            boxShadow: on ? `inset 0 0 0 1.5px ${tint}` : `inset 0 0 0 1px ${colors['hair-2']}` }, on && s.chipOn]}>
+          <View style={[s.chipN, on ? { backgroundColor: tint } : { boxShadow: `inset 0 0 0 1.5px ${colors['hair-2']}` }]}>
+            {on ? <Text style={[s.chipNT, { color: colors['on-accent'] }]}>{at + 1}</Text> : <EdGlyph name="plus" size={12} color={colors['text-muted']} />}
+          </View>
+          <Text style={[s.chipT, { color: colors.text }]}>{c[1]}</Text>
+          {on ? <EdGlyph name="check" size={14} color={tint} /> : null}
+        </Tappable>;
+      })}
+    </View>
+  </View>;
+}
+
 function GoalButton({ glyph, off, label, onPress, colors }: { glyph: 'minus' | 'plus'; off: boolean; label: string; onPress: () => void; colors: ThemeColors }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: off }} disabled={off} onPress={onPress}
     style={({ pressed }) => [s.gsB, pressed && { backgroundColor: colors['hair-2'] }]}>
@@ -472,6 +528,15 @@ const s = StyleSheet.create({
   swC: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   swHalf: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 17 },
   swl: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 12 },
+  mRow: { paddingTop: 12, paddingBottom: 14, gap: 10 },
+  mHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
+  mCount: { ...font(600, 12.5), fontVariant: ['tabular-nums'], flexShrink: 0 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingLeft: 8, paddingRight: 14, borderRadius: 999 },
+  chipOn: { paddingRight: 11 },
+  chipN: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  chipNT: { ...font(700, 12), fontVariant: ['tabular-nums'] },
+  chipT: font(600, 14),
   extra: { marginTop: 24 },
   act: { gap: 10, marginTop: 24 },
   btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, width: '100%', minHeight: 50, borderRadius: 16 },

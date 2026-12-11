@@ -123,6 +123,9 @@ const READERS = [
   'features/importer/local.ts',
   // The person's own backup file, made on the phone and handed to the share sheet only when they ask for it.
   'phone-only/backup.ts',
+  // Home's Streaks and Quick actions tiles: days with every routine item done, and the next item's name, read on the
+  // phone into Home's tile data and drawn there; held to the same rule.
+  'features/home/tiles/read.ts',
 ];
 /* The sample items of "Look around first" and the leak-test rows. Both are made up. */
 const FIXTURE_READERS = ['routines.ts'];

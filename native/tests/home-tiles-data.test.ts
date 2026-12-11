@@ -28,7 +28,11 @@ const health = (over: Partial<NonNullable<HomeInput['health']>> = {}) => ({ step
 describe('which tiles have a reading to draw', () => {
   test('with nothing logged or connected, only Volume and Water (logged in the app) draw; every other tile shows its empty state', () => {
     const ready = tileReady(input());
-    expect(Object.entries(ready).filter(([, ok]) => ok).map(([id]) => id)).toEqual(['volume', 'water']);
+    // The newer tiles (Pinned numbers to Quick actions) draw their own empty states, each saying what is missing
+    // (home-new-tiles.test.ts), so they are always drawn; VO2 max and Heart rate today wait for a health source.
+    const own = ['pinned', 'streaks', 'compare', 'calendar', 'weighin', 'eta', 'bedtime', 'actions'];
+    expect(Object.entries(ready).filter(([id, ok]) => ok && !own.includes(id)).map(([id]) => id)).toEqual(['volume', 'water']);
+    expect(own.every(id => ready[id])).toBe(true);
     const s = buildState(input(), DEFAULT_UNITS, () => {});
     expect(tileView(s, 'steps', 'A', 'S', {})).toEqual({ empty: 'connect' });
     expect(tileView(s, 'calories', 'A', 'S', {})).toEqual({ empty: 'targets' });

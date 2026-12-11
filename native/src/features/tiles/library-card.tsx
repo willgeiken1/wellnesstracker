@@ -11,7 +11,8 @@ import { FRAMES } from './geometry';
 import { sizesOf, stylesOf } from './model';
 import { TileFrame } from './tile-frame';
 import type { TrayPick } from './tray-card';
-import type { TileDef, TilePageConfig } from './types';
+import type { PlacedTile } from './registry';
+import type { TilePageConfig } from './types';
 import { fill, sheetCard } from './ui';
 
 /* ---------- previews are mounted a few a frame ----------
@@ -46,8 +47,12 @@ function FadeIn({ rm, children }: { rm: boolean; children: React.ReactNode }) {
 }
 
 export interface LibraryCardProps {
+  /** The page the library adds to. */
   cfg: TilePageConfig;
-  def: TileDef;
+  /** The tile as the page would hold it: its own, or another tab's. */
+  tile: PlacedTile;
+  /** The tab a tile from another tab comes from, for its small tag ('' for the page's own). */
+  origin: string;
   /** The card's colour (see cardTint). */
   tint: string;
   pick: TrayPick;
@@ -69,7 +74,8 @@ export interface LibraryCardProps {
  * + puts it on the page as it is and the sheet stays open; a tile on the page shows a check. A tap opens its preview
  * (or, on the page, its editor).
  */
-export const LibraryCard = memo(function LibraryCard({ cfg, def, tint, pick, on, wide, cell, onOpen, onAdd, colors, mode, rm }: LibraryCardProps) {
+export const LibraryCard = memo(function LibraryCard({ cfg, tile, origin, tint, pick, on, wide, cell, onOpen, onAdd, colors, mode, rm }: LibraryCardProps) {
+  const def = tile.def, key = tile.key, tag = on ? '' : origin;
   const ready = usePreviewSlot();
   const [held, setHeld] = useState(false);
   const [stageW, setStageW] = useState(wide ? 254 : 136);
@@ -79,25 +85,31 @@ export const LibraryCard = memo(function LibraryCard({ cfg, def, tint, pick, on,
   const meta = on ? fill(t('tilesTrayOn'), { page: cfg.label })
     : n > 1 ? fill(t('tilesTrayStyles'), { n }) : sizes > 1 ? fill(t('tilesTraySizes'), { n: sizes }) : t('tilesLibOneStyle');
   const line = wide && !on && def.sub ? def.sub : meta;
+  const from = tag ? fill(t('tilesLibFromTab'), { page: tag }) : '';
   const label = on ? fill(t('tilesLibOpenOn'), { title: def.title, page: cfg.label })
-    : fill(t('tilesTrayOpen'), { title: def.title, sub: def.sub ? `${def.sub}.` : '', meta });
-  return <View testID={`tray-card-${def.id}`} style={[s.card, wide ? s.wide : cell ? s.cell : s.narrow, sheetCard(colors, mode),
+    : fill(t('tilesTrayOpen'), { title: from ? `${def.title}, ${from}` : def.title, sub: def.sub ? `${def.sub}.` : '', meta });
+  return <View testID={`tray-card-${key}`} style={[s.card, wide ? s.wide : cell ? s.cell : s.narrow, sheetCard(colors, mode),
     mode === 'dark' && { backgroundColor: colors['surface-2'] }, held && !rm && { transform: [{ scale: 0.97 }] }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onOpen}
       onPressIn={() => setHeld(true)} onPressOut={() => setHeld(false)} style={({ pressed }) => pressed && !rm && s.down}>
-      <View testID={`tray-stage-${def.id}`} onLayout={e => setStageW(e.nativeEvent.layout.width)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      <View testID={`tray-stage-${key}`} onLayout={e => setStageW(e.nativeEvent.layout.width)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={[s.pv, wide && s.pvWide, { boxShadow: `inset 0 0 0 1px ${colors.hair}` }]}>
         <StageGlow tint={tint} colors={colors} dark={mode === 'dark'} />
         {ready ? <FadeIn rm={rm}>
           <View style={{ width: f.w * k, height: f.h * k }}>
             <View style={{ width: f.w, height: f.h, transform: [{ scale: k }], transformOrigin: 'left top' }}>
-              <TileFrame cfg={cfg} def={def} entry={pick} colors={colors} mode={mode} reduceMotion={rm} preview />
+              <TileFrame cfg={tile.cfg} def={def} host={cfg.id} cover={tile.cover} entry={pick} colors={colors} mode={mode} reduceMotion={rm} preview />
             </View>
           </View>
         </FadeIn> : null}
       </View>
       <Text style={[s.title, wide && s.titleWide, { color: colors.text }]}>{def.title}</Text>
-      <Text style={[s.line, { color: on ? colors.success : colors['text-muted'] }]}>{line}</Text>
+      {tag ? <View style={s.lineRow}>
+        <View testID={`tray-origin-${key}`} style={[s.tag, { backgroundColor: rgba(colors.text, 0.09) }]}>
+          <Text style={[s.tagT, { color: colors.text }]}>{tag}</Text>
+        </View>
+        <Text style={[s.line, s.lineIn, { color: colors['text-muted'] }]}>{line}</Text>
+      </View> : <Text style={[s.line, { color: on ? colors.success : colors['text-muted'] }]}>{line}</Text>}
     </Pressable>
     {on
       ? <View style={[s.badge, { backgroundColor: rgba(colors.success, 0.16) }]} pointerEvents="none"><EdGlyph name="check" size={16} color={colors.success} /></View>
@@ -119,5 +131,10 @@ const s = StyleSheet.create({
   title: { marginTop: 9, marginHorizontal: 5, ...font(600, 14, 1.25) },
   titleWide: { fontSize: 15 },
   line: { marginTop: 3, marginHorizontal: 5, ...font(500, 12, 1.35) },
+  // The tab a tile from another tab comes from (`.tlb-org`): a small tinted label before the card's line.
+  lineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, marginTop: 3, marginHorizontal: 5 },
+  lineIn: { flexShrink: 1, marginTop: 0, marginHorizontal: 0 },
+  tag: { flexShrink: 0, borderRadius: 6, paddingHorizontal: 6, paddingTop: 1, paddingBottom: 1.5 },
+  tagT: font(600, 11, 1.3),
   badge: { position: 'absolute', top: 12, right: 12, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
 });

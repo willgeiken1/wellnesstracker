@@ -118,6 +118,7 @@ export function install(window) {
   }
   function head(ctx, icon, color, title, meta) {
     let T = ctx.T;
+    if (ctx.covered) meta = ''; /* Hide numbers: the header's figure (Goal 178 lb, 160 kcal left) goes with the body's */
     return '<div style="position:absolute;left:' + P + 'px;top:' + P + 'px;width:' + (ctx.frame.w - 2 * P) + 'px;height:20px;display:flex;align-items:center;gap:6px;white-space:nowrap">' +
       '<span style="display:flex;flex:none;align-items:center;justify-content:center;width:18px;height:20px">' + ctx.icon(icon, 18, color) + '</span>' +
       '<span style="font-size:14px;font-weight:600;line-height:20px;color:' + T.text + '">' + title + '</span>' +

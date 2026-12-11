@@ -11,7 +11,7 @@ import { t } from '@/i18n/en';
 import { colorMix, rgba } from '../depth';
 import { FRAMES } from '../geometry';
 import { TileFrame } from '../tile-frame';
-import type { LayoutEntry, TileDef, TilePageConfig, TileSize, TileStyle } from '../types';
+import type { LayoutEntry, TileCover, TileDef, TilePageConfig, TilePageId, TileSize, TileStyle } from '../types';
 import { fill } from '../ui';
 import { EdGlyph } from './glyphs';
 
@@ -32,7 +32,8 @@ export function stageGeom(size: Pick0['size'], stageW: number) {
 export type Change = { how: 'slide'; dir: 1 | -1 } | { how: 'size' } | { how: 'fade' } | null;
 
 export interface StageProps {
-  cfg: TilePageConfig; def: TileDef; pick: Pick0; styles: readonly TileStyle[]; change: Change; seq: number;
+  /** The tile's own tab and catalogue entry; `host` is the page it is on when that is another, and `cover` that page's cover. */
+  cfg: TilePageConfig; def: TileDef; host?: TilePageId; cover?: TileCover; pick: Pick0; styles: readonly TileStyle[]; change: Change; seq: number;
   colors: ThemeColors; mode: ThemeMode; rm: boolean; tint: string;
   /** Step to the style before (-1) or after (1). */
   onStep: (dir: 1 | -1) => void;
@@ -55,7 +56,7 @@ function band(v: number, lo: number, hi: number) {
  * the half it leaves free. Swipe it (or use the arrows) to change style: the old design slides out and the next slides in
  * from the side you went. A size change grows or shrinks the frame in place; anything else crossfades. Reduce Motion fades.
  */
-export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, rm, tint, onStep, onLayoutBottom, sizes = [], onSize, onResizing }: StageProps) {
+export function TileStage({ cfg, def, host, cover, pick, styles, change, seq, colors, mode, rm, tint, onStep, onLayoutBottom, sizes = [], onSize, onResizing }: StageProps) {
   const [stageW, setStageW] = useState(362);
   const g = stageGeom(pick.size, stageW);
   const i = Math.max(0, styles.findIndex(s => s.key === pick.style)), many = styles.length > 1, name = styles[i]?.name || fill(t('tilesStyleN'), { n: i + 1 });
@@ -175,7 +176,7 @@ export function TileStage({ cfg, def, pick, styles, change, seq, colors, mode, r
   };
 
   const layer = (p: Pick0) => <View style={{ width: FRAMES[p.size].w, height: FRAMES[p.size].h, transform: [{ scale: g.k }], transformOrigin: 'left top' }}>
-    <TileFrame cfg={cfg} def={def} entry={p} colors={colors} mode={mode} reduceMotion={rm} preview />
+    <TileFrame cfg={cfg} def={def} host={host} cover={cover} entry={p} colors={colors} mode={mode} reduceMotion={rm} preview />
   </View>;
   const label = fill(t(many ? 'tePreviewSwipe' : 'tePreview'), { style: name, size: SIZE_WORD[pick.size] });
   const onAction = (e: AccessibilityActionEvent) => {

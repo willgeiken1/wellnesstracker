@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { t } from '@/i18n/en';
 import { configuredTileToast, type TileStorage } from './store';
-import type { TileColor, TileOption, TileOptionValues } from './types';
+import type { TileColor, TileSingleOption, TileOptionValues } from './types';
 
 /**
  * Page sections: a page that is a list of sections rather than tiles can let a person reorder them, hide
@@ -9,7 +9,7 @@ import type { TileColor, TileOption, TileOptionValues } from './types';
  */
 export interface PageSection {
   id: string; title: string; sub?: string; icon: string; color?: TileColor;
-  options?: readonly TileOption[];
+  options?: readonly TileSingleOption[];
   render: (values: TileOptionValues) => ReactNode;
 }
 export interface SectionPrefs { order: string[]; hidden: string[]; opts: Record<string, TileOptionValues> }

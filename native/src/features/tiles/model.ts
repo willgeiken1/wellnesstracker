@@ -1,6 +1,6 @@
 import { readingOrder } from './geometry';
 import { extrasOf } from './look';
-import type { LayoutEntry, TileDef, TileOption, TileOptionValues, TilePageConfig, TileSize, TileStyle } from './types';
+import type { LayoutEntry, TileDef, TileMultiOption, TileOption, TileOptionValues, TilePageConfig, TileSize, TileStyle } from './types';
 
 /** A tile's styles. A tile without versions is its own single style, key 'A', named Standard. */
 export function stylesOf(def: TileDef): readonly TileStyle[] {
@@ -22,13 +22,41 @@ export function firstSize(def: TileDef, key?: string): TileSize {
   const ok = sizesOf(def, key);
   return def.size && ok.includes(def.size) ? def.size : ok.includes('M') ? 'M' : ok[0];
 }
-/** Every option of the style with a valid value: the saved one, or the first choice. */
+/** A multi option's picks in the order they were made: known choices only, each once, at most `max` of them. */
+export function optionPicks(op: TileMultiOption, value: string | undefined): string[] {
+  const ids = op.choices.map(c => String(c[0]));
+  return String(value ?? '').split(',').filter((x, i, a) => x !== '' && ids.includes(x) && a.indexOf(x) === i).slice(0, op.max);
+}
+/** Whether a saved value is one this option can hold as it is. */
+export function optionOk(op: TileOption, value: string | undefined): boolean {
+  if (value == null) return false;
+  if (!op.multi) return op.choices.some(c => String(c[0]) === String(value));
+  const picks = optionPicks(op, value);
+  return picks.length >= op.min && picks.length <= op.max && picks.length === String(value).split(',').length;
+}
+/** The value an option starts on: its first choice, or a multi option's starting list. */
+export const optionFirst = (op: TileOption): string => op.multi ? optionPicks(op, op.def).join(',') : String(op.choices[0]?.[0] ?? '');
+/** A saved value made valid: kept when the option can hold it, else what the option starts on. */
+export const optionValue = (op: TileOption, value: string | undefined): string => optionOk(op, value) ? String(value) : optionFirst(op);
+
+/** Why a tap on a multi option's choice changed nothing: the picks are at their least or at their most. */
+export type MultiToggle = { kind: 'set'; value: string } | { kind: 'atMin'; min: number } | { kind: 'atMax'; max: number };
+/** A tap on one choice of a multi option: a picked one comes off (not below `min`), another goes on at the end (not past `max`). */
+export function toggleMulti(op: TileMultiOption, value: string | undefined, choice: string): MultiToggle {
+  const list = optionPicks(op, optionValue(op, value)), at = list.indexOf(choice);
+  if (at >= 0) {
+    if (list.length <= op.min) return { kind: 'atMin', min: op.min };
+    return { kind: 'set', value: list.filter(x => x !== choice).join(',') };
+  }
+  if (!op.choices.some(c => String(c[0]) === choice)) return { kind: 'set', value: list.join(',') };
+  if (list.length >= op.max) return { kind: 'atMax', max: op.max };
+  return { kind: 'set', value: [...list, choice].join(',') };
+}
+
+/** Every option of the style with a valid value: the saved one, or what the option starts on. */
 export function optionValues(def: TileDef, key: string | undefined, saved?: TileOptionValues): TileOptionValues {
   const o: TileOptionValues = {};
-  for (const op of optionsOf(def, key)) {
-    const want = saved?.[op.id];
-    o[op.id] = want != null && op.choices.some(c => String(c[0]) === String(want)) ? String(want) : String(op.choices[0][0]);
-  }
+  for (const op of optionsOf(def, key)) o[op.id] = optionValue(op, saved?.[op.id]);
   return o;
 }
 export const sameOptions = (a: TileOptionValues, b: TileOptionValues) => {
@@ -136,25 +164,6 @@ export function trayGroups(cfg: TilePageConfig, defs: readonly TileDef[]): TrayG
   return out;
 }
 
-
-/* ---------- the tile library (Add a tile as shelves) ---------- */
-/** Every tile the page has, grouped as the tray groups them, the ones not on the page first in each group. Taken once when
- * the sheet opens, so a card keeps its place when + adds it. */
-export function libraryGroups(cfg: TilePageConfig, list: readonly LayoutEntry[]): TrayGroup[] {
-  const on = new Set(list.map(e => e.id));
-  return trayGroups(cfg, cfg.tiles).map(g => ({ ...g, defs: [...g.defs.filter(d => !on.has(d.id)), ...g.defs.filter(d => on.has(d.id))] }));
-}
-/** Suggested for you: the first tile not on the page from each group, six at most. */
-export function librarySuggest(groups: readonly TrayGroup[], list: readonly LayoutEntry[]): { def: TileDef; group: TrayGroup }[] {
-  const on = new Set(list.map(e => e.id)), out: { def: TileDef; group: TrayGroup }[] = [];
-  for (const g of groups) { const d = g.defs.find(x => !on.has(x.id)); if (d && out.length < 6) out.push({ def: d, group: g }); }
-  return out;
-}
-/** Tiles whose name, line or group holds what was typed (any case). */
-export function librarySearch(groups: readonly TrayGroup[], query: string): { def: TileDef; group: TrayGroup }[] {
-  const q = query.trim().toLowerCase(); if (!q) return [];
-  return groups.flatMap(g => g.defs.filter(d => `${d.title} ${d.sub ?? ''} ${g.title}`.toLowerCase().includes(q)).map(def => ({ def, group: g })));
-}
 
 /** What the tray card for a tile starts on: its entry on the page if it has one, else its defaults. */
 export function trayStart(cfg: TilePageConfig, list: readonly LayoutEntry[], def: TileDef): { style: string; size: TileSize; options: TileOptionValues } {

@@ -10,14 +10,15 @@ import { useSelectionHaptic } from '@/components/selection-haptic';
 import { SearchField } from '@/components/text-field';
 import { Editor } from './editor/editor-sheet';
 import { extrasOf } from './look';
-import { librarySearch, librarySuggest, libraryGroups, optionValues, trayStart, type TrayGroup } from './model';
+import { librarySearch, libraryShelves, libraryStart, librarySuggested, originTag, type LibraryPick, type LibraryShelf } from './library';
+import { optionValues } from './model';
 import { tileRoutes } from './nav';
-import { isTilePage } from './registry';
+import { allPlacedTiles, isTilePage, tileFeed, type PlacedTile } from './registry';
 import type { TileStorage } from './store';
 import { EdGlyph } from './editor/glyphs';
 import { LibraryCard } from './library-card';
 import { cardTint, type TrayPick } from './tray-card';
-import type { TileDef, TilePageId } from './types';
+import type { TilePageId } from './types';
 import { EmptyBlock, SecHead, SheetHeader, fill, sheetBg } from './ui';
 import { useTileStore } from './use-tiles';
 
@@ -55,9 +56,13 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   const { store, state, cfg } = useTileStore(page, storage);
   const tick = useSelectionHaptic();
   const home = cfg.variant === 'home';
-  // The shelves are taken when the sheet opens, so a card keeps its place when + adds its tile.
-  const [groups] = useState(() => libraryGroups(cfg, state.tiles));
-  const [suggest] = useState(() => librarySuggest(groups, state.tiles));
+  // The shelves are taken when the sheet opens, so a card keeps its place when + adds its tile. Home offers every tile in
+  // the app; every other tab its own and the few from other tabs that show its data (library.ts).
+  const [groups] = useState(() => libraryShelves(cfg, allPlacedTiles(page), state.tiles));
+  const [suggest] = useState(() => librarySuggested(page, groups, state.tiles));
+  // Other tabs whose tiles are offered here, whose data the previews read.
+  const [feeds] = useState(() => [...new Set(groups.flatMap(g => g.tiles.map(x => x.origin)).filter(o => o !== page))]);
+  const feedNodes = feeds.map(o => { const Feed = tileFeed(o); return Feed ? <Feed key={o} /> : null; });
   const [picks, setPicks] = useState<Record<string, TrayPick>>({});
   const [q, setQ] = useState('');
   const [all, setAll] = useState<string | null>(null);
@@ -69,52 +74,53 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   const [backTo, setBackTo] = useState<Record<string, number>>({});
   const [shelfAt, setShelfAt] = useState<Record<string, number>>({});
   const onPage = useMemo(() => new Set(state.tiles.map(e => e.id)), [state.tiles]);
-  const pickOf = (d: TileDef): TrayPick => picks[d.id] ?? trayStart(cfg, state.tiles, d);
-  const tintFor = (d: TileDef, g: TrayGroup) => cardTint(colors, pickOf(d),
-    home ? colors[g.color as keyof ThemeColors] as string : (colors[d.color] as string) ?? colors.accent);
-  const optsOf = (d: TileDef, pk: TrayPick) => ({ ...optionValues(d, pk.style, pk.options), ...extrasOf(pk.options) });
+  const pickOf = (x: PlacedTile): TrayPick => picks[x.key] ?? libraryStart(state.tiles, x);
+  const tintFor = (x: PlacedTile, g: LibraryShelf) => cardTint(colors, pickOf(x),
+    home ? colors[g.color] as string : (colors[x.def.color] as string) ?? colors.accent);
+  const optsOf = (x: PlacedTile, pk: TrayPick) => ({ ...optionValues(x.def, pk.style, pk.options), ...extrasOf(pk.options) });
 
   // + puts the tile on the page as the card shows it, and the library stays open for the next one.
-  const quick = (d: TileDef) => {
-    if (onPage.has(d.id)) return;
-    const pk = pickOf(d);
+  const quick = (x: PlacedTile) => {
+    if (onPage.has(x.key)) return;
+    const pk = pickOf(x);
     tick();
-    store.add(d.id, pk.size, pk.style, optsOf(d, pk));
+    store.add(x.key, pk.size, pk.style, optsOf(x, pk));
   };
   // Add in the preview adds the tile as picked and closes the library, so the tile can be seen landing on the page.
-  const take = (d: TileDef) => {
+  const take = (x: PlacedTile) => {
     if (busy.current) return; busy.current = true;
-    const pk = pickOf(d), opts = optsOf(d, pk);
-    close(); setTimeout(() => { busy.current = false; store.add(d.id, pk.size, pk.style, opts); }, rm ? 0 : 280);
+    const pk = pickOf(x), opts = optsOf(x, pk);
+    close(); setTimeout(() => { busy.current = false; store.add(x.key, pk.size, pk.style, opts); }, rm ? 0 : 280);
   };
-  const openCard = (d: TileDef) => {
+  const openCard = (x: PlacedTile) => {
     if (busy.current) return;
     // A tile already on the page opens its own editor, as tapping it in edit mode does.
-    if (onPage.has(d.id)) { busy.current = true; close(); setTimeout(() => { busy.current = false; tileRoutes().customize(page, d.id); }, rm ? 0 : 280); return; }
-    setBackTo({ ...top.current }); setShelfAt({ ...shelfX.current }); setBack(false); setOpen(d.id);
+    if (onPage.has(x.key)) { busy.current = true; close(); setTimeout(() => { busy.current = false; tileRoutes().customize(page, x.key); }, rm ? 0 : 280); return; }
+    setBackTo({ ...top.current }); setShelfAt({ ...shelfX.current }); setBack(false); setOpen(x.key);
   };
   const reset = () => { close(); setTimeout(() => store.reset(true), rm ? 0 : 280); };
 
-  const openDef = open ? cfg.tiles.find(d => d.id === open) : undefined;
-  if (openDef) return <View style={[s.root, { backgroundColor: sheetBg(colors, mode) }]}>
+  const openTile = open ? groups.flatMap(g => g.tiles).find(x => x.key === open) : undefined;
+  if (openTile) return <View style={[s.root, { backgroundColor: sheetBg(colors, mode) }]}>
+    {feedNodes}
     <SlideIn from={1} rm={rm}>
-      <Editor page={page} id={openDef.id} storage={storage} close={close} add={{
-        def: openDef, pick: pickOf(openDef),
-        onPick: p => setPicks(x => ({ ...x, [openDef.id]: p })),
+      <Editor page={page} id={openTile.key} storage={storage} close={close} add={{
+        tile: openTile, pick: pickOf(openTile),
+        onPick: p => setPicks(x => ({ ...x, [openTile.key]: p })),
         onBack: () => { setBack(true); setOpen(null); },
-        onAdd: () => take(openDef),
+        onAdd: () => take(openTile),
       }} />
     </SlideIn>
   </View>;
 
-  const card = (d: TileDef, g: TrayGroup, kind: 'wide' | 'narrow' | 'cell') => <LibraryCard key={d.id} cfg={cfg} def={d} tint={tintFor(d, g)} pick={pickOf(d)}
-    on={onPage.has(d.id)} wide={kind === 'wide'} cell={kind === 'cell'} colors={colors} mode={mode} rm={rm}
-    onOpen={() => openCard(d)} onAdd={() => quick(d)} />;
-  const grid = (items: { def: TileDef; group: TrayGroup }[]) => {
-    const rows: { def: TileDef; group: TrayGroup }[][] = [];
+  const card = (x: PlacedTile, g: LibraryShelf, kind: 'wide' | 'narrow' | 'cell') => <LibraryCard key={x.key} cfg={cfg} tile={x} origin={originTag(page, x)} tint={tintFor(x, g)} pick={pickOf(x)}
+    on={onPage.has(x.key)} wide={kind === 'wide'} cell={kind === 'cell'} colors={colors} mode={mode} rm={rm}
+    onOpen={() => openCard(x)} onAdd={() => quick(x)} />;
+  const grid = (items: LibraryPick[]) => {
+    const rows: LibraryPick[][] = [];
     for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
     return <View style={s.grid}>{rows.map((r, i) => <View key={i} style={s.gridRow}>
-      {r.map(x => card(x.def, x.group, 'cell'))}{r.length < 2 ? <View style={s.cellGap} /> : null}
+      {r.map(x => card(x.tile, x.shelf, 'cell'))}{r.length < 2 ? <View style={s.cellGap} /> : null}
     </View>)}</View>;
   };
   const shelf = (key: string, cards: ReactNode, quiet = false) => <ScrollView horizontal
@@ -122,9 +128,10 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
     decelerationRate="fast" contentOffset={{ x: shelfAt[key] ?? 0, y: 0 }} scrollEventThrottle={32}
     onScroll={e => { shelfX.current[key] = e.nativeEvent.contentOffset.x; }}>{cards}</ScrollView>;
 
-  const found = q.trim() ? librarySearch(groups, q) : null;
+  const found = q.trim() ? librarySearch(page, groups, q) : null;
   const allGroup = all != null ? groups.find(g => g.name === all) : undefined;
-  const onCount = cfg.tiles.filter(d => onPage.has(d.id)).length;
+  const offered = groups.flatMap(g => g.tiles), onCount = offered.filter(x => onPage.has(x.key)).length;
+  const foreign = offered.some(x => x.origin !== page);
   // Each view (the shelves, a See all grid, a search) keeps its own scroll, so Back from a preview lands on the same card.
   const view = found ? `q:${q.trim().toLowerCase()}` : allGroup ? `all:${allGroup.name}` : 'shelves';
   let content: ReactNode;
@@ -136,23 +143,24 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
       <EdGlyph name="chevron-left" size={16} color={colors.accent} />
       <Text style={[s.backT, { color: colors.accent }]}>{t('tilesLibBack')}</Text>
     </Pressable>
-    <SecHead title={allGroup.title || cfg.label} aside={fill(t(allGroup.defs.length === 1 ? 'tilesTrayCountOne' : 'tilesTrayCountOther'), { n: allGroup.defs.length })} first colors={colors} />
-    {grid(allGroup.defs.map(def => ({ def, group: allGroup })))}
+    <SecHead title={allGroup.title || cfg.label} aside={fill(t(allGroup.tiles.length === 1 ? 'tilesTrayCountOne' : 'tilesTrayCountOther'), { n: allGroup.tiles.length })} first colors={colors} />
+    {grid(allGroup.tiles.map(tile => ({ tile, shelf: allGroup })))}
   </>;
   else content = <>
-    <Text style={[s.meta, { color: colors['text-muted'] }]}>{fill(t('tilesLibMeta'), { n: cfg.tiles.length, on: onCount, page: cfg.label })}</Text>
+    <Text style={[s.meta, { color: colors['text-muted'] }]}>{fill(t('tilesLibMeta'), { n: offered.length, on: onCount, page: cfg.label })}</Text>
     {suggest.length ? <>
       <ShelfHead title={t('tilesLibSuggested')} colors={colors} />
       {/* Every suggestion is also on its group's shelf, so VoiceOver reads each tile once, on its shelf. */}
-      {shelf('suggest', suggest.map(x => card(x.def, x.group, 'wide')), true)}
+      {shelf('suggest', suggest.map(x => card(x.tile, x.shelf, 'wide')), true)}
     </> : null}
     {groups.map(g => <View key={g.name || 'all'}>
-      <ShelfHead title={g.title || cfg.label} count={g.defs.length} colors={colors} more={g.defs.length > 2 ? {
-        label: fill(t('tilesLibSeeAllLabel'), { n: g.defs.length, group: g.title || cfg.label }),
+      <ShelfHead title={g.title || cfg.label} count={g.tiles.length} colors={colors} more={g.tiles.length > 2 ? {
+        label: fill(t('tilesLibSeeAllLabel'), { n: g.tiles.length, group: g.title || cfg.label }),
         onPress: () => setAll(g.name),
       } : undefined} />
-      {shelf(`g:${g.name}`, g.defs.map(d => card(d, g, 'narrow')))}
+      {shelf(`g:${g.name}`, g.tiles.map(x => card(x, g, 'narrow')))}
     </View>)}
+    {foreign ? <Text style={[s.foot, { color: colors['text-muted'] }]}>{t('tilesLibForeignFoot')}</Text> : null}
     {home
       ? <Text style={[s.foot, { color: colors['text-muted'] }]}>{t('tilesTrayFoot')}</Text>
       : <>
@@ -163,7 +171,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
       </>}
   </>;
 
-  const list = <ScrollView key={all ?? ''} style={{ backgroundColor: sheetBg(colors, mode) }} contentContainerStyle={[s.pad, { paddingBottom: 40 + bottom }]} stickyHeaderIndices={[0]}
+  const list = <><ScrollView key={all ?? ''} style={{ backgroundColor: sheetBg(colors, mode) }} contentContainerStyle={[s.pad, { paddingBottom: 40 + bottom }]} stickyHeaderIndices={[0]}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
     contentOffset={{ x: 0, y: backTo[view] ?? 0 }} scrollEventThrottle={32}
     onScroll={e => { top.current[view] = e.nativeEvent.contentOffset.y; }}>
@@ -172,7 +180,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
       <View style={s.search}><SearchField placeholder={t('tilesLibSearch')} value={q} onChangeText={setQ} testID="tray-search" /></View>
     </View>
     <View>{content}</View>
-  </ScrollView>;
+  </ScrollView>{feedNodes}</>;
   return back ? <SlideIn from={-1} rm={rm}>{list}</SlideIn> : list;
 }
 

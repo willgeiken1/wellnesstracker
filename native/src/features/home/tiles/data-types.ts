@@ -3,6 +3,8 @@
  * today (or last night). Energy in kcal, weight in lb, water in litres, volume in lb, clock times as "h:mm AM"; the tiles
  * convert for display. Built from the app's own data in ./data.ts. Held in memory only.
  */
+import type { NewTilesData } from './new-data';
+
 /** A meal's energy is null when none of its foods gives it: drawn as nothing and labelled with a dash, never 0. */
 export interface MealTime { name: string; kcal: number | null; time: string | null }
 export interface HomeTileData {
@@ -47,6 +49,9 @@ export interface HomeTileData {
     routine: string; window: string; item: string; amount: string; due: string; doneToday: number; totalToday: number;
     routineDone: number; routineTotal: number; upcoming: string[]; justLogged?: boolean;
   };
+  /** What the newer tiles read (./new-data.ts): Pinned numbers, Streaks, Week vs last, VO2 max, Workout calendar, Weigh in,
+   * Goal date, Heart rate today, Bedtime and Quick actions. */
+  nt?: NewTilesData;
   mealLog?: {
     goal: number; eaten: number; pGoal: number; pEaten: number; next: string;
     meals: { id: string; name: string; time: string | null; kcal: number | null; p: number | null; n: number }[];

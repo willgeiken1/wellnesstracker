@@ -12,6 +12,7 @@ import { WorkoutStore } from '../src/data/workout/store';
 import { today } from '../src/features/onboarding/model';
 import { friendlyDay } from '../src/features/body/model';
 import { memoryRepository } from './workout-repository';
+import { resetTileStores } from '../src/features/tiles';
 
 const mockRepository = memoryRepository();
 jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ repository: mockRepository }) }));
@@ -174,4 +175,15 @@ test('the bodyweight range chips share one row as equal 44pt segments and keep t
   await fireEvent.press(screen.getByRole('tab', { name: '1y' }));
   expect(screen.getByRole('tab', { name: '1y' })).toBeSelected();
   expect(screen.getByRole('tab', { name: '30d' })).not.toBeSelected();
+});
+
+test('the Progress tiles\' headers follow Week, Month and Year at the top', async () => {
+  resetTileStores(); // an earlier case drew Progress's starting tiles
+  mockRepository.localSave('tiles-progress', { v: 1, rev: 1, tiles: [['weight', 'M'], ['training', 'M']] });
+  await render(wrap(<Progress />));
+  const heads = (s: string) => screen.queryAllByText(s).filter(n => StyleSheet.flatten(n.props.style).lineHeight === 20).length;
+  expect(heads('This week')).toBe(2);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Month' }));
+  expect(heads('30 days')).toBe(2);
+  expect(heads('This week')).toBe(0);
 });

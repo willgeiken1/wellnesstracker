@@ -10,9 +10,6 @@ import { readProfile } from '@/features/onboarding/model';
 import { NudgeCard } from '@/features/onboarding/nudge/nudge-card';
 import { HomeTips } from '@/features/onboarding/tips/home-tips';
 import { SampleTour } from '@/features/onboarding/tour/sample-tour';
-import { useHealthDays } from '@/features/health/use-health-days';
-import { useOuraRecovery } from '@/features/health/use-oura-recovery';
-import { useRecovery } from '@/features/health/use-recovery';
 import { pageEndSpace } from '@/features/shell/geometry';
 import { ProfileButton } from '@/features/shell/profile-button';
 import { useQuickActions, useShellEditMode } from '@/features/shell/registry';
@@ -20,16 +17,12 @@ import { TileGrid } from '@/features/tiles/tile-grid';
 import { tileRoutes } from '@/features/tiles/nav';
 import { tileEdit } from '@/features/tiles/store';
 import { useTileEdit } from '@/features/tiles/use-tiles';
-import { useWorkout } from '@/features/workout/use-workout';
 import { fill } from '@/features/tiles/ui';
 import { waterAmt, waterNum } from '@/features/food/water';
 import { logForToday } from '@/features/food/selection';
 import { HomeBackdrop, HomeHero } from './hero';
-import { DAYS } from './tiles/data';
 import { registerHomeTiles } from './tiles/register';
-import { useHomeTiles } from './tiles/use-home-tiles';
-import { withDemoSleep } from './demo-sleep';
-import { useAuth } from '@/auth/provider';
+import { useLiveHomeTiles } from './tiles/feed';
 import { useFocused } from './use-focused';
 import { coverNumbers } from './hide-numbers';
 
@@ -63,7 +56,6 @@ export function edgeStrength(y: number) { 'worklet'; return Math.min(1, Math.max
  * Add a tile, Water, Log a meal, Start workout and Weigh in; in edit mode it is the Done check.
  */
 export function Home() {
-  const { store } = useWorkout();
   const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const focused = useFocused();
@@ -72,15 +64,8 @@ export function Home() {
   useEffect(() => () => coverNumbers(), []);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const scrollY = useScrollOffset(scrollRef);
-  // Health readings stay in memory for this screen only.
-  const read = useHealthDays(focused, undefined, DAYS);
-  const apple = useRecovery(focused, undefined, DAYS);
-  const oura = useOuraRecovery(focused, undefined, DAYS);
-  const repo = store?.repo ?? null;
-  // Sample data alone: the app's own flag, and its namespace, so no real account ever gets made-up sleep.
-  const sample = useAuth().demo === true && repo?.owner === 'demo';
-  const health = useMemo(() => withDemoSleep(read, sample ? 'demo' : null, DAYS), [read, sample]);
-  const tiles = useHomeTiles({ store, focused, health, apple, oura });
+  // Health readings stay in memory; sample data alone gets the example week (tiles/feed.tsx).
+  const { store, repo, tiles } = useLiveHomeTiles(focused);
   const name = useMemo(() => repo ? readProfile(repo).name : '', [repo, store]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first-Home tips point at the hero and the initial.
   const heroRef = useRef<ComponentRef<typeof View>>(null), avatarRef = useRef<ComponentRef<typeof View>>(null);
