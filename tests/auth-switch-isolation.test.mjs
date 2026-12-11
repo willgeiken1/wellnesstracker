@@ -26,7 +26,10 @@ await import("../logger/js/shared/cloud.js");
 await import("../logger/js/pages/privacy.js");
 await import("../logger/js/pages/progress.js");
 await import("../logger/js/pages/food.js");
+await import("../logger/js/pages/cardio.js");
+await import("../logger/js/shared/weekly.js");
 const realPush = app.cloudPush;
+const realMerge = app.mergeRemote;
 
 const A = () => ({ user: { id: "account-a" }, access_token: "a-1" });
 const B = () => ({ user: { id: "account-b" }, access_token: "b-1" });
@@ -49,6 +52,9 @@ function quiet() {
   app.ui = {};
   app.toast = () => {};
   app.render = () => {};
+  app.applyTheme = () => {};   // the theme module isn't loaded here
+  app.mergeRemote = realMerge;
+  for (const k of Object.keys(store)) delete store[k];   // each test starts with no other tab's copies on the device
   app.today = () => "2026-12-11";
   app.addDays = (day) => day;
 }

@@ -247,7 +247,7 @@ function deleteSheetHTML() {
   return `<h3>${signed ? "Delete account" : "Erase this phone"}</h3>
     <p class="sub" style="margin:-6px 0 12px">${signed
       ? "This permanently deletes your Insight sign-in and everything stored with it: workouts, food, cardio, measurements, weigh-ins, check-ins, progress photos, Oura data, and settings. The copy on this phone is erased too. This can't be undone."
-      : "You aren't signed in, so this only erases what's saved on this phone. It can't delete a cloud account from here. Sign in first if you need the account itself removed."}</p>
+      : "You aren't signed in, so this only erases what's saved on this phone. It can't delete a cloud account from here. Sign in first if you need the account itself removed. Changes from any account used on this phone that haven't been backed up yet are erased too."}</p>
     <ul class="priv-list">
       <li>There is no undo.</li>
       <li>${signed ? "Your email won't be able to sign in again." : "Routines on this phone go back to the defaults."}</li>
@@ -399,6 +399,17 @@ async function eraseThisPhone() {
   clearTimeout(app.pushTimer);
   await app.clearPhotoStore();
   setLocalLockCred(null);
+  try {
+    localStorage.removeItem(app.ownerKey());
+    if (app.session && app.state && app.state.ownerId) localStorage.removeItem(app.accountKey(app.state.ownerId));   // deleting an account leaves other accounts' copies
+    if (!app.session) {   // erasing the device signed out takes every account's copy, and the guest's
+      localStorage.removeItem(`${app.KEY}:guest`);
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(`${app.KEY}:account:`)) localStorage.removeItem(key);
+      }
+    }
+  } catch (e) {}
   try { localStorage.removeItem(app.KEY); } catch (e) {}
   if (app.clearAllAIConsent) app.clearAllAIConsent();
   try { sessionStorage.removeItem("insight-unlocked"); } catch (e) {}
@@ -671,7 +682,13 @@ async function unlockWithPassword() {
     return;
   }
   app.session = res.data.session;
-  app.state.ownerId = app.state.ownerId || uid;
+  if (!app.claimLocalFor(uid)) {   // no room to keep another tab's account aside
+    try { await app.sb.auth.signOut(); } catch (e) {}
+    app.session = null;
+    app.ui.lockMsg = "This device is out of space. Free some space, then try again.";
+    app.renderLock(true);
+    return;
+  }
   app.markUnlocked();
   app.toast("Unlocked.");
 }
