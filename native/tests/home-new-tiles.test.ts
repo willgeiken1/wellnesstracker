@@ -207,6 +207,29 @@ describe('what the new tiles read', () => {
     const none = texts(draw(input({ now: new Date(2026, 10, 23, 9) }), 'compare', 'A', 'M')!).join(' ');
     expect(none).toMatch(/The week before has no steps recorded, so there is nothing to set last week against/);
   });
+  test('Week vs last, Lines: a day with no reading is a gap in the running total, never 0, and the marker sits on the newest reading', () => {
+    // Thursday: this week is Monday to Wednesday. Steps on Tuesday only; last week Monday and Wednesday, not Tuesday.
+    const at = (j: number) => ({ 19: 7000, 21: 9000, 26: null, 27: 8000, 28: null } as Record<number, number | null>)[j];
+    const steps = days.map((_, i) => { const j = i - (DAYS - 30); return j in { 19: 1, 20: 1, 21: 1, 26: 1, 27: 1, 28: 1 } ? at(j) ?? null : 5000; });
+    const sparse = input({ health: { steps, activeKcal: null, exerciseMinutes: null, sleepHours: null, mindfulMinutes: null } });
+    for (const size of ['M', 'L'] as const) {
+      const html = draw(sparse, 'compare', 'B', size)!;
+      const pts = (d: string) => [...d.matchAll(/([ML])([\d.]+) ([\d.]+)/g)].map(p => ({ cmd: p[1], x: Number(p[2]), y: Number(p[3]) }));
+      const mine = pts(html.match(/<path d="([^"]*)" fill="none" stroke="url\(#[^)]*-g-0\)"/)![1]);
+      const lastWeek = pts(html.match(/<path d="([^"]*)" fill="none" stroke="[^"]*" stroke-width="2.5" stroke-dasharray/)![1]);
+      // This week: one point (Tuesday's 8,000), not Monday at 0 and Wednesday carried at 8,000.
+      expect(mine).toHaveLength(1);
+      // Last week: Monday stands apart from Wednesday, with no point for Tuesday between them.
+      expect(lastWeek.map(p => p.cmd)).toEqual(['M', 'M', 'L', 'L', 'L', 'L']);
+      expect(lastWeek[0].x).toBeLessThan(mine[0].x);
+      expect(lastWeek[1].x).toBeGreaterThan(mine[0].x);
+      expect(lastWeek.some(p => Math.abs(p.x - mine[0].x) < 0.5)).toBe(false);
+      // The marker is on Tuesday's point.
+      const dot = html.match(/<circle cx="([\d.]+)" cy="([\d.]+)" r="2"/)!;
+      expect(Number(dot[1])).toBeCloseTo(mine[0].x);
+      expect(Number(dot[2])).toBeCloseTo(mine[0].y);
+    }
+  });
   test('streaks: training weeks on plan, logging days, routine days', () => {
     const t = trainingStreak([3, 2, 3, 4, 3, 3, 4, 1], 3);
     expect(t.n).toBe(5);

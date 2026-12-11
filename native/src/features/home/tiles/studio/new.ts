@@ -320,16 +320,22 @@ export function install(window) {
         let k = kit(o, ctx), T = k.T, m = cmpModel(NT(ctx), o.metric || 'steps'), body, big = k.size === 'L';
         if (m.pct == null) body = cmpEmpty(k, m);
         else {
-          let run = function (arr, upto) { let t = 0, out = []; for (let i = 0; i < 7; i++) { if (i >= upto) { out.push(null); continue; } t += arr[i] || 0; out.push(t); } return out; };
+          /* The running total adds up the days with a reading. A day with none has no point and breaks the line there, as
+             Columns leaves its column out and compareOf leaves it out of the week's figure: it is never counted as 0. */
+          let run = function (arr, upto) { let t = 0, out = []; for (let i = 0; i < 7; i++) { if (i >= upto || arr[i] == null) { out.push(null); continue; } t += arr[i]; out.push(t); } return out; };
+          /* The line through the days with a point, broken at a day without one; a day standing alone between two gaps is a dot. */
+          let path = function (pts, x, y) { let d = ''; for (let i = 0; i < 7; i++) { if (pts[i] == null) continue; let alone = pts[i - 1] == null && pts[i + 1] == null; d += (pts[i - 1] == null ? 'M' : 'L') + fx(x(i)) + ' ' + fx(y(pts[i])) + (alone ? 'h0.01' : ''); } return d; };
           let A = run(m.a, m.n), B = run(m.b, 7), hi = Math.max.apply(null, A.concat(B).filter(function (x) { return x != null; }).concat([1])) * 1.06;
+          let end = -1; A.forEach(function (v, i) { if (v != null) end = i; });
           let W = big ? k.cw : k.cw - 140, H = big ? 128 : k.bh, ph = H - 16, cg = mixc(T.ghost, T.surface, k.dark ? 0.05 : 0.2);
           let chart = k.svg(W, H, [T.accent], function (u) {
             let x = function (i) { return 6 + i * (W - 12) / 6; }, y = function (v) { return ph - 4 - (v / hi) * (ph - 10); };
-            let out = k.wellR(u, 0, ph - 4, W, 4, 2), pb = '', pa = '', i;
-            for (i = 0; i < 7; i++) { if (B[i] != null) pb += (pb ? 'L' : 'M') + fx(x(i)) + ' ' + fx(y(B[i])); if (A[i] != null) pa += (pa ? 'L' : 'M') + fx(x(i)) + ' ' + fx(y(A[i])); out += k.st(i === 0 ? 0 : i === 6 ? W : x(i), H - 2, W / 7 > 40 ? m.days[i] : m.days[i].charAt(0), i === 0 ? 'start' : i === 6 ? 'end' : 'middle', i === m.n - 1 ? { fill: T.text, w: 600 } : null); }
-            out += '<path d="' + pb + '" fill="none" stroke="' + cg + '" stroke-width="2.5" stroke-dasharray="1 5" stroke-linecap="round"/>';
-            if (pa) out += k.lift(u, '<path d="' + pa + '" fill="none" stroke="url(#' + u + '-g-0)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>' + k.rC(u, x(m.n - 1), y(A[m.n - 1]), 5.5, 0));
-            if (pa) out += '<circle cx="' + fx(x(m.n - 1)) + '" cy="' + fx(y(A[m.n - 1])) + '" r="2" fill="' + T.surface + '"/>';
+            let out = k.wellR(u, 0, ph - 4, W, 4, 2), pb = path(B, x, y), pa = path(A, x, y), i;
+            for (i = 0; i < 7; i++) { out += k.st(i === 0 ? 0 : i === 6 ? W : x(i), H - 2, W / 7 > 40 ? m.days[i] : m.days[i].charAt(0), i === 0 ? 'start' : i === 6 ? 'end' : 'middle', i === m.n - 1 ? { fill: T.text, w: 600 } : null); }
+            if (pb) out += '<path d="' + pb + '" fill="none" stroke="' + cg + '" stroke-width="2.5" stroke-dasharray="1 5" stroke-linecap="round"/>';
+            /* The marker sits on the newest day with a reading. */
+            if (end >= 0) out += k.lift(u, '<path d="' + pa + '" fill="none" stroke="url(#' + u + '-g-0)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>' + k.rC(u, x(end), y(A[end]), 5.5, 0));
+            if (end >= 0) out += '<circle cx="' + fx(x(end)) + '" cy="' + fx(y(A[end])) + '" r="2" fill="' + T.surface + '"/>';
             return out;
           });
           let lead = '<div>' + cmpHero(k, m, big ? 34 : 28) + k.t(big ? esc(cmpName(m) + ' so far, added up day by day') : 'Running total', 12, T.muted, 'margin-top:1px') + '</div>';
