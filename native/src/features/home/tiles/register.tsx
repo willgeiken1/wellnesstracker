@@ -7,7 +7,7 @@ import { tokens, type ThemeColors } from '@/design/tokens';
 import { t } from '@/i18n/en';
 import { TileIcon } from '@/features/tiles/tile-icon';
 import { showToast } from '@/features/shell/toast';
-import { implementHostCover, implementTile, tilePage } from '@/features/tiles/registry';
+import { implementHostCover, implementTile, implementTileFeed, tilePage } from '@/features/tiles/registry';
 import { showsWeightOrEnergy } from '@/features/tiles/look';
 import type { TileCover, TileOptionValues, TileRenderProps } from '@/features/tiles/types';
 import { SessionTile } from '@/features/workout/tiles/today';
@@ -17,6 +17,7 @@ import { homeTileState, tileView, useHomeTileState } from './state';
 import { drawTile } from './studio';
 import { useUnitOverride } from '@/features/settings/unit-override';
 import { HIDDEN_TILES, numbersCover, useTileCovered } from '../hide-numbers';
+import { HomeTileFeed } from './feed';
 
 /** Where the cover starts: under the tile's own header row. */
 const COVER_TOP = 44;
@@ -127,6 +128,7 @@ export function registerHomeTiles() {
   if (done) return;
   done = true;
   implementHostCover('home', homeForeignCover);
+  implementTileFeed('home', HomeTileFeed);
   // The Workout tile reads the workout store itself, so it shows the live workout or the next one to start in every state.
   implementTile('home', 'workout', { render: p => <SessionTile {...p} />,
     open: () => go(homeTileState()?.data.next.activeWorkout ? '/workout' : '/workouts') });

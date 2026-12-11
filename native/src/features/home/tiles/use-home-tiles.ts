@@ -146,8 +146,8 @@ export interface HomeTileSources {
 }
 
 /**
- * Builds Home's tile data from the stores and health readings and shares it with every Home tile. Re-reads when the
- * repository changes, when health readings land, and once a minute while Home is in front.
+ * Builds Home's tile data from the stores and health readings and shares it with every Home tile while its page is in front.
+ * Re-reads when the repository changes, when health readings land, and once a minute while the page is in front.
  */
 export function useHomeTiles({ store, focused, health, apple, oura, sample = false }: HomeTileSources): HomeTileState | null {
   const detailRaw = useHealthDetail(focused, health);
@@ -185,6 +185,8 @@ export function useHomeTiles({ store, focused, health, apple, oura, sample = fal
     const data = sample && built.data.nt ? { ...built.data, nt: withDemoNewTiles(built.data.nt, input) } : built.data;
     return { ...built, data, scores };
   }, [reader, repo, minute, health, detailRaw, appleAccess, appleRecovery, oura, hide, sleepGoal, trainGoal, energy, clock, sample]);
-  useEffect(() => { setHomeTileState(state); }, [state]);
+  // Only the page in front shares its data: Home, or a page holding a Home tile (feed.tsx). One left behind keeps what it
+  // last worked out to itself, so it never puts older data over the page in front's.
+  useEffect(() => { if (focused) setHomeTileState(state); }, [state, focused]);
   return state;
 }
