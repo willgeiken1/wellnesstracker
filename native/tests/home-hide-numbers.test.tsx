@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { StyleSheet } from 'react-native';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { memoryRepository } from './workout-repository';
 import { attributedDay, meals, saveFood, setTargets } from '../src/features/food/model';
@@ -185,6 +186,23 @@ test('with Hide numbers on, Food\'s What fits today on Home drops its kcal-left 
   expect(screen.queryAllByText(/kcal left/, { includeHiddenElements: true })).toHaveLength(0);
   // The body's figure sits under the cover and is kept from VoiceOver; nothing VoiceOver reaches says 836.
   expect(screen.queryAllByText(/836/)).toHaveLength(0);
+});
+
+const goalTiles: [string, string, string][][] = [[['eta', 'M', 'A'], ['weight', 'M', 'B']], [['eta', 'M', 'B']], [['eta', 'L', 'B']]];
+describe.each([false, true])('with Hide numbers %s', hide => {
+  test.each(goalTiles)('Goal date and Weight show their goal weight in the header only while not covered (%j)', async (...tiles) => {
+    const repo = open(hide);
+    repo.save('goals', { kind: 'weight', target_value: 75, target_unit: 'kg' });
+    repo.localSave('tiles-home', { v: 1, rev: 1, tiles });
+    await render(<Home />, { wrapper });
+    await settle();
+    // The header row (13 pt on a 20 pt line) shows it with Hide numbers off; with it on the header drops it, as the cover starts
+    // below the header. A figure further down (Path L's footer) sits under the cover, out of VoiceOver's reach.
+    const inHeader = screen.queryAllByText(/Goal 75 kg/, { includeHiddenElements: true }).filter(n => StyleSheet.flatten(n.props.style).lineHeight === 20);
+    expect(inHeader).toHaveLength(hide ? 0 : tiles.length);
+    if (hide) expect(screen.queryAllByText(/75 kg/)).toHaveLength(0);
+    expect(screen.queryAllByTestId('home-numbers-cover', { includeHiddenElements: true })).toHaveLength(hide ? tiles.length : 0);
+  });
 });
 
 test('Hide numbers is Home\'s: Home\'s Weight placed on Training is not covered there', async () => {

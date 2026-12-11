@@ -60,8 +60,8 @@ export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
     return s && w && s.data.water && s.data.water.unit !== w ? { ...s.data, water: { ...s.data.water, unit: w } } : s?.data;
   }, [s, own]);
   const html = useMemo(() => s && data && view && 'options' in view
-    ? drawTile({ id: p.id, style: p.style, size: p.size, options: view.options, colors: p.colors, mode: p.mode, data, units, uid })
-    : null, [s, data, units, view, p.id, p.style, p.size, p.colors, p.mode, uid]);
+    ? drawTile({ id: p.id, style: p.style, size: p.size, options: view.options, colors: p.colors, mode: p.mode, data, units, uid, covered })
+    : null, [s, data, units, view, p.id, p.style, p.size, p.colors, p.mode, uid, covered]);
   if (!html || !s) {
     return <EmptyTile icon={def?.icon ?? 'grid'} title={def?.title ?? ''} tint={p.tint} colors={p.colors}
       why={view && 'empty' in view ? view.empty : null} />;

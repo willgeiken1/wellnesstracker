@@ -78,10 +78,12 @@ export function studioVersion(id: string, key: string): StudioVersion | undefine
 export interface DrawArgs {
   id: string; style: string; size: TileSize; options: TileOptionValues; colors: ThemeColors; mode: ThemeMode; data: HomeTileData;
   units?: StudioUnits; uid?: string;
+  /** Hide numbers covers the tile's body; its header then drops its figure too (the cover starts below the header). */
+  covered?: boolean;
 }
 let uidSeq = 0;
 /** The whole tile (frame, header and body) as markup, or null when the style is unknown. */
-export function drawTile({ id, style, size, options, colors, mode, data, units: u = DEFAULT_UNITS, uid }: DrawArgs): string | null {
+export function drawTile({ id, style, size, options, colors, mode, data, units: u = DEFAULT_UNITS, uid, covered = false }: DrawArgs): string | null {
   const v = studioVersion(id, style);
   if (!v) return null;
   const o: Record<string, string> = {};
@@ -93,7 +95,7 @@ export function drawTile({ id, style, size, options, colors, mode, data, units: 
   }
   o.size = size;
   units = u;
-  const html = v.render(o, { T: studioTokens(colors), theme: mode, data, icon, type: TS2.type, frame: FRAMES[size], uid: uid ?? `hm${++uidSeq}` });
+  const html = v.render(o, { T: studioTokens(colors), theme: mode, data, icon, type: TS2.type, frame: FRAMES[size], uid: uid ?? `hm${++uidSeq}`, covered });
   // A day with no reading has no label.
   return html.replace(/>(null|NaN)</g, '><');
 }

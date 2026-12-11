@@ -108,6 +108,7 @@ export function install(window) {
 
   /* ---------- shared tile chrome ---------- */
   function header(ctx, icon, color, title, meta) {
+    if (ctx.covered) meta = ''; /* Hide numbers: the header's figure goes with the body's */
     return '<div style="position:absolute;left:16px;top:16px;right:16px;height:20px;display:flex;align-items:center;gap:6px">' +
       ctx.icon(icon, 18, color) +
       '<span style="' + lab(ctx, 14, ctx.T.text, 600) + 'line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">' + esc(title) + '</span>' +

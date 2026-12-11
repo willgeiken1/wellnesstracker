@@ -154,6 +154,25 @@ describe('the new Home tiles draw at every size', () => {
   });
 });
 
+describe('Hide numbers', () => {
+  // The cover starts below the header, so a covered tile's header drops its figure: a goal weight, a goal in kcal, kcal left.
+  test('a covered tile\'s header drops its weight or energy figure, which shows while it is not covered', () => {
+    const i = full();
+    const withActive = { ...i, health: { ...i.health!, activeKcal: days.map(() => 450) } };
+    const cases: [HomeInput, string, string, TileSize, string][] = [
+      [i, 'eta', 'A', 'M', 'Goal 178 lb'], [i, 'eta', 'B', 'M', 'Goal 178 lb'], [i, 'eta', 'B', 'L', 'Goal 178 lb'],
+      [i, 'weight', 'B', 'M', 'Goal 178 lb'], [i, 'weight', 'B', 'L', 'Goal 178 lb'],
+      [withActive, 'active', 'A', 'M', 'Goal 500 kcal'], [withActive, 'active', 'B', 'L', 'Goal 500 kcal'], [withActive, 'active', 'C', 'M', 'Goal 500 kcal'],
+      [i, 'logMeal', 'A', 'M', '160 kcal left'],
+    ];
+    for (const [inp, id, style, size, meta] of cases) {
+      const at = (covered: boolean) => texts(drawTile({ id, style, size, options: {}, colors: theme, mode: 'dark', data: buildTileData(inp), uid: 't', covered })!);
+      expect([id, style, size, at(false).includes(meta)]).toEqual([id, style, size, true]);
+      expect([id, style, size, at(true).includes(meta)]).toEqual([id, style, size, false]);
+    }
+  });
+});
+
 describe('what the new tiles read', () => {
   test('week vs last sets this week\'s full days against the same days last week', () => {
     // Thursday: Monday to Wednesday count; today's partial day does not.
