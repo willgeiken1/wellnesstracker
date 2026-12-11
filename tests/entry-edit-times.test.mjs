@@ -250,6 +250,23 @@ test("a reply or a pull from before a restore never undoes the restored meals", 
   assert.equal(kcalOf(app.state), 100, "a pull that started before a restore doesn't apply");
 });
 
+test("a pull that began while a restore waited to go up never undoes the restored meals", async () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, 5)]; });
+  signIn("account-a");
+  app.state.restoreId = "r-11"; app.state.restoreSent = null;   // the restore, not backed up yet
+  const before = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  before.food.deleted = ["meal-1"]; before.food.days[DAY] = [];
+  let answer;
+  const pulled = new Promise((r) => { answer = r; });
+  app.sb = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => pulled }) }) }) };
+  const pull = app.cloudPull();   // reads the cloud copy from before the restore
+  app.sb = { rpc: async (_, { p_data }) => ({ data: { food: p_data.food, cardio: p_data.cardio, restoreId: "r-11" }, error: null }) };
+  await realPush();   // the restore's push lands first
+  assert.equal(app.restorePending(), false);
+  answer({ data: { data: before }, error: null }); await pull;
+  assert.equal(kcalOf(app.state), 100, "the pull's older copy doesn't delete the restored meal");
+});
+
 test("restore times survive a reload and an old copy without them isn't restoring", () => {
   const m = app.migrate({ sessions: [], restoreId: "r-2", restoreSent: "r-1" });
   assert.equal(m.restoreId, "r-2"); assert.equal(m.restoreSent, "r-1");
