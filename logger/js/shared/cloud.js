@@ -18,6 +18,35 @@ app.session = session;
 app.pushTimer = pushTimer;
 app.ouraBusy = ouraBusy;
 app.cloudPullOk = false;
+app.authEpoch = app.authEpoch || 0;
+
+/* Which sign-in a request belongs to. A token refresh keeps the same account and the same
+   count, so its reply still lands; a sign-out or a sign-in moves the count on. */
+function ownsLocal() {
+  const s = app.session;
+  return !!s && !!s.user && (!app.state.ownerId || app.state.ownerId === s.user.id);
+}
+/* Another tab can sign in as someone else. This page then holds one account's data under the
+   other's sign-in, so nothing syncs or deletes until the page reloads and claims its own data. */
+function authStamp() {
+  const s = app.session;
+  return ownsLocal() ? { uid: s.user.id, epoch: app.authEpoch, token: s.access_token } : null;
+}
+function authStill(stamp) {
+  return !!stamp && ownsLocal() && app.session.user.id === stamp.uid && app.authEpoch === stamp.epoch;
+}
+/* A function call carries this sign-in's own token. Left to itself the client reads the newest
+   stored token, which another tab may already have switched to another account. Same sign-in:
+   its current token, so one refreshed since the stamp still works. */
+function authHeaders(stamp) {
+  const token = authStill(stamp) ? app.session.access_token : stamp && stamp.token;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+const OTHER_ACCOUNT = "Another window signed in to a different account. Reload this page first.";
+app.OTHER_ACCOUNT = OTHER_ACCOUNT;
+app.ownsLocal = ownsLocal; app.authStamp = authStamp;
+app.authStill = authStill;
+app.authHeaders = authHeaders;
 
 try {
   if (window.supabase && window.supabase.createClient) {
@@ -166,7 +195,7 @@ async function cloudPush() {
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); return; }
   await cloudPushFallback(blob);
 }
-app.cloudPush = cloudPush;
+app.cloudPush = () => (ownsLocal() ? cloudPush() : Promise.resolve());   // never back up one account into another's
 app.mergeRpcMissing = mergeRpcMissing;
 
 function hasOwn(obj, key) {
@@ -320,8 +349,11 @@ app.mergeRemote = mergeRemote;
 async function cloudPull() {
   app.cloudPullOk = false;
   if (!app.sb || !app.session) return;
+  const stamp = authStamp();
+  if (!stamp) return;
   try {
-    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", app.session.user.id).maybeSingle();
+    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
     if (error) return;
     if (data && data.data) {
       app.mergeRemote(data.data);
@@ -336,20 +368,26 @@ app.cloudPull = cloudPull;
 
 async function ouraRefresh(force) {
   if (!app.sb || !app.session || app.ouraBusy) return;
+  const stamp = authStamp();
+  if (!stamp) return;
+  let dropped = false;
   app.ouraBusy = true;
   try {
-    const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", app.session.user.id).maybeSingle();
+    const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) { dropped = true; return; }
     noteOuraConnected(app.state, !!c, { seed: !!app.cloudPullOk });
     app.state.oura.lastError = c ? c.last_error : null;
     if (c) {
       const stale = !c.last_sync || Date.now() - new Date(c.last_sync).getTime() > 3 * 3600_000;
       if (force || stale) {
         app.ui.ouraSyncing = true; app.render();
-        const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 } });
+        const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 }, headers: authHeaders(stamp) });
         app.ui.ouraSyncing = false;
+        if (!authStill(stamp)) { dropped = true; return; }
         if (error) app.toast("Couldn't sync Oura right now. Try Sync now in Settings.");
       }
-      const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", app.session.user.id).gte("day", app.addDays(app.today(), -150));
+      const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", stamp.uid).gte("day", app.addDays(app.today(), -150));
+      if (!authStill(stamp)) { dropped = true; return; }
       if (rows) {
         const days = {};
         rows.forEach((r) => { if (!(app.datePurged && app.datePurged(r.day))) days[r.day] = r.data; });
@@ -358,14 +396,20 @@ async function ouraRefresh(force) {
       }
     }
     app.save();
-  } catch (e) { app.ui.ouraSyncing = false; }
-  app.ouraBusy = false;
-  app.render();
+  } catch (e) { /* offline */ }
+  finally {
+    app.ui.ouraSyncing = false;
+    app.ouraBusy = false;
+    app.render();
+    // The account that is signed in now was turned away while this one was busy: read its own.
+    if (dropped && app.session && app.session.user && app.state.ownerId === app.session.user.id) app.ouraRefresh(false);
+  }
 }
 app.ouraRefresh = ouraRefresh;
 
 /* Keeps two accounts on one phone from mixing: a different account starts from its own cloud copy. */
 function claimLocalFor(uid) {
+  app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
   if (app.state.ownerId && app.state.ownerId !== uid) {
     const fresh = app.migrate({ sessions: [] });
     fresh.ownerId = uid;
@@ -386,6 +430,9 @@ async function initCloud() {
     if (app.syncSentryUser) app.syncSentryUser(app.session);
     if (app.syncUsageUser) app.syncUsageUser(app.session);
     app.sb.auth.onAuthStateChange((_event, s) => {
+      const before = app.session && app.session.user ? app.session.user.id : null;
+      const after = s && s.user ? s.user.id : null;
+      if (before !== after) app.authEpoch += 1;   // a token refresh keeps the account, so it keeps the count
       app.session = s;
       if (app.syncSentryUser) app.syncSentryUser(s);
       if (app.syncUsageUser) app.syncUsageUser(s);
@@ -466,6 +513,7 @@ async function signOut(opts) {
   if (!skipPush) { try { await app.cloudPush(); } catch (e) {} }   // make sure the latest is backed up first
   if (app.sb) { try { await app.sb.auth.signOut(); } catch (e) {} }
   app.session = null;
+  app.authEpoch += 1;
   app.cloudFailAt = 0; lastCloudFailToast = 0;   // the next account starts with a clean backup status
   if (app.clearAIConsent) { app.clearAIConsent(id); app.clearAIConsent("local"); }
   app.cloudPullOk = false;
@@ -481,7 +529,10 @@ app.signOut = signOut;
 async function connectOura() {
   if (!app.sb) { app.toast("Can't reach the server. Check your connection."); return; }
   if (!app.session) { app.ui.sheet = "auth"; app.ui.sd = { mode: "signin", email: "" }; app.renderSheet(); app.toast("Sign in first, then connect Oura."); return; }
-  const { data, error } = await app.sb.functions.invoke("oura-connect", { body: {} });
+  const stamp = authStamp();
+  if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
+  const { data, error } = await app.sb.functions.invoke("oura-connect", { body: {}, headers: authHeaders(stamp) });
+  if (!authStill(stamp)) return;
   if (error || !data || !data.url) { app.toast("Couldn't start the Oura connection. Check that the functions are deployed."); return; }
   app.state.demo = false; app.save();
   window.location.href = data.url;
@@ -490,7 +541,9 @@ app.connectOura = connectOura;
 
 async function disconnectOura() {
   if (!(await app.ask({ title: "Disconnect Oura?", body: "Your Oura data will be removed from Insight. You can reconnect any time.", ok: "Disconnect", danger: true }))) return;
-  const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" } });
+  const stamp = authStamp();
+  if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
+  const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" }, headers: authHeaders(stamp) });
   if (error) { app.toast("Couldn't disconnect right now."); return; }
   app.state.oura = { connected: false, lastSync: null, days: {} };
   // Leave homeV2 items and hidden alone. Oura widgets hide while the ring is off.

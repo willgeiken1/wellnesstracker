@@ -331,11 +331,15 @@ app.dropPhotosInRange = dropPhotosInRange;
 
 async function flushPurges() {
   if (!app.sb || !app.session) return;
+  const stamp = app.authStamp();
+  if (!stamp) return;
   const pending = (app.state.purges || []).filter((p) => p && !p.synced);
   let any = false;
   for (const p of pending) {
+    if (!app.authStill(stamp)) return;   // a delete belongs to the account that made it, never the next one
     try {
-      const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(p.from, p.to) });
+      const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(p.from, p.to), headers: app.authHeaders(stamp) });
+      if (!app.authStill(stamp)) return;
       if (!error) { p.synced = true; any = true; }
     } catch (e) { /* next launch tries again */ }
   }
@@ -359,14 +363,16 @@ async function purgeRange(from, to) {
     await app.dropPhotosInRange(from, to);
     let cloud = !app.session;
     if (app.sb && app.session) {
+      const stamp = app.authStamp();
       try { await app.cloudPush(); } catch (e) {}
       try {
-        const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(from, to) });
+        if (!app.authStill(stamp)) throw new Error("account changed");   // never send it under another account
+        const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(from, to), headers: app.authHeaders(stamp) });
         if (!error) { rememberPurge(from, to, true); cloud = true; app.save(); }
       } catch (e) { cloud = false; }
     }
     app.render();
-    app.toast(cloud ? "That range was deleted." : "Removed on this phone. The account copy will finish deleting when you're back online.");
+    app.toast(cloud ? "That range was deleted." : app.session && !app.ownsLocal() ? `Removed on this phone. ${app.OTHER_ACCOUNT}` : "Removed on this phone. The account copy will finish deleting when you're back online.");
   } finally { app.purgeBusy = false; }
 }
 app.purgeRange = purgeRange;
@@ -419,7 +425,13 @@ async function deleteAccount() {
   if (btn) { btn.disabled = true; btn.textContent = "Deleting…"; }
   try {
     if (app.sb && app.session) {
-      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" } });
+      const stamp = app.authStamp();
+      if (!stamp) {   // never delete an account this page isn't showing
+        app.toast(app.OTHER_ACCOUNT);
+        if (btn) { btn.disabled = false; btn.textContent = "Delete my account"; }
+        return;
+      }
+      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" }, headers: app.authHeaders(stamp) });
       if (error) {
         let gone = false;
         try {
