@@ -92,7 +92,7 @@ async function deletePhoto(id) {
   await app.idbDel(id);
   app.PH.list = app.PH.list.filter((x) => x.id !== id);
   Object.keys(app.PH.urls).forEach((k) => { if (k.startsWith(id)) { URL.revokeObjectURL(app.PH.urls[k]); delete app.PH.urls[k]; } });
-  if (p && app.sb && app.session) {
+  if (p && app.sb && app.session && app.ownsLocal()) {
     try {
       await app.sb.storage.from("progress").remove([`${app.session.user.id}/${id}.jpg`]);
       await app.sb.from("progress_photos").delete().eq("id", id);
@@ -103,7 +103,7 @@ app.deletePhoto = deletePhoto;
 
 /* ---- cloud: private bucket "progress", one folder per account ---- */
 async function uploadPhoto(p) {
-  if (!app.sb || !app.session || p.synced) return;
+  if (!app.sb || !app.session || p.synced || !app.ownsLocal()) return;
   try {
     const path = `${app.session.user.id}/${p.id}.jpg`;
     const { error } = await app.sb.storage.from("progress").upload(path, p.blob, { contentType: "image/jpeg", upsert: true });
@@ -117,7 +117,7 @@ async function uploadPhoto(p) {
 app.uploadPhoto = uploadPhoto;
 
 async function syncPhotos() {
-  if (!app.sb || !app.session || !app.PH.ready) return;
+  if (!app.sb || !app.session || !app.PH.ready || !app.ownsLocal()) return;   // another tab's account never gets these photos
   try {
     for (const p of app.myPhotos()) if (!p.synced) await app.uploadPhoto(p);
     const { data: rows } = await app.sb.from("progress_photos").select("id, day, pose, path, taken_at").eq("user_id", app.session.user.id);

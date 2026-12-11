@@ -22,13 +22,18 @@ app.authEpoch = app.authEpoch || 0;
 
 /* Which sign-in a request belongs to. A token refresh keeps the same account and the same
    count, so its reply still lands; a sign-out or a sign-in moves the count on. */
+function ownsLocal() {
+  const s = app.session;
+  return !!s && !!s.user && (!app.state.ownerId || app.state.ownerId === s.user.id);
+}
+/* Another tab can sign in as someone else. This page then holds one account's data under the
+   other's sign-in, so nothing syncs or deletes until the page reloads and claims its own data. */
 function authStamp() {
   const s = app.session;
-  return s && s.user ? { uid: s.user.id, epoch: app.authEpoch, token: s.access_token } : null;
+  return ownsLocal() ? { uid: s.user.id, epoch: app.authEpoch, token: s.access_token } : null;
 }
 function authStill(stamp) {
-  const s = app.session;
-  return !!stamp && !!s && !!s.user && s.user.id === stamp.uid && app.authEpoch === stamp.epoch;
+  return !!stamp && ownsLocal() && app.session.user.id === stamp.uid && app.authEpoch === stamp.epoch;
 }
 /* A function call carries this sign-in's own token. Left to itself the client reads the newest
    stored token, which another tab may already have switched to another account. Same sign-in:
@@ -37,7 +42,9 @@ function authHeaders(stamp) {
   const token = authStill(stamp) ? app.session.access_token : stamp && stamp.token;
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
-app.authStamp = authStamp;
+const OTHER_ACCOUNT = "Another window signed in to a different account. Reload this page first.";
+app.OTHER_ACCOUNT = OTHER_ACCOUNT;
+app.ownsLocal = ownsLocal; app.authStamp = authStamp;
 app.authStill = authStill;
 app.authHeaders = authHeaders;
 
@@ -188,7 +195,7 @@ async function cloudPush() {
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); return; }
   await cloudPushFallback(blob);
 }
-app.cloudPush = cloudPush;
+app.cloudPush = () => (ownsLocal() ? cloudPush() : Promise.resolve());   // never back up one account into another's
 app.mergeRpcMissing = mergeRpcMissing;
 
 function hasOwn(obj, key) {
@@ -343,6 +350,7 @@ async function cloudPull() {
   app.cloudPullOk = false;
   if (!app.sb || !app.session) return;
   const stamp = authStamp();
+  if (!stamp) return;
   try {
     const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
     if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
@@ -361,6 +369,7 @@ app.cloudPull = cloudPull;
 async function ouraRefresh(force) {
   if (!app.sb || !app.session || app.ouraBusy) return;
   const stamp = authStamp();
+  if (!stamp) return;
   let dropped = false;
   app.ouraBusy = true;
   try {
@@ -529,7 +538,9 @@ app.connectOura = connectOura;
 
 async function disconnectOura() {
   if (!(await app.ask({ title: "Disconnect Oura?", body: "Your Oura data will be removed from Insight. You can reconnect any time.", ok: "Disconnect", danger: true }))) return;
-  const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" } });
+  const stamp = authStamp();
+  if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
+  const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" }, headers: authHeaders(stamp) });
   if (error) { app.toast("Couldn't disconnect right now."); return; }
   app.state.oura = { connected: false, lastSync: null, days: {} };
   // Leave homeV2 items and hidden alone. Oura widgets hide while the ring is off.

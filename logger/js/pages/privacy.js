@@ -332,6 +332,7 @@ app.dropPhotosInRange = dropPhotosInRange;
 async function flushPurges() {
   if (!app.sb || !app.session) return;
   const stamp = app.authStamp();
+  if (!stamp) return;
   const pending = (app.state.purges || []).filter((p) => p && !p.synced);
   let any = false;
   for (const p of pending) {
@@ -424,7 +425,13 @@ async function deleteAccount() {
   if (btn) { btn.disabled = true; btn.textContent = "Deleting…"; }
   try {
     if (app.sb && app.session) {
-      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" }, headers: app.authHeaders(app.authStamp()) });
+      const stamp = app.authStamp();
+      if (!stamp) {   // never delete an account this page isn't showing
+        app.toast(app.OTHER_ACCOUNT);
+        if (btn) { btn.disabled = false; btn.textContent = "Delete my account"; }
+        return;
+      }
+      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" }, headers: app.authHeaders(stamp) });
       if (error) {
         let gone = false;
         try {

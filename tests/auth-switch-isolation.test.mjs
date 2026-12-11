@@ -24,6 +24,8 @@ globalThis.document = {
 await import("../logger/js/data/state.js");
 await import("../logger/js/shared/cloud.js");
 await import("../logger/js/pages/privacy.js");
+await import("../logger/js/pages/progress.js");
+const realPush = app.cloudPush;
 
 const A = () => ({ user: { id: "account-a" }, access_token: "a-1" });
 const B = () => ({ user: { id: "account-b" }, access_token: "b-1" });
@@ -240,7 +242,7 @@ test("pending deletes all go out when the account stays the same", async () => {
   assert.equal(saved, 1);
 });
 
-test("a delete goes out with the token of the account that made it, not a newer one", async () => {
+test("a delete goes out with its own account's token", async () => {
   quiet();
   app.state = app.migrate({ sessions: [] });
   app.state.purges = [{ from: "2026-11-01", to: "2026-11-02", synced: false }];
@@ -440,7 +442,7 @@ test("an Oura sync that finishes after another account signs in ends with B read
   assert.ok(!asked.includes("oura_days:account-a"), "A's days are never read after the switch");
   assert.equal(asked[0], "oura_connections:account-a");
   assert.ok(asked.includes("oura_connections:account-b"), "B reads its own connection");
-  for (const day of Object.keys(app.state.oura.days)) assert.notEqual(day, undefined);
+  assert.ok(asked.filter((x) => x.startsWith("oura_days:")).every((x) => x === "oura_days:account-b"), "only B's own days are read");
 });
 
 test("when another tab signs in as someone else, this tab's data never gets their Oura days", async () => {
@@ -471,4 +473,109 @@ test("when another tab signs in as someone else, this tab's data never gets thei
   for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked, ["oura_connections:account-a"]);
   assert.deepEqual(app.state.oura.days, {});
+});
+
+/* Another tab signed in as B: this page still holds A's data under B's sign-in. */
+async function otherTab() {
+  for (let n = 0; n < 20; n++) await new Promise((r) => setTimeout(r, 0));   // let earlier tests' leftover work finish
+  quiet();
+  app.cloudPush = realPush;
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = "account-a";
+  app.state.purges = [{ from: "2026-11-01", to: "2026-11-02", synced: false }];
+  app.state.oura = { connected: true, lastSync: null, days: {} };
+  app.session = B();
+  app.ouraBusy = false;
+  app.save = () => {};
+  app.mergeRemote = () => { throw new Error("merged another account's copy"); };
+  const calls = [];
+  const q = new Proxy({}, { get: (t, k) => (k === "then" ? undefined : () => { calls.push(`from.${String(k)}`); return q; }) });
+  app.sb = {
+    from: (name) => { calls.push(`from:${name}`); return q; },
+    rpc: async (name) => { calls.push(`rpc:${name}`); return { data: null, error: null }; },
+    storage: { from: (b) => { calls.push(`storage:${b}`); return { upload: async () => ({}), remove: async () => ({}), download: async () => ({}) }; } },
+    functions: { invoke: async (name) => { calls.push(`invoke:${name}`); return { error: null }; } },
+  };
+  return calls;
+}
+
+test("a page left on one account after another tab signs in as someone else syncs nothing", async () => {
+  const calls = await otherTab();
+  await app.cloudPull();
+  await app.cloudPush();
+  await app.ouraRefresh(true);
+  await app.flushPurges();
+  assert.deepEqual(calls, []);
+  assert.equal(app.state.purges[0].synced, false);
+});
+
+test("that page never sends its photos to the other account, or drops its own", async () => {
+  const calls = await otherTab();
+  app.PH = { ready: true, urls: {}, list: [
+    { id: "p1", owner: "account-a", date: "2026-12-01", pose: "Front", synced: false },
+    { id: "p2", owner: "account-a", date: "2026-12-02", pose: "Front", synced: true },
+  ] };
+  app.idbPut = async () => {};
+  app.idbDel = async () => {};
+  await app.syncPhotos();
+  await app.uploadPhoto(app.PH.list[0]);
+  assert.deepEqual(calls, []);
+  assert.equal(app.PH.list.length, 2);
+  assert.equal(app.PH.list[0].owner, "account-a");
+  await app.deletePhoto("p2");
+  assert.deepEqual(calls, []);
+});
+
+test("that page cannot delete the other account or disconnect its Oura", async () => {
+  const calls = await otherTab();
+  const toasts = [];
+  app.toast = (m) => toasts.push(m);
+  app.$ = (sel) => (sel === "#del-confirm" ? { value: "DELETE" } : null);
+  app.ask = async () => true;
+  await app.deleteAccount();
+  await app.disconnectOura();
+  assert.deepEqual(calls, []);
+  assert.equal(toasts.length, 2);
+  assert.match(toasts[0], /different account/);
+  assert.equal(app.state.oura.connected, true);
+});
+
+test("deleting an account sends that account's own token", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = "account-a";
+  app.session = A();
+  app.$ = (sel) => (sel === "#del-confirm" ? { value: "DELETE" } : null);
+  const sent = [];
+  app.sb = {
+    functions: { invoke: async (name, opts) => { sent.push([name, opts.headers]); return { error: new Error("stop here") }; } },
+    auth: { getUser: async () => ({ data: { user: { id: "account-a" } } }) },
+  };
+  app.fnError = async () => "no";
+  await app.deleteAccount();
+  assert.deepEqual(sent, [["delete-account", { Authorization: "Bearer a-1" }]]);
+});
+
+test("a header for a sign-in that has ended keeps that sign-in's token, never the new one", () => {
+  quiet();
+  app.applyTheme = () => {};
+  app.state = app.migrate({ sessions: [] });
+  app.session = A();
+  app.state.ownerId = "account-a";
+  const stamp = app.authStamp();
+  app.session = { user: { id: "account-a" }, access_token: "a-2" };
+  assert.deepEqual(app.authHeaders(stamp), { Authorization: "Bearer a-2" });
+  app.claimLocalFor("account-b");
+  app.session = B();
+  assert.deepEqual(app.authHeaders(stamp), { Authorization: "Bearer a-1" });
+  assert.equal(app.authHeaders(null), undefined);
+});
+
+test("a guest's data with no owner yet still syncs once signed in", async () => {
+  quiet();
+  app.state = app.migrate({ sessions: [] });
+  app.state.ownerId = null;
+  app.session = A();
+  assert.equal(app.ownsLocal(), true);
+  assert.ok(app.authStamp());
 });
