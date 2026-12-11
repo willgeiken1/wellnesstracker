@@ -182,6 +182,25 @@ function sortedJson(v) {
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`).join(",")}}`;
   return JSON.stringify(v) ?? "null";
 }
+/* Another phone restored a backup, which replaced the cloud's meals and cardio, deletions
+   included. A deletion this phone still holds from before that would delete a restored entry
+   again, here and then in the cloud, so it gives way, once per restore. This phone's own
+   restore, still waiting to go up, comes first. */
+function adoptRemoteRestore(r) {
+  const id = r && typeof r.restoreId === "string" && r.restoreId ? r.restoreId : null;
+  if (!id || id === app.state.restoreId) return false;
+  if (app.restorePending && app.restorePending()) return false;
+  const idsOf = (...lists) => new Set(lists.flatMap((l) => (Array.isArray(l) ? l : [])).map((e) => e && e.id).filter((x) => typeof x === "string"));
+  const keep = (marks, held) => (Array.isArray(marks) ? marks.filter((m) => !held.has(markId(m))) : marks);
+  const f = r.food && typeof r.food === "object" ? r.food : null;
+  const c = r.cardio && typeof r.cardio === "object" ? r.cardio : null;
+  if (f && app.state.food) app.state.food.deleted = keep(app.state.food.deleted, idsOf(...Object.values(f.days && typeof f.days === "object" ? f.days : {}), f.saved));
+  if (c && app.state.cardio) app.state.cardio.deleted = keep(app.state.cardio.deleted, idsOf(c.sessions, c.saved));
+  app.state.restoreId = id; app.state.restoreSent = id;   // seen, so it isn't sent back up as this phone's restore
+  return true;
+}
+app.adoptRemoteRestore = adoptRemoteRestore;
+
 /* Merge the reply's meals and cardio into this phone's. True when anything changed, so a
    reply that only reorders keys doesn't save and push again. */
 function keepEntries(data) {
@@ -235,7 +254,8 @@ async function cloudPush() {
       // newer edit. An edit made here while the push was in flight is newer still and stays.
       // A restore this push carried has now replaced the cloud's meals and cardio.
       if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;
-      const entriesChanged = keepEntries(data);
+      const adopted = adoptRemoteRestore(data);
+      const entriesChanged = keepEntries(data) || adopted;
       rememberCloudPush();
       if (notesChanged || entriesChanged) {
         app.save();
@@ -417,6 +437,7 @@ async function cloudPull() {
     if (restoreWasPending && !app.restorePending()) return;   // the restore went up meanwhile: this copy may be from before it
     if (error) return;
     if (data && data.data) {
+      adoptRemoteRestore(data.data);
       app.mergeRemote(data.data);
       applyHomeMigration(app.state, Date.now(), { afterMerge: true });
       app.state.cloudRev = +data.data.serverRev || 0;   // exactly the cloud copy just merged
