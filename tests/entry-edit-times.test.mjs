@@ -267,6 +267,33 @@ test("a pull that began while a restore waited to go up never undoes the restore
   assert.equal(kcalOf(app.state), 100, "the pull's older copy doesn't delete the restored meal");
 });
 
+test("another phone's restore wins over a deletion this phone kept from before it, once", async () => {
+  reset("account-a", (st) => { st.food.deleted = ["meal-1"]; st.food.days[DAY] = []; st.cardio.deleted = ["run-1", "run-old"]; });
+  signIn("account-a");   // phone B deleted the meal and the run long ago
+  const restored = { ...app.migrate({ sessions: [] }), ownerId: "account-a", restoreId: "r-a" };   // phone A restored a backup that has both
+  restored.food.days[DAY] = [meal(100, 5)]; restored.cardio.sessions = [run(30, 5)];
+  let answer;
+  app.sb = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => answer }) }) }) };
+  answer = Promise.resolve({ data: { data: JSON.parse(JSON.stringify(restored)) }, error: null });
+  await app.cloudPull();
+  assert.equal(kcalOf(app.state), 100, "the restored meal stays on this phone");
+  assert.deepEqual(app.state.cardio.sessions.map((s) => s.id), ["run-1"]);
+  assert.deepEqual(app.state.food.deleted, [], "and this phone won't send its old deletion back up");
+  assert.deepEqual(app.state.cardio.deleted, ["run-old"], "a deletion of something the restore doesn't hold stays");
+  assert.equal(app.restorePending(), false);
+  assert.equal("restoreId" in app.userDataBlob(), false, "another phone's restore isn't sent back as this one's");
+  app.state.food.days[DAY] = []; app.state.food.deleted = ["meal-1"]; app.save();   // deleted again here, after the restore
+  answer = Promise.resolve({ data: { data: JSON.parse(JSON.stringify(restored)) }, error: null });
+  await app.cloudPull();
+  assert.deepEqual(app.state.food.days[DAY] || [], [], "a deletion made after the restore holds");
+  reset("account-a", (st) => { st.food.deleted = ["meal-1"]; st.food.days[DAY] = []; });
+  signIn("account-a");
+  app.sb = { rpc: async () => ({ data: JSON.parse(JSON.stringify(restored)), error: null }) };
+  await realPush();
+  assert.equal(kcalOf(app.state), 100, "a push's reply with another phone's restore counts the same");
+  assert.deepEqual(app.state.food.deleted, []);
+});
+
 test("restore times survive a reload and an old copy without them isn't restoring", () => {
   const m = app.migrate({ sessions: [], restoreId: "r-2", restoreSent: "r-1" });
   assert.equal(m.restoreId, "r-2"); assert.equal(m.restoreSent, "r-1");
