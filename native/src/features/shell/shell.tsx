@@ -96,7 +96,7 @@ export function ShellChrome({ route, goTo }: ShellChromeProps) {
     onLayout={e => { const { width, height } = e.nativeEvent.layout; if (width !== size.width || height !== size.height) setSize({ width, height }); }}>
     <DockFade height={fadeHeight(insets.bottom)} />
     <Scrim open={open} onClose={() => setOpen(false)} />
-    <Fan open={open} width={size.width} height={size.height} plus={layout.plusCenter} pageLabel={pageLabel(pageKey)} color={PAGES[active].color}
+    <Fan open={open} width={size.width} height={size.height} plus={layout.plusCenter} dockScale={layout.scale} pageLabel={pageLabel(pageKey)} color={PAGES[active].color}
       actions={fanActions} onRun={run} onClose={() => setOpen(false)}
       onCustomize={() => { setOpen(false); setCustomize(pageKey); }} />
     <Dock layout={layout} bottom={bottom} active={active} open={open} editing={editing}

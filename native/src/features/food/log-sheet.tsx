@@ -6,13 +6,13 @@ import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { addMany, comboKcal, comboProtein, mealName } from './actions';
 import { addToCart, cartItem, cartTotals, closeCart, inCart, openCart, removeCartAt, removeFromCart, setCartMeal, useCart } from './cart';
-import { nextMealId, dayView, num, plural } from './day';
+import { nextMealId, dayView, fullDate, num, plural, weekdayName } from './day';
 import { combos, meals, recentFoods, shiftDay, type Combo, type Food } from './model';
 import { foodRoutes } from './nav';
 import { searchableFoods } from './search';
 import { useFoodDay } from './selection';
 import { ActionTile, closeSheet, foodAmount, foodKcal, foodKey, FoodRow, FoodSheet, foodSub, LinkRow } from './sheet';
-import { MealSeg, SectionLabel } from './ui';
+import { DayNote, MealSeg, SectionLabel } from './ui';
 import { fresh, useFoodRevision } from './use-food-revision';
 import { useFoodWeightUnit } from './weight';
 import { enAmt, enLabel, enNum, useEnergyUnit } from './energy';
@@ -29,9 +29,9 @@ const lower = (s: string) => s.toLowerCase();
 export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: string }) {
   const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
-  const { day, today } = useFoodDay();
+  const { day, today, isToday } = useFoodDay();
   const mealList = fresh(() => meals(repo), revision);
-  const [first] = useState(() => asked && mealList.some(m => m.id === asked) ? asked : nextMealId(dayView(repo, today, { today })));
+  const [first] = useState(() => asked && mealList.some(m => m.id === asked) ? asked : nextMealId(dayView(repo, day, { today })));
   const [q, setQ] = useState(''), [tab, setTab] = useState<Tab>('recent');
   useEffect(() => { openCart(first); return () => closeCart(); }, [first]);
   const cart = useCart(), meal = cart?.meal ?? first, items = cart?.items ?? [];
@@ -90,17 +90,18 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
         <KitText weight={500} size={12.5} numeric color="text-muted">{`${totals.p == null ? '–' : num(totals.p)} g ${t('foodProteinLower')}`}</KitText>
       </View>
       <Button color="food" label={fill(t('foodLogInto'), { meal: lower(mealName(repo, meal)) })}
-        accessibilityLabel={fill(t('foodLogNTo'), { n: plural(items.length, t('foodFood'), t('foodFoods')), meal: mealName(repo, meal) })}
+        accessibilityLabel={fill(t('foodLogNTo'), { n: plural(items.length, t('foodFood'), t('foodFoods')), meal: mealName(repo, meal) }) + (isToday ? '' : `, ${fullDate(day)}`)}
         onPress={() => { const list = items.map(i => ({ food: i.food, servings: i.servings })); closeSheet(); addMany(repo, day, meal, list); }} />
     </View>
   </> : null;
 
   return <FoodSheet testID="food-log-sheet" header={<SheetHeader title={t('foodLogFood')} left={t('cancel')} onLeft={() => closeSheet()} />} footer={tray}>
+    <DayNote day={day} isToday={isToday} testID="food-log-day" />
     <View style={{ marginBottom: 12 }}><MealSeg label={t('foodMealLabel')} meals={mealList} value={meal} onChange={setCartMeal} /></View>
     <View style={{ marginBottom: 12 }}><SearchField placeholder={t('foodSearchFoods')} accessibilityLabel={t('foodSearchFoods')} value={q}
       onChangeText={v => { setQ(v); setTab(v.trim() ? 'results' : 'recent'); }} returnKeyType="search" testID="food-log-search" /></View>
     <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-      {([['barcode', t('foodTileScan'), 'barcode'], ['bolt', t('foodTileQuick'), 'quick'], ['copy', t('foodCopyYesterday'), 'copy']] as const).map(([icon, label, to]) =>
+      {([['barcode', t('foodTileScan'), 'barcode'], ['bolt', t('foodTileQuick'), 'quick'], ['copy', isToday ? t('foodCopyYesterday') : fill(t('foodCopyDay'), { day: weekdayName(shiftDay(day, -1)) }), 'copy']] as const).map(([icon, label, to]) =>
         <ActionTile key={to} icon={icon} label={label} onPress={() => go(to)} />)}
     </View>
     <Chips style={{ marginBottom: -6 }}>
