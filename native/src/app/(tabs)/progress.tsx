@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { IconButton, PageHeader, SegmentedControl, useKit } from '@/components/kit';
 import { useFocused } from '@/features/home/use-focused';
 import '@/features/progress/tiles';
+import { useProgressHeadKey } from '@/features/progress/tiles/feed';
 import { dFull, type Range } from '@/features/progress/model';
 import { setPageRange, usePageRange } from '@/features/progress/store';
 import { useProgress } from '@/features/progress/use-progress';
@@ -21,6 +22,8 @@ const RANGE_NEXT: Record<Range, Range> = { week: 'month', month: 'year', year: '
 export default function ProgressTab() {
   const k = useKit(), insets = useSafeAreaInsets(), scrollRef = useAnimatedRef<Animated.ScrollView>();
   const d = useProgress(), range = usePageRange(), focused = useFocused(), { editing } = useTileEdit('progress');
+  // The tiles' headers say the range and the newest readings: they are worked out again when those change.
+  const heads = useProgressHeadKey();
   useShellEditMode('progress', editing, () => tileEdit.end());
   useEffect(() => { if (!focused) tileEdit.set('progress', false); }, [focused]);
   useQuickActions('progress', {
@@ -44,6 +47,6 @@ export default function ProgressTab() {
       <SegmentedControl label={t('progressTimeRange')} value={range} onChange={setPageRange}
         options={[{ value: 'week', label: t('progressWeek') }, { value: 'month', label: t('progressMonth') }, { value: 'year', label: t('progressYear') }]} />
     </View>
-    <TileGrid page="progress" scrollRef={scrollRef} />
+    <TileGrid refresh={heads} page="progress" scrollRef={scrollRef} />
   </Animated.ScrollView>;
 }

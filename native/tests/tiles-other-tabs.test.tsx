@@ -20,6 +20,9 @@ import { TileTraySheet } from '../src/features/tiles/tray-sheet';
 import { memoryRepository } from './workout-repository';
 import { setFoodTileRepo } from '../src/features/food/tiles';
 import '../src/features/routines/tiles';
+import '../src/features/progress/tiles';
+import { ProgressTileFeed } from '../src/features/progress/tiles/feed';
+import { publishProgress, readProgress, resetProgressStore, setPageRange } from '../src/features/progress/store';
 import { toggleDone } from '../src/features/routines/actions';
 import { byType, isDone, nextItem, nowOf, rById, todayItems } from '../src/features/routines/model';
 import { activeRoutinesStore, routinesStoreFor, setActiveRoutinesStore } from '../src/features/routines/store';
@@ -301,6 +304,23 @@ describe('a real tile from another tab', () => {
     expect(screen.getByText(after.meds)).toBeTruthy();
     expect(screen.queryByText(first.meds)).toBeNull();
     expect(screen.getByText(after.today)).toBeTruthy();
+  });
+
+  it('Progress tiles on Home follow the page range and the newest data in their headers, while Home stays up', async () => {
+    implementTileFeed('progress', ProgressTileFeed); // an earlier case stands a mock in for it
+    resetProgressStore();
+    repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['progress:weight', 'M'], ['progress:photos', 'M']] });
+    await render(<AuthContext.Provider value={auth()}><ThemeProvider><TileGrid page="home" /></ThemeProvider></AuthContext.Provider>);
+    const n = readProgress().photos.length;
+    expect(screen.getByText('This week')).toBeTruthy();
+    expect(screen.getByText(`${n} photos`)).toBeTruthy();
+    // Month picked on Progress, and a photo taken, while Home stays up.
+    await act(async () => { setPageRange('month'); });
+    expect(screen.getByText('30 days')).toBeTruthy();
+    expect(screen.queryByText('This week')).toBeNull();
+    await act(async () => { const d = readProgress(); publishProgress({ ...d, photos: [...d.photos, { ...d.photos[0], id: 'sample-new', day: d.today }] }); });
+    expect(screen.getByText(`${n + 1} photos`)).toBeTruthy();
+    resetProgressStore();
   });
 
   it('a day tapped in Food’s This week on Home picks that day and opens Food, as in the mockup', async () => {
