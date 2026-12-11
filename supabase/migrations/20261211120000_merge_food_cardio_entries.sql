@@ -11,9 +11,10 @@
 -- as mergeFood and mergeCardio in the web app. Everything else in the blob is
 -- unchanged. Entries without an id stay as the caller sent them.
 -- A restored backup replaces meals and cardio, deletions included: a push
--- that carries a restoreId other than the stored one keeps the caller's food
--- and cardio whole, as before, and stores that restoreId, so a retry of the
--- same push merges as usual. The id is random, so no clock is involved.
+-- that carries a restoreId the row has never applied keeps the caller's food
+-- and cardio whole, as before, and records that restoreId (the last 50 are
+-- kept in restoreIds), so a retry or a late copy of an earlier restore's push
+-- merges as usual. The id is random, so no clock is involved.
 -- Fails until 20261121183000_daily_routines_undo_keeps_dose.sql has run, so
 -- it is never recorded as applied without taking effect. Safe to run more
 -- than once.
@@ -159,13 +160,23 @@ declare
   newer_stored boolean;
   restore_in text := case when jsonb_typeof(p_result->'restoreId') = 'string' and length(p_result->>'restoreId') between 1 and 64 then p_result->>'restoreId' end;
   restore_stored text := case when jsonb_typeof(p_existing->'restoreId') = 'string' then p_existing->>'restoreId' end;
+  restore_seen jsonb := case when jsonb_typeof(p_existing->'restoreIds') = 'array' then p_existing->'restoreIds' else '[]'::jsonb end;
 begin
-  if restore_in is not null and restore_in is distinct from restore_stored then
-    return jsonb_set(result, '{restoreId}', to_jsonb(restore_in), true);
+  -- Only the server keeps the list of restores it has applied.
+  result := result - 'restoreIds';
+  if restore_in is not null and restore_in is distinct from restore_stored and not (restore_seen ? restore_in) then
+    restore_seen := restore_seen || to_jsonb(restore_in);
+    select coalesce(jsonb_agg(t.value order by t.ord), '[]'::jsonb) into restore_seen
+    from jsonb_array_elements(restore_seen) with ordinality t(value, ord)
+    where t.ord > jsonb_array_length(restore_seen) - 50;
+    return jsonb_set(jsonb_set(result, '{restoreId}', to_jsonb(restore_in), true), '{restoreIds}', restore_seen, true);
   end if;
   result := result - 'restoreId';
   if restore_stored is not null then
     result := jsonb_set(result, '{restoreId}', to_jsonb(restore_stored), true);
+  end if;
+  if jsonb_array_length(restore_seen) > 0 then
+    result := jsonb_set(result, '{restoreIds}', restore_seen, true);
   end if;
   s := p_existing->'food';
   i := p_result->'food';

@@ -200,10 +200,12 @@ async function cloudPush() {
   if (!app.sb || !app.session) return;
   const blob = userDataBlob();
   const stamp = authStamp();
+  const restoreGen = app.state.restoreId || null;
   try {
     const { data, error } = await app.sb.rpc("merge_user_data", { p_data: blob });
     if (!error && data && typeof data === "object") {
       if (!authStill(stamp)) return;   // another account signed in while this push was out: its reply isn't this page's
+      if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this reply is the copy from before it
       // A note edited while this push was in flight is newer than the reply, so merge instead of replacing.
       let notesChanged = false;
       if (data.machineNotes && typeof data.machineNotes === "object") {
@@ -386,9 +388,11 @@ async function cloudPull() {
   if (!app.sb || !app.session) return;
   const stamp = authStamp();
   if (!stamp) return;
+  const restoreGen = app.state.restoreId || null;
   try {
     const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
     if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
+    if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this copy is from before it
     if (error) return;
     if (data && data.data) {
       app.mergeRemote(data.data);

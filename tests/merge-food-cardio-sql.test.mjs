@@ -55,7 +55,7 @@ function freePort() {
     server.listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); });
   });
 }
-const run = (bin, args, opts = {}) => { const r = spawnSync(bin, args, { encoding: "utf8", ...opts }); if (r.error) throw r.error; return r; };
+const run = (bin, args, opts = {}) => { const r = spawnSync(bin, args, { encoding: "utf8", maxBuffer: 512 * 1024 * 1024, ...opts }); if (r.error) throw r.error; return r; };
 const filePath = (rel) => new URL(rel, ROOT).pathname;
 function query(text) {
   const path = join(ctx.dir, "batch.sql");
@@ -291,12 +291,30 @@ test("a restored backup replaces meals and cardio once, even over a synced delet
   assert.deepEqual(out.food.deleted, []);
   assert.deepEqual(out.cardio.sessions.map((e) => e.id), ["r"]);
   assert.equal(out.restoreId, "r-new");
-  const again = push({ ...stored, restoreId: "r-new" }, restored);
-  assert.deepEqual(again.food.days[DAY].map((e) => e.id), [], "a retry of the same restore merges as usual");
+  const again = push({ ...stored, restoreId: "r-new", restoreIds: ["r-new"] }, restored);
+  assert.deepEqual(again.food.days[DAY].map((e) => e.id), ["y"], "a retry of the same restore merges as usual");
   const plain = push({ ...stored, restoreId: "r-new" }, { food: food({ [DAY]: [] }) });
   assert.equal(plain.restoreId, "r-new", "a push without a restore keeps the stored id");
   const odd = push(stored, { ...restored, restoreId: "x".repeat(65) });
   assert.deepEqual(odd.food.deleted, ["x"], "an id that isn't one the app makes doesn't replace anything");
+});
+
+test("a late copy of an earlier restore never undoes a later one", { timeout: 120_000 }, () => {
+  const r1 = { food: food({ [DAY]: [meal("a", 100, { mod: 10 })] }), cardio: cardio([]), restoreId: "r1" };
+  const r2 = { food: food({ [DAY]: [meal("b", 200, { mod: 20 })] }), cardio: cardio([]), restoreId: "r2" };
+  const afterR1 = push({ food: food({ [DAY]: [meal("old", 1, { mod: 1 })] }) }, r1);
+  assert.deepEqual(afterR1.restoreIds, ["r1"]);
+  const afterR2 = push(afterR1, r2);
+  assert.deepEqual(afterR2.food.days[DAY].map((e) => e.id), ["b"]);
+  assert.deepEqual(afterR2.restoreIds, ["r1", "r2"]);
+  const late = push(afterR2, r1);
+  assert.deepEqual(late.food.days[DAY].map((e) => e.id).sort(), ["a", "b"], "the late copy merges, it doesn't replace");
+  assert.equal(late.restoreId, "r2");
+  assert.deepEqual(late.restoreIds, ["r1", "r2"]);
+  const forged = push(afterR2, { food: food({ [DAY]: [] }), restoreIds: [] });
+  assert.deepEqual(forged.restoreIds, ["r1", "r2"], "a phone can't clear the list");
+  const many = { ...afterR2, restoreIds: Array.from({ length: 50 }, (_, k) => `h${k}`) };
+  assert.equal(push(many, { ...r1, restoreId: "r3" }).restoreIds.length, 50, "only the last 50 are kept");
 });
 
 test("a long-time heavy user's meals and cardio merge fast", { timeout: 120_000 }, () => {
