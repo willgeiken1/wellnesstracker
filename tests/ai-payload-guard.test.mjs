@@ -214,7 +214,7 @@ test("the real food prompts are allowed with a plain meal", async () => {
   assert.match(describeSrc, /callFoodModel\(JSON\.parse\(wire\), \(body\) => fetch\(/);
   assert.match(photoSrc, /callFoodModel\(JSON\.parse\(wire\), \(body\) => fetch\(/);
   assert.match(describeSrc, /readDescribeEstimate/);
-  assert.match(describeSrc, /if \(!parsed\) throw new Error\("Couldn't read the estimate/);
+  assert.match(describeSrc, /if \(!parsed\) throw new Friendly\("Couldn't read the estimate/);
   assert.doesNotMatch(describeSrc, /image/);
   for (const src of [describeSrc, photoSrc]) {
     assert.doesNotMatch(src, /(?:oura|readiness|hrv|sleep|weight)/i);

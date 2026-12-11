@@ -1,10 +1,10 @@
 // food-describe: estimates foods + macros from a written meal using Claude.
 // Body: { text: string, localDate: "YYYY-MM-DD", timeZone: "America/Chicago" }
 // Cap is 20 descriptions a day, on the phone's local date, via consume_ai_quota.
-// A failed estimate is given back. The description is not stored.
+// An estimate that fails before the model answers is given back. The description is not stored.
 // Secrets: ANTHROPIC_API_KEY (required), FOOD_MODEL (optional, default claude-haiku-4-5-20251001)
 // Deploy with JWT verification OFF; this function checks the user's sign-in itself.
-import { cors, json, requireUser } from "../_shared/http.ts";
+import { cors, Friendly, json, requireUser, shownError } from "../_shared/http.ts";
 import { readDescribeEstimate } from "../_shared/food-output.js";
 import { FOOD_MODEL_ID } from "../_shared/food-model.js";
 import { consumeQuota, DESCRIBE_KIND, releaseQuota, resolveQuotaDay } from "../_shared/quota.ts";
@@ -22,7 +22,7 @@ If the text is not a meal, return {"items":[],"notes":"No food found in the desc
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  let userId: string | null = null, counted = false, day = "";
+  let userId: string | null = null, counted = false, charged = false, day = "";
   try {
     const user = await requireUser(req);
     if (!user) return json({ error: "Sign in to describe a meal." }, 401);
@@ -63,19 +63,22 @@ Deno.serve(async (req) => {
     }));
     if (!res.ok) {
       console.error("Claude API error", res.status, await res.text());
-      throw new Error("The food analysis service didn't respond. Try again in a moment.");
+      throw new Friendly("The food analysis service didn't respond. Try again in a moment.");
     }
+    // The model has answered, so the call is paid for. From here on a failure keeps the count: otherwise a
+    // prompt that makes the model skip the JSON would be refunded every time and the daily cap would mean nothing.
+    charged = true;
     const data = await res.json();
     const reply = (data.content ?? []).filter((b: { type?: string }) => b.type === "text").map((b: { text?: string }) => b.text || "").join("");
     const parsed = readDescribeEstimate(reply);
-    if (!parsed) throw new Error("Couldn't read the estimate. Try describing the meal again.");
+    if (!parsed) throw new Friendly("Couldn't read the estimate. Try describing the meal again.");
     return json({ items: parsed.items, notes: parsed.notes, remaining: quota.remaining, limit: quota.limit });
   } catch (e) {
-    if (counted && userId && day) await releaseQuota(userId, day, DESCRIBE_KIND);
+    if (counted && !charged && userId && day) await releaseQuota(userId, day, DESCRIBE_KIND);
     const msg = e instanceof Error ? e.message : String(e);
     if (/consume_ai_quota|could not find the function/i.test(msg)) {
       return json({ error: "Meal descriptions aren't set up yet." }, 500);
     }
-    return json({ error: msg }, 500);
+    return json({ error: shownError(e, "Couldn't estimate the meal. Try again in a moment.") }, 500);
   }
 });

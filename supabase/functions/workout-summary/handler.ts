@@ -30,7 +30,7 @@ export function createWorkoutSummaryHandler(deps: Dependencies) {
     return async (req: Request): Promise<Response> => {
         if (req.method !== 'POST')
             return deps.json({ error: 'Use POST.' }, 405);
-        let userId = '', day = '', counted = false;
+        let userId = '', day = '', counted = false, charged = false;
         try {
             const user = await deps.requireUser(req);
             if (!user)
@@ -63,6 +63,8 @@ export function createWorkoutSummaryHandler(deps: Dependencies) {
             const result = await callWorkoutModel(workoutModelPayload(facts, length), payload => deps.model(payload));
             if (!result.ok)
                 throw Error('Model unavailable.');
+            // Answered means paid for: an unreadable answer keeps the count, so a prompt can't loop for free.
+            charged = true;
             const output = await result.json();
             if (output.stop_reason !== 'end_turn' || !Array.isArray(output.content) || output.content.length !== 1
                 || output.content[0].type !== 'text')
@@ -73,7 +75,7 @@ export function createWorkoutSummaryHandler(deps: Dependencies) {
             return deps.json({ summary, remaining: quota.remaining, limit: quota.limit });
         }
         catch {
-            if (counted) {
+            if (counted && !charged) {
                 try {
                     await deps.releaseQuota(userId, day, WORKOUT_SUMMARY_KIND);
                 }

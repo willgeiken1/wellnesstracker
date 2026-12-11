@@ -12,6 +12,10 @@ exclude:
   - scripts
   - scripts/
   - playwright.config.mjs
+  - playwright.live.config.mjs
+  # Internal notes and design sources, not for the public site.
+  - AGENTS.md
+  - design
   - package.json
   - package-lock.json
   - docs

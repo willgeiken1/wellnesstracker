@@ -1,6 +1,7 @@
 // Shared auth boilerplate for privacy edge functions.
 // Deploy those functions with JWT verification OFF; they check the sign-in themselves.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { wipeFolder } from "./storage-wipe.js";
 
 export const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -10,6 +11,16 @@ export const cors = {
 
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+/** An error whose message was written for the person using the app. Any other error's text stays in the log. */
+export class Friendly extends Error {}
+
+/** The words to show for a caught error: a Friendly message as written, anything else as `fallback`. */
+export function shownError(e: unknown, fallback: string): string {
+  if (e instanceof Friendly) return e.message;
+  console.error("edge function error:", e instanceof Error ? e.name : typeof e);
+  return fallback;
+}
 
 export function serverKey(): string {
   try {
@@ -59,20 +70,7 @@ export async function userStillExists(id: string): Promise<boolean> {
   return false;
 }
 
-/** Delete every object under progress/{userId}/. Empty is success. */
+/** Delete every object under progress/{userId}/, nested folders included. Empty is success (see storage-wipe.js). */
 export async function wipeStoragePrefix(userId: string) {
-  const bucket = admin.storage.from("progress");
-  for (let guard = 0; guard < 40; guard++) {
-    const { data, error } = await bucket.list(userId, { limit: 100 });
-    if (error) {
-      if (/not found|does not exist|bucket/i.test(error.message || "")) return;
-      throw new Error(error.message);
-    }
-    if (!data || data.length === 0) return;
-    const paths = data.filter((f) => f && f.name && f.name !== ".emptyFolderPlaceholder").map((f) => `${userId}/${f.name}`);
-    if (!paths.length) return;
-    const { error: rm } = await bucket.remove(paths);
-    if (rm) throw new Error(rm.message);
-    if (data.length < 100) return;
-  }
+  await wipeFolder(admin.storage.from("progress"), userId);
 }
