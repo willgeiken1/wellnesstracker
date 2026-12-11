@@ -69,7 +69,8 @@ describe('tile grid screens', () => {
     const storage = fakeStorage();
     await wrap(<TileTraySheet page="training" storage={storage} />);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    expect(screen.getByText('12 tiles, 10 on Training. Tap + to add one as it is, or tap a tile to choose its style and size first.')).toBeTruthy();
+    // Training's 12 tiles and the four from other tabs it offers (Home's Volume, Exercise and Active energy, Progress's Training).
+    expect(screen.getByText('16 tiles, 10 on Training. Tap + to add one as it is, or tap a tile to choose its style and size first.')).toBeTruthy();
     expect(screen.getByLabelText('Search tiles')).toBeTruthy();
     expect(screen.getByText('Suggested for you')).toBeTruthy();
     expect(screen.getByText('Reset Training tiles')).toBeTruthy();
@@ -93,9 +94,13 @@ describe('tile grid screens', () => {
 
   it('search finds tiles by name or what they show, and says when nothing matches', async () => {
     await wrap(<TileTraySheet page="home" storage={fakeStorage()} />);
+    // Home offers every tile in the app: Home's Volume, and the Training and Progress tiles whose line names volume.
     await fireEvent.changeText(screen.getByLabelText('Search tiles'), 'volume');
-    expect(screen.getByText('1 tile matches')).toBeTruthy();
+    expect(screen.getByText('4 tiles match')).toBeTruthy();
     expect(screen.getByTestId('tray-card-volume')).toBeTruthy();
+    expect(screen.getByTestId('tray-card-training:muscles')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Search tiles'), 'Estimated 1RM');
+    expect(screen.getByText('1 tile matches')).toBeTruthy();
     expect(screen.queryByText('Suggested for you')).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Search tiles'), 'zzqx');
     expect(screen.getByText('No tile matches \u201czzqx\u201d')).toBeTruthy();

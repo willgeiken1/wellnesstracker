@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { t } from '@/i18n/en';
 import { fill } from '@/features/tiles/ui';
+import { showsWeightOrEnergy } from '@/features/tiles/look';
+import { splitTileId } from '@/features/tiles/registry';
 import type { TileCover } from '@/features/tiles/types';
 import { homeTileState, subscribeHomeTileState } from './tiles/state';
 
@@ -13,8 +15,10 @@ import { homeTileState, subscribeHomeTileState } from './tiles/state';
 /** Home tiles whose figures are body weight or energy: weight, body fat, calories eaten, active energy, training volume, Log a
  * meal, and Next while it shows the day's food (it shows sets during a workout). */
 export const HIDDEN_TILES: ReadonlySet<string> = new Set(['weight', 'bodyFat', 'calories', 'active', 'volume', 'logMeal', 'next']);
-/** Whether a tile shows weight or energy figures now. */
+/** Whether a tile shows weight or energy figures now. A tile from another tab on Home ('progress:weight', 'food:cal') does
+ * when it shows weight or energy on its own tab. */
 export function showsNumbers(id: string): boolean {
+  if (splitTileId(id)) return showsWeightOrEnergy(id);
   if (!HIDDEN_TILES.has(id)) return false;
   return id !== 'next' || !homeTileState()?.data.next.activeWorkout;
 }

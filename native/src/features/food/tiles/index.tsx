@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
-import { implementTile } from '../../tiles/registry';
+import { implementTile, implementTileFeed } from '../../tiles/registry';
+import { useTileRepository } from '../../tiles/use-tiles';
 import type { TileRenderProps } from '../../tiles/types';
 import { fill } from '../../tiles/ui';
 import { mealName } from '../actions';
@@ -45,10 +47,19 @@ const OPEN: Record<keyof typeof FOOD_TILES, () => void> = {
   fits: () => foodRoutes.saved(next()),
 };
 
+/** A Food tile on another tab (Log a meal on Food's own shelf aside, Calories or Water on Home) works out its header and
+ * what a tap opens from the repository the Food tab hands over; the page holding it hands it over in the tab's place. */
+export function FoodTileFeed() {
+  const next = useTileRepository();
+  useEffect(() => { if (next) setFoodTileRepo(next); }, [next]);
+  return null;
+}
+
 let done = false;
 /** Builds every Food tile once, before the tab first draws. */
 export function registerFoodTiles() {
   if (done) return; done = true;
+  implementTileFeed('food', FoodTileFeed);
   for (const id of Object.keys(FOOD_TILES) as (keyof typeof FOOD_TILES)[]) implementTile('food', id, { render: tile(FOOD_TILES[id]), meta: META[id], open: OPEN[id] });
 }
 registerFoodTiles();

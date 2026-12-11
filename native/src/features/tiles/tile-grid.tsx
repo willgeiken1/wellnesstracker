@@ -16,10 +16,11 @@ import { liftShadows, rgba } from './depth';
 import { FRAMES, GRID_W, bestOrder, fitGrid, layoutTiles, outlineFor, readingOrder, resizeTarget } from './geometry';
 import { nextSize, optionValues, sizesOf } from './model';
 import { tileRoutes } from './nav';
+import { placedTile, tileDeck, tileFeed, type PlacedTile } from './registry';
 import { tileEdit, type TileStorage } from './store';
 import { TileFrame, TileRefreshContext } from './tile-frame';
 import { TileIcon } from './tile-icon';
-import type { LayoutEntry, TileDef, TilePageConfig, TilePageId, TilePos, TileSize } from './types';
+import type { LayoutEntry, TilePageConfig, TilePageId, TilePos, TileSize } from './types';
 import { EmptyBlock, fill, liftShadow } from './ui';
 import { useTileEdit, useTileRepository, useTileStore } from './use-tiles';
 import { Tappable } from '@/components/tappable';
@@ -75,9 +76,17 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   const [animateIn] = useState(() => !entered.has(page) && !rm);
   useEffect(() => { entered.add(page); }, [page]);
 
-  const defs = useMemo(() => { const m = new Map<string, TileDef>(); for (const d of cfg.tiles) m.set(d.id, d); return m; }, [cfg]);
   const base = live ?? state.tiles;
-  const shown = useMemo(() => base.filter(e => !leaving.includes(e.id) && defs.has(e.id)), [base, leaving, defs]);
+  // Each tile as the page holds it: its own, or another tab's ('food:cal' on Home), drawn and opened as on its own tab.
+  const ids = base.map(e => e.id).join('\u0000');
+  const placed = useMemo(() => {
+    const m = new Map<string, PlacedTile>();
+    for (const id of ids ? ids.split('\u0000') : []) { const x = placedTile(page, id); if (x) m.set(id, x); }
+    return m;
+  }, [page, ids, cfg]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => base.filter(e => !leaving.includes(e.id) && placed.has(e.id)), [base, leaving, placed]);
+  // Other tabs whose tiles are on this page, whose data must stay live here too.
+  const feeds = useMemo(() => [...new Set([...placed.values()].map(x => x.origin).filter(o => o !== page))], [placed, page]);
   const L = useMemo(() => layoutTiles(shown), [shown]);
   // Where each tile last stood, so a tile on its way out fades where it was.
   const [known, setKnown] = useState(() => ({ L, pos: L.pos }));
@@ -169,17 +178,18 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
     tileRoutes().customize(page, id);
   }, [page, L, scrollGridTo]);
   const open = useCallback((id: string) => {
-    const def = defs.get(id), e = store.getState().tiles.find(s => s.id === id);
+    const tile = placed.get(id), e = store.getState().tiles.find(s => s.id === id);
     // A covered tile (Hide numbers) shows its figures on the first tap; the next one opens it.
-    if (def?.cover?.covered()) { def.cover.reveal(); return; }
-    if (def?.open && e) def.open(optionValues(def, e.style, e.options));
-  }, [defs, store]);
+    if (tile?.cover?.covered()) { tile.cover.reveal(); return; }
+    // A tile from another tab opens what it opens there.
+    if (tile?.def.open && e) tile.def.open(optionValues(tile.def, e.style, e.options), { host: page });
+  }, [placed, store, page]);
   const resizeMove = useCallback((id: string, dx: number, dy: number) => {
-    const e = store.getState().tiles.find(s => s.id === id), def = defs.get(id), p = L.pos[id];
+    const e = store.getState().tiles.find(s => s.id === id), def = placed.get(id)?.def, p = L.pos[id];
     if (!e || !def || !p) return;
     const target = resizeTarget(sizesOf(def, e.style), e.size, p.x > 0, dx, dy);
     setOutline(o => { if (o?.id === id && o.size === target) return o; if (o) haptic(); return { id, size: target, pos: outlineFor(p, target) }; });
-  }, [store, defs, L, haptic]);
+  }, [store, placed, L, haptic]);
   const resizeEnd = useCallback((id: string, cancel: boolean) => {
     setOutline(o => {
       const e = store.getState().tiles.find(s => s.id === id);
@@ -189,8 +199,8 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   }, [store]);
   const cycle = useCallback((id: string) => {
     const e = store.getState().tiles.find(s => s.id === id); if (!e) return;
-    const n = nextSize(cfg, e); if (n !== e.size) { haptic(); store.setSize(id, n); }
-  }, [store, cfg, haptic]);
+    const n = nextSize(tileDeck(page), e); if (n !== e.size) { haptic(); store.setSize(id, n); }
+  }, [store, page, haptic]);
   // A tile resized in its sheet moves in the reading order, so it rises back to the top above the sheet (edApply).
   useEffect(() => {
     const id = state.flash.resized; if (!id || customizing !== id) return;
@@ -234,6 +244,7 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   const label = cfg.label;
   const isHome = cfg.variant === 'home';
   return <TileRefreshContext.Provider value={refresh}><GestureHandlerRootView style={styles.ghr}>
+    {feeds.map(o => { const Feed = tileFeed(o); return Feed ? <Feed key={o} /> : null; })}
     <View ref={rootRef} collapsable={false} onLayout={(e: LayoutChangeEvent) => { setWidth(e.nativeEvent.layout.width); measureRoot(); }}>
       {editing ? <Animated.View style={[styles.barWrap, barStyle]}>
         {isHome ? <Animated.View pointerEvents="none" testID="edit-top-edge"
@@ -246,9 +257,10 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
         <Animated.View ref={gridRef} accessibilityRole="list" accessibilityLabel={fill(t('tilesGridLabel'), { page: label })}
           style={[styles.grid, { height: L.h, marginLeft: left, transform: k !== 1 ? [{ scale: k }] : [] }]}>
           {drawn.map((e, i) => {
-            const def = defs.get(e.id)!;
+            const tile = placed.get(e.id);
+            if (!tile) return null;
             const pos = L.pos[e.id] ?? known.pos[e.id] ?? { x: 0, y: 0, ...FRAMES[e.size] };
-            return <GridTile key={e.id} cfg={cfg} def={def} entry={e} pos={pos} index={i} colors={colors} mode={mode} rm={rm}
+            return <GridTile key={e.id} cfg={cfg} tile={tile} entry={e} pos={pos} index={i} colors={colors} mode={mode} rm={rm}
               editing={editing} lifted={lifted} customizing={customizing} leaving={leaving.includes(e.id)} settle={settle}
               entrance={animateIn} fresh={state.flash.fresh === e.id ? state.flash.seq : 0} resized={state.flash.resized === e.id ? state.flash.seq : 0}
               sizing={outline?.id === e.id} drag={drag} onHeld={onHeld} onLift={onLift} onDragEnd={onDragEnd} onRemove={remove}
@@ -279,7 +291,8 @@ interface DragShared {
   lastSent: ReturnType<typeof useSharedValue<{ x: number; y: number }>>;
 }
 interface GridTileProps {
-  cfg: TilePageConfig; def: TileDef; entry: LayoutEntry; pos: TilePos; index: number;
+  /** The page's configuration (its copy); `tile` is the tile as the page holds it, which may come from another tab. */
+  cfg: TilePageConfig; tile: PlacedTile; entry: LayoutEntry; pos: TilePos; index: number;
   colors: ThemeColors; mode: ThemeMode; rm: boolean;
   editing: boolean; lifted: string | null; customizing: string | null; leaving: boolean; settle: number;
   entrance: boolean; fresh: number; resized: number; sizing: boolean; drag: DragShared;
@@ -291,7 +304,8 @@ interface GridTileProps {
 const noSubscribe = () => () => {};
 
 const GridTile = memo(function GridTile(p: GridTileProps) {
-  const { cfg, def, entry, pos, index, colors, mode, rm, editing, lifted, customizing, leaving, drag } = p;
+  const { cfg, tile, entry, pos, index, colors, mode, rm, editing, lifted, customizing, leaving, drag } = p;
+  const def = tile.def, cover = tile.cover;
   const id = entry.id, f = FRAMES[entry.size], wide = entry.size !== 'S';
   const isLifted = lifted === id, cz = customizing === id;
 
@@ -396,8 +410,8 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
   });
 
   const title = def.title;
-  const covered = useSyncExternalStore(def.cover?.subscribe ?? noSubscribe, () => def.cover?.covered() ?? false, () => def.cover?.covered() ?? false);
-  const tapLabel = covered && !editing ? def.cover!.label(title) : `${title}. ${editing ? t('tilesCustomize') : def.label ?? t('tilesOpen')}`;
+  const covered = useSyncExternalStore(cover?.subscribe ?? noSubscribe, () => cover?.covered() ?? false, () => cover?.covered() ?? false);
+  const tapLabel = covered && !editing && cover ? cover.label(title) : `${title}. ${editing ? t('tilesCustomize') : def.label ?? t('tilesOpen')}`;
   const ok = sizesOf(def, entry.style), nx = ok[(ok.indexOf(entry.size) + 1) % ok.length];
   const rzLabel = ok.length > 1 ? fill(t('tilesResize'), { title, size: SIZE_WORD[entry.size], next: SIZE_WORD[nx] })
     : fill(t(cfg.variant === 'home' ? 'tilesResizeOnlyHome' : 'tilesResizeOnly'), { title, size: SIZE_WORD[entry.size] });
@@ -424,7 +438,7 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
         onPressOut={() => { press.value = rm ? 0 : withTiming(0, { duration: 300, easing: EASE }); }}
         onPress={() => (editing ? p.onCustomize(id) : p.onOpen(id))}>
         <Animated.View style={frameStyle}>
-          <TileFrame cfg={cfg} def={def} entry={entry} colors={colors} mode={mode} reduceMotion={rm} editing={editing}
+          <TileFrame cfg={tile.cfg} def={def} host={cfg.id} cover={cover} entry={entry} colors={colors} mode={mode} reduceMotion={rm} editing={editing}
             lift={isLifted ? liftShadows(colors, mode) : undefined} />
         </Animated.View>
       </Tappable>

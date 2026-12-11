@@ -7,8 +7,9 @@ import { tokens, type ThemeColors } from '@/design/tokens';
 import { t } from '@/i18n/en';
 import { TileIcon } from '@/features/tiles/tile-icon';
 import { showToast } from '@/features/shell/toast';
-import { implementTile, tilePage } from '@/features/tiles/registry';
-import type { TileOptionValues, TileRenderProps } from '@/features/tiles/types';
+import { implementHostCover, implementTile, tilePage } from '@/features/tiles/registry';
+import { showsWeightOrEnergy } from '@/features/tiles/look';
+import type { TileCover, TileOptionValues, TileRenderProps } from '@/features/tiles/types';
 import { SessionTile } from '@/features/workout/tiles/today';
 import { EmptyTile } from './empty';
 import { Markup } from './markup';
@@ -44,7 +45,8 @@ const go = (href: string) => { if (href === '/food/log' || href === '/food/water
 export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
   const s = useHomeTileState();
   const uid = 'h' + useId().replace(/[^a-zA-Z0-9]/g, '');
-  const covered = useTileCovered(p.id);
+  // Hide numbers is Home's: the same tile placed on another tab is not covered there.
+  const covered = useTileCovered(p.id) && (p.host ?? 'home') === 'home';
   const def = tilePage('home').tiles.find(d => d.id === p.id);
   const key = JSON.stringify(p.options);
   const view = useMemo(() => s ? tileView(s, p.id, p.style, p.size, p.options) : null, [s, p.id, p.style, p.size, key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -101,11 +103,19 @@ const OPEN: Record<string, { open: Open; label?: string }> = {
   rhr: { open: () => go('/progress/trend?metric=rhr') },
 };
 
+/** Hide numbers over a tile from another tab on Home that shows weight or energy ('progress:weight', 'food:cal'): the same
+ * cover as Home's own, drawn by the tile engine over that tile's body. */
+export function homeForeignCover(key: string): TileCover | undefined {
+  if (!showsWeightOrEnergy(key)) return undefined;
+  return { ...numbersCover(key), overlay: ({ colors, w, h }) => <NumbersCover colors={colors} w={w} h={h} /> };
+}
+
 /** Puts every Home tile's renderer and tap in the tile catalogue. Safe to call more than once. */
 let done = false;
 export function registerHomeTiles() {
   if (done) return;
   done = true;
+  implementHostCover('home', homeForeignCover);
   // The Workout tile reads the workout store itself, so it shows the live workout or the next one to start in every state.
   implementTile('home', 'workout', { render: p => <SessionTile {...p} />,
     open: () => go(homeTileState()?.data.next.activeWorkout ? '/workout' : '/workouts') });

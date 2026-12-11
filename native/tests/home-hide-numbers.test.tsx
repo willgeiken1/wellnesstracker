@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { memoryRepository } from './workout-repository';
@@ -8,7 +8,9 @@ import Home from '../src/app/(tabs)/index';
 import { SETTINGS_PREFS_KEY } from '../src/features/settings/prefs';
 import { coverNumbers, numbersHidden } from '../src/features/home/hide-numbers';
 import { tileEdit } from '../src/features/tiles/store';
-import { resetTileStores } from '../src/features/tiles';
+import { TileGrid, resetTileStores } from '../src/features/tiles';
+import '../src/features/progress/tiles';
+import '../src/features/workout/tiles';
 import { useFocused } from '../src/features/home/use-focused';
 import { EDGE_BELOW, edgeStrength } from '../src/features/home/screen';
 import { SOFT_EDGE_STOPS } from '../src/features/shell/fade';
@@ -131,6 +133,38 @@ test('a tap on the hero\'s hidden food energy shows the numbers too', async () =
   expect(numbersHidden()).toBe(false);
   expect(foodArc().props.accessibilityLabel).toContain('1,364 of 2,200 kcal');
   expect(weightShown()).toBe(true);
+});
+
+/* Tiles from other tabs on Home (mockup v32): one that shows weight or energy gets Home's cover too; one that does not stays
+   as it is. Hide numbers is Home's: Home's own Weight placed on Training is not covered there. */
+const withOtherTabs = (repo: ReturnType<typeof open>) => repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [
+  ['next', 'M', 'B'], ['weight', 'S', 'A'], ['progress:weight', 'M', 'A'], ['training:goal', 'S', 'A']] });
+
+test('with Hide numbers on, a tile from another tab that shows weight is covered on Home, and one tap shows the numbers', async () => {
+  withOtherTabs(open(true));
+  await render(<Home />, { wrapper });
+  await settle();
+  // Home's own Weight and Progress's Weight are both covered; Training's goal (minutes or sets) is not.
+  expect(screen.getAllByRole('button', { name: 'Weight hidden. Show numbers' })).toHaveLength(2);
+  expect(screen.getByRole('button', { name: "Today's goal. Open training trend" })).toBeTruthy();
+  const covers = screen.getAllByTestId('home-numbers-cover', { includeHiddenElements: true }).length;
+  expect(covers).toBeGreaterThanOrEqual(3);
+  jest.mocked(router.push).mockClear();
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Weight hidden. Show numbers' })[1]);
+  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('button', { name: 'Weight. Open body' })).toHaveLength(2);
+  expect(screen.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
+});
+
+test('Hide numbers is Home\'s: Home\'s Weight placed on Training is not covered there', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-training', { v: 1, rev: 1, tiles: [['home:weight', 'S', 'A'], ['goal', 'S']] });
+  await render(<><Home /><TileGrid page="training" /></>, { wrapper });
+  await settle();
+  expect(numbersHidden()).toBe(true);
+  const training = within(screen.getByLabelText('Training tiles'));
+  expect(training.getByRole('button', { name: 'Weight. Open body' })).toBeTruthy();
+  expect(training.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
 });
 
 /* The profile button stays at the top right while Home scrolls (Will, Nov 28): it sits over the page, not in it. */

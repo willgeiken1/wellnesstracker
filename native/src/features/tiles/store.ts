@@ -1,7 +1,7 @@
 import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { addEntry, cleanLayout, customizeEntry, defaultLayout, moveEntry, removeEntry, restoreEntry, sameOptions, setEntrySize } from './model';
-import { tilePage } from './registry';
+import { placedTile, tileDeck, tilePage } from './registry';
 import type { LayoutEntry, TileOptionValues, TilePageConfig, TilePageId, TileSize } from './types';
 
 /**
@@ -31,7 +31,8 @@ export function addArrivals(cfg: TilePageConfig, tiles: readonly LayoutEntry[], 
 }
 /** Reads a saved layout. Unknown tiles are dropped; a missing, reset or damaged save gives the page's starting layout. */
 export function loadTileLayout(storage: TileStorage | null | undefined, page: TilePageId): LayoutEntry[] {
-  const cfg = tilePage(page);
+  // Every tile the page can hold: its own, and any other tab's kept as '<tab>:<id>'. Ids no catalogue has are dropped.
+  const cfg = tileDeck(page);
   let saved: unknown;
   try { saved = storage?.localGet<unknown>(tileLayoutKey(page)); } catch { saved = undefined; }
   const rec = saved && typeof saved === 'object' ? saved as { tiles?: unknown; rev?: unknown } : undefined;
@@ -61,8 +62,9 @@ export interface TileState { tiles: LayoutEntry[]; flash: TileFlash; unsaved: bo
 export function createTileStore(storage: TileStorage | null | undefined, page: TilePageId) {
   let state: TileState = { tiles: loadTileLayout(storage, page), flash: { seq: 0 }, unsaved: false };
   const listeners = new Set<() => void>();
-  const cfg = () => tilePage(page);
-  const title = (id: string) => cfg().tiles.find(d => d.id === id)?.title ?? 'Tile';
+  // The layout model reads every tile the page can hold, other tabs' included; copy uses the page's own name.
+  const cfg = () => tileDeck(page);
+  const title = (id: string) => placedTile(page, id)?.def.title ?? 'Tile';
   const commit = (tiles: LayoutEntry[] | null, flash: Partial<TileFlash> = {}) => {
     const next = tiles ?? defaultLayout(cfg());
     let unsaved = false;
@@ -97,7 +99,7 @@ export function createTileStore(storage: TileStorage | null | undefined, page: T
       commit(removeEntry(state.tiles, id));
       const after = state.tiles;
       // Undo brings back the exact layout when nothing changed since; otherwise the tile goes back to its old place.
-      toast(fill(t(cfg().variant === 'home' ? 'tilesBackHome' : 'tilesBack'), { title: title(id) }),
+      toast(fill(t(tilePage(page).variant === 'home' ? 'tilesBackHome' : 'tilesBack'), { title: title(id) }),
         undo(t('tilesUndo'), () => commit(state.tiles === after ? was : restoreEntry(state.tiles, item, at), { fresh: id })));
     },
     setSize(id: string, size: TileSize) {
@@ -114,7 +116,7 @@ export function createTileStore(storage: TileStorage | null | undefined, page: T
     reset(withToast = true) {
       const was = state.tiles;
       commit(null);
-      if (withToast) toast(fill(t('tilesReset'), { page: cfg().label }), undo(t('tilesUndo'), () => commit(was)));
+      if (withToast) toast(fill(t('tilesReset'), { page: tilePage(page).label }), undo(t('tilesUndo'), () => commit(was)));
     },
   };
   return api;

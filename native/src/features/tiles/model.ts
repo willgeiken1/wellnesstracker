@@ -137,25 +137,6 @@ export function trayGroups(cfg: TilePageConfig, defs: readonly TileDef[]): TrayG
 }
 
 
-/* ---------- the tile library (Add a tile as shelves) ---------- */
-/** Every tile the page has, grouped as the tray groups them, the ones not on the page first in each group. Taken once when
- * the sheet opens, so a card keeps its place when + adds it. */
-export function libraryGroups(cfg: TilePageConfig, list: readonly LayoutEntry[]): TrayGroup[] {
-  const on = new Set(list.map(e => e.id));
-  return trayGroups(cfg, cfg.tiles).map(g => ({ ...g, defs: [...g.defs.filter(d => !on.has(d.id)), ...g.defs.filter(d => on.has(d.id))] }));
-}
-/** Suggested for you: the first tile not on the page from each group, six at most. */
-export function librarySuggest(groups: readonly TrayGroup[], list: readonly LayoutEntry[]): { def: TileDef; group: TrayGroup }[] {
-  const on = new Set(list.map(e => e.id)), out: { def: TileDef; group: TrayGroup }[] = [];
-  for (const g of groups) { const d = g.defs.find(x => !on.has(x.id)); if (d && out.length < 6) out.push({ def: d, group: g }); }
-  return out;
-}
-/** Tiles whose name, line or group holds what was typed (any case). */
-export function librarySearch(groups: readonly TrayGroup[], query: string): { def: TileDef; group: TrayGroup }[] {
-  const q = query.trim().toLowerCase(); if (!q) return [];
-  return groups.flatMap(g => g.defs.filter(d => `${d.title} ${d.sub ?? ''} ${g.title}`.toLowerCase().includes(q)).map(def => ({ def, group: g })));
-}
-
 /** What the tray card for a tile starts on: its entry on the page if it has one, else its defaults. */
 export function trayStart(cfg: TilePageConfig, list: readonly LayoutEntry[], def: TileDef): { style: string; size: TileSize; options: TileOptionValues } {
   const e = list.find(s => s.id === def.id);

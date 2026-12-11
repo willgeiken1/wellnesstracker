@@ -15,6 +15,7 @@ import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sa
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureTileToast } from '@/features/tiles/store';
+import { onTilesNeeded } from '@/features/tiles/registry';
 import { ROOT_ROUTES, routeOptions } from '@/features/navigation/presentation';
 import { sheetScreenLayout } from '@/features/navigation/sheet-frame';
 // Every page's tiles register at startup, so each page and Home's tray can draw any of them on first open.
@@ -45,6 +46,9 @@ setAndroidCopy(Platform.OS === 'android');
 // The tile grid's removes and resets use the shell's toast, with Undo.
 configureTileToast((message, action) => showToast(message, { color: 'accent', action }));
 registerHomeTiles();
+// Routines' tiles load with their tab (they draw with Skia); a Routines tile placed on another tab builds them first.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+onTilesNeeded('routines', () => { require('@/features/routines/tiles'); });
 /** Names VoiceOver reads for screens whose own bar is hidden. */
 const TITLES: Record<string, () => { title: string }> = { 'food/log': () => ({ title: t('foodLog') }), score: () => ({ title: t('scoreTitle') }), sleep: () => ({ title: t('sleepTitle') }) };
 export function NavigationShell({ access = false, signedIn = false }: {access?: boolean;signedIn?:boolean}) {

@@ -19,7 +19,7 @@ import { FRAMES } from '../geometry';
 import { SWATCHES, TILE_UNITS, TINT_KEY, canTint, isSwatch, ownToken, tileGoals, tileUnits, type GoalKey } from '../look';
 import { defaultStyle, firstSize, optionValues, optionsOf, sameOptions, sizesOf, stylesOf } from '../model';
 import { tileRoutes } from '../nav';
-import { isTilePage } from '../registry';
+import { isTilePage, placedTile, type PlacedTile } from '../registry';
 import { tileEdit, type TileStorage } from '../store';
 import { TileFrame } from '../tile-frame';
 import { TileIcon } from '../tile-icon';
@@ -36,7 +36,8 @@ export type Pick0 = Pick<LayoutEntry, 'style' | 'size' | 'options'>;
  * header goes back to the tiles, there is no goal, Reset or Remove, and a button pinned to the bottom adds it as shown.
  */
 export interface AddMode {
-  def: TileDef;
+  /** The tile as the page would hold it: its own, or another tab's. */
+  tile: PlacedTile;
   pick: Pick0;
   onPick: (p: Pick0) => void;
   onBack: () => void;
@@ -94,16 +95,19 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
   const repo = useTileRepository();
   const [prefs, setPref] = useSettingsPrefs();
   // An id that is not on the page opens the page's first tile, as the grid's customize did.
-  const entry: LayoutEntry | null = add ? { id: add.def.id, ...add.pick } : state.tiles.find(e => e.id === id) ?? state.tiles[0] ?? null;
-  const def = add ? add.def : entry ? cfg.tiles.find(d => d.id === entry.id) ?? null : null;
+  const entry: LayoutEntry | null = add ? { id: add.tile.key, ...add.pick } : state.tiles.find(e => e.id === id) ?? state.tiles[0] ?? null;
+  // A tile from another tab ('food:cal' on Home) edits as on its own tab: its styles, sizes, options, units, goal and colour.
+  const tile = add ? add.tile : entry ? placedTile(page, entry.id) ?? null : null;
+  const def = tile?.def ?? null, own0 = tile?.origin ?? page;
   // Closing the sheet (Done, a swipe down or Remove) takes the outline off the tile.
   const adding = !!add;
   useEffect(() => () => { if (!adding && tileEdit.get().customizing) tileEdit.customize(page, null); }, [page, adding]);
   const [goalRev, bump] = useState(0);
   const [change, setChange] = useState<{ c: Change; seq: number }>({ c: null, seq: 0 });
-  const units = def ? TILE_UNITS[`${page}:${def.id}`] ?? [] : [], goalKeys = def && !add ? tileGoals(page, def.id, entry?.options) : [];
-  // Food targets are those of the day Food shows, or of today as food counts it (until 4 am, yesterday), as Home reads them.
-  const foodSel = useFoodDay(), goalDay = page === 'food' ? foodSel.day : foodSel.today;
+  const units = def ? TILE_UNITS[`${own0}:${def.id}`] ?? [] : [], goalKeys = def && !add ? tileGoals(own0, def.id, entry?.options) : [];
+  // Food targets are those of the day a Food tile shows (the day Food picked), or of today as food counts it (until 4 am,
+  // yesterday) for every other tile, as Home reads them.
+  const foodSel = useFoodDay(), goalDay = own0 === 'food' ? foodSel.day : foodSel.today;
   const ctx = useMemo<GoalCtx>(() => ({ repo, prefs, set: setPref, units: { ...prefs.units, ...(tileUnits(entry?.options) ?? {}) }, day: goalDay }),
     [repo, prefs, setPref, entry?.options, goalDay]);
   // What the tile and its goals were when the sheet opened, for Revert.
@@ -121,13 +125,14 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const miniStyle = useAnimatedStyleSafe(mini);
 
-  if (!entry || !def || !was) return <NoTile colors={colors} mode={mode} close={close} />;
-  const home = cfg.variant === 'home';
+  if (!entry || !tile || !def || !was) return <NoTile colors={colors} mode={mode} close={close} />;
+  // How the tile picks a size when its style changes, its colours and where it starts: as on its own tab.
+  const tcfg = tile.cfg, home = tcfg.variant === 'home';
   const styles = stylesOf(def), ok = sizesOf(def, entry.style), opts = optionsOf(def, entry.style);
   const cur = optionValues(def, entry.style, entry.options);
-  const own = ownToken(cfg, def), tintKey = isSwatch(entry.options[TINT_KEY]) ? entry.options[TINT_KEY] : '';
+  const own = ownToken(tcfg, def), tintKey = isSwatch(entry.options[TINT_KEY]) ? entry.options[TINT_KEY] : '';
   const tint = colors[(tintKey || own) as keyof ThemeColors] as string ?? colors.accent;
-  const start = startOf(cfg, def);
+  const start = startOf(tcfg, def);
   const idx = Math.max(0, styles.findIndex(v => v.key === entry.style));
   void goalRev;
 
@@ -231,7 +236,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
             {def.sub ? <Text numberOfLines={2} style={[s.idS, { color: colors['text-muted'] }]}>{def.sub}</Text> : null}
           </View>
         </View>
-        <TileStage cfg={cfg} def={def} pick={entry} styles={styles} change={change.c} seq={change.seq} colors={colors} mode={mode} rm={rm} tint={tint}
+        <TileStage cfg={tcfg} def={def} host={page} cover={tile.cover} pick={entry} styles={styles} change={change.c} seq={change.seq} colors={colors} mode={mode} rm={rm} tint={tint}
           onStep={step} onLayoutBottom={y => setStageBottom(y + headH)} sizes={ok} onSize={setSize} onResizing={on => setResizing(on)} />
 
         {/* Size sits right under the preview, small and quiet (Will, Dec 3); the tile's corner can also be dragged. */}
@@ -283,7 +288,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
           })}</View>
         </> : null}
 
-        {canTint(cfg, def) ? <>
+        {canTint(tcfg, def) ? <>
           {head(t('teColour'))}
           <View style={[s.card, card]}>
             <View style={s.sw} accessibilityRole="radiogroup" accessibilityLabel={t('teColour')}>
@@ -317,7 +322,7 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
       style={[s.mb, miniStyle, { top: headH, backgroundColor: sheetBg(colors, mode), boxShadow: `0 1px 0 ${colors.hair}` }]}>
       <View style={{ width: f.w * mk, height: f.h * mk, borderRadius: 14, overflow: 'hidden' }}>
         <View style={{ width: f.w, height: f.h, transform: [{ scale: mk }], transformOrigin: 'left top' }}>
-          <TileFrame cfg={cfg} def={def} entry={entry} colors={colors} mode={mode} reduceMotion={rm} preview />
+          <TileFrame cfg={tcfg} def={def} host={page} cover={tile.cover} entry={entry} colors={colors} mode={mode} reduceMotion={rm} preview />
         </View>
       </View>
       <View style={s.mt}>

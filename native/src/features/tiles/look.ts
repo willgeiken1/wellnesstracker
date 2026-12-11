@@ -81,6 +81,13 @@ export const TILE_UNITS: Partial<Record<`${TilePageId}:${string}`, readonly Unit
   'progress:weight': ['weight'], 'progress:bodyfat': ['weight'], 'progress:goal': ['weight'], 'progress:weekly': ['weight'], 'progress:records': ['weight'],
   'progress:photos': ['weight'], 'progress:training': ['weight'], 'progress:trend': ['weight'], 'progress:measure': ['height'],
 };
+const isTileKey = (k: string): k is `${TilePageId}:${string}` => /^(home|training|food|progress|routines):./.test(k);
+/** Whether a tile shows body weight or energy, by its '<tab>:<id>' (the units it offers say so): Home's Hide numbers covers
+ * such a tile from another tab, as tilelib.js masks() does. */
+export function showsWeightOrEnergy(key: string): boolean {
+  const u = isTileKey(key) ? TILE_UNITS[key] : undefined;
+  return !!u && (u.includes('weight') || u.includes('energy'));
+}
 export type GoalKey = 'kcal' | 'protein' | 'train' | 'sleep' | 'weight' | 'water';
 /** The shared goal each tile measures against, where it has one. */
 export const TILE_GOALS: Partial<Record<`${TilePageId}:${string}`, readonly GoalKey[]>> = {

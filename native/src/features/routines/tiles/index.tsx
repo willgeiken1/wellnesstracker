@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, TSpan, Text as SvgText } from 'react-native-svg';
 import { Icon, KitText, Tappable, alpha, useKit, type IconName } from '@/components/kit';
@@ -6,17 +6,18 @@ import { tokens } from '@/design/tokens';
 import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { WellBar } from '../../food/tiles/well-bar';
-import { implementTile } from '../../tiles/registry';
-import type { TileRenderProps } from '../../tiles/types';
+import { implementTile, implementTileFeed } from '../../tiles/registry';
+import { useTileRepository } from '../../tiles/use-tiles';
+import type { TileOpenAt, TileRenderProps } from '../../tiles/types';
 import { fill } from '../../tiles/ui';
 import {
   WD, addDays, bestRun, byType, count, dateOf, h12, hist, isDone, isPaused, markOf, monthDay, nextItem, nowOf, peptides, currentPause,
   rById, rItems, shortDate, stats, supplies, todayItems, until, weekData, weekLetter, weekdayOf, win, win12, shortDate as sd,
   type Now, type Routine, type RoutinesState,
 } from '../model';
-import { routinesRoutes, routinesTab } from '../nav';
+import { routinesRoutes, routinesTab, type RoutinesTab } from '../nav';
 import { SunPath, Thumb } from '../sun-path';
-import { activeRoutinesStore, useActiveRoutinesStore, useRoutines } from '../store';
+import { activeRoutinesStore, routinesStoreFor, useActiveRoutinesStore, useRoutines } from '../store';
 import { B, Caption, Ck, Dot, Hair, Head, IRow, Ic, Kick, Num, OffIRow, RingG, Segs, Sub, TBtn, Title, type Ctx } from './parts';
 
 /* Registers the Routines tab's eleven tiles with the tile engine: what each draws, the grey text in its header and what
@@ -526,26 +527,37 @@ const Tools: Body = ({ p, c }) => {
 
 const read = () => { const st = activeRoutinesStore(); return st ? { s: st.read(), n: nowOf() } : null; };
 const toNext = () => { const d = read(); const nx = d ? nextItem(d.s, d.n) : null; const rid = nx?.routines[0] ?? d?.s.routines[d.s.routines.length - 1]?.id; if (rid) routinesRoutes.detail(rid); };
-const TILES: Record<string, { render: Body; meta?: (p: TileRenderProps) => string; open: (o: Record<string, string>) => void }> = {
+/** A section of the Routines tab (Supplements, Peptides, Medications); from a tile on another tab, the tab opens on it. */
+const toSection = (tab: RoutinesTab, at?: TileOpenAt) => { routinesTab.set(tab); if (at && at.host !== 'routines') routinesRoutes.tab(); };
+const TILES: Record<string, { render: Body; meta?: (p: TileRenderProps) => string; open: (o: Record<string, string>, at?: TileOpenAt) => void }> = {
   sun: { render: Sun, meta: () => sd(nowOf().day), open: toNext },
   next: { render: Next, meta: () => { const d = read(); const nx = d ? nextItem(d.s, d.n) : null; return nx && d ? rById(d.s, nx.routines[0])?.name ?? '' : ''; }, open: toNext },
   routine: { render: RoutineTile, open: o => { const d = read(); const r = d ? pickR(d.s, d.n, o.which) : null; if (r) routinesRoutes.detail(r.id); } },
   overview: { render: Overview, meta: p => { if (p.size === 'L') return ''; const d = read(); if (!d) return ''; const tt = todayItems(d.s, d.n); return fill(t('routinesNOfM'), { n: tt.filter(i => isDone(d.s, d.n, i)).length, m: tt.length }); }, open: () => routinesRoutes.reorder() },
   adherence: { render: Adherence, meta: p => { const d = read(); if (!d) return ''; return p.options.which && p.options.which !== 'all' ? whichName(d.s, p.options.which) : range30(d.n); }, open: o => routinesRoutes.history(o.which && o.which !== 'all' ? o.which : 'all') },
   streak: { render: Streak, meta: () => t('routinesDaysInARow'), open: o => routinesRoutes.history(o.which && o.which !== 'all' ? o.which : 'all') },
-  supplies: { render: Supplies, meta: p => { const d = read(); if (!d) return ''; const low = supplies(d.s).filter(x => x.days < (+(p.options.flag ?? 10) || 10)).length; return low ? fill(t('routinesNLow'), { n: low }) : t('routinesAllStocked'); }, open: () => routinesTab.set('supplements') },
-  peptides: { render: PeptidesTile, meta: p => { if (p.options.show === 'sites' && p.size === 'M') return t('routinesLastUsedMeta'); const d = read(); const v = d ? byType(d.s, 'Peptide').length : 0; return plural(v, t('routinesVial'), t('routinesVials')); }, open: () => routinesTab.set('peptides') },
-  meds: { render: Meds, meta: () => { const d = read(); if (!d) return ''; const l = byType(d.s, 'Medication'); return l.length ? fill(t('routinesNOfM'), { n: l.filter(i => isDone(d.s, d.n, i)).length, m: l.length }) : ''; }, open: () => routinesTab.set('medications') },
+  supplies: { render: Supplies, meta: p => { const d = read(); if (!d) return ''; const low = supplies(d.s).filter(x => x.days < (+(p.options.flag ?? 10) || 10)).length; return low ? fill(t('routinesNLow'), { n: low }) : t('routinesAllStocked'); }, open: (_o, at) => toSection('supplements', at) },
+  peptides: { render: PeptidesTile, meta: p => { if (p.options.show === 'sites' && p.size === 'M') return t('routinesLastUsedMeta'); const d = read(); const v = d ? byType(d.s, 'Peptide').length : 0; return plural(v, t('routinesVial'), t('routinesVials')); }, open: (_o, at) => toSection('peptides', at) },
+  meds: { render: Meds, meta: () => { const d = read(); if (!d) return ''; const l = byType(d.s, 'Medication'); return l.length ? fill(t('routinesNOfM'), { n: l.filter(i => isDone(d.s, d.n, i)).length, m: l.length }) : ''; }, open: (_o, at) => toSection('medications', at) },
   week: { render: Week, meta: p => { const d = read(); if (!d) return ''; const w = weekData(d.s, d.n, p.options.span === 'ahead'); const a = w[0].day, b = w[6].day; return `${monthDay(a)} to ${dateOf(a).getMonth() !== dateOf(b).getMonth() ? monthDay(b) : dateOf(b).getDate()}`; }, open: () => routinesRoutes.history() },
   tools: { render: Tools, open: () => routinesRoutes.reorder() },
 };
 /** Every tile id this file builds, for tests. */
 export const ROUTINES_TILE_IDS = Object.keys(TILES);
 
+/** A Routines tile on another tab reads the shared routines store, which the Routines tab opens; the page holding the
+ * tile opens it in the tab's place, so the tile draws and its check-offs work before Routines is ever opened. */
+export function RoutinesTileFeed() {
+  const repo = useTileRepository();
+  useEffect(() => { if (repo) routinesStoreFor(repo); }, [repo]);
+  return null;
+}
+
 let done = false;
 /** Builds every Routines tile once, before the tab first draws. */
 export function registerRoutinesTiles() {
   if (done) return; done = true;
+  implementTileFeed('routines', RoutinesTileFeed);
   for (const [id, x] of Object.entries(TILES)) implementTile('routines', id, { render: tile(x.render), meta: x.meta, open: x.open });
 }
 registerRoutinesTiles();
