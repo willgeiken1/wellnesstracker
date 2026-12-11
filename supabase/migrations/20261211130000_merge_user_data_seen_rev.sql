@@ -6,18 +6,18 @@
 -- The web app already merges every part of the blob when it pulls
 -- (mergeRemote in logger/js/shared/cloud.js). So each write now bumps
 -- serverRev, and a caller that sends seenRev (the serverRev it last merged)
--- lower than the stored one gets { conflict: true, data: <stored> } back and
--- nothing is written. It merges that copy and pushes again. A caller that
+-- other than the stored one gets { conflict: true, data: <stored> } back and
+-- nothing is written. Other, not just lower: a copy written without a bump
+-- (an older path) must not leave the check blind. It merges that copy and pushes again. A caller that
 -- sends no seenRev (an older app, or a restored backup that replaces
 -- everything) writes as before. seenRev is never stored.
--- No-ops until 20261211120000_merge_food_cardio_entries.sql has run.
--- Safe to run more than once.
+-- Fails until 20261211120000_merge_food_cardio_entries.sql has run, so it is
+-- never recorded as applied without taking effect. Safe to run more than once.
 
 do $migrate$
 begin
   if to_regprocedure('public.merge_food_cardio(jsonb, jsonb)') is null then
-    raise notice '20261211130000 skipped; apply 20261211120000_merge_food_cardio_entries.sql first';
-    return;
+    raise exception '20261211130000 needs 20261211120000_merge_food_cardio_entries.sql first';
   end if;
   execute $migration$
 create or replace function public.merge_user_data(p_data jsonb)
@@ -70,7 +70,7 @@ begin
   -- one, gets the stored copy back to merge first. Nothing is written.
   stored_rev := case when jsonb_typeof(existing->'serverRev') = 'number' then (existing->>'serverRev')::numeric else 0 end;
   seen := p_data->'seenRev';
-  if jsonb_typeof(seen) = 'number' and stored_rev > (seen)::numeric then
+  if jsonb_typeof(seen) = 'number' and stored_rev <> (seen)::numeric then
     return jsonb_build_object('conflict', true, 'data', existing);
   end if;
 
@@ -157,7 +157,7 @@ begin
 
   -- Meals and cardio merge entry by entry: the newer edit of each wins.
   result := public.merge_food_cardio(existing, result);
-  result := (result - 'seenRev') || jsonb_build_object('serverRev', stored_rev + 1);
+  result := (result - 'seenRev' - 'conflict') || jsonb_build_object('serverRev', stored_rev + 1);
 
   update public.user_data
   set data = result,

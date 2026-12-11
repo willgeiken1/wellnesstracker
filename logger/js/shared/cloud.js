@@ -210,14 +210,17 @@ async function cloudPush() {
         // Another phone saved since this one last pulled. Nothing was written: merge its copy, and
         // the save pushes the merged copy again.
         if (data.data && typeof data.data === "object") {
-          app.mergeRemote(data.data);
+          // This phone is mid-push, so its own workouts, plan and theme are its unsent edits: keep
+          // them, as a push did before. Everything with its own edit times merges as on a pull.
+          app.mergeRemote(data.data, { keepLocalWhole: true });
           applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+          app.state.cloudRev = +data.data.serverRev || 0;   // exactly the copy just merged, so the next push matches it
         }
         app.save();
         if (typeof app.render === "function") app.render();
         return;
       }
-      if (+data.serverRev > (+app.state.cloudRev || 0)) app.state.cloudRev = +data.serverRev;
+      if (typeof data.serverRev === "number") app.state.cloudRev = data.serverRev;   // the copy this push just wrote
       // A note edited while this push was in flight is newer than the reply, so merge instead of replacing.
       let notesChanged = false;
       if (data.machineNotes && typeof data.machineNotes === "object") {
@@ -316,8 +319,9 @@ function freestyleBeatsMark(s, marks) {
 }
 
 /* Combines the cloud copy with this phone's copy so nothing logged on either side is lost. */
-function mergeRemote(r) {
+function mergeRemote(r, opts) {
   r = r || {};
+  const keepLocalWhole = !!(opts && opts.keepLocalWhole);
   const rev = Math.max(+r.serverRev || 0, +r.cloudRev || 0);   // the cloud copy this one has seen
   if (rev > (+app.state.cloudRev || 0)) app.state.cloudRev = rev;
   if (app.unionPurges) app.state.purges = app.unionPurges(app.state.purges, r.purges);
@@ -380,7 +384,7 @@ function mergeRemote(r) {
   if (r.profile && app.mergeWeighIns) {
     app.state.profile = app.mergeWeighIns(app.state.profile, r.profile, app.state.purges);
   }
-  if ((r.updatedAt || 0) > (app.state.updatedAt || 0)) {
+  if (!keepLocalWhole && (r.updatedAt || 0) > (app.state.updatedAt || 0)) {
     if (Array.isArray(r.workouts) && r.workouts.length) app.state.workouts = r.workouts;
     if (r.plan) app.state.plan = r.plan;
     if (r.planAt && typeof r.planAt === "object") app.state.planAt = r.planAt;
@@ -409,6 +413,7 @@ async function cloudPull() {
     if (data && data.data) {
       app.mergeRemote(data.data);
       applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+      app.state.cloudRev = +data.data.serverRev || 0;   // exactly the cloud copy just merged
     }
     app.cloudPullOk = true;
     app.save();
@@ -549,7 +554,7 @@ function keptCopyFor(uid) {
 function guestPart(st) {
   if (!st || !st.updatedAt) return null;
   const p = st.profile && typeof st.profile === "object" ? st.profile : {};
-  return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null,
+  return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, cloudRev: 0, purges: [], deleted: [], layout: null, appLock: null,
     goals: null, brief: null, checkinDeleted: [], oura: null,
     profile: { weighIns: Array.isArray(p.weighIns) ? p.weighIns : [], updatedAt: 0 },
     food: st.food ? { ...st.food, deleted: [], updatedAt: 0 } : st.food,

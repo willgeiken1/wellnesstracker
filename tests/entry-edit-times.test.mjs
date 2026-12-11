@@ -285,3 +285,40 @@ test("a pull records the cloud copy it merged, and a pending restore pushes with
   assert.equal("seenRev" in app.userDataBlob(), false);
   assert.equal(app.migrate({ sessions: [], cloudRev: 9 }).cloudRev, 9);
 });
+
+test("a push turned back keeps this phone's unsent workout and plan edits over the cloud's", async () => {
+  reset("account-a", (st) => { st.cloudRev = 2; st.workouts = [{ id: "push", name: "Push, edited here" }]; st.updatedAt = 100; });
+  signIn("account-a");
+  const other = { ...app.migrate({ sessions: [] }), ownerId: "account-a", serverRev: 3, updatedAt: 999 };
+  other.workouts = [{ id: "push", name: "Push, old" }];
+  other.sessions = [{ id: "theirs", date: DAY, entries: [], finishedAt: `${DAY}T10:00:00` }];
+  app.sb = { rpc: async () => ({ data: { conflict: true, data: other }, error: null }) };
+  await realPush();
+  assert.equal(app.state.workouts[0].name, "Push, edited here");
+  assert.ok(app.state.sessions.some((s) => s.id === "theirs"), "its logged workouts still merge in");
+});
+
+test("after a cloud copy written without a bump, the phone takes the cloud's number exactly", async () => {
+  reset("account-a", (st) => { st.cloudRev = 9; });
+  signIn("account-a");
+  const sent = [];
+  app.sb = { rpc: async (_, { p_data }) => { sent.push(p_data.seenRev); return sent.length === 1 ? { data: { conflict: true, data: { serverRev: 4 } }, error: null } : { data: { serverRev: 5 }, error: null }; } };
+  await realPush();
+  assert.equal(app.state.cloudRev, 4);
+  await realPush();
+  assert.deepEqual(sent, [9, 4]);
+  assert.equal(app.state.cloudRev, 5);
+});
+
+test("a pull takes the cloud's number exactly, and a guest's copy or a restored backup carries none of its own", async () => {
+  reset("account-a", (st) => { st.cloudRev = 30; });
+  signIn("account-a");
+  app.sb = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { data: { ...app.migrate({ sessions: [] }), serverRev: 12 } }, error: null }) }) }) }) };
+  await app.cloudPull();
+  assert.equal(app.state.cloudRev, 12);
+  const fs = await import("node:fs");
+  const cloudSrc = fs.readFileSync(new URL("../logger/js/shared/cloud.js", import.meta.url), "utf8");
+  assert.match(cloudSrc, /function guestPart[\s\S]*?cloudRev: 0,/);
+  const actionsSrc = fs.readFileSync(new URL("../logger/js/shell/actions.js", import.meta.url), "utf8");
+  assert.match(actionsSrc, /m\.cloudRev = app\.state\.cloudRev \|\| 0;/);
+});

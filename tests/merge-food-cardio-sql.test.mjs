@@ -355,3 +355,15 @@ test("a first push to an empty row and a row from before serverRev both write", 
   assert.equal(pushes({}, [{ seenRev: 0, theme: "x" }])[0].serverRev, 1);
   assert.equal(pushes({ theme: "old" }, [{ seenRev: 0, theme: "x" }])[0].theme, "x");
 });
+
+test("a push that saw a newer copy than the stored one is turned back too", { timeout: 120_000 }, () => {
+  const [reply] = pushes({ serverRev: 7, theme: "kept" }, [{ seenRev: 9, theme: "x" }]);
+  assert.equal(reply.conflict, true);
+  assert.equal(reply.data.serverRev, 7);
+});
+
+test("a forged conflict key in a push is never stored", { timeout: 120_000 }, () => {
+  const [, after] = pushes({ serverRev: 1 }, [{ seenRev: 1, conflict: true, theme: "x" }]);
+  assert.equal("conflict" in after, false);
+  assert.equal(after.theme, "x");
+});
