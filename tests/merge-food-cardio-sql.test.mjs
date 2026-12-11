@@ -385,3 +385,15 @@ test("a forged conflict key in a push is never stored", { timeout: 120_000 }, ()
   assert.equal("conflict" in after, false);
   assert.equal(after.theme, "x");
 });
+
+test("a push built before a restore that lands after it is turned back and can't delete the restored meals", { timeout: 120_000 }, () => {
+  const stored = { serverRev: 4, food: food({ [DAY]: [] }, { deleted: ["x"] }), cardio: cardio([], { deleted: ["r"] }) };
+  const restore = { food: food({ [DAY]: [meal("x", 100, { mod: 20 })] }), cardio: cardio([{ id: "r", mod: 20 }]), restoreId: "r-5" };
+  const stale = { seenRev: 4, food: food({ [DAY]: [] }, { deleted: ["x"] }), cardio: cardio([], { deleted: ["r"] }) };
+  const [applied, reply, after] = pushes(stored, [restore, stale]);
+  assert.equal(applied.serverRev, 5, "the restore's write bumps serverRev");
+  assert.equal(reply.conflict, true, "the older push saw rev 4, so it gets the restored copy back");
+  assert.deepEqual(after.food.days[DAY].map((e) => e.id), ["x"]);
+  assert.deepEqual(after.food.deleted, []);
+  assert.deepEqual(after.cardio.sessions.map((e) => e.id), ["r"]);
+});
