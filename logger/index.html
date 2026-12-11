@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Only this site, Supabase, the pinned Sentry build, PostHog, Open Food Facts and Google Fonts are allowed.
+     The hash is the theme script below: tests/web-csp.test.mjs fails if one changes without the other. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zVjLSUsgZbI6jirMPB8H84p3EMOZwCP14Dd5PlTNQeE=' https://browser.sentry-cdn.com/10.42.0/bundle.min.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://pvodxxmfgflvgvbdotlv.supabase.co https://o4512196136206336.ingest.us.sentry.io https://us.i.posthog.com https://us-assets.i.posthog.com https://world.openfoodfacts.org; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -89,7 +93,7 @@ try {
 <div id="dialog" hidden></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/lib/supabase-js-2.117.2.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

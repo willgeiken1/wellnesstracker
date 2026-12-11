@@ -80,13 +80,24 @@ test('fifth generation is allowed, sixth refused; regenerate is an ordinary char
  assert.equal((await s.request()).status,429);assert.equal(s.calls.length,5);assert.equal(s.used,5);
  const wire=JSON.stringify(s.calls);for(const sentinel of JSON.stringify(vectors.sentinels).match(/917\d+/g) ?? [])assert.equal(wire.includes(sentinel),false);
 });
-test('upstream, parse and truncated-output failures release the quota without exposing model errors',async()=>{
- for(const model of [async()=>{throw Error('private provider details');},async()=>({ok:false}),async()=>({ok:true,json:async()=>({content:[]})}),async()=>({ok:true,json:async()=>({stop_reason:'max_tokens',content:[{type:'text',text:'cut off'}]})})]){
+test('upstream failures release the quota without exposing model errors',async()=>{
+ for(const model of [async()=>{throw Error('private provider details');},async()=>({ok:false})]){
  const s=setup();s.deps.model=model;
  const response=await s.request();assert.equal(response.status,502);assert.equal(s.used,0);assert.doesNotMatch(await response.text(),/private|provider details/);
  s.deps.model=async()=>({ok:true,json:async()=>({stop_reason:'end_turn',content:[{type:'text',text:'A complete synthetic summary.'}]})});
  assert.equal((await s.request()).status,200);assert.equal(s.used,1);
  }
+});
+// Once the model has answered, the call is paid for. Refunding an unreadable answer would let a prompt that
+// makes the model misbehave run forever inside the daily cap, so these failures keep the count.
+test('an answered but unreadable or truncated output keeps the quota and still hides model text',async()=>{
+ for(const model of [async()=>({ok:true,json:async()=>({content:[]})}),async()=>({ok:true,json:async()=>({stop_reason:'max_tokens',content:[{type:'text',text:'private cut off'}]})}),async()=>({ok:true,json:async()=>{throw Error('private parse');}})]){
+ const s=setup();s.deps.model=model;
+ const response=await s.request();assert.equal(response.status,502);assert.equal(s.used,1);assert.doesNotMatch(await response.text(),/private/);
+ }
+ const s=setup();s.deps.model=async()=>({ok:true,json:async()=>({content:[]})});
+ for(let i=0;i<5;i++)assert.equal((await s.request()).status,502);
+ assert.equal((await s.request()).status,429);assert.equal(s.used,5);
 });
 test('auth, method and date checks precede quota and model',async()=>{
  const s=setup();assert.equal((await s.request(body,'PUT')).status,405);
