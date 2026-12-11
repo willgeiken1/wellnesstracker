@@ -407,13 +407,36 @@ async function ouraRefresh(force) {
 }
 app.ouraRefresh = ouraRefresh;
 
-/* Keeps two accounts on one phone from mixing: a different account starts from its own cloud copy. */
+/* Each account's copy on this phone, kept aside while another account is signed in. */
+const accountKey = (uid) => `${app.KEY}:account:${uid}`;
+app.accountKey = accountKey;
+
+/* Restores what this account last had on this phone, if anything, as load() would read it. */
+function keptCopyFor(uid) {
+  try {
+    const raw = localStorage.getItem(accountKey(uid));
+    const kept = raw ? app.migrate(JSON.parse(raw)) : null;
+    if (kept && kept.ownerId === uid) return app.applyHomeMigration ? app.applyHomeMigration(kept) : kept;
+  } catch (e) { /* unreadable: start from the cloud copy */ }
+  return null;
+}
+
+/* Keeps two accounts on one phone from mixing. The account leaving keeps its copy on this phone,
+   changes not yet backed up included, and gets it back on its next sign-in here; the account
+   arriving takes back its own kept copy, or starts from its cloud copy. */
 function claimLocalFor(uid) {
   app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
   if (app.state.ownerId && app.state.ownerId !== uid) {
-    const fresh = app.migrate({ sessions: [] });
-    fresh.ownerId = uid;
+    const leaving = app.state.ownerId;
+    try { localStorage.setItem(accountKey(leaving), JSON.stringify(app.state)); }
+    catch (e) { app.toast("This phone is full, so the other account's unsaved changes couldn't be kept. Its backed-up data is safe."); }
+    let fresh = keptCopyFor(uid);
+    if (!fresh) { fresh = app.migrate({ sessions: [] }); fresh.ownerId = uid; }
     app.replaceState(fresh);
+    try {
+      localStorage.setItem(app.KEY, JSON.stringify(fresh));
+      localStorage.removeItem(accountKey(uid));   // it lives in the main copy now
+    } catch (e) { /* the kept copy stays until the next save */ }
     app.applyTheme();
     app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false;
   }

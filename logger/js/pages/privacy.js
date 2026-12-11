@@ -399,6 +399,7 @@ async function eraseThisPhone() {
   clearTimeout(app.pushTimer);
   await app.clearPhotoStore();
   setLocalLockCred(null);
+  try { if (app.state && app.state.ownerId && app.accountKey) localStorage.removeItem(app.accountKey(app.state.ownerId)); } catch (e) {}   // other accounts' copies stay
   try { localStorage.removeItem(app.KEY); } catch (e) {}
   if (app.clearAllAIConsent) app.clearAllAIConsent();
   try { sessionStorage.removeItem("insight-unlocked"); } catch (e) {}
