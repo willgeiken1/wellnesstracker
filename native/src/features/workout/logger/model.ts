@@ -2,7 +2,7 @@ import { exerciseFor, exerciseLibrary } from '@/core/workout/library';
 import { displayWeight, fromKg, plates, step, toKg, validateSet, type Unit } from '@/core/workout/rules';
 import type { Row } from '@/data/rows';
 import { WorkoutOptions } from '@/data/workout/options';
-import type { Draft, WorkoutStore } from '@/data/workout/store';
+import { workoutRpeKey as rpeKey, type Draft, type WorkoutStore } from '@/data/workout/store';
 import { loadSettingsPrefs } from '@/features/settings/prefs-model';
 import { muscleLabel } from '@/i18n/en';
 import { clock, epley, muscleGroup } from '../training-data';
@@ -12,7 +12,7 @@ import { warmRamp } from '../warmups';
 /** The effort scale the logger offers, as on the mockup. */
 export const RPE = [6, 7, 8, 9, 10] as const;
 /** RPE stays on this phone for now: the synced sets table has no column for it. */
-export const rpeKey = (entryId: string, index: number) => `rpe:${entryId}:${index}`;
+export { rpeKey };
 /** An exercise's note field is shown once the person asks for it, even while it is still empty. */
 export const noteOpenKey = (entryId: string) => `noteOpen:${entryId}`;
 

@@ -12,13 +12,13 @@ export const trainingTiles: TilePageConfig = {
   tiles: [
     {
       id: 'split', title: 'Split', sub: "Today's split day and this week, with a Change button. Picks your first split.",
-      icon: 'sp-split', color: 'training', group: 'Today', sizes: ['S', 'M', 'L'], size: 'L', head: false,
+      icon: 'sp-split', color: 'training', group: 'Today', sizes: ['S', 'M', 'L'], size: 'L', head: false, fit: ['L'],
       label: 'Open your split',
       render: pendingTile('training', 'split'),
     },
     {
       id: 'session', title: 'Workout in progress', sub: 'Live timer, sets done and the next set',
-      icon: 'timer', color: 'training', group: 'Today', sizes: ['S', 'M', 'L'], size: 'L', head: false,
+      icon: 'timer', color: 'training', group: 'Today', sizes: ['S', 'M', 'L'], size: 'L', head: false, fit: ['L'],
       label: 'Resume workout',
       options: [
         { id: 'show', label: 'Under the timer', choices: [['next', 'Next set'], ['exs', 'Exercises']] },

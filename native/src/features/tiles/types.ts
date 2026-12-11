@@ -54,6 +54,14 @@ export interface TileStyle {
   depth?: boolean;
 }
 
+/** A tap's VoiceOver label that changes with the tile's data: read when it changes, as a cover is. */
+export interface TileLiveLabel {
+  subscribe: (onChange: () => void) => () => void; get: () => string;
+  /** The label says the whole tile, so it stands in place of "<title>. <label>" (a tile whose title fits only one state). */
+  whole?: boolean;
+  /** A short name for the tap's VoiceOver action, when the label itself is long. */
+  action?: () => string;
+}
 export interface TileDef {
   id: string;
   title: string;
@@ -73,12 +81,15 @@ export interface TileDef {
   metaS?: boolean;
   /** false: the engine draws no header, the tile draws its own. */
   head?: boolean;
+  /** Full-width sizes whose height follows what the tile shows, rather than the size's fixed frame (the Split tile ends
+   * after its track). At these sizes the body must not stretch: no `flex: 1` and no `marginTop: 'auto'` at its root. */
+  fit?: readonly TileSize[];
   /** Optional styles; without them the tile is its own single style. */
   versions?: readonly TileStyle[];
   /** The style a newly added tile starts in (default: the first). */
   style?: string;
-  /** What a tap does, for VoiceOver ("Open the plan"). */
-  label?: string;
+  /** What a tap does, for VoiceOver ("Open the plan"); a live label follows what the tile shows ("Edit Upper Lower"). */
+  label?: string | TileLiveLabel;
   /** What a tap opens. The page packet wires this to its routes. */
   open?: (options: TileOptionValues) => void;
   /** A cover over the tile's figures (Hide numbers): while covered, a tap shows them instead of opening the tile. */

@@ -18,6 +18,18 @@ describe('tile grid geometry', () => {
     expect(h).toBe(696);
     expect(layoutTiles([]).h).toBe(0);
   });
+  it('gives a wide tile that fits its content its measured height, and moves the rest down by it', () => {
+    const fit = (x: { id: string }) => x.id === 'b' ? 211 : undefined;
+    const { pos, h } = layoutTiles([e('a', 'S'), e('b', 'L'), e('c', 'S'), e('d', 'M')], fit);
+    expect(pos.b).toEqual({ x: 0, y: 188, w: 358, h: 211 });
+    expect(pos.c).toEqual({ x: 185, y: 0, w: 173, h: 176 });
+    expect(pos.d).toEqual({ x: 0, y: 411, w: 358, h: 176 });
+    expect(h).toBe(587);
+    // A small tile keeps its frame whatever the callback says.
+    expect(layoutTiles([e('s', 'S')], () => 40).pos.s.h).toBe(176);
+    // Not yet measured: the frame's own height.
+    expect(layoutTiles([e('b', 'L')], () => undefined).pos.b.h).toBe(320);
+  });
   it('keeps the saved order in reading order', () => {
     expect(readingOrder([e('a', 'S'), e('b', 'L'), e('c', 'S')]).map(x => x.id)).toEqual(['a', 'c', 'b']);
   });

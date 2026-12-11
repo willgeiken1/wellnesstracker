@@ -40,7 +40,10 @@ export function safely<T>(fn: () => T): T | undefined {
 }
 /** A change's toast with Undo (`toast(msg, u)`). */
 export const undoToast = (text: string, undo: Undo | undefined) =>
-  showToast(text, { color: 'training', action: undo ? { label: tr('sxUndo'), onAction: () => safely(undo) } : undefined });
+  showToast(text, { color: 'training', action: undo ? { label: tr('sxUndo'), onAction: () => {
+    // Undo takes back this change only; when it has been changed again since, that newer change stays, and says so.
+    if (safely(undo) === false) showToast(tr('saUndoStale'), { color: 'warning' });
+  } } : undefined });
 
 /** Colours of the swipe actions (`.a-dup`, `.a-swap`, `.a-del`). */
 export const swipeColors = (k: ReturnType<typeof useKit>) => ({ dup: mix(k.c['text-muted'], k.c.text, 0.55), swap: k.c.water, del: k.c.danger });
