@@ -195,7 +195,19 @@ async function cloudPush() {
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); return; }
   await cloudPushFallback(blob);
 }
-app.cloudPush = () => (ownsLocal() ? cloudPush() : Promise.resolve());   // never back up one account into another's
+/* Never backs up one account into another's. Notes how far a backup that went through reached:
+   the push reads the state before its first await, so this is what it carried. */
+app.cloudPush = async () => {
+  if (!ownsLocal()) return;
+  const upTo = app.state.updatedAt || 0;
+  const before = app.state.lastCloud;
+  await cloudPush();
+  if (upTo && app.state.lastCloud !== before && ownsLocal() && upTo > (app.state.cloudUpTo || 0)) noteBackedUpTo(upTo);
+};
+function noteBackedUpTo(at) {
+  app.state.cloudUpTo = at;
+  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save keeps it */ }
+}
 app.mergeRpcMissing = mergeRpcMissing;
 
 function hasOwn(obj, key) {
@@ -413,13 +425,17 @@ app.accountKey = accountKey;
 
 /* Everything in it is in the cloud: nothing saved since the last backup, no delete still to send. */
 function backedUp(st) {
-  return !!st.lastCloud && st.lastCloud >= (st.updatedAt || 0) && !(st.purges || []).some((p) => p && !p.synced);
+  return !!st.cloudUpTo && st.cloudUpTo >= (st.updatedAt || 0) && !(st.purges || []).some((p) => p && !p.synced);
 }
 
 /* Sets the leaving account's copy aside. Only what isn't backed up needs keeping; Oura days come
    back from the cloud, so they're left out to save space. False when the device has no room. */
 function keepAside(st) {
   const key = accountKey(st.ownerId);
+  try {
+    const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");   // another tab of this account may have saved later
+    if (stored && stored.ownerId === st.ownerId && (stored.updatedAt || 0) > (st.updatedAt || 0)) st = stored;
+  } catch (e) { /* use this page's copy */ }
   try {
     if (backedUp(st)) { localStorage.removeItem(key); return true; }
     localStorage.setItem(key, JSON.stringify({ ...st, oura: { ...(st.oura || {}), days: {} } }));
@@ -448,7 +464,11 @@ function claimLocalFor(uid) {
   if (leaving && !keepAside(app.state)) return false;
   const kept = keptCopyFor(uid);
   if (leaving || kept) {
-    const guest = !leaving && app.state.updatedAt ? app.userDataBlob() : null;
+    /* Only what the guest logged joins: their default workouts, plan, theme and settings never
+       outrank the account's own, and their deletes don't reach its data. */
+    const guest = !leaving && app.state.updatedAt
+      ? { ...app.userDataBlob(), updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null }
+      : null;
     let next = kept;
     if (!next) { next = app.migrate({ sessions: [] }); next.ownerId = uid; }
     app.replaceState(next);
@@ -488,7 +508,7 @@ async function initCloud() {
       if (app.syncUsageUser) app.syncUsageUser(s);
     });
     if (app.session) {
-      if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); return; }
+      if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); await app.loadPhotos(); app.render(); return; }
       await app.cloudPull();
       app.checkProfileGate();
       await app.loadPhotos();
@@ -570,8 +590,10 @@ async function signOut(opts) {
   if (app.syncSentryUser) app.syncSentryUser(null);
   if (app.syncUsageUser) app.syncUsageUser(null);
   app.ui.onboard = false; app.renderOnboard();
+  const wasBackedUp = backedUp(app.state);
   app.state.oura = { connected: false, lastSync: null, days: {} };
   app.save(); app.render();
+  if (wasBackedUp) noteBackedUpTo(app.state.updatedAt);   // Oura isn't backed up from here, so this save changed nothing to keep
   if (!(opts && opts.quiet)) app.toast("Signed out. Your workouts are still saved on this phone.");
 }
 app.signOut = signOut;
