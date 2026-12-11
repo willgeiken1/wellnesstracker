@@ -1,7 +1,7 @@
 /* The tile grid engine: one grid, tray and customize sheet for every page made of tiles. See TILES.md. */
 export type { TileCover, TileOpenAt, LayoutEntry, TileChoice, TileDef, TileDefault, TileMultiOption, TileOption, TileOptionValues, TileSingleOption, TilePageConfig, TilePageId, TileRender, TileRenderer, TileRenderProps, TileSize, TileStyle } from './types';
 export { FRAMES, GAP, GRID_W, TILE_RADIUS } from './geometry';
-export { allPlacedTiles, foreignTileId, implementHostCover, implementTile, implementTileFeed, onTilesNeeded, pendingTiles, placedTile, registerTilePage, splitTileId, tileDeck, tilePage, tilePageIds, type PlacedTile, type TileImplementation } from './registry';
+export { allPlacedTiles, foreignTileId, implementHostCover, implementTile, implementTileFeed, onTilesNeeded, pendingTiles, placedTile, registerTilePage, splitTileId, tileDeck, tilePage, tilePageIds, type PlacedTile, type TileFeedProps, type TileImplementation } from './registry';
 export { FIT, SUGGEST, categoryOf, libraryShelves, librarySuggested, librarySearch, offeredTiles, offers, originTag, type LibraryShelf } from './library';
 export { pendingTile } from './pending';
 export { configureTileToast, loadTileLayout, resetTileStores, saveTileLayout, tileEdit, tileLayoutKey, tileStoreFor, type TileStorage, type TileStore, type TileToast } from './store';

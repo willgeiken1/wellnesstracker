@@ -111,10 +111,14 @@ export function implementHostCover(page: TilePageId, cover: HostCover) { hostCov
 
 /* A tab's tiles may read data its own screen works out (Progress) or hands over (Food's repository, the Routines store).
    The tab registers a small component that keeps that data live, and any other page holding one of its tiles mounts it. */
-const feeds = new Map<TilePageId, ComponentType>();
+/** What the page hands a tab's feed. `refresh` (a page's grid; Add a tile's previews pass none) takes a string that changes
+ * when what the tab's tile headers say may have changed; the page then works those headers out again, as its own TileGrid
+ * `refresh` does for its own tiles. */
+export interface TileFeedProps { refresh?: (key: string) => void }
+const feeds = new Map<TilePageId, ComponentType<TileFeedProps>>();
 /** The component that keeps a tab's tile data live while another page shows one of its tiles. */
-export function implementTileFeed(page: TilePageId, feed: ComponentType) { feeds.set(page, feed); }
-export const tileFeed = (page: TilePageId): ComponentType | undefined => feeds.get(page);
+export function implementTileFeed(page: TilePageId, feed: ComponentType<TileFeedProps>) { feeds.set(page, feed); }
+export const tileFeed = (page: TilePageId): ComponentType<TileFeedProps> | undefined => feeds.get(page);
 
 function place(page: TilePageId, origin: TilePageId, def: TileDef): PlacedTile {
   const own = origin === page, cfg = tilePage(origin);

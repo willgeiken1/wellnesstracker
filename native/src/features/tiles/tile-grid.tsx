@@ -87,6 +87,11 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   const shown = useMemo(() => base.filter(e => !leaving.includes(e.id) && placed.has(e.id)), [base, leaving, placed]);
   // Other tabs whose tiles are on this page, whose data must stay live here too.
   const feeds = useMemo(() => [...new Set([...placed.values()].map(x => x.origin).filter(o => o !== page))], [placed, page]);
+  // What those tabs' tile headers depend on, as each feed reports it: it joins the page's own `refresh`, so a header from
+  // another tab (Food's kcal left on Home) is worked out again when its data changes, as on its own tab.
+  const [feedKeys, setFeedKeys] = useState<Readonly<Partial<Record<TilePageId, string>>>>({});
+  const feedRefresh = useMemo(() => new Map(feeds.map(o => [o, (key: string) => setFeedKeys(m => m[o] === key ? m : { ...m, [o]: key })])), [feeds]);
+  const heads = feeds.reduce((s, o) => feedKeys[o] ? `${s}\u0000${o}:${feedKeys[o]}` : s, refresh);
   const L = useMemo(() => layoutTiles(shown), [shown]);
   // Where each tile last stood, so a tile on its way out fades where it was.
   const [known, setKnown] = useState(() => ({ L, pos: L.pos }));
@@ -244,8 +249,8 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
 
   const label = cfg.label;
   const isHome = cfg.variant === 'home';
-  return <TileRefreshContext.Provider value={refresh}><GestureHandlerRootView style={styles.ghr}>
-    {feeds.map(o => { const Feed = tileFeed(o); return Feed ? <Feed key={o} /> : null; })}
+  return <TileRefreshContext.Provider value={heads}><GestureHandlerRootView style={styles.ghr}>
+    {[...feedRefresh].map(([o, report]) => { const Feed = tileFeed(o); return Feed ? <Feed key={o} refresh={report} /> : null; })}
     <View ref={rootRef} collapsable={false} onLayout={(e: LayoutChangeEvent) => { setWidth(e.nativeEvent.layout.width); measureRoot(); }}>
       {editing ? <Animated.View style={[styles.barWrap, barStyle]}>
         {isHome ? <Animated.View pointerEvents="none" testID="edit-top-edge"

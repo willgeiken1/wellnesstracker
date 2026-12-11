@@ -4,7 +4,8 @@ import { Pressable, Text } from 'react-native';
 import { AuthContext, type AuthState } from '../src/auth/provider';
 import { ThemeProvider } from '../src/design/theme-provider';
 import type { Repository } from '../src/data/repository';
-import { attributedDay } from '../src/features/food/model';
+import { attributedDay, meals, saveFood } from '../src/features/food/model';
+import { dayView } from '../src/features/food/day';
 import { readWater, litresOn } from '../src/features/food/water';
 import { pickFoodDay } from '../src/features/food/selection';
 import {
@@ -17,7 +18,7 @@ import { TileEditorSheet } from '../src/features/tiles/editor/editor-sheet';
 import { TileGrid } from '../src/features/tiles/tile-grid';
 import { TileTraySheet } from '../src/features/tiles/tray-sheet';
 import { memoryRepository } from './workout-repository';
-import '../src/features/food/tiles';
+import { setFoodTileRepo } from '../src/features/food/tiles';
 
 /* Add a tile offers tiles from other tabs (mockup v32, tilelib.js; Will, Dec 10): Home every tile in the app, each other tab
    its own plus its FIT list. A tile from another tab is kept as '<tab>:<id>' and draws, taps and edits as on its own tab. */
@@ -255,6 +256,21 @@ describe('a real tile from another tab', () => {
     expect(add.length).toBeGreaterThan(0);
     await fireEvent.press(add[0]);
     expect(litresOn(readWater(repo), attributedDay())).toBeGreaterThan(before);
+  });
+
+  it('Food’s What fits on Home says what is left from its first draw, and again after food is logged while Home stays up', async () => {
+    const day = attributedDay(), oats = { name: 'Oats', energy_kj: 400 * 4.184, protein_g: 12, carbs_g: 60, fat_g: 8, fiber_g: null, sugar_g: null, sodium_mg: null, amount_g: null };
+    saveFood(repo, day, meals(repo)[0].id, oats, 1, undefined, day);
+    repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['food:fits', 'M']] });
+    const left = () => `${dayView(repo, day).left!.toLocaleString('en-US')} kcal left`;
+    const first = left();
+    setFoodTileRepo(null); // as on a cold start: the Food tab has not handed its repository over yet
+    await render(<AuthContext.Provider value={auth()}><ThemeProvider><TileGrid page="home" /></ThemeProvider></AuthContext.Provider>);
+    expect(screen.getByText(first)).toBeTruthy();
+    await act(async () => { saveFood(repo, day, meals(repo)[1].id, oats, 1, undefined, day); });
+    expect(left()).not.toBe(first);
+    expect(screen.getByText(left())).toBeTruthy();
+    expect(screen.queryByText(first)).toBeNull();
   });
 
   it('a day tapped in Food’s This week on Home picks that day and opens Food, as in the mockup', async () => {
