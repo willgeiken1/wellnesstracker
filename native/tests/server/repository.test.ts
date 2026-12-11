@@ -200,3 +200,18 @@ test('unsynced count includes flagged outbox rows exactly once and isolates owne
   expect(local.repo.unsyncedCount()).toBe(3);expect(other.unsyncedCount()).toBe(1);
  } finally {local.sqlite.close();}
 });
+test('a column a newer build added (before a rollback) is left alone and never breaks a save, delete or push',async()=>{
+ const {repo,sqlite}=await localDatabase();
+ try {
+  const saved=repo.save('sessions',{name:'Fixture leg day',day:'2026-12-01'});
+  sqlite.exec('ALTER TABLE sessions ADD COLUMN future_col TEXT');
+  sqlite.prepare('UPDATE sessions SET future_col=? WHERE id=?').run('kept',saved.id);
+  const row=repo.get('sessions',saved.id)!;
+  expect(Object.keys(row.data)).not.toContain('future_col');
+  expect(()=>repo.save('sessions',{...row.data,notes:'Fixture note'},row.id)).not.toThrow();
+  expect(()=>repo.pending()).not.toThrow();
+  expect(repo.pending().every(p=>!('future_col' in p.row.data))).toBe(true);
+  expect(()=>repo.remove('sessions',row.id)).not.toThrow();
+  expect(sqlite.prepare('SELECT future_col FROM sessions WHERE id=?').get(saved.id)).toEqual({future_col:'kept'});
+ } finally {sqlite.close();}
+});

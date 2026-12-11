@@ -30,6 +30,9 @@ const bootSignOutStorage: typeof signOutStorage={
 /** What Continue with Google gives back. Google sign-in needs a Google provider switched on in Supabase first, so until
  * then it is always `notConfigured` and Welcome says so calmly. */
 export type GoogleSignInResult = { ok: true } | { ok: false; reason: 'notConfigured' | 'cancelled' | 'failed' };
+/** Whether Welcome shows Continue with Google. Off until the backend has a Google provider: a button that can only say
+ *  "not set up yet" is not offered. Turn on together with a real `signInWithGoogle`. */
+export const GOOGLE_SIGN_IN_ENABLED = false;
 /** Continue with Google. Not set up yet: there is no Google provider in the backend, so it reports that and does nothing. */
 export async function signInWithGoogle(): Promise<GoogleSignInResult> { return { ok: false, reason: 'notConfigured' }; }
 export interface AuthState {
