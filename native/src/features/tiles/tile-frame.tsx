@@ -71,6 +71,7 @@ export const TileFrame = memo(function TileFrame({ cfg, def, host, cover, entry,
   const pending = !render || isPending(render);
   const head = def.head !== false || pending, refresh = useContext(TileRefreshContext);
   // A page's cover over a tile from another tab (Home's Hide numbers): drawn here, with the figures under it kept from VoiceOver.
+  // The header's figure (Food's kcal left) goes too while covered, since the cover starts below the header.
   const opts = optionValues(def, v.key, entry.options);
   const coverOn = () => !!cover?.overlay && cover.covered(opts);
   const masked = useSyncExternalStore(cover?.overlay ? cover.subscribe : noSubscribe, coverOn, coverOn);
@@ -98,7 +99,7 @@ export const TileFrame = memo(function TileFrame({ cfg, def, host, cover, entry,
       {head ? <View style={styles.head}>
         <TileIcon name={def.icon} size={18} color={tint} />
         <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>{def.title}</Text>
-        {meta ? <Text numberOfLines={1} style={[styles.meta, { color: colors['text-muted'] }]}>{meta}</Text> : null}
+        {meta && !masked ? <Text numberOfLines={1} style={[styles.meta, { color: colors['text-muted'] }]}>{meta}</Text> : null}
       </View> : null}
       <View pointerEvents={editing || preview ? 'none' : 'box-none'} accessibilityElementsHidden={masked}
         importantForAccessibility={masked ? 'no-hide-descendants' : 'auto'} style={[styles.body, { top: head ? BODY_TOP : PAD, width: body.w, height: body.h }]}>

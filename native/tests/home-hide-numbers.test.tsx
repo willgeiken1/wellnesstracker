@@ -11,6 +11,7 @@ import { tileEdit } from '../src/features/tiles/store';
 import { TileGrid, resetTileStores } from '../src/features/tiles';
 import '../src/features/progress/tiles';
 import '../src/features/workout/tiles';
+import '../src/features/food/tiles';
 import { useFocused } from '../src/features/home/use-focused';
 import { EDGE_BELOW, edgeStrength } from '../src/features/home/screen';
 import { SOFT_EDGE_STOPS } from '../src/features/shell/fade';
@@ -173,6 +174,17 @@ test('with Hide numbers on, Week vs last on steps is not covered', async () => {
   expect(screen.queryByRole('button', { name: 'Week vs last hidden. Show numbers' })).toBeNull();
   expect(screen.getByRole('button', { name: /^Week vs last\. / })).toBeTruthy();
   expect(screen.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
+});
+
+test('with Hide numbers on, Food\'s What fits today on Home drops its kcal-left figure from the header while covered', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['food:fits', 'M', 'A'], ['protein', 'S']] });
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.getAllByTestId('home-numbers-cover', { includeHiddenElements: true }).length).toBeGreaterThan(0);
+  expect(screen.queryAllByText(/kcal left/, { includeHiddenElements: true })).toHaveLength(0);
+  // The body's figure sits under the cover and is kept from VoiceOver; nothing VoiceOver reaches says 836.
+  expect(screen.queryAllByText(/836/)).toHaveLength(0);
 });
 
 test('Hide numbers is Home\'s: Home\'s Weight placed on Training is not covered there', async () => {
