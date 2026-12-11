@@ -119,6 +119,7 @@ jobs:
         if: steps.plan.outputs.action == 'build' || steps.plan.outputs.action == 'update'
         run: |
           npx tsc --noEmit
+          npx expo lint
           npm test -- --ci
 
       - name: Build and send to TestFlight

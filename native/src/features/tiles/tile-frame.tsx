@@ -10,6 +10,7 @@ import { TINT_KEY, tileUnits, tintedColors } from './look';
 import { UNIT_KEYS, UnitOverrideContext } from '@/features/settings/unit-override';
 import { TileIcon } from './tile-icon';
 import { TileSurface } from './tile-surface';
+import { reportCrash } from '@/telemetry/sdk';
 import type { LayoutEntry, TileDef, TilePageConfig, TileRender, TileRenderer, TileRenderProps, TileSize } from './types';
 
 /** What a page's tile headers depend on (TileGrid's `refresh`). When it changes each tile works out its header again in
@@ -27,6 +28,8 @@ function rendererFor(render: TileRender, size: TileSize): TileRenderer | null {
 export class TileCatch extends Component<{ reset: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
+  // Reported like any crash, so a tile that keeps failing shows up (scrubbed, and only while crash reports are on).
+  componentDidCatch(error: Error) { try { reportCrash(error); } catch { /* reporting never adds a second failure */ } }
   componentDidUpdate(prev: { reset: string }) { if (this.state.failed && prev.reset !== this.props.reset) this.setState({ failed: false }); }
   render() { return this.state.failed ? null : this.props.children; }
 }

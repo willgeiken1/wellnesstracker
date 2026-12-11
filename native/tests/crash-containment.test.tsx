@@ -44,6 +44,7 @@ describe('a tile that throws while it draws', () => {
     await render(<ThemeProvider><Frames /></ThemeProvider>);
     expect(screen.getAllByText(real.title).length).toBe(2);
     expect(screen.getByTestId('fine-body')).toBeTruthy();
+    expect(reportCrash).toHaveBeenCalled();
   });
 
   it('leaves the rest of its page working', async () => {
