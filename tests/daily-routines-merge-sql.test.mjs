@@ -217,6 +217,7 @@ test.before(async () => {
     MIGRATION.slice("supabase/migrations/".length),
     "20261121183000_daily_routines_undo_keeps_dose.sql",
     "20261211120000_merge_food_cardio_entries.sql",
+    "20261211130000_merge_user_data_seen_rev.sql",
   ]);
 
   const initdb = pgBin("initdb");

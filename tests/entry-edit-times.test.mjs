@@ -249,3 +249,38 @@ test("a push's reply can't bring back a meal or cardio session from a deleted da
   assert.equal((app.state.food.days[DAY] || []).some((e) => e.id === "old-meal"), false);
   assert.equal(app.state.cardio.sessions.some((e) => e.id === "old-run"), false);
 });
+
+test("a push that the cloud turns back merges the other phone's save and pushes again with what it saw", async () => {
+  reset("account-a", (st) => { st.cloudRev = 4; st.sessions = [{ id: "mine", date: DAY, entries: [], finishedAt: null }]; });
+  signIn("account-a");
+  const other = { ...app.migrate({ sessions: [] }), ownerId: "account-a", serverRev: 6 };
+  other.sessions = [{ id: "theirs", date: DAY, entries: [], finishedAt: `${DAY}T10:00:00` }];
+  other.measurements = { [DAY]: { at: 9, weight: 80 } };
+  const sent = [];
+  let saves = 0;
+  const realSave = app.save;
+  app.save = (o) => { saves += 1; return realSave(o); };
+  app.sb = { rpc: async (_, { p_data }) => { sent.push(p_data); return sent.length === 1 ? { data: { conflict: true, data: other }, error: null } : { data: { ...p_data, serverRev: 7 }, error: null }; } };
+  await realPush();
+  assert.equal(sent[0].seenRev, 4);
+  assert.deepEqual(app.state.sessions.map((s) => s.id).sort(), ["mine", "theirs"]);
+  assert.equal(app.state.measurements[DAY].weight, 80);
+  assert.equal(app.state.cloudRev, 6);
+  assert.equal(saves, 1, "the merged copy is saved, which pushes it again");
+  await realPush();
+  assert.equal(sent[1].seenRev, 6);
+  assert.equal(app.state.cloudRev, 7);
+  app.save = realSave;
+});
+
+test("a pull records the cloud copy it merged, and a pending restore pushes without it", async () => {
+  reset("account-a");
+  app.mergeRemote({ ...app.migrate({ sessions: [] }), serverRev: 12 });
+  assert.equal(app.state.cloudRev, 12);
+  app.mergeRemote({ ...app.migrate({ sessions: [] }), serverRev: 3 });
+  assert.equal(app.state.cloudRev, 12, "an older copy doesn't lower it");
+  assert.equal(app.userDataBlob().seenRev, 12);
+  app.state.restoreAt = 50; app.state.restoreSent = 0;
+  assert.equal("seenRev" in app.userDataBlob(), false);
+  assert.equal(app.migrate({ sessions: [], cloudRev: 9 }).cloudRev, 9);
+});

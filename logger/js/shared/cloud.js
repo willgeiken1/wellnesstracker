@@ -78,7 +78,10 @@ function userDataBlob() {
            deleted: app.state.deleted || [], updatedAt: app.state.updatedAt || Date.now(), planAt: app.state.planAt || {},
            appLock: syncedAppLock(app.state.appLock), purges: app.state.purges || [], checkins: app.state.checkins || null, checkinDeleted: app.state.checkinDeleted || [],
            dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null,
-           restoreAt: +app.state.restoreAt || 0 };
+           restoreAt: +app.state.restoreAt || 0,
+           // The cloud copy this phone last merged. A newer one comes back to merge first, so a
+           // save from another phone isn't replaced. A restored backup replaces it on purpose.
+           ...(app.restorePending && app.restorePending() ? {} : { seenRev: +app.state.cloudRev || 0 }) };
 }
 app.userDataBlob = userDataBlob;
 
@@ -204,6 +207,18 @@ async function cloudPush() {
     const { data, error } = await app.sb.rpc("merge_user_data", { p_data: blob });
     if (!error && data && typeof data === "object") {
       if (!authStill(stamp)) return;   // another account signed in while this push was out: its reply isn't this page's
+      if (data.conflict === true) {
+        // Another phone saved since this one last pulled. Nothing was written: merge its copy, and
+        // the save pushes the merged copy again.
+        if (data.data && typeof data.data === "object") {
+          app.mergeRemote(data.data);
+          applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+        }
+        app.save();
+        if (typeof app.render === "function") app.render();
+        return;
+      }
+      if (+data.serverRev > (+app.state.cloudRev || 0)) app.state.cloudRev = +data.serverRev;
       // A note edited while this push was in flight is newer than the reply, so merge instead of replacing.
       let notesChanged = false;
       if (data.machineNotes && typeof data.machineNotes === "object") {
@@ -305,6 +320,8 @@ function freestyleBeatsMark(s, marks) {
 /* Combines the cloud copy with this phone's copy so nothing logged on either side is lost. */
 function mergeRemote(r) {
   r = r || {};
+  const rev = Math.max(+r.serverRev || 0, +r.cloudRev || 0);   // the cloud copy this one has seen
+  if (rev > (+app.state.cloudRev || 0)) app.state.cloudRev = rev;
   if (app.unionPurges) app.state.purges = app.unionPurges(app.state.purges, r.purges);
   if (app.mergeCheckins) {
     const c = app.mergeCheckins(app.state, r);

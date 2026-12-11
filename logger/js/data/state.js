@@ -327,7 +327,7 @@ function migrate(d) {
     checkins: d.checkins || null,
     checkinDeleted: Array.isArray(d.checkinDeleted) ? d.checkinDeleted : [],
     dailyRoutines: normalizeDailyRoutines(d.dailyRoutines),
-    restoreAt: +d.restoreAt || 0, restoreSent: +d.restoreSent || 0 };
+    restoreAt: +d.restoreAt || 0, restoreSent: +d.restoreSent || 0, cloudRev: +d.cloudRev || 0 };
 }
 app.migrate = migrate;
 

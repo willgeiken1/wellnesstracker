@@ -31,6 +31,7 @@ await import("../logger/js/pages/cardio.js");
 
 const ROOT = new URL("..", import.meta.url);
 const MIGRATION = "supabase/migrations/20261211120000_merge_food_cardio_entries.sql";
+const SEEN_REV = "supabase/migrations/20261211130000_merge_user_data_seen_rev.sql";
 const BEFORE = [
   "supabase/migrations/20261004180000_merge_user_data.sql",
   "supabase/migrations/20261004210000_merge_home_v2.sql",
@@ -107,7 +108,7 @@ test.before(async () => {
     $roles$;
     create table public.user_data (user_id uuid primary key, data jsonb not null default '{}'::jsonb, updated_at timestamptz not null default now());
   `);
-  for (const rel of [...BEFORE, MIGRATION, MIGRATION]) {
+  for (const rel of [...BEFORE, MIGRATION, MIGRATION, SEEN_REV, SEEN_REV]) {
     const applied = run(psql, [...ctx.base, "-f", filePath(rel)], { env: { ...process.env, PGUSER: ctx.user } });
     assert.equal(applied.status, 0, `${rel}\n${applied.stderr}`);
   }
@@ -296,4 +297,44 @@ test("a restored backup replaces meals and cardio once, even over a synced delet
   const older = push({ ...stored, restoreAt: 300 }, restored);
   assert.equal(older.restoreAt, 300);
   assert.deepEqual(older.food.deleted, ["x"]);
+});
+
+/* Run several pushes against one stored row; returns each reply. */
+function pushes(stored, list) {
+  const calls = list.map((p) => `select public.merge_user_data(${lit(p)})::text;`).join("\n");
+  return query(`
+    delete from public.user_data;
+    insert into public.user_data (user_id, data) values ('${UID}', ${lit(stored)});
+    select set_config('request.jwt.claim.sub', '${UID}', false);
+    ${calls}
+    select data::text from public.user_data;
+  `).trim().split("\n").slice(1).map((l) => JSON.parse(l));
+}
+
+test("a push that hasn't seen the stored copy gets it back and writes nothing", { timeout: 120_000 }, () => {
+  const stored = { serverRev: 7, sessions: [{ id: "w1" }], measurements: { [DAY]: { at: 5, weight: 80 } } };
+  const [reply, after] = pushes(stored, [{ seenRev: 6, sessions: [], measurements: {} }]);
+  assert.equal(reply.conflict, true);
+  assert.deepEqual(reply.data, stored);
+  assert.deepEqual(after, stored, "the row is untouched");
+});
+
+test("a push that has seen the stored copy writes, bumps serverRev and never stores seenRev", { timeout: 120_000 }, () => {
+  const [reply, after] = pushes({ serverRev: 7, sessions: [{ id: "w1" }] }, [{ seenRev: 7, sessions: [{ id: "w1" }, { id: "w2" }] }]);
+  assert.equal(reply.conflict, undefined);
+  assert.equal(reply.serverRev, 8);
+  assert.equal("seenRev" in after, false);
+  assert.deepEqual(after.sessions.map((s) => s.id), ["w1", "w2"]);
+});
+
+test("an older app's push without seenRev writes as before and still bumps serverRev", { timeout: 120_000 }, () => {
+  const [first, second] = pushes({ serverRev: 3, theme: "dark" }, [{ theme: "light" }, { seenRev: 3, theme: "blue" }]);
+  assert.equal(first.serverRev, 4);
+  assert.equal(first.theme, "light");
+  assert.equal(second.conflict, true, "a phone that saw only rev 3 now has to merge rev 4 first");
+});
+
+test("a first push to an empty row and a row from before serverRev both write", { timeout: 120_000 }, () => {
+  assert.equal(pushes({}, [{ seenRev: 0, theme: "x" }])[0].serverRev, 1);
+  assert.equal(pushes({ theme: "old" }, [{ seenRev: 0, theme: "x" }])[0].theme, "x");
 });
