@@ -373,6 +373,7 @@ function mainKey() {
     const owner = localStorage.getItem(`${app.KEY}:owner`);
     const mine = app.state && app.state.ownerId;
     if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
+    if (owner && !mine) return `${app.KEY}:guest`;   // a guest page left open after another tab signed in
   } catch (e) { /* the main copy */ }
   return app.KEY;
 }
@@ -385,7 +386,14 @@ function save() {
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  try { localStorage.setItem(mainKey(), JSON.stringify(app.state)); }
+  const key = mainKey();
+  if (key !== app.KEY && app.mergeRemote) {   // another tab may have saved this copy too: join it, don't replace it
+    try {
+      const other = JSON.parse(localStorage.getItem(key) || "null");
+      if (other && (other.ownerId || null) === (app.state.ownerId || null)) app.mergeRemote(other);
+    } catch (e) { /* write ours */ }
+  }
+  try { localStorage.setItem(key, JSON.stringify(app.state)); }
   catch (e) { app.toast("Couldn't save on this phone. Export a backup from Settings now."); }
 }
 app.save = save;

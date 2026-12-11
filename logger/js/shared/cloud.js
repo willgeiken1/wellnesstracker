@@ -129,7 +129,8 @@ app.refreshCloudStatus = refreshCloudStatus;
 function rememberCloudPush() {
   app.cloudFailAt = 0;
   app.state.lastCloud = Date.now();
-  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save retries */ }
+  // Another tab may have put another account in the main copy meanwhile: this page's goes to its own.
+  try { localStorage.setItem(app.mainKey ? app.mainKey() : app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save retries */ }
   refreshCloudStatus();
 }
 
@@ -414,23 +415,36 @@ const OWNER_KEY = () => `${app.KEY}:owner`;
 app.accountKey = accountKey;
 app.ownerKey = OWNER_KEY;
 
-const savedAt = (raw) => { try { return (JSON.parse(raw || "null") || {}).updatedAt || 0; } catch (e) { return 0; } };
+const readCopy = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { return null; } };
 
-/* Sets the leaving account's copy aside, whichever of this page's, the main copy's (another tab of
-   the account may have saved later) and an existing kept copy is newest. Oura days come back from
-   the cloud, so they're left out. If there's no room, the main copy (the same data) makes way and
-   comes back if that still isn't enough. False when the copy couldn't be kept. */
+/* Joins copies of one account's data the way a sync would, so no tab's changes are dropped. The
+   newest is the base. app.state is untouched. */
+function joinCopies(copies) {
+  const list = copies.filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (list.length < 2) return list[0] || null;
+  const live = app.state;
+  try {
+    app.replaceState(app.migrate(JSON.parse(JSON.stringify(list[0]))));
+    for (const other of list.slice(1)) app.mergeRemote(other);
+    return app.state;
+  } finally { app.replaceState(live); }
+}
+app.joinCopies = joinCopies;
+
+/* Sets the leaving account's copy aside: this page's, the main copy's (another tab of the account
+   may have saved later) and any kept copy already there, joined. Oura days come back from the
+   cloud, so they're left out. If there's no room, the main copy makes way (its data is in the
+   join, or was kept aside first) and comes back if that still isn't enough. False when the copy
+   couldn't be kept. */
 function keepAside(st) {
   const key = accountKey(st.ownerId);
-  let best = st;
+  const stored = readCopy(app.KEY);
+  const existing = readCopy(key);
+  let best;
   try {
-    const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");
-    if (stored && stored.ownerId === st.ownerId && (stored.updatedAt || 0) > (best.updatedAt || 0)) best = stored;
-  } catch (e) { /* use this page's copy */ }
-  try {
-    const existing = localStorage.getItem(key);
-    if (existing && savedAt(existing) > (best.updatedAt || 0)) return true;   // a newer kept copy stays as it is
-  } catch (e) { /* write ours */ }
+    best = joinCopies([st, stored && stored.ownerId === st.ownerId && stored !== st ? stored : null,
+      existing && existing.ownerId === st.ownerId ? existing : null]);
+  } catch (e) { return false; }   // a copy that can't be joined is never dropped: the switch waits
   const text = JSON.stringify({ ...best, oura: { ...(best.oura || {}), days: {} } });
   try { localStorage.setItem(key, text); return true; } catch (e) { /* full: try once more with room made */ }
   let main = null;
@@ -462,20 +476,45 @@ function keptCopyFor(uid) {
    yet and gets it back on its next sign-in here, where the usual sync merges it with the cloud copy.
    Guest data goes to the account that signs in. False when the leaving account's unsaved changes
    can't be kept: then nothing changes, and the caller signs the new account back out. */
+/* What a guest logged, for an account to take in. Their defaults, settings, profile and deletes
+   never outrank the account's own: only their own logs and weigh-ins join. */
+function guestPart(st) {
+  if (!st || !st.updatedAt) return null;
+  const p = st.profile && typeof st.profile === "object" ? st.profile : {};
+  return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null,
+    goals: null, brief: null, checkinDeleted: [], oura: null,
+    profile: { weighIns: Array.isArray(p.weighIns) ? p.weighIns : [], updatedAt: 0 },
+    food: st.food ? { ...st.food, updatedAt: 0 } : st.food,
+    cardio: st.cardio ? { ...st.cardio, live: null, updatedAt: 0 } : st.cardio };
+}
+/* A guest page left open after another tab signed in saves here, and the next sign-in takes it. */
+const GUEST_KEY = () => `${app.KEY}:guest`;
+app.guestKey = GUEST_KEY;
+function takeGuestSaves() {
+  const saved = readCopy(GUEST_KEY());
+  if (!saved || saved.ownerId) return false;
+  const part = guestPart(saved);
+  if (part) app.mergeRemote(part);
+  return true;
+}
+
 function claimLocalFor(uid) {
   app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
   if (app.state.ownerId === uid) {
     let owner = null;
     try { owner = localStorage.getItem(OWNER_KEY()); } catch (e) {}
     const leftover = keptCopyFor(uid);   // saved by a page that was left on this account meanwhile
-    if (leftover || owner !== uid) {   // this page's account takes the main copy back
+    const guestSaves = !!readCopy(GUEST_KEY());
+    if (leftover || guestSaves || owner !== uid) {   // this page's account takes the main copy back
       if (!keepOtherMain(uid)) return false;
       if (leftover) app.mergeRemote(leftover);
+      const tookGuest = takeGuestSaves();
       try {
         localStorage.setItem(app.KEY, JSON.stringify(app.state));
         localStorage.setItem(OWNER_KEY(), uid);
         if (leftover) localStorage.removeItem(accountKey(uid));
-      } catch (e) { /* the kept copy stays until the next switch */ }
+        if (tookGuest) localStorage.removeItem(GUEST_KEY());
+      } catch (e) { /* the kept copies stay until the next switch */ }
     }
     app.correlationRev = (app.correlationRev || 0) + 1;
     return true;
@@ -489,23 +528,23 @@ function claimLocalFor(uid) {
   if (!keepOtherMain(uid)) return false;
   if (leaving && !keepAside(app.state)) return false;
   const kept = keptCopyFor(uid);
-  if (leaving || kept || inMain) {
-    /* Only what the guest logged joins: their default workouts, plan, theme and settings never
-       outrank the account's own, and their deletes don't reach its data. */
-    const guest = !leaving && app.state.updatedAt
-      ? { ...app.userDataBlob(), updatedAt: 0, settingsAt: 0, purges: [], deleted: [], layout: null, appLock: null }
-      : null;
-    let next = inMain || kept;
-    if (!next) { next = app.migrate({ sessions: [] }); next.ownerId = uid; }
+  const guestSaves = !!readCopy(GUEST_KEY());
+  if (leaving || kept || inMain || guestSaves) {
+    /* A guest page whose account has no copy here keeps its own data as the account's. Otherwise only
+       what the guest logged joins the account's copy (see guestPart). */
+    const guest = !leaving && (inMain || kept) ? guestPart(app.state) : null;
+    let next = inMain || kept || (leaving ? app.migrate({ sessions: [] }) : app.state);
     app.replaceState(next);
     if (inMain && kept) app.mergeRemote(kept);
-    if (guest) app.mergeRemote(guest);   // a guest's work joins the account's kept copy
+    if (guest) app.mergeRemote(guest);
+    const tookGuest = takeGuestSaves();
     app.state.ownerId = uid;
     try {
       localStorage.setItem(app.KEY, JSON.stringify(app.state));
       localStorage.setItem(OWNER_KEY(), uid);
       localStorage.removeItem(accountKey(uid));   // it lives in the main copy now
-    } catch (e) { /* the kept copy stays until the next switch */ }
+      if (tookGuest) localStorage.removeItem(GUEST_KEY());
+    } catch (e) { /* the kept copies stay until the next switch */ }
     app.applyTheme();
     app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false;
   }

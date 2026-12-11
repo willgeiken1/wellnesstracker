@@ -146,13 +146,13 @@ test("every switch keeps the leaving account's copy, and replaces an older kept 
   assert.equal(app.state.ownerId, "account-b");
 });
 
-test("a kept copy newer than the leaving page's data is left as it is", () => {
+test("a kept copy already there joins the leaving page's data instead of being replaced", () => {
   reset("account-a");
   app.state.sessions.push(session("a"));
   app.state.updatedAt = 10;
-  store[app.accountKey("account-a")] = JSON.stringify({ ownerId: "account-a", updatedAt: 50, sessions: [session("newer")] });
+  store[app.accountKey("account-a")] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", updatedAt: 50, sessions: [session("newer")] });
   app.claimLocalFor("account-b");
-  assert.equal(JSON.parse(store[app.accountKey("account-a")]).sessions[0].id, "s-newer");
+  assert.deepEqual(JSON.parse(store[app.accountKey("account-a")]).sessions.map((x) => x.id).sort(), ["s-a", "s-newer"]);
 });
 
 test("with room for only one copy, the main copy makes way for the kept one", () => {
@@ -284,7 +284,7 @@ function pushStub(during) {
   app.session = { user: { id: app.state.ownerId }, access_token: "t" };
 }
 
-test("a backup still out when the account switches leaves the leaving copy kept and the new one untouched", async () => {
+test("a backup still out when the account switches keeps the leaving copy and leaves the new account in the main copy", async () => {
   reset("account-a");
   app.state.sessions.push(session("a"));
   app.state.updatedAt = 1000;
@@ -380,12 +380,105 @@ test("a switch in one tab never writes over the account another tab put in the m
   assert.equal(JSON.parse(store[app.KEY]).ownerId, "account-c");
   assert.equal(store[app.ownerKey()], "account-c");
 });
-test("a newer copy saved by another tab of the leaving account is the one kept", () => {
+test("what another tab of the leaving account saved is kept along with this page's own", () => {
   reset("account-a");
+  app.state.sessions.push(session("mine"));
   app.state.updatedAt = 10;
   store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", updatedAt: 20, sessions: [session("other-tab")] });
   app.claimLocalFor("account-b");
-  assert.equal(JSON.parse(store[app.accountKey("account-a")]).sessions[0].id, "s-other-tab");
+  assert.deepEqual(JSON.parse(store[app.accountKey("account-a")]).sessions.map((x) => x.id).sort(), ["s-mine", "s-other-tab"]);
+});
+
+test("a page left on an account joins that account's kept copy when it saves, not over it", () => {
+  reset("account-a");
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [] });
+  store[app.ownerKey()] = "account-b";
+  store[app.accountKey("account-a")] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", sessions: [session("other-tab")] });
+  app.schedulePush = () => {};
+  app.state.sessions.push(session("mine"));
+  app.save();
+  assert.deepEqual(JSON.parse(store[app.accountKey("account-a")]).sessions.map((x) => x.id).sort(), ["s-mine", "s-other-tab"]);
+});
+
+test("a backup reply never writes this page's account over the one another tab put in the main copy", async () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.ownerKey()] = "account-a";
+  pushStub(() => {
+    store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
+    store[app.ownerKey()] = "account-b";
+  });
+  await realPush();
+  assert.equal(JSON.parse(store[app.KEY]).ownerId, "account-b");
+  assert.ok(JSON.parse(store[app.accountKey("account-a")]).lastCloud);
+  app.session = null;
+});
+
+test("a guest page left open after another tab signed in saves aside, and the next sign-in takes it", () => {
+  reset(null);
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", sessions: [session("a")] });
+  store[app.ownerKey()] = "account-a";
+  app.schedulePush = () => {};
+  app.state.sessions.push(session("guest"));
+  app.save();
+  assert.equal(JSON.parse(store[app.KEY]).sessions[0].id, "s-a");
+  app.state = app.load();
+  assert.equal(app.state.ownerId, "account-a");
+  app.claimLocalFor("account-a");
+  assert.deepEqual(app.state.sessions.map((x) => x.id).sort(), ["s-a", "s-guest"]);
+  assert.equal(store[app.guestKey()], undefined);
+});
+
+test("saves made by a page left on this account come back when it is signed in again", () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
+  store[app.ownerKey()] = "account-b";
+  store[app.accountKey("account-a")] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-a", sessions: [session("other-tab")] });
+  app.claimLocalFor("account-a");
+  assert.deepEqual(app.state.sessions.map((x) => x.id).sort(), ["s-a", "s-other-tab"]);
+});
+
+test("a page whose account is signed in again takes the main copy back even with nothing saved aside", () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
+  store[app.ownerKey()] = "account-b";
+  app.claimLocalFor("account-a");
+  assert.equal(JSON.parse(store[app.KEY]).ownerId, "account-a");
+  assert.equal(JSON.parse(store[app.accountKey("account-b")]).sessions[0].id, "s-b");
+});
+
+test("when even the freed room isn't enough, the main copy is put back and the switch is refused", () => {
+  reset("account-a");
+  app.state.sessions.push(session("a"));
+  store[app.KEY] = JSON.stringify(app.state);
+  full = app.accountKey("account-a");
+  assert.equal(app.claimLocalFor("account-b"), false);
+  assert.equal(JSON.parse(store[app.KEY]).sessions[0].id, "s-a");
+});
+
+test("a guest's first sign-in marks whose data the main copy holds", () => {
+  reset(null);
+  app.state.sessions.push(session("guest"));
+  app.claimLocalFor("account-a");
+  assert.equal(store[app.ownerKey()], "account-a");
+});
+
+test("a guest's profile, goals and settings never overwrite the account's, but their weigh-ins join", () => {
+  reset("account-a");
+  app.state.profile = { name: "Acct", weighIns: [{ date: "2026-12-01", w: 180, at: 1 }], updatedAt: 5 };
+  app.state.goals = { steps: 9000, updatedAt: 5 };
+  app.state.updatedAt = 5;
+  app.claimLocalFor("account-b");
+  app.state = app.migrate({ sessions: [] });
+  app.state.profile = { name: "Guest", weighIns: [{ date: "2026-12-02", w: 170, at: 2 }], wDel: ["2026-12-01"], wDelAt: { "2026-12-01": Date.now() }, updatedAt: Date.now() };
+  app.state.goals = { steps: 1, updatedAt: Date.now() };
+  app.state.updatedAt = Date.now();
+  app.claimLocalFor("account-a");
+  assert.equal(app.state.profile.name, "Acct");
+  assert.equal(app.state.goals.steps, 9000);
+  assert.deepEqual(app.state.profile.weighIns.map((x) => x.date).sort(), ["2026-12-01", "2026-12-02"]);
 });
 
 test("a refused switch at launch signs the new account out, still shows photos, and syncs nothing", async () => {
@@ -403,4 +496,25 @@ test("a refused switch at launch signs the new account out, still shows photos, 
   assert.equal(pulled, 0);
   assert.equal(app.state.ownerId, "account-a");
   assert.match(toasts.at(-1), /out of space/);
+});
+
+test("unlocking with a password when there's no room to keep another tab's account signs back out", async () => {
+  reset(null);
+  store[app.KEY] = JSON.stringify({ ...app.migrate({ sessions: [] }), ownerId: "account-b", sessions: [session("b")] });
+  store[app.ownerKey()] = "account-b";
+  full = app.accountKey("account-b");
+  let signedOut = 0, unlocked = 0;
+  app.sb = { auth: {
+    signInWithPassword: async () => ({ data: { session: { user: { id: "account-a" }, access_token: "a" } } }),
+    signOut: async () => { signedOut += 1; },
+  } };
+  app.$ = (sel) => (sel === "#lock-email" ? { value: "a@example.com" } : sel === "#lock-pw" ? { value: "secret1" } : null);
+  app.renderLock = () => {};
+  app.markUnlocked = () => { unlocked += 1; };
+  await app.unlockWithPassword();
+  assert.equal(signedOut, 1);
+  assert.equal(unlocked, 0);
+  assert.equal(app.session, null);
+  assert.equal(JSON.parse(store[app.KEY]).ownerId, "account-b");
+  assert.match(app.ui.lockMsg, /out of space/);
 });
