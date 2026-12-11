@@ -23,7 +23,6 @@ export const MEDIUM_SHARE = {
   'rest-timer': 0.684,
   'quick-cal': 0.679,
   'copy-day': 0.563,
-  'log-weight': 0.651,
   // Welcome's two sheets (ob-email, ob-skip)
   'ob-email': 0.501,
   'ob-skip': 0.485,
@@ -62,6 +61,12 @@ export function copyDaySheet(meals?: unknown): NativeStackNavigationOptions {
   const pt = Math.min(0.72 * 852, MEDIUM_SHARE['copy-day'] * 852 + (n - 3) * 69);
   return { ...fixedSheet, sheetAllowedDetents: [detentOf(pt / 852)], sheetExpandsWhenScrolledToEdge: false };
 }
+
+/**
+ * A short form as a card in the middle of the screen (Flow Fit, mockup v33: Log weight). The screen is see-through and
+ * fades in over the page; the card draws its own dimmed backdrop, rises into place and closes on a tap outside it.
+ */
+export const centredCard: NativeStackNavigationOptions = { headerShown: false, presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } };
 
 /** A medium sheet as tall as what it holds (the Tab bar sheet), which never needs to scroll. */
 export const fittedSheet: NativeStackNavigationOptions = { ...sheet, sheetAllowedDetents: 'fitToContents' };
@@ -118,7 +123,7 @@ export const ROOT_ROUTES: Record<string, { mock: string; options: NativeStackNav
   sleep: { mock: 'sleep-pillar', options: pushedScreen },
   'progress/body': { mock: 'body', options: pushedScreen },
   'progress/photos': { mock: 'photos', options: pushedScreen },
-  'progress/log-weight': { mock: 'log-weight', options: mediumSheet('log-weight') },
+  'progress/log-weight': { mock: 'log-weight', options: centredCard },
   'progress/photo-capture': { mock: 'photo-capture', options: largeSheet },
   'progress/measurements': { mock: 'measurements', options: largeSheet },
   'progress/export': { mock: 'export', options: largeSheet },

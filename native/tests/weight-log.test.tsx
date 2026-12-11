@@ -44,7 +44,7 @@ describe('Log weight', () => {
     await render(wrap(<LogWeightSheet />));
     expect(screen.getByRole('button', { name: '80.0 kilograms' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Increase by 0.1 kg' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save weight' }));
     const mine = app(repo).find(r => r.data.day === today())!;
     expect(mine.data.weight_kg).toBeCloseTo(80.1, 5);
     expect(router.back).toHaveBeenCalled();
@@ -61,13 +61,22 @@ describe('Log weight', () => {
     await render(wrap(<LogWeightSheet />));
     await fireEvent.press(screen.getByRole('button', { name: '80.0 kilograms' }));
     await fireEvent.changeText(screen.getByLabelText('Weight in kilograms'), '95');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save weight' }));
     expect(app(repo)).toHaveLength(1);
     const buttons = alert.mock.calls[0][2]!;
     expect(buttons.map(b => b.text)).toEqual(['Cancel', 'Save anyway']);
     await act(() => buttons[1].onPress!());
     expect(app(repo).find(r => r.data.day === today())!.data.weight_kg).toBeCloseTo(95, 5);
     alert.mockRestore();
+  });
+  // Flow Fit (mockup v33): a card in the middle of the screen, Save weight pinned at its bottom, a tap outside closes it.
+  test('is a card with Save weight at its bottom, and a tap outside it closes it', async () => {
+    await render(<ThemeProvider><LogWeightSheet /></ThemeProvider>);
+    expect(screen.getByTestId('log-weight-card')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Log weight' })).toBeTruthy();
+    (router.back as jest.Mock).mockClear();
+    await fireEvent.press(screen.getByTestId('log-weight-card-backdrop'));
+    expect(router.back).toHaveBeenCalledTimes(1);
   });
 });
 
