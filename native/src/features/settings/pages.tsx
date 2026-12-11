@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { signOutError } from './auth-errors';
-import { t } from '@/i18n/en';
+import { restoreVersionLabel, t } from '@/i18n/en';
 import { Image, Linking, Platform, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, type IconName } from '@/components/kit';
 import { formatNumber } from '@/components/stepper';
 import { useAuth, type AuthState } from '@/auth/provider';
 import { useSyncState, type LiveSync } from '@/core/sync-state';
+import { useLosingVersions } from '@/core/losing-versions';
 import { syncedClean, syncLineKey } from '@/data/sync-line';
 import { FLOZ, readWater, setWaterUnit } from '@/features/food/water';
 import { lastWeight } from '@/features/body/model';
@@ -244,6 +245,21 @@ function NameField({ repo }: { repo: NonNullable<ReturnType<typeof useAuth>['rep
       accessibilityLabel={st('settingsName')} style={{ flex: 1, minWidth: 0, minHeight: 44, textAlign: 'right', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 15.5, color: k.c.text }} />
   </View>;
 }
+/** An edit another phone overwrote, offered back for the days it is kept. Shows nothing when there is nothing to restore. */
+function SyncRestore({ repo }: { repo: ReturnType<typeof useAuth>['repository'] }) {
+  const { versions, failed, copyNumbers, restore } = useLosingVersions(repo);
+  if (!versions.length && !failed) return null;
+  return <View testID="settings-sync-restore">
+    {versions.length ? <>
+      <H>{t('changedOtherPhone')}</H>
+      <List footer={t('restoreVersionHelp')}>
+        {versions.map(version => <ListRow key={version.key} title={restoreVersionLabel(version.row, copyNumbers.get(version.key)!)} chevron={false}
+          onPress={() => restore(version.key)} />)}
+      </List>
+    </> : null}
+    {failed ? <KitText weight={500} size={13} color="danger" accessibilityRole="alert" style={{ marginTop: 8, marginHorizontal: 16 }}>{t('restoreVersionFailed')}</KitText> : null}
+  </View>;
+}
 export function AccountPage() {
   const k = useKit();
   const who = useWho();
@@ -295,6 +311,7 @@ export function AccountPage() {
           onToggle={v => set('sync.on', v)} />
         <ListRow title={st('settingsSyncNow')} chevron={false} onPress={() => { if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; } void syncAndSay({ syncNow: auth.syncNow, ...sync }); }} />
       </List>
+      <SyncRestore repo={auth.repository} />
     </> : null}
     <H>{st('settingsDevices')}</H>
     <List footer={auth.demo ? st('settingsExampleFoot') : auth.phoneOnly || !auth.session ? st('settingsPhoneOnlyFoot') : undefined}>
