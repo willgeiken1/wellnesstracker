@@ -11,7 +11,7 @@ import { meals, portion, saveFood, saveReusable, type Food } from './model';
 import { itemTarget, type ItemTarget } from './nav';
 import { closeSheet, foodKey, FoodSheet } from './sheet';
 import { useFoodDay } from './selection';
-import { MACRO_COLOR, MealSeg, PillStepper, SectionLabel, SplitBar, macroPercents } from './ui';
+import { DayNote, MACRO_COLOR, MealSeg, PillStepper, SectionLabel, SplitBar, macroPercents } from './ui';
 import { useFoodRevision } from './use-food-revision';
 import { gramsOfOz, ozOf, useFoodWeightUnit, weightText, type FoodWeightUnit } from './weight';
 import { showToast } from '../shell/toast';
@@ -74,12 +74,15 @@ export function ItemSheet({ repo }: { repo: Repository }) {
 }
 
 function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
-  const { day, today } = useFoodDay(), u = useEnergyUnit();
+  // The day the opener asked for, not whatever day Food's strip shows: a tile's "today" shortcut and an entry being
+  // edited both stay on their own day, so nothing lands on, or moves to, a day nobody picked.
+  const { today } = useFoodDay(), u = useEnergyUnit(), day = target.day || today;
   const editing = !!target.entryId, inTray = !!currentCart() && !editing;
   const food = target.food, name = String(food.name ?? '');
   const unit = useFoodWeightUnit(repo), options = servingsOf(food, unit);
   const [si, setSi] = useState(0), [amount, setAmount] = useState(target.servings ?? 1);
-  const [meal, setMeal] = useState(() => target.meal || nextMealId(dayView(repo, today, { today })));
+  // The next meal of that day, not of today (Cole's menus audit, Nov 27, item 1).
+  const [meal, setMeal] = useState(() => target.meal || nextMealId(dayView(repo, day, { today })));
   const savedRow = () => repo.list('saved_foods').find(r => foodKey(r.data) === foodKey(food));
   const [saved, setSaved] = useState(() => target.source === 'mine' || !!savedRow());
   const pick = Math.min(si, options.length - 1), choice = options[pick], mult = multipleFor(food, choice.grams, amount), p = portion(food, mult);
@@ -106,6 +109,7 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
 
   return <FoodSheet testID="food-item-sheet" footer={footer}
     header={<SheetHeader title={editing ? t('foodEditFood') : t('foodDetails')} left={t('cancel')} onLeft={() => closeSheet()} />}>
+    {inTray ? null : <DayNote day={day} isToday={day === today} testID="food-item-day" />}
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>{/* .fd-ih: its 4 pt top margin folds into the header's */}
       <View style={{ flex: 1, minWidth: 0 }}>
         <KitText accessibilityRole="header" weight={700} size={25} lineHeight={1.15} tracking={-0.03}>{name}</KitText>
