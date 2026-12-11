@@ -291,10 +291,10 @@ export class TrainingData {
     }
     return MUSCLE_GROUPS.map(m => ({ m, v: measure === 'lb' ? Math.round(out.get(m)! / 10) * 10 : Math.round(out.get(m)! * 10) / 10 }));
   }
-  /** Strength sessions per week for the last eight weeks, oldest first: [week label, sessions]. */
-  weekHits(): [string, number][] {
-    return this.memo('hits', () => Array.from({ length: 8 }, (_, i) => {
-      const mon = addDays(this.monday, (i - 7) * 7), sun = addDays(mon, 6);
+  /** Strength sessions per week for the last `weeks` weeks (eight unless asked), oldest first: [week label, sessions]. */
+  weekHits(weeks = 8): [string, number][] {
+    return this.memo(`hits${weeks}`, () => Array.from({ length: weeks }, (_, i) => {
+      const mon = addDays(this.monday, (i - weeks + 1) * 7), sun = addDays(mon, 6);
       return [monthDay(mon), this.history().filter(s => String(s.data.day) >= mon && String(s.data.day) <= sun).length] as [string, number];
     }));
   }

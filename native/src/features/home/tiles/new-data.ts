@@ -94,10 +94,11 @@ const last = <T>(list: readonly T[] | null | undefined): T | undefined => (list 
 
 /** Weeks in a row with the plan's workouts done. This week counts once it is on plan; until then it is still to go. */
 export function trainingStreak(weekHits: readonly number[], per: number): StreaksData['training'] {
+  // The streak counts over the whole history given; only the marks are the last eight weeks.
   const w = weekHits.slice(-8), hit = (n: number | undefined) => finite(n) && n >= per;
   let n = 0;
-  for (let i = w.length - 2; i >= 0 && hit(w[i]); i--) n++;
-  if (hit(last(w))) n++;
+  for (let i = weekHits.length - 2; i >= 0 && hit(weekHits[i]); i--) n++;
+  if (hit(last(weekHits))) n++;
   const marks: StreakMark[] = w.map((x, j) => (j === w.length - 1 ? (hit(x) ? 1 : 'now') : hit(x) ? 1 : 0));
   return { n, marks, per };
 }

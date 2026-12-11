@@ -136,7 +136,10 @@ export function readNewTiles(store: WorkoutStore, now: Date, weighIns: { kg: num
   try {
     const td = new TrainingData(repo, now.getTime());
     trainingByDay = Object.fromEntries([...td.minutesByDay()].filter(([, m]) => Number.isFinite(m) && m > 0));
-    weekHits = td.weekHits().map(([, n]) => n);
+    // Every week back to the first strength session, so a streak longer than the eight weeks the tile draws still counts.
+    const first = td.history().reduce<string | null>((m, x) => { const d = String(x.data.day); return !m || d < m ? d : m; }, null);
+    const span = first ? Math.floor((Date.parse(td.monday) - Date.parse(first)) / (7 * 864e5)) + 2 : 8;
+    weekHits = td.weekHits(Math.min(Math.max(span, 8), 520)).map(([, n]) => n);
     const plan = td.plan();
     perWeek = plan.perWeek;
     nextWorkout = plan.next?.name || null;

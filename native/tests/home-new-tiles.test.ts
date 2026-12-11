@@ -254,6 +254,11 @@ describe('what the new tiles read', () => {
     expect(t.n).toBe(5);
     expect(t.marks.at(-1)).toBe('now');
     expect(trainingStreak([3, 3, 3], 3).n).toBe(3);
+    // Ten weeks on plan and a new week just begun: the streak is 10, not capped at the eight weeks the dots show.
+    const long = trainingStreak([3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0], 3);
+    expect(long.n).toBe(10);
+    expect(long.marks).toHaveLength(8);
+    expect(long.marks.at(-1)).toBe('now');
     // Food logged on the last 4 days up to yesterday, not yet today: 4, and today is still to go.
     const l = loggingStreak([key(new Date(2026, 10, 22)), key(new Date(2026, 10, 23)), key(new Date(2026, 10, 24)), key(new Date(2026, 10, 25))], NOW);
     expect(l.n).toBe(4);
