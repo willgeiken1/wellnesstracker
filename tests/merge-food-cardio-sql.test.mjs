@@ -282,3 +282,18 @@ test("an older app's edit to a meal that already has an edit time still counts o
   const incoming = { food: food({ [DAY]: [meal("x", 300, { mod: 1000, updatedAt: new Date(5000).toISOString() })] }) };
   assert.equal(push(stored, incoming).food.days[DAY][0].base.kcal, 300);
 });
+
+test("a restored backup replaces meals and cardio once, even over a synced deletion", { timeout: 120_000 }, () => {
+  const stored = { food: food({ [DAY]: [meal("y", 50, { mod: 9 })] }, { deleted: ["x"] }), cardio: cardio([], { deleted: ["r"] }), restoreAt: 100 };
+  const restored = { food: food({ [DAY]: [meal("x", 100, { mod: 20 })] }), cardio: cardio([{ id: "r", mod: 20 }]), restoreAt: 200 };
+  const out = push(stored, restored);
+  assert.deepEqual(out.food.days[DAY].map((e) => e.id), ["x"]);
+  assert.deepEqual(out.food.deleted, []);
+  assert.deepEqual(out.cardio.sessions.map((e) => e.id), ["r"]);
+  assert.equal(out.restoreAt, 200);
+  const again = push({ ...stored, restoreAt: 200 }, restored);
+  assert.deepEqual(again.food.days[DAY].map((e) => e.id), [], "the same restore again merges as usual");
+  const older = push({ ...stored, restoreAt: 300 }, restored);
+  assert.equal(older.restoreAt, 300);
+  assert.deepEqual(older.food.deleted, ["x"]);
+});

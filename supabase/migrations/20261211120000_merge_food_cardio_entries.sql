@@ -10,6 +10,10 @@
 -- side whose food or cardio updatedAt is newer (tie: the caller's), the same
 -- as mergeFood and mergeCardio in the web app. Everything else in the blob is
 -- unchanged. Entries without an id stay as the caller sent them.
+-- A restored backup replaces meals and cardio everywhere, deletions
+-- included: a push whose restoreAt is newer than the stored one keeps the
+-- caller's food and cardio whole, as before. The stored restoreAt is the
+-- newest one seen, so the same restore applies once.
 -- No-ops until 20261121183000_daily_routines_undo_keeps_dose.sql has run.
 -- Safe to run more than once.
 
@@ -152,7 +156,13 @@ declare
   days jsonb;
   d text;
   newer_stored boolean;
+  restore_in numeric := case when jsonb_typeof(p_result->'restoreAt') = 'number' then (p_result->>'restoreAt')::numeric else 0 end;
+  restore_stored numeric := case when jsonb_typeof(p_existing->'restoreAt') = 'number' then (p_existing->>'restoreAt')::numeric else 0 end;
 begin
+  result := jsonb_set(result, '{restoreAt}', to_jsonb(greatest(restore_in, restore_stored)), true);
+  if restore_in > restore_stored then
+    return result;
+  end if;
   s := p_existing->'food';
   i := p_result->'food';
   if jsonb_typeof(s) = 'object' and jsonb_typeof(i) = 'object' then

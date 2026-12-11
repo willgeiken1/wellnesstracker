@@ -206,3 +206,33 @@ test("an older app's edit to a meal that already has an edit time still counts",
   app.mergeRemote(remote);
   assert.equal(kcalOf(app.state), 300);
 });
+
+test("a restored backup's meals stand through a pull until its backup lands, then sync as usual", async () => {
+  reset("account-a", (st) => { st.food.days[DAY] = [meal(100, 5)]; });
+  signIn("account-a");
+  app.state.restoreAt = 2000; app.state.restoreSent = 0;   // as the restore handler leaves it when signed in
+  const cloud = { ...app.migrate({ sessions: [] }), ownerId: "account-a" };
+  cloud.food.deleted = ["meal-1"]; cloud.food.days[DAY] = [];
+  app.mergeRemote(cloud);
+  assert.equal(kcalOf(app.state), 100, "a pull before the backup doesn't drop the restored meal");
+  let sent = null;
+  app.sb = { rpc: async (_, { p_data }) => { sent = p_data; return { data: { food: p_data.food, cardio: p_data.cardio }, error: null }; } };
+  await realPush();
+  assert.equal(sent.restoreAt, 2000);
+  assert.equal(app.restorePending(), false);
+  assert.equal(JSON.parse(store[app.KEY]).restoreSent, 2000, "kept across a reload");
+  app.mergeRemote(cloud);
+  assert.deepEqual(app.state.food.days[DAY] || [], [], "afterwards a deletion from another phone applies again");
+});
+
+test("restore times survive a reload and an old copy without them isn't restoring", () => {
+  const m = app.migrate({ sessions: [], restoreAt: 5, restoreSent: 3 });
+  assert.equal(m.restoreAt, 5); assert.equal(m.restoreSent, 3);
+  assert.equal(app.restorePending(m), true);
+  assert.equal(app.restorePending(app.migrate({ sessions: [] })), false);
+});
+
+test("the restore handler marks a signed-in restore for the next backup", async () => {
+  const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../logger/js/shell/actions.js", import.meta.url), "utf8"));
+  assert.match(src, /m\.restoreAt = Date\.now\(\); m\.restoreSent = app\.session \? 0 : m\.restoreAt;/);
+});

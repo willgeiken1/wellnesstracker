@@ -77,7 +77,8 @@ function userDataBlob() {
   return { machineNotes: app.state.machineNotes || {}, measurements: app.state.measurements || {}, uniEx: app.state.uniEx || {}, layout: app.state.layout || {}, brief: app.state.brief || null, weeklyReports: app.state.weeklyReports || null, muscleMode: app.state.muscleMode, showProgression: app.state.showProgression !== false, settingsAt: app.state.settingsAt || 0, cardio: app.state.cardio ? { ...app.state.cardio, live: null } : null, food: app.state.food, goals: app.state.goals, theme: app.state.theme, profile: app.state.profile, workouts: app.state.workouts, sessions: app.state.sessions, plan: app.state.plan, restSeconds: app.state.restSeconds,
            deleted: app.state.deleted || [], updatedAt: app.state.updatedAt || Date.now(), planAt: app.state.planAt || {},
            appLock: syncedAppLock(app.state.appLock), purges: app.state.purges || [], checkins: app.state.checkins || null, checkinDeleted: app.state.checkinDeleted || [],
-           dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null };
+           dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null,
+           restoreAt: +app.state.restoreAt || 0 };
 }
 app.userDataBlob = userDataBlob;
 
@@ -166,8 +167,10 @@ async function cloudPushFallback(blob) {
   blob.layout = app.state.layout || {};
   try {
     const { error } = await app.sb.from("user_data").upsert({ user_id: app.session.user.id, data: blob, updated_at: new Date().toISOString() });
-    if (!error) rememberCloudPush();
-    else noteCloudFail();
+    if (!error) {
+      if (blob.restoreAt > (+app.state.restoreSent || 0) && blob.restoreAt <= (+app.state.restoreAt || 0)) app.state.restoreSent = blob.restoreAt;   // the whole copy went up
+      rememberCloudPush();
+    } else noteCloudFail();
   } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); }
 }
 
@@ -180,6 +183,7 @@ function sortedJson(v) {
 /* Merge the reply's meals and cardio into this phone's. True when anything changed, so a
    reply that only reorders keys doesn't save and push again. */
 function keepEntries(data) {
+  if (app.restorePending && app.restorePending()) return false;
   const food = data.food && typeof data.food === "object" && app.mergeFood ? data.food : null;
   const cardio = data.cardio && typeof data.cardio === "object" && app.mergeCardio ? data.cardio : null;
   if (!food && !cardio) return false;
@@ -209,6 +213,9 @@ async function cloudPush() {
       if (data.layout) keepHomeV2(data.layout);
       // The server merges meals and cardio entry by entry, so the reply can hold another phone's
       // newer edit. An edit made here while the push was in flight is newer still and stays.
+      // A restore this push carried has now replaced the cloud's meals and cardio.
+      const restoreLanded = blob.restoreAt > (+app.state.restoreSent || 0) && blob.restoreAt <= (+app.state.restoreAt || 0);
+      if (restoreLanded) app.state.restoreSent = blob.restoreAt;
       const entriesChanged = keepEntries(data);
       rememberCloudPush();
       if (notesChanged || entriesChanged) {
@@ -334,8 +341,9 @@ function mergeRemote(r) {
   if (r.goals && (!app.state.goals || (r.goals.updatedAt || 0) > (app.state.goals.updatedAt || 0))) app.state.goals = r.goals;
   if (r.brief && (r.brief.updatedAt || 0) > ((app.state.brief && app.state.brief.updatedAt) || 0)) app.state.brief = r.brief;
   if (app.mergeWeeklyReports) app.state.weeklyReports = app.mergeWeeklyReports(app.state.weeklyReports, r.weeklyReports);
-  if (r.food) app.mergeFood(r.food);
-  if (r.cardio) app.mergeCardio(r.cardio);
+  const restoring = app.restorePending && app.restorePending();   // a restored backup's meals and cardio stand until they're backed up
+  if (r.food && !restoring) app.mergeFood(r.food);
+  if (r.cardio && !restoring) app.mergeCardio(r.cardio);
   if (r.measurements) Object.entries(r.measurements).forEach(([d, m]) => { const l = app.meas()[d]; if (!l || (m.at || 0) > (l.at || 0)) app.meas()[d] = m; });
   app.state.machineNotes = app.mergeMachineNotes(app.state.machineNotes, r.machineNotes);
   const layoutBefore = app.state.layout;

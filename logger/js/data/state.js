@@ -326,9 +326,17 @@ function migrate(d) {
     purges: Array.isArray(d.purges) ? d.purges : [],
     checkins: d.checkins || null,
     checkinDeleted: Array.isArray(d.checkinDeleted) ? d.checkinDeleted : [],
-    dailyRoutines: normalizeDailyRoutines(d.dailyRoutines) };
+    dailyRoutines: normalizeDailyRoutines(d.dailyRoutines),
+    restoreAt: +d.restoreAt || 0, restoreSent: +d.restoreSent || 0 };
 }
 app.migrate = migrate;
+
+/* A restored backup replaces meals and cardio everywhere, deletions included, until its first
+   backup to the cloud lands. Until then a pull or a joined copy doesn't merge them back in. */
+function restorePending(st = app.state) {
+  return !!st && (+st.restoreAt || 0) > (+st.restoreSent || 0);
+}
+app.restorePending = restorePending;
 
 function load() {
   try {
