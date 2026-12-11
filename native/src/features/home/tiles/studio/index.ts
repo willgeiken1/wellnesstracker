@@ -5,6 +5,7 @@ import type { HomeTileData } from '../data-types';
 import { studioDepth } from './depth';
 import { install as installFoodBody } from './foodbody';
 import { TILE_ICONS } from './icons';
+import { install as installNew } from './new';
 import { install as installRecovery } from './recovery';
 import { install as installToday } from './today';
 import { install as installTraining } from './training';
@@ -49,7 +50,9 @@ function prefs(u: StudioUnits) {
   };
 }
 
-interface StudioVersion { key: string; name: string; sizes?: TileSize[]; options?: { id: string; choices: [string, string][] }[]; render: (o: Record<string, string>, ctx: unknown) => string; interactive?: boolean }
+/** A drawing option: one choice, or (multi) several kept as a comma list that the tile itself checks against its choices. */
+type StudioOption = { id: string; choices: [string, string][]; multi?: undefined } | { id: string; choices: [string, string][]; multi: true; min: number; max: number; def: string };
+interface StudioVersion { key: string; name: string; sizes?: TileSize[]; options?: StudioOption[]; render: (o: Record<string, string>, ctx: unknown) => string; interactive?: boolean }
 interface StudioTile { id: string; title: string; versions: StudioVersion[] }
 
 // One shared set of drawing code. Every render is pure: options, tokens and data in, markup out.
@@ -64,7 +67,7 @@ TS2.icon = icon;
 let units = DEFAULT_UNITS;
 const INS = { get prefs() { return prefs(units); }, icon: (name: string, size?: number) => icon(name, size) };
 const host = { TS2, INS };
-installToday(host); installTraining(host); installFoodBody(host); installRecovery(host);
+installToday(host); installTraining(host); installFoodBody(host); installRecovery(host); installNew(host);
 
 export const studioTileIds = () => TS2.tiles.map(t => t.id);
 export function studioVersion(id: string, key: string): StudioVersion | undefined {
@@ -83,8 +86,9 @@ export function drawTile({ id, style, size, options, colors, mode, data, units: 
   if (!v) return null;
   const o: Record<string, string> = {};
   for (const op of v.options ?? []) {
-    o[op.id] = op.choices[0][0];
     const want = options[op.id];
+    if (op.multi) { o[op.id] = typeof want === 'string' && want ? want : op.def; continue; }
+    o[op.id] = op.choices[0][0];
     if (want != null && op.choices.some(c => c[0] === want)) o[op.id] = want;
   }
   o.size = size;

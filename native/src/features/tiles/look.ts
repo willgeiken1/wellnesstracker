@@ -74,6 +74,8 @@ export const TILE_UNITS: Partial<Record<`${TilePageId}:${string}`, readonly Unit
   'home:next': ['clock'], 'home:workout': ['weight'], 'home:volume': ['weight'], 'home:exercise': ['clock'], 'home:active': ['energy', 'clock'],
   'home:steps': ['clock'], 'home:calories': ['energy', 'clock'], 'home:logMeal': ['energy', 'clock'], 'home:water': ['water', 'clock'],
   'home:weight': ['weight'], 'home:bodyFat': ['weight'], 'home:sleep': ['clock'], 'home:sleepScore': ['clock'], 'home:mindful': ['clock'],
+  'home:pinned': ['weight', 'energy', 'water'], 'home:compare': ['energy'], 'home:weighin': ['weight'], 'home:eta': ['weight'], 'home:bedtime': ['clock'],
+  'home:heart': ['clock'], 'home:actions': ['water'],
   'training:session': ['weight'], 'training:week': ['weight'], 'training:next': ['weight'], 'training:e1rm': ['weight'], 'training:recent': ['weight'],
   'training:records': ['weight'], 'training:muscles': ['weight'], 'training:cardio': ['distance'],
   'food:cal': ['energy'], 'food:protein': ['energy'], 'food:meals': ['energy'], 'food:week': ['energy'], 'food:quick': ['energy'], 'food:net': ['energy'],

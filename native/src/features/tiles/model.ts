@@ -1,6 +1,6 @@
 import { readingOrder } from './geometry';
 import { extrasOf } from './look';
-import type { LayoutEntry, TileDef, TileOption, TileOptionValues, TilePageConfig, TileSize, TileStyle } from './types';
+import type { LayoutEntry, TileDef, TileMultiOption, TileOption, TileOptionValues, TilePageConfig, TileSize, TileStyle } from './types';
 
 /** A tile's styles. A tile without versions is its own single style, key 'A', named Standard. */
 export function stylesOf(def: TileDef): readonly TileStyle[] {
@@ -22,13 +22,41 @@ export function firstSize(def: TileDef, key?: string): TileSize {
   const ok = sizesOf(def, key);
   return def.size && ok.includes(def.size) ? def.size : ok.includes('M') ? 'M' : ok[0];
 }
-/** Every option of the style with a valid value: the saved one, or the first choice. */
+/** A multi option's picks in the order they were made: known choices only, each once, at most `max` of them. */
+export function optionPicks(op: TileMultiOption, value: string | undefined): string[] {
+  const ids = op.choices.map(c => String(c[0]));
+  return String(value ?? '').split(',').filter((x, i, a) => x !== '' && ids.includes(x) && a.indexOf(x) === i).slice(0, op.max);
+}
+/** Whether a saved value is one this option can hold as it is. */
+export function optionOk(op: TileOption, value: string | undefined): boolean {
+  if (value == null) return false;
+  if (!op.multi) return op.choices.some(c => String(c[0]) === String(value));
+  const picks = optionPicks(op, value);
+  return picks.length >= op.min && picks.length <= op.max && picks.length === String(value).split(',').length;
+}
+/** The value an option starts on: its first choice, or a multi option's starting list. */
+export const optionFirst = (op: TileOption): string => op.multi ? optionPicks(op, op.def).join(',') : String(op.choices[0]?.[0] ?? '');
+/** A saved value made valid: kept when the option can hold it, else what the option starts on. */
+export const optionValue = (op: TileOption, value: string | undefined): string => optionOk(op, value) ? String(value) : optionFirst(op);
+
+/** Why a tap on a multi option's choice changed nothing: the picks are at their least or at their most. */
+export type MultiToggle = { kind: 'set'; value: string } | { kind: 'atMin'; min: number } | { kind: 'atMax'; max: number };
+/** A tap on one choice of a multi option: a picked one comes off (not below `min`), another goes on at the end (not past `max`). */
+export function toggleMulti(op: TileMultiOption, value: string | undefined, choice: string): MultiToggle {
+  const list = optionPicks(op, optionValue(op, value)), at = list.indexOf(choice);
+  if (at >= 0) {
+    if (list.length <= op.min) return { kind: 'atMin', min: op.min };
+    return { kind: 'set', value: list.filter(x => x !== choice).join(',') };
+  }
+  if (!op.choices.some(c => String(c[0]) === choice)) return { kind: 'set', value: list.join(',') };
+  if (list.length >= op.max) return { kind: 'atMax', max: op.max };
+  return { kind: 'set', value: [...list, choice].join(',') };
+}
+
+/** Every option of the style with a valid value: the saved one, or what the option starts on. */
 export function optionValues(def: TileDef, key: string | undefined, saved?: TileOptionValues): TileOptionValues {
   const o: TileOptionValues = {};
-  for (const op of optionsOf(def, key)) {
-    const want = saved?.[op.id];
-    o[op.id] = want != null && op.choices.some(c => String(c[0]) === String(want)) ? String(want) : String(op.choices[0][0]);
-  }
+  for (const op of optionsOf(def, key)) o[op.id] = optionValue(op, saved?.[op.id]);
   return o;
 }
 export const sameOptions = (a: TileOptionValues, b: TileOptionValues) => {

@@ -59,19 +59,20 @@ describe('what Add a tile offers on each tab', () => {
     const shelves = shelvesOf('home');
     expect(shelves.map(s => s.title)).toEqual(['Today', 'Training', 'Food', 'Body', 'Recovery and sleep', 'Routines', 'Shortcuts']);
     expect(shelves.reduce((n, s) => n + s.tiles.length, 0)).toBe(total);
-    // Category rules: Routines' Shortcuts tile on Shortcuts, Progress's Recovery on Recovery and sleep, Food's on Food.
-    expect(keys(shelves.find(s => s.name === 'Shortcuts')!.tiles)).toEqual(['routines:tools']);
+    // Category rules: Home's Quick actions and Routines' Shortcuts tile on Shortcuts, Progress's Recovery on Recovery and
+    // sleep, Food's on Food.
+    expect(keys(shelves.find(s => s.name === 'Shortcuts')!.tiles)).toEqual(['actions', 'routines:tools']);
     expect(keys(shelves.find(s => s.name === 'Recovery & Sleep')!.tiles)).toContain('progress:recovery');
     expect(shelves.find(s => s.name === 'Food')!.tiles.every(x => x.origin === 'food' || x.def.group === 'Food')).toBe(true);
   });
 
   it('Training offers its own tiles, then the FIT tiles that exist; Progress Records is covered by its own Records', () => {
-    expect(foreignOn('training')).toEqual(['home:volume', 'home:exercise', 'home:active', 'progress:training']);
-    expect(offered('training')).toHaveLength(tilePage('training').tiles.length + 4);
+    expect(foreignOn('training')).toEqual(['home:volume', 'home:exercise', 'home:active', 'home:vo2', 'home:calendar', 'progress:training']);
+    expect(offered('training')).toHaveLength(tilePage('training').tiles.length + 6);
     const shelves = shelvesOf('training');
     expect(shelves.map(s => s.title)).toEqual(['Today', 'This week', 'Progress', 'History', 'From other tabs']);
-    expect(shelves.map(s => s.tiles.length)).toEqual([3, 3, 3, 3, 4]);
-    expect(keys(shelves[shelves.length - 1].tiles)).toEqual(['home:volume', 'home:exercise', 'home:active', 'progress:training']);
+    expect(shelves.map(s => s.tiles.length)).toEqual([3, 3, 3, 3, 6]);
+    expect(keys(shelves[shelves.length - 1].tiles)).toEqual(['home:volume', 'home:exercise', 'home:active', 'home:vo2', 'home:calendar', 'progress:training']);
   });
 
   it('Food offers Log a meal from Home; Home’s Calories, Protein and Water are covered by Food’s own', () => {
@@ -80,8 +81,9 @@ describe('what Add a tile offers on each tab', () => {
   });
 
   it('Progress offers the Home tiles in its list that exist, without a second Weight or Body fat', () => {
-    expect(foreignOn('progress')).toEqual(['home:score', 'home:week', 'home:steps', 'home:sleep', 'home:recovery', 'home:readiness', 'home:sleepScore', 'home:mindful', 'home:hrv', 'home:rhr']);
-    expect(offered('progress')).toHaveLength(tilePage('progress').tiles.length + 10);
+    expect(foreignOn('progress')).toEqual(['home:score', 'home:week', 'home:steps', 'home:sleep', 'home:recovery', 'home:readiness', 'home:sleepScore', 'home:mindful', 'home:hrv', 'home:rhr',
+      'home:compare', 'home:vo2', 'home:weighin', 'home:eta', 'home:heart', 'home:bedtime']);
+    expect(offered('progress')).toHaveLength(tilePage('progress').tiles.length + 16);
     expect(foreignOn('progress')).not.toContain('home:weight');
     expect(foreignOn('progress')).not.toContain('home:bodyFat');
     expect(shelvesOf('progress').map(s => s.title)).toEqual(['Today', 'Training', 'Body', 'Recovery and sleep']);
@@ -95,8 +97,12 @@ describe('what Add a tile offers on each tab', () => {
 
   it('never offers Home-only tiles elsewhere, and skips FIT ids whose tile does not exist yet until it does', () => {
     for (const p of ['training', 'food', 'progress', 'routines'] as const) expect(foreignOn(p)).not.toContain('home:next');
-    expect(foreignOn('training')).not.toContain('home:vo2');
-    const withVo2 = [...allPlacedTiles('training'), comingTile('home:vo2', 'VO2 max', 'Training'), comingTile('home:pinned', 'Pinned numbers', 'Today')];
+    // Pinned numbers, Streaks and Quick actions mix every tab, so they stay on Home.
+    for (const p of ['training', 'food', 'progress', 'routines'] as const) for (const id of ['pinned', 'streaks', 'actions']) expect(foreignOn(p)).not.toContain(`home:${id}`);
+    // A FIT id whose tile is not in the app is skipped (VO2 max, taken out here), and offered once it is.
+    const without = allPlacedTiles('training').filter(x => x.key !== 'home:vo2');
+    expect(keys(offeredTiles('training', without))).not.toContain('home:vo2');
+    const withVo2 = [...without, comingTile('home:vo2', 'VO2 max', 'Training'), comingTile('home:pinned', 'Pinned numbers', 'Today')];
     const shelves = libraryShelves(tilePage('training'), withVo2, []);
     const other = keys(shelves[shelves.length - 1].tiles);
     expect(other).toContain('home:vo2');

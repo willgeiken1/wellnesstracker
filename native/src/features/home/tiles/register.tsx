@@ -46,7 +46,7 @@ export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
   const s = useHomeTileState();
   const uid = 'h' + useId().replace(/[^a-zA-Z0-9]/g, '');
   // Hide numbers is Home's: the same tile placed on another tab is not covered there.
-  const covered = useTileCovered(p.id) && (p.host ?? 'home') === 'home';
+  const covered = useTileCovered(p.id, p.options) && (p.host ?? 'home') === 'home';
   const def = tilePage('home').tiles.find(d => d.id === p.id);
   const key = JSON.stringify(p.options);
   const view = useMemo(() => s ? tileView(s, p.id, p.style, p.size, p.options) : null, [s, p.id, p.style, p.size, key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -78,6 +78,8 @@ export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
 const render = (p: TileRenderProps) => <HomeTileView {...p} />;
 
 type Open = (options: TileOptionValues) => void;
+/** Week vs last's number, as the trend screen names it. */
+const COMPARE_TREND: Record<string, string> = { steps: 'steps', cal: 'kcal', sleep: 'sleep', train: 'training' };
 // What a tap opens, as in the design: a tab, a pushed screen (a trend, Body, Sleep, Nutrition, the weekly report) or a sheet.
 const OPEN: Record<string, { open: Open; label?: string }> = {
   score: { open: () => go('/score') },
@@ -101,6 +103,15 @@ const OPEN: Record<string, { open: Open; label?: string }> = {
   mindful: { open: () => showToast(t('homeMindfulFromHealth'), { color: 'sleep' }), label: t('homeMindfulFromHealth') },
   hrv: { open: () => go('/progress/trend?metric=hrv') },
   rhr: { open: () => go('/progress/trend?metric=rhr') },
+  pinned: { open: () => go('/score') },
+  streaks: { open: () => go('/progress/weekly') },
+  compare: { open: o => go(`/progress/trend?metric=${COMPARE_TREND[o.metric ?? ''] ?? 'steps'}`) },
+  vo2: { open: () => showToast(t('homeVo2FromHealth'), { color: 'training' }), label: t('homeVo2FromHealth') },
+  calendar: { open: () => go('/progress/trend?metric=training') },
+  weighin: { open: () => go('/progress/log-weight') },
+  eta: { open: () => go('/progress/body') },
+  heart: { open: () => go('/progress/trend?metric=rhr') },
+  bedtime: { open: () => go('/progress/sleep') },
 };
 
 /** Hide numbers over a tile from another tab on Home that shows weight or energy ('progress:weight', 'food:cal'): the same

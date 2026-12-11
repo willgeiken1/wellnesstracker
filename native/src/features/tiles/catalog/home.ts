@@ -1,13 +1,124 @@
 import { Platform } from 'react-native';
 import { pendingTile } from '../pending';
-import type { TilePageConfig } from '../types';
+import type { TileDef, TileMultiOption, TilePageConfig, TileSingleOption } from '../types';
+
+// The newer tiles (mockup v32). None is in a starting layout: they are offered in Add a tile only.
+const PIN_NUMBERS: TileMultiOption = {
+  id: 'pick', label: 'Numbers', multi: true, min: 2, max: 4, def: 'steps,left,protein,sleep',
+  choices: [['steps', 'Steps'], ['left', 'Calories left'], ['protein', 'Protein'], ['sleep', 'Sleep'], ['water', 'Water'], ['hrv', 'HRV'], ['weight', 'Weight'], ['ready', 'Readiness']],
+};
+const ACTION_BUTTONS: TileMultiOption = {
+  id: 'pick', label: 'Buttons', multi: true, min: 1, max: 4, def: 'water,meal,weight,workout',
+  choices: [['water', 'Water'], ['meal', 'Meal'], ['weight', 'Weight'], ['workout', 'Workout'], ['routine', 'Routine item'], ['photo', 'Photo']],
+};
+const LEAD: TileSingleOption = { id: 'lead', label: 'Lead with', choices: [['training', 'Training'], ['logging', 'Logging'], ['routines', 'Routines']] };
+const METRIC: TileSingleOption = { id: 'metric', label: 'Number', choices: [['steps', 'Steps'], ['cal', 'Calories'], ['sleep', 'Sleep'], ['train', 'Training']] };
+const MONTH: TileSingleOption = { id: 'month', label: 'Month', choices: [['this', 'This month'], ['last', 'Last month']] };
+const newTiles: TileDef[] = [
+  {
+    id: 'pinned', title: 'Pinned numbers', sub: 'Two to four numbers you pick, side by side',
+    icon: 'pin', color: 'accent', group: 'Today', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open Insight Score',
+    render: pendingTile('home', 'pinned'),
+    versions: [
+      { key: 'A', name: 'Grid', sizes: ['S', 'M', 'L'], options: [PIN_NUMBERS], render: pendingTile('home', 'pinned', 'A') },
+      { key: 'B', name: 'Row', sizes: ['M', 'L'], options: [PIN_NUMBERS], render: pendingTile('home', 'pinned', 'B') },
+    ],
+  },
+  {
+    id: 'streaks', title: 'Streaks', sub: 'Training, logging and routine streaks together',
+    icon: 'flame', color: 'accent', group: 'Today', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open weekly report',
+    render: pendingTile('home', 'streaks'),
+    versions: [
+      { key: 'A', name: 'Stack', sizes: ['S', 'M', 'L'], options: [LEAD], render: pendingTile('home', 'streaks', 'A') },
+      { key: 'B', name: 'Calendar', sizes: ['M', 'L'], options: [LEAD], render: pendingTile('home', 'streaks', 'B') },
+    ],
+  },
+  {
+    id: 'compare', title: 'Week vs last', sub: 'Any number, this week against the week before',
+    icon: 'swap', color: 'accent', group: 'Today', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open trend',
+    render: pendingTile('home', 'compare'),
+    versions: [
+      { key: 'A', name: 'Columns', sizes: ['S', 'M', 'L'], options: [METRIC], render: pendingTile('home', 'compare', 'A') },
+      { key: 'B', name: 'Lines', sizes: ['M', 'L'], options: [METRIC], render: pendingTile('home', 'compare', 'B') },
+    ],
+  },
+  {
+    id: 'vo2', title: 'VO2 max', sub: 'Cardio fitness from Apple Health, and its trend',
+    icon: 'vo2', color: 'training', group: 'Training', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'VO2 max',
+    render: pendingTile('home', 'vo2'),
+    versions: [
+      { key: 'A', name: 'Trend', sizes: ['S', 'M', 'L'], render: pendingTile('home', 'vo2', 'A') },
+      { key: 'B', name: 'Gauge', sizes: ['S', 'M'], render: pendingTile('home', 'vo2', 'B') },
+    ],
+  },
+  {
+    id: 'calendar', title: 'Workout calendar', sub: 'A month of workouts at a glance',
+    icon: 'cal', color: 'training', group: 'Training', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open training trend',
+    render: pendingTile('home', 'calendar'),
+    versions: [{ key: 'A', name: 'Month', sizes: ['S', 'M', 'L'], options: [MONTH], render: pendingTile('home', 'calendar', 'A') }],
+  },
+  {
+    id: 'weighin', title: 'Weigh in', sub: 'Log today’s weight in one tap',
+    icon: 'scale', color: 'accent', group: 'Body', sizes: ['S', 'M', 'L'], size: 'S', head: false, style: 'A',
+    label: 'Log weight',
+    render: pendingTile('home', 'weighin'),
+    versions: [
+      { key: 'A', name: 'Button', sizes: ['S', 'M'], render: pendingTile('home', 'weighin', 'A') },
+      { key: 'B', name: 'With trend', sizes: ['M', 'L'], render: pendingTile('home', 'weighin', 'B') },
+    ],
+  },
+  {
+    id: 'eta', title: 'Goal date', sub: 'When you’ll reach your weight goal at this pace',
+    icon: 'target', color: 'accent', group: 'Body', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open body',
+    render: pendingTile('home', 'eta'),
+    versions: [
+      { key: 'A', name: 'Countdown', sizes: ['S', 'M'], render: pendingTile('home', 'eta', 'A') },
+      { key: 'B', name: 'Path', sizes: ['M', 'L'], render: pendingTile('home', 'eta', 'B') },
+    ],
+  },
+  {
+    id: 'heart', title: 'Heart rate today', sub: 'Today’s range and average',
+    icon: 'pulse', color: 'recovery', group: 'Recovery & Sleep', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open heart rate trend',
+    render: pendingTile('home', 'heart'),
+    versions: [
+      { key: 'A', name: 'Range', sizes: ['S', 'M', 'L'], render: pendingTile('home', 'heart', 'A') },
+      { key: 'B', name: 'Through the day', sizes: ['M', 'L'], render: pendingTile('home', 'heart', 'B') },
+    ],
+  },
+  {
+    id: 'bedtime', title: 'Bedtime', sub: 'When you fell asleep and woke, night by night',
+    icon: 'bed', color: 'sleep', group: 'Recovery & Sleep', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    label: 'Open sleep',
+    render: pendingTile('home', 'bedtime'),
+    versions: [
+      { key: 'A', name: 'Nights', sizes: ['M', 'L'], render: pendingTile('home', 'bedtime', 'A') },
+      { key: 'B', name: 'Times', sizes: ['S', 'M'], render: pendingTile('home', 'bedtime', 'B') },
+    ],
+  },
+  {
+    id: 'actions', title: 'Quick actions', sub: 'Log water, a meal or weight, or start a workout',
+    icon: 'bolt', color: 'accent', group: 'Shortcuts', sizes: ['S', 'M', 'L'], size: 'M', head: false, style: 'A',
+    render: pendingTile('home', 'actions'),
+    versions: [
+      { key: 'A', name: 'Buttons', sizes: ['S', 'M', 'L'], options: [ACTION_BUTTONS], render: pendingTile('home', 'actions', 'A') },
+      { key: 'B', name: 'Row', sizes: ['M'], options: [ACTION_BUTTONS], render: pendingTile('home', 'actions', 'B') },
+    ],
+  },
+];
 
 /** Home's tiles: every tile in its styles, the tray sections and Home's starting layout.
  * Each tile draws its own header and frame depth in the final design (head: false). Every renderer is a pending stub;
  * the Home packet replaces each style's `render` and adds `open`. Only options the tray offers are listed. */
 const allHomeTiles: TilePageConfig = {
   id: 'home', label: 'Home', color: 'accent', variant: 'home',
-  groups: [['Today', 'accent'], ['Training', 'training'], ['Food', 'food'], ['Body', 'accent-2'], ['Recovery & Sleep', 'sleep'], ['Routines', 'sleep']],
+  groups: [['Today', 'accent'], ['Training', 'training'], ['Food', 'food'], ['Body', 'accent-2'], ['Recovery & Sleep', 'sleep'], ['Routines', 'sleep'], ['Shortcuts', 'accent']],
   defaults: [['next', 'M', 'B'], ['workout', 'M'], ['protein', 'S', 'A'], ['water', 'S', 'E'], ['steps', 'S', 'A'], ['weight', 'S', 'A']],
   // The Workout tile joined Home's starting layout after the first TestFlight builds; Homes saved before then get it once.
   arrivals: [{ id: 'workout', rev: 1, size: 'M', after: 'next' }],
@@ -255,7 +366,10 @@ const allHomeTiles: TilePageConfig = {
       icon: 'ring', color: 'recovery', group: 'Recovery & Sleep', sizes: ['M', 'S'], size: 'M', head: false, style: 'A',
       label: 'Open Sleep',
       render: pendingTile('home', 'readiness'),
-      versions: [{ key: 'A', name: 'Number and week', sizes: ['M', 'S'], render: pendingTile('home', 'readiness', 'A') }],
+      versions: [
+        { key: 'A', name: 'Number and week', sizes: ['M', 'S'], render: pendingTile('home', 'readiness', 'A') },
+        { key: 'B', name: 'Ring', sizes: ['M', 'S'], render: pendingTile('home', 'readiness', 'B') },
+      ],
     },
     {
       id: 'sleepScore', title: 'Oura sleep score', sub: 'Oura’s own score for last night',
@@ -304,11 +418,12 @@ const allHomeTiles: TilePageConfig = {
         { key: 'D', name: 'Orbit', sizes: ['S', 'M'], render: pendingTile('home', 'rhr', 'D') },
       ],
     },
+    ...newTiles,
   ],
 };
 
 /** Tiles only Apple Health fills. Android has no Apple Health in v1, so there Home neither offers nor starts with them. */
-export const APPLE_ONLY_TILES: readonly string[] = ['active', 'exercise', 'bodyFat', 'mindful'];
+export const APPLE_ONLY_TILES: readonly string[] = ['active', 'exercise', 'bodyFat', 'mindful', 'vo2', 'heart'];
 const withoutAppleOnly = (cfg: TilePageConfig): TilePageConfig => ({
   ...cfg,
   defaults: cfg.defaults.filter(([id]) => !APPLE_ONLY_TILES.includes(id)),

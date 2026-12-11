@@ -80,7 +80,7 @@ export function Home() {
   // Sample data alone: the app's own flag, and its namespace, so no real account ever gets made-up sleep.
   const sample = useAuth().demo === true && repo?.owner === 'demo';
   const health = useMemo(() => withDemoSleep(read, sample ? 'demo' : null, DAYS), [read, sample]);
-  const tiles = useHomeTiles({ store, focused, health, apple, oura });
+  const tiles = useHomeTiles({ store, focused, health, apple, oura, sample });
   const name = useMemo(() => repo ? readProfile(repo).name : '', [repo, store]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first-Home tips point at the hero and the initial.
   const heroRef = useRef<ComponentRef<typeof View>>(null), avatarRef = useRef<ComponentRef<typeof View>>(null);

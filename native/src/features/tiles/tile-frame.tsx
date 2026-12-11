@@ -71,12 +71,13 @@ export const TileFrame = memo(function TileFrame({ cfg, def, host, cover, entry,
   const pending = !render || isPending(render);
   const head = def.head !== false || pending, refresh = useContext(TileRefreshContext);
   // A page's cover over a tile from another tab (Home's Hide numbers): drawn here, with the figures under it kept from VoiceOver.
-  const coverOn = () => !!cover?.overlay && cover.covered();
+  const opts = optionValues(def, v.key, entry.options);
+  const coverOn = () => !!cover?.overlay && cover.covered(opts);
   const masked = useSyncExternalStore(cover?.overlay ? cover.subscribe : noSubscribe, coverOn, coverOn);
   const tint = (colors[def.color] as string | undefined) ?? colors.accent;
   const body = { w: f.w - PAD * 2, h: f.h - (head ? BODY_TOP + PAD : PAD * 2) };
   const props: TileRenderProps = {
-    page: cfg.id, id: def.id, ...(host && host !== cfg.id ? { host } : null), size: entry.size, style: v.key, options: optionValues(def, v.key, entry.options),
+    page: cfg.id, id: def.id, ...(host && host !== cfg.id ? { host } : null), size: entry.size, style: v.key, options: opts,
     frame: f, body, colors, tint, mode, reduceMotion, editing, preview, refresh,
   };
   let content: ReactNode = null, meta = '';

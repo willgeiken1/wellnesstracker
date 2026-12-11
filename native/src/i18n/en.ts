@@ -1032,6 +1032,9 @@ export const en = {
   teSettingsUses: 'Settings uses {u} · ', teUseSettings: 'Use Settings', teGoal: 'Goal', teLower: 'Lower {goal}', teRaise: 'Raise {goal}',
   teColour: 'Colour', teTileColour: 'Tile colour', teFollows: 'Follows the theme', teOwn: 'Its own colour, from the theme',
   teReset: 'Reset tile', teAnd: ' and ',
+  teMultiCount: '{n} of {max} picked', teMultiAtLeast: ' · at least {min}', teMultiKeep: 'Keep at least {min} picked',
+  teMultiKeepOne: 'Keep at least one picked', teMultiMost: '{max} is the most this tile shows. Take one off first',
+  teMultiGroup: '{label}, pick {min} to {max}', teMultiGroupUpTo: '{label}, pick up to {max}', teMultiNumber: '{name}, number {n}',
   teUWeight: 'Weight', teUEnergy: 'Energy', teUWater: 'Water', teUDistance: 'Distance', teULength: 'Length', teUTime: 'Time',
   teLb: 'Pounds', teKg: 'Kilograms', teKcal: 'Kilocalories', teKj: 'Kilojoules', teFloz: 'Fluid ounces', teMl: 'Milliliters',
   teMi: 'Miles', teKm: 'Kilometers', teFtin: 'Feet and inches', teCm: 'Centimeters', te12: '12-hour clock', te24: '24-hour clock',
@@ -1065,6 +1068,7 @@ export const en = {
   homeFoodNotSaved: 'That food could not be added. Try again.',
   homeUndo: 'Undo',
   homeMindfulFromHealth: 'Mindful minutes come from your health app',
+  homeVo2FromHealth: 'VO2 max comes from Apple Health',
   // P3 Training
   trainingTitle: 'Training', trainingLogCardio: 'Log cardio', trainingStartEmpty: 'Start empty workout',
   trainingInProgressTitle: '{name} is in progress', trainingInProgressBody: 'Finish or discard it before starting another workout.', trainingResumeName: 'Resume {name}',

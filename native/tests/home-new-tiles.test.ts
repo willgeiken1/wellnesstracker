@@ -1,0 +1,249 @@
+import { buildTileData, DAYS, tileReady, type HomeInput, type NewTilesIn } from '../src/features/home/tiles/data';
+import { buildState, tileView } from '../src/features/home/tiles/state';
+import { DEFAULT_UNITS, drawTile, studioVersion } from '../src/features/home/tiles/studio';
+import { parseMarkup } from '../src/features/home/tiles/markup-parse';
+import {
+  compareOf, etaOf, loggingStreak, monthOf, routinesStreak, trainingStreak, vo2Of, weekdayIndex, weighOf,
+} from '../src/features/home/tiles/new-data';
+import { withDemoNewTiles, SAMPLE_GOAL_LB } from '../src/features/home/demo-tiles';
+import { homeTileAction } from '../src/features/home/tiles/use-home-tiles';
+import { createTheme } from '../src/design/tokens';
+import { tilePage } from '../src/features/tiles/registry';
+import type { TileSize } from '../src/features/tiles/types';
+import { router } from 'expo-router';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+
+// Made-up readings only. A Thursday afternoon.
+const NOW = new Date(2026, 10, 26, 16, 12);
+const KG = 0.45359237;
+const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const days = Array.from({ length: DAYS }, (_, i) => key(new Date(2026, 10, 26 - (DAYS - 1 - i))));
+const emptyDay = { kcal: null, protein: null, carbs: null, fat: null, goalKcal: null, goalProtein: null, meals: [] };
+function input(over: Partial<HomeInput> = {}): HomeInput {
+  return {
+    now: NOW, days, weightUnit: 'lb', water: { unit: 'oz', goal: 100 / 33.814, litres: days.map(() => 0), drinks: [], containers: [] }, food: days.map(() => emptyDay), nextMeal: null, recentFoods: [], weighIns: [], weightGoalKg: null,
+    volumeKg: days.map(() => 0), volumeByGroupKg: {}, volumeLastWeekKg: 0, workoutsThisWeek: 0, active: null, upNext: null,
+    health: null, detail: null, recovery: null, score: null, sources: { activity: 'Apple Health', sleep: 'Apple Health', body: 'Apple Health' },
+    goals: { steps: 8000, exercise: 30, active: 500, sleepHours: 8, mindful: 10 }, ...over,
+  };
+}
+const fedDay = (i: number) => ({ ...emptyDay, kcal: 1800 + (i % 5) * 60, protein: 120 + (i % 4) * 8, goalKcal: 2200, goalProtein: 165,
+  meals: [{ id: 'b', name: 'Breakfast', kcal: 500, protein: 30, count: 2, loggedAt: new Date(2026, 10, 26, 8, 0) }] });
+const trainingByDay: Record<string, number> = {};
+days.forEach((d, i) => { if (i % 2 === 0) trainingByDay[d] = 40 + (i % 3) * 10; });
+const NT: NewTilesIn = {
+  trainingByDay, weekHits: [3, 4, 3, 2, 3, 4, 3, 2], perWeek: 3, foodDays: days.slice(-12),
+  routines: { days: days.map((_, i) => ({ s: 3, d: i % 6 === 0 ? 1 : 3 })), from: 0, streak: 5, next: 'Stretch' },
+  weightStartKg: 186 * KG, nextWorkout: 'Upper A',
+};
+const hours = Array.from({ length: 24 }, (_, h) => (h <= 16 ? [55 + (h % 5), 70 + h * 2] as [number, number] : null));
+const full = () => input({
+  food: days.map((_, i) => fedDay(i)), nextMeal: { id: 'd', name: 'Dinner' },
+  weighIns: days.map((day, i) => ({ day, kg: (184.4 - i * 0.09) * KG, at: new Date(2026, 10, 26, 6, 52) })), weightGoalKg: 178 * KG,
+  health: { steps: days.map((_, i) => 6000 + (i % 7) * 700), activeKcal: null, exerciseMinutes: null, sleepHours: days.map((_, i) => 6.5 + (i % 3) * 0.5), mindfulMinutes: null },
+  detail: { stepsHourly: null, activeHourly: null, exerciseHourly: null, night: null, bedtimes: days.map(() => 23.25), mindful: null, bodyFat: null,
+    heartDay: { average: 74, min: 55, max: 102 }, heartHours: hours,
+    vo2: Array.from({ length: 12 }, (_, i) => ({ at: new Date(2026, 5 + Math.floor(i / 2), 1 + (i % 2) * 14), value: 41 + i * 0.2 })) },
+  recovery: { hrv: days.map((_, i) => 40 + (i % 9)), rhr: days.map(() => 54), sleepScore: null, source: 'Oura' },
+  wakeAt: days.map((day, i) => new Date(2026, 10, 26 - (DAYS - 1 - i), 6, 20 + (i % 4) * 5).getTime()),
+  readiness: { values: days.map((_, i) => 70 + (i % 10)), checkedAt: null },
+  newTiles: NT,
+});
+
+const NEW_IDS = ['pinned', 'streaks', 'compare', 'vo2', 'calendar', 'weighin', 'eta', 'heart', 'bedtime', 'actions'] as const;
+const theme = createTheme('dark');
+const draw = (i: HomeInput, id: string, style: string, size: TileSize, options: Record<string, string> = {}) =>
+  drawTile({ id, style, size, options, colors: theme, mode: 'dark', data: buildTileData(i), uid: 't' });
+/** Every piece of text the tile shows, as the screen would read it. */
+function texts(html: string): string[] {
+  const out: string[] = [];
+  const walk = (nodes: ReturnType<typeof parseMarkup>) => nodes.forEach(n => {
+    if (n.kind === 'text') out.push(n.text);
+    else if (n.kind === 'el') walk(n.children);
+  });
+  walk(parseMarkup(html));
+  return out;
+}
+const bad = /\bNaN\b|\bundefined\b|\bnull\b|Infinity/;
+
+describe('the new Home tiles draw at every size', () => {
+  const def = (id: string) => tilePage('home').tiles.find(d => d.id === id);
+  test('each is in the catalogue, in no starting layout, and every style of it has a drawing', () => {
+    for (const id of NEW_IDS) {
+      const d = def(id);
+      expect(d).toBeDefined();
+      expect(tilePage('home').defaults.some(([x]) => x === id)).toBe(false);
+      for (const v of d!.versions ?? []) expect(studioVersion(id, v.key)).toBeDefined();
+    }
+    expect(studioVersion('readiness', 'B')?.name).toBe('Ring');
+    expect(tilePage('home').groups?.some(([g]) => g === 'Shortcuts')).toBe(true);
+    expect(def('actions')?.group).toBe('Shortcuts');
+  });
+  for (const id of [...NEW_IDS, 'readiness']) {
+    test(`${id}: with readings and with none, at each size, no NaN, undefined or null, and nothing missing shown as 0`, () => {
+      const d = def(id)!;
+      for (const v of d.versions ?? []) {
+        if (id === 'readiness' && v.key !== 'B') continue;
+        for (const size of v.sizes ?? d.sizes) {
+          const withData = draw(full(), id, v.key, size);
+          expect(withData).toBeTruthy();
+          expect(texts(withData!).join(' ')).not.toMatch(bad);
+          expect(withData).not.toMatch(/aria-label="[^"]*(NaN|undefined|null)/);
+          const none = draw(input(), id, v.key, size);
+          expect(none).toBeTruthy();
+          const words = texts(none!).join(' ');
+          expect(words).not.toMatch(bad);
+          // With nothing read, no figure is drawn as a bare 0. Counts the app keeps itself may truly be 0: water drunk (Quick
+          // actions, Pinned numbers), workouts this month (Workout calendar) and days in a row (Streaks).
+          if (!['actions', 'pinned', 'calendar', 'streaks'].includes(id)) expect(texts(none!).filter(s => /^\s*0\s*$/.test(s))).toEqual([]);
+        }
+      }
+    });
+  }
+  test('a missing reading in Pinned numbers says No data, never 0', () => {
+    const html = draw(input(), 'pinned', 'A', 'M', { pick: 'steps,hrv' })!;
+    const words = texts(html);
+    expect(words.filter(s => s === 'No data')).toHaveLength(2);
+    expect(words.some(s => /^0/.test(s))).toBe(false);
+    expect(html).toMatch(/Steps no data/);
+  });
+  test('the empty states say what is missing', () => {
+    expect(texts(draw(input(), 'vo2', 'A', 'M')!).join(' ')).toMatch(/No VO2 max yet/);
+    expect(texts(draw(input(), 'heart', 'A', 'M')!).join(' ')).toMatch(/No heart rate yet today/);
+    expect(texts(draw(input(), 'bedtime', 'A', 'M')!).join(' ')).toMatch(/No nights yet/);
+    expect(texts(draw(input(), 'eta', 'A', 'M')!).join(' ')).toMatch(/No goal weight yet/);
+    expect(texts(draw(input(), 'weighin', 'A', 'S')!).join(' ')).toMatch(/No weigh-ins yet/);
+    expect(texts(draw(input(), 'compare', 'A', 'M')!).join(' ')).toMatch(/Nothing to compare yet/);
+    expect(texts(draw(input(), 'streaks', 'A', 'M')!).join(' ')).toMatch(/No streaks yet/);
+    expect(texts(draw(input(), 'streaks', 'A', 'L')!).join(' ')).toMatch(/A streak starts with one day/);
+    // Routines with no routine items says so, not 0 days.
+    expect(texts(draw(input(), 'streaks', 'B', 'M')!).join(' ')).toMatch(/No routines yet/);
+  });
+  test('Weigh in and Quick actions buttons are real buttons with a label, and open the app\'s own screens', () => {
+    const w = draw(full(), 'weighin', 'A', 'S')!;
+    expect(w).toMatch(/<button[^>]*data-ql="nt"[^>]*data-nt="weight"[^>]*aria-label="Log again, opens Log weight"/);
+    const a = draw(full(), 'actions', 'A', 'L', { pick: 'water,meal,workout,photo' })!;
+    expect((a.match(/data-ql="nt"/g) ?? []).length).toBe(4);
+    const push = router.push as jest.Mock;
+    push.mockClear();
+    homeTileAction(null, { id: 'd', name: 'Dinner' }, { ql: 'nt', nt: 'weight' });
+    homeTileAction(null, { id: 'd', name: 'Dinner' }, { ql: 'nt', nt: 'water' });
+    homeTileAction(null, { id: 'd', name: 'Dinner' }, { ql: 'nt', nt: 'meal' });
+    homeTileAction(null, null, { ql: 'nt', nt: 'workout' });
+    homeTileAction(null, null, { ql: 'nt', nt: 'routine' });
+    homeTileAction(null, null, { ql: 'nt', nt: 'photo' });
+    expect(push.mock.calls.map(c => c[0])).toEqual(['/progress/log-weight', '/food/water', { pathname: '/food/log', params: { meal: 'd' } }, '/workouts', '/routines', '/progress/photo-capture']);
+  });
+  test('a multi-pick option reaches the drawing as its list, and a list the tile cannot use falls back to its default', () => {
+    const two = texts(draw(full(), 'pinned', 'B', 'M', { pick: 'water,weight' })!);
+    expect(two).toContain('Water');
+    expect(two).toContain('Weight');
+    expect(two).not.toContain('Steps');
+    const junk = texts(draw(full(), 'pinned', 'B', 'M', { pick: 'bogus' })!);
+    expect(junk).toContain('Steps');
+    const one = draw(full(), 'actions', 'B', 'M', { pick: 'photo' })!;
+    expect((one.match(/data-ql="nt"/g) ?? []).length).toBe(1);
+  });
+  test('VO2 max and Heart rate today wait for a health source; the rest draw their own empty states', () => {
+    const s = buildState(input(), DEFAULT_UNITS, () => {});
+    expect(tileView(s, 'vo2', 'A', 'M', {})).toEqual({ empty: 'connect' });
+    expect(tileView(s, 'heart', 'A', 'M', {})).toEqual({ empty: 'connect' });
+    for (const id of ['pinned', 'streaks', 'compare', 'calendar', 'weighin', 'eta', 'bedtime', 'actions']) expect(tileReady(input())[id]).toBe(true);
+    expect(tileReady(full()).vo2).toBe(true);
+  });
+});
+
+describe('what the new tiles read', () => {
+  test('week vs last sets this week\'s full days against the same days last week', () => {
+    // Thursday: Monday to Wednesday count; today's partial day does not.
+    const v = Array.from({ length: 30 }, (_, i) => 1000 + i * 10);
+    const c = compareOf(v, NOW, 'steps');
+    expect(weekdayIndex(NOW)).toBe(3);
+    expect(c.n).toBe(3);
+    expect(c.span).toBe('Mon to Wed');
+    expect(c.a.slice(0, 3)).toEqual([1260, 1270, 1280]);
+    expect(c.b.slice(0, 3)).toEqual([1190, 1200, 1210]);
+    expect(c.ta).toBe(1270);
+    expect(c.tb).toBe(1200);
+    expect(c.pct).toBeCloseTo(70 / 1200);
+    // Training is a total, not an average.
+    expect(compareOf(v, NOW, 'train').ta).toBe(1260 + 1270 + 1280);
+    // Sleep counts last night too.
+    expect(compareOf(v, NOW, 'sleep').n).toBe(4);
+  });
+  test('week vs last has nothing to compare when last week has no reading, and never makes one up', () => {
+    const v: (number | null)[] = Array.from({ length: 30 }, (_, i) => (i >= 26 ? 900 : null));
+    const c = compareOf(v, NOW, 'steps');
+    expect(c.tb).toBeNull();
+    expect(c.pct).toBeNull();
+  });
+  test('on a Monday, the last full week is set against the one before', () => {
+    const mon = new Date(2026, 10, 23, 9);
+    const c = compareOf(Array.from({ length: 30 }, () => 500), mon, 'steps');
+    expect(c.lastOnly).toBe(true);
+    expect(c.n).toBe(7);
+  });
+  test('streaks: training weeks on plan, logging days, routine days', () => {
+    const t = trainingStreak([3, 2, 3, 4, 3, 3, 4, 1], 3);
+    expect(t.n).toBe(5);
+    expect(t.marks.at(-1)).toBe('now');
+    expect(trainingStreak([3, 3, 3], 3).n).toBe(3);
+    // Food logged on the last 4 days up to yesterday, not yet today: 4, and today is still to go.
+    const l = loggingStreak([key(new Date(2026, 10, 22)), key(new Date(2026, 10, 23)), key(new Date(2026, 10, 24)), key(new Date(2026, 10, 25))], NOW);
+    expect(l.n).toBe(4);
+    expect(l.marks).toHaveLength(21);
+    expect(l.marks.at(-1)).toBe('now');
+    expect(loggingStreak([], NOW).n).toBe(0);
+    expect(routinesStreak(null)).toBeNull();
+    expect(routinesStreak({ days: [{ s: 2, d: 2 }, { s: 2, d: 1 }], from: 0, streak: 0, next: null })!.marks).toEqual([1, 'now']);
+  });
+  test('goal date: on pace gives a date; rising weight toward a lower goal gives no date', () => {
+    const at = null;
+    const down = days.map((day, i) => ({ day, kg: (184 - i * 0.1) * KG, at }));
+    const w = weighOf(down, days, 178 * KG, NOW)!;
+    const on = etaOf(w, 178 * KG, 186 * KG, NOW);
+    expect(on.kind).toBe('on');
+    if (on.kind === 'on') { expect(on.days).toBeGreaterThan(0); expect(on.date.getTime()).toBeGreaterThan(NOW.getTime()); expect(on.frac).toBeGreaterThan(0); }
+    const up = days.map((day, i) => ({ day, kg: (181 + i * 0.1) * KG, at }));
+    const away = etaOf(weighOf(up, days, 178 * KG, NOW), 178 * KG, 186 * KG, NOW);
+    expect(away.kind).toBe('away');
+    expect(texts(drawTile({ id: 'eta', style: 'A', size: 'M', options: {}, colors: theme, mode: 'dark', data: buildTileData(input({ weighIns: up, weightGoalKg: 178 * KG })), uid: 'e' })!).join(' ')).toMatch(/Moving away from 178 lb/);
+    expect(etaOf(w, null, null, NOW).kind).toBe('nogoal');
+    expect(etaOf(null, 178 * KG, null, NOW).kind).toBe('none');
+    // A higher goal works the other way round.
+    expect(etaOf(weighOf(up, days, 190 * KG, NOW), 190 * KG, 180 * KG, NOW).kind).toBe('on');
+  });
+  test('VO2 max history: one reading a week, oldest first, rounded', () => {
+    expect(vo2Of(null)).toBeNull();
+    expect(vo2Of([{ at: NOW, value: 0 }])).toBeNull();
+    const v = vo2Of([
+      { at: new Date(2026, 8, 1), value: 40.04 }, { at: new Date(2026, 8, 3), value: 40.62 }, // the same week: the newer one is kept
+      { at: new Date(2026, 9, 6), value: 42.18 }, { at: new Date(2026, 7, 4), value: 39.9 },
+    ])!;
+    expect(v.vals).toEqual([39.9, 40.6, 42.2]);
+    expect(v.now).toBe(42.2);
+    expect(v.first).toBe(39.9);
+    expect(v.since).toBe('August');
+    expect(v.months).toEqual(['Aug', 'Sep', 'Oct']);
+  });
+  test('workout calendar marks days with training and today in progress', () => {
+    const m = monthOf({ [key(new Date(2026, 10, 2))]: 45, [key(new Date(2026, 10, 25))]: 30 }, NOW, 'this', 'Legs A');
+    expect(m.count).toBe(2);
+    expect(m.live).toBe(true);
+    expect(m.cells[25].kind).toBe('now');
+    expect(m.cells[26].kind).toBe('future');
+    expect(m.lead).toBe(6); // November 2026 starts on a Sunday
+  });
+  test('sample data fills the new tiles\' missing readings, and a real reading wins', () => {
+    const d = buildTileData(input({ weighIns: days.map((day, i) => ({ day, kg: (184.4 - i * 0.08) * KG, at: null })) })).nt!;
+    const filled = withDemoNewTiles(d, input({ weighIns: days.map((day, i) => ({ day, kg: (184.4 - i * 0.08) * KG, at: null })) }));
+    expect(filled.heart?.hi).toBeGreaterThan(0);
+    expect(filled.vo2?.vals.length).toBe(26);
+    expect(filled.pin.steps?.v).toBeGreaterThan(0);
+    expect(filled.eta.kind).toBe('on');
+    expect(filled.weigh?.goal).toBe(SAMPLE_GOAL_LB);
+    const real = buildTileData(full()).nt!;
+    expect(withDemoNewTiles(real, full()).heart).toEqual(real.heart);
+  });
+});

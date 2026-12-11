@@ -991,4 +991,6 @@ export function install(window) {
   let root = (typeof window !== 'undefined' ? window : globalThis);
   root.TS2 = root.TS2 || { tiles: [] }; root.TS2.tiles = root.TS2.tiles || [];
   root.TS2.tiles.push(sleepTile, sleepScoreTile, mindfulTile, hrvTile, rhrTile, sleepPillarTile, readinessTile);
+  /* the shared kit, for the newer tiles (./new.ts), as tiles-recovery.js shares it (TS2.kitR) */
+  root.TS2.kitR = { kit: kit, mixc: mixc, fx: fx, esc: esc, avg: avg, dur: dur, clock: clock, parseClock: parseClock, hourLabel: hourLabel, ringPath: ringPath, arcPath: arcPath, polar: polar, recWeek: recWeek, rline: rline, readiness: readinessTile };
 }

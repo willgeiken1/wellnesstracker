@@ -69,8 +69,9 @@ describe('tile grid screens', () => {
     const storage = fakeStorage();
     await wrap(<TileTraySheet page="training" storage={storage} />);
     expect(screen.getByText('Add a tile')).toBeTruthy();
-    // Training's 12 tiles and the four from other tabs it offers (Home's Volume, Exercise and Active energy, Progress's Training).
-    expect(screen.getByText('16 tiles, 10 on Training. Tap + to add one as it is, or tap a tile to choose its style and size first.')).toBeTruthy();
+    // Training's 12 tiles and the six from other tabs it offers (Home's Volume, Exercise, Active energy, VO2 max and Workout
+    // calendar, Progress's Training).
+    expect(screen.getByText('18 tiles, 10 on Training. Tap + to add one as it is, or tap a tile to choose its style and size first.')).toBeTruthy();
     expect(screen.getByLabelText('Search tiles')).toBeTruthy();
     expect(screen.getByText('Suggested for you')).toBeTruthy();
     expect(screen.getByText('Reset Training tiles')).toBeTruthy();

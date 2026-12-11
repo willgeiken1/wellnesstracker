@@ -17,13 +17,13 @@ import { t, type MessageKey } from '@/i18n/en';
 import { colorMix, rgba } from '../depth';
 import { FRAMES } from '../geometry';
 import { SWATCHES, TILE_UNITS, TINT_KEY, canTint, isSwatch, ownToken, tileGoals, tileUnits, type GoalKey } from '../look';
-import { defaultStyle, firstSize, optionValues, optionsOf, sameOptions, sizesOf, stylesOf } from '../model';
+import { defaultStyle, firstSize, optionPicks, optionValue, optionValues, optionsOf, sameOptions, sizesOf, stylesOf, toggleMulti } from '../model';
 import { tileRoutes } from '../nav';
 import { isTilePage, placedTile, type PlacedTile } from '../registry';
 import { tileEdit, type TileStorage } from '../store';
 import { TileFrame } from '../tile-frame';
 import { TileIcon } from '../tile-icon';
-import type { LayoutEntry, TileDef, TileOptionValues, TilePageConfig, TilePageId, TileSize } from '../types';
+import type { LayoutEntry, TileDef, TileMultiOption, TileOptionValues, TilePageConfig, TilePageId, TileSize } from '../types';
 import { EmptyBlock, SheetHeader, fill, sheetBg } from '../ui';
 import { useTileRepository, useTileStore } from '../use-tiles';
 import { EdGlyph, SizeGlyph } from './glyphs';
@@ -261,8 +261,10 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
 
         {opts.length ? <>
           {head(t('teShows'))}
-          <View style={[s.card, card]}>{opts.map((op, i) => row(op.id, op.label, null,
-            seg(op.label, op.choices.map(c => ({ v: String(c[0]), short: c[2] ?? c[1], spoken: c[1] })), String(cur[op.id]), v => setOption(op.id, v)), i))}</View>
+          <View style={[s.card, card]}>{opts.map((op, i) => op.multi
+            ? <MultiRow key={op.id} op={op} value={cur[op.id]} first={i === 0} onChange={v => setOption(op.id, v)} colors={colors} tint={tint} dark={dark} toastTint={toastColor(def.color)} />
+            : row(op.id, op.label, null,
+              seg(op.label, op.choices.map(c => ({ v: String(c[0]), short: c[2] ?? c[1], spoken: c[1] })), String(cur[op.id]), v => setOption(op.id, v)), i))}</View>
         </> : null}
 
         {units.length ? <>
@@ -413,6 +415,55 @@ function StyleChips({ styles, value, onPick, colors, card, on, tint, rm }: {
   </ScrollView>;
 }
 
+type MultiRowProps = {
+  op: TileMultiOption; value: string | undefined; first: boolean; onChange: (value: string) => void;
+  colors: ThemeColors; tint: string; dark: boolean; toastTint: (typeof TOAST_COLORS)[number];
+};
+/**
+ * An option where several choices are picked (Pinned numbers' numbers, Quick actions' buttons): a wrap of chips, each a
+ * checkbox. A picked chip is filled and carries its place in the order and a check, so it never relies on colour alone;
+ * the counter says how many are picked and the limits. A tap that would go below the least or past the most changes
+ * nothing and says why, and VoiceOver hears the same reason before the tap.
+ */
+function MultiRow({ op, value, first, onChange, colors, tint, dark, toastTint }: MultiRowProps) {
+  const picks = optionPicks(op, optionValue(op, value)), atMin = picks.length <= op.min, atMax = picks.length >= op.max;
+  const keep = op.min === 1 ? t('teMultiKeepOne') : fill(t('teMultiKeep'), { min: op.min }), most = fill(t('teMultiMost'), { max: op.max });
+  const tap = (choice: string) => {
+    const r = toggleMulti(op, value, choice);
+    switch (r.kind) {
+      case 'set': onChange(r.value); return;
+      case 'atMin': showToast(keep, { color: toastTint }); return;
+      case 'atMax': showToast(most, { color: toastTint }); return;
+      default: { const never: never = r; return never; }
+    }
+  };
+  const count = fill(t('teMultiCount'), { n: picks.length, max: op.max }) + (op.min > 1 ? fill(t('teMultiAtLeast'), { min: op.min }) : '');
+  const group = op.min > 1 ? fill(t('teMultiGroup'), { label: op.label, min: op.min, max: op.max }) : fill(t('teMultiGroupUpTo'), { label: op.label, max: op.max });
+  const offBg = dark ? rgba(colors.text, 0.07) : colorMix(colors.text, 0.06, colors.surface);
+  return <View style={[s.mRow, !first && { boxShadow: `inset 0 1px 0 ${colors.hair}` }]}>
+    <View style={s.mHead}>
+      <Text style={[s.rowT, { color: colors.text, flexShrink: 1 }]}>{op.label}</Text>
+      <Text accessibilityLiveRegion="polite" style={[s.mCount, { color: colors['text-muted'] }]}>{count}</Text>
+    </View>
+    <View style={s.chips} accessibilityLabel={group}>
+      {op.choices.map(c => {
+        const v = String(c[0]), at = picks.indexOf(v), on = at >= 0, stuck = on ? atMin : atMax;
+        return <Tappable key={v} dim="fill" testID={`te-multi-${op.id}-${v}`} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+          accessibilityLabel={on ? fill(t('teMultiNumber'), { name: c[1], n: at + 1 }) : c[1]} accessibilityHint={stuck ? (on ? keep : most) : undefined}
+          onPress={() => tap(v)} hitSlop={4}
+          style={[s.chip, { backgroundColor: on ? colorMix(tint, dark ? 0.2 : 0.16, dark ? colors['surface-2'] : colors.surface) : offBg,
+            boxShadow: on ? `inset 0 0 0 1.5px ${tint}` : `inset 0 0 0 1px ${colors['hair-2']}` }, on && s.chipOn]}>
+          <View style={[s.chipN, on ? { backgroundColor: tint } : { boxShadow: `inset 0 0 0 1.5px ${colors['hair-2']}` }]}>
+            {on ? <Text style={[s.chipNT, { color: colors['on-accent'] }]}>{at + 1}</Text> : <EdGlyph name="plus" size={12} color={colors['text-muted']} />}
+          </View>
+          <Text style={[s.chipT, { color: colors.text }]}>{c[1]}</Text>
+          {on ? <EdGlyph name="check" size={14} color={tint} /> : null}
+        </Tappable>;
+      })}
+    </View>
+  </View>;
+}
+
 function GoalButton({ glyph, off, label, onPress, colors }: { glyph: 'minus' | 'plus'; off: boolean; label: string; onPress: () => void; colors: ThemeColors }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: off }} disabled={off} onPress={onPress}
     style={({ pressed }) => [s.gsB, pressed && { backgroundColor: colors['hair-2'] }]}>
@@ -477,6 +528,15 @@ const s = StyleSheet.create({
   swC: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   swHalf: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 17 },
   swl: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 12 },
+  mRow: { paddingTop: 12, paddingBottom: 14, gap: 10 },
+  mHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
+  mCount: { ...font(600, 12.5), fontVariant: ['tabular-nums'], flexShrink: 0 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingLeft: 8, paddingRight: 14, borderRadius: 999 },
+  chipOn: { paddingRight: 11 },
+  chipN: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  chipNT: { ...font(700, 12), fontVariant: ['tabular-nums'] },
+  chipT: font(600, 14),
   extra: { marginTop: 24 },
   act: { gap: 10, marginTop: 24 },
   btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, width: '100%', minHeight: 50, borderRadius: 16 },

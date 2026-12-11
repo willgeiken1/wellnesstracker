@@ -97,7 +97,7 @@ function displayOf(el: MarkupElement): Display {
   return el.tag === 'span' || el.tag === 'b' || el.tag === 'i' || el.tag === 'em' || el.tag === 'strong' ? 'inline' : el.tag === 'button' ? 'flex' : 'block';
 }
 const BOX_KEYS = ['margin', 'margin-left', 'margin-right', 'margin-top', 'margin-bottom', 'padding', 'padding-left', 'padding-right', 'padding-top', 'padding-bottom',
-  'background', 'background-color', 'border', 'border-top', 'border-radius', 'box-shadow', '--depth', 'float', 'width', 'height', 'position', 'vertical-align'];
+  'background', 'background-color', 'border', 'border-top', 'border-left', 'border-radius', 'box-shadow', '--depth', 'float', 'width', 'height', 'position', 'vertical-align'];
 const hasBox = (el: MarkupElement) => BOX_KEYS.some(k => el.style[k] != null);
 const isInline = (n: MarkupNode) => n.kind === 'text' || (n.kind === 'svg' ? n.style.position !== 'absolute' : (displayOf(n) === 'inline' || displayOf(n) === 'inline-block') && n.style.position !== 'absolute');
 /** Text and plain spans only: drawn as one Text with nested runs. */
@@ -147,6 +147,7 @@ function viewStyle(el: MarkupElement, parentFlex: boolean): ViewStyle {
   if (bg && !bg.includes('gradient')) v.backgroundColor = bg;
   const b = border(s.border); if (b) { v.borderWidth = b.w; v.borderColor = b.c; }
   const bt = border(s['border-top']); if (bt) { v.borderTopWidth = bt.w; v.borderTopColor = bt.c; }
+  const bl = border(s['border-left']); if (bl) { v.borderLeftWidth = bl.w; v.borderLeftColor = bl.c; }
   const ring = s['box-shadow'] && /^inset\s+0(px)?\s+0(px)?\s+0(px)?\s+([\d.]+)px\s+(.+)$/.exec(s['box-shadow']);
   if (ring) { v.borderWidth = parseFloat(ring[4]); v.borderColor = ring[5].trim(); }
   const op = num(s.opacity); if (op != null) v.opacity = op;

@@ -3,7 +3,7 @@ import { t } from '@/i18n/en';
 import { fill } from '@/features/tiles/ui';
 import { showsWeightOrEnergy } from '@/features/tiles/look';
 import { splitTileId } from '@/features/tiles/registry';
-import type { TileCover } from '@/features/tiles/types';
+import type { TileCover, TileOptionValues } from '@/features/tiles/types';
 import { homeTileState, subscribeHomeTileState } from './tiles/state';
 
 /*
@@ -13,13 +13,20 @@ import { homeTileState, subscribeHomeTileState } from './tiles/state';
  * a tile never draws its figures before Home knows whether to hide them.
  */
 /** Home tiles whose figures are body weight or energy: weight, body fat, calories eaten, active energy, training volume, Log a
- * meal, and Next while it shows the day's food (it shows sets during a workout). */
-export const HIDDEN_TILES: ReadonlySet<string> = new Set(['weight', 'bodyFat', 'calories', 'active', 'volume', 'logMeal', 'next']);
+ * meal, Weigh in, Goal date, Next while it shows the day's food (it shows sets during a workout), and Pinned numbers while
+ * Weight or Calories left is one of its numbers. */
+export const HIDDEN_TILES: ReadonlySet<string> = new Set(['weight', 'bodyFat', 'calories', 'active', 'volume', 'logMeal', 'next', 'weighin', 'eta', 'pinned']);
+/** Pinned numbers' numbers that are weight or energy, and the list a new Pinned numbers tile starts with. */
+const PINNED_COVERED = ['weight', 'left'];
+const PINNED_DEFAULT = 'steps,left,protein,sleep';
+const pinnedShowsNumbers = (options?: TileOptionValues) =>
+  (options?.pick || PINNED_DEFAULT).split(',').some(x => PINNED_COVERED.includes(x));
 /** Whether a tile shows weight or energy figures now. A tile from another tab on Home ('progress:weight', 'food:cal') does
  * when it shows weight or energy on its own tab. */
-export function showsNumbers(id: string): boolean {
+export function showsNumbers(id: string, options?: TileOptionValues): boolean {
   if (splitTileId(id)) return showsWeightOrEnergy(id);
   if (!HIDDEN_TILES.has(id)) return false;
+  if (id === 'pinned') return pinnedShowsNumbers(options);
   return id !== 'next' || !homeTileState()?.data.next.activeWorkout;
 }
 
@@ -40,12 +47,13 @@ export function subscribeNumbers(listener: () => void) {
 }
 export const useNumbersHidden = () => useSyncExternalStore(subscribeNumbers, numbersHidden, numbersHidden);
 
-/** Whether this tile's figures are covered now. */
-export const tileCovered = (id: string) => numbersHidden() && showsNumbers(id);
-export const useTileCovered = (id: string) => useSyncExternalStore(subscribeNumbers, () => tileCovered(id), () => tileCovered(id));
+/** Whether this tile's figures are covered now. `options` are the tile's own (Pinned numbers is covered only while it shows weight or energy). */
+export const tileCovered = (id: string, options?: TileOptionValues) => numbersHidden() && showsNumbers(id, options);
+export const useTileCovered = (id: string, options?: TileOptionValues) =>
+  useSyncExternalStore(subscribeNumbers, () => tileCovered(id, options), () => tileCovered(id, options));
 
 /** What the tile grid uses for a covered tile: VoiceOver says it is hidden, and a tap shows the numbers instead of opening it. */
 export const numbersCover = (id: string): TileCover => ({
-  subscribe: subscribeNumbers, covered: () => tileCovered(id), reveal: revealNumbers,
+  subscribe: subscribeNumbers, covered: options => tileCovered(id, options), reveal: revealNumbers,
   label: title => fill(t('homeNumbersHidden'), { title }),
 });

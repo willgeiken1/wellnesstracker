@@ -10,8 +10,14 @@ export type TileColor = keyof ThemeColors;
 
 /** One choice of an option: its stored value, its full label (VoiceOver, the section sheet) and an optional short label for the segmented row. */
 export type TileChoice = readonly [value: string, label: string, short?: string];
-/** Something a person can pick for a tile (what it shows, a range). The first choice is the default. */
-export interface TileOption { id: string; label: string; choices: readonly TileChoice[] }
+/** Something a person can pick for a tile (what it shows, a range): one of its choices. The first choice is the default. */
+export interface TileSingleOption { id: string; label: string; choices: readonly TileChoice[]; multi?: undefined }
+/**
+ * Several choices picked at once (Pinned numbers' numbers, Quick actions' buttons), kept as a comma list of choice values in
+ * the order they were picked. Between `min` and `max` of them; `def` is the list a new tile starts with.
+ */
+export interface TileMultiOption { id: string; label: string; choices: readonly TileChoice[]; multi: true; min: number; max: number; def: string }
+export type TileOption = TileSingleOption | TileMultiOption;
 export type TileOptionValues = Record<string, string>;
 
 export interface TileFrameSize { w: number; h: number }
@@ -96,7 +102,8 @@ export interface TileOpenAt { host: TilePageId }
 /** An outside store that says when a tile's figures are covered, what VoiceOver says then, and how a tap shows them. */
 export interface TileCover {
   subscribe: (listener: () => void) => () => void;
-  covered: () => boolean;
+  /** Whether it is covered now, for a tile with these options (a tile may show weight or energy for some options only). */
+  covered: (options?: TileOptionValues) => boolean;
   /** The tile's label while covered, from its title ("Weight hidden. Show numbers"). */
   label: (title: string) => string;
   reveal: () => void;

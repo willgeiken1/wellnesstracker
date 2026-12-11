@@ -180,9 +180,10 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   const open = useCallback((id: string) => {
     const tile = placed.get(id), e = store.getState().tiles.find(s => s.id === id);
     // A covered tile (Hide numbers) shows its figures on the first tap; the next one opens it.
-    if (tile?.cover?.covered()) { tile.cover.reveal(); return; }
+    const opts = tile && e ? optionValues(tile.def, e.style, e.options) : undefined;
+    if (tile?.cover?.covered(opts)) { tile.cover.reveal(); return; }
     // A tile from another tab opens what it opens there.
-    if (tile?.def.open && e) tile.def.open(optionValues(tile.def, e.style, e.options), { host: page });
+    if (tile?.def.open && opts) tile.def.open(opts, { host: page });
   }, [placed, store, page]);
   const resizeMove = useCallback((id: string, dx: number, dy: number) => {
     const e = store.getState().tiles.find(s => s.id === id), def = placed.get(id)?.def, p = L.pos[id];
@@ -410,7 +411,8 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
   });
 
   const title = def.title;
-  const covered = useSyncExternalStore(cover?.subscribe ?? noSubscribe, () => cover?.covered() ?? false, () => cover?.covered() ?? false);
+  const coverOpts = useMemo(() => optionValues(def, entry.style, entry.options), [def, entry.style, entry.options]);
+  const covered = useSyncExternalStore(cover?.subscribe ?? noSubscribe, () => cover?.covered(coverOpts) ?? false, () => cover?.covered(coverOpts) ?? false);
   const tapLabel = covered && !editing && cover ? cover.label(title) : `${title}. ${editing ? t('tilesCustomize') : def.label ?? t('tilesOpen')}`;
   const ok = sizesOf(def, entry.style), nx = ok[(ok.indexOf(entry.size) + 1) % ok.length];
   const rzLabel = ok.length > 1 ? fill(t('tilesResize'), { title, size: SIZE_WORD[entry.size], next: SIZE_WORD[nx] })
