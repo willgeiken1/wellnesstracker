@@ -366,16 +366,44 @@ function wipeLogs(apply) {
 }
 app.wipeLogs = wipeLogs;
 
+/* Where this page's data is saved. When another tab has put a different account's data in the main
+   copy, this page's account saves to its own kept copy, so neither overwrites the other. */
+function mainKey() {
+  try {
+    const owner = localStorage.getItem(`${app.KEY}:owner`);
+    const mine = app.state && app.state.ownerId;
+    if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
+    if (owner && !mine) return `${app.KEY}:guest`;   // a guest page left open after another tab signed in
+  } catch (e) { /* the main copy */ }
+  return app.KEY;
+}
+app.mainKey = mainKey;
+
 /* Bumps correlationRev before writing. Replacing app.state or wiping logs without
    replaceState or wipeLogs serves the previous rows. */
-function save() {
+function save(opts) {
   if (app.state && Array.isArray(app.state.deleted)) app.state.deleted = pruneDeleted(app.state.deleted);
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); }
-  catch (e) { app.toast("Couldn't save on this phone. Export a backup from Settings now."); }
+  if (!writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
 }
+
+/* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
+   so it's joined, not replaced, unless { replace: true } (a restored backup replaces the account's
+   data on purpose). False when the write failed. */
+function writeLocal(opts) {
+  const key = mainKey();
+  const replace = !!(opts && opts.replace === true);
+  if (!replace && key !== app.KEY && app.joinInto) {
+    try {
+      const other = JSON.parse(localStorage.getItem(key) || "null");
+      if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.joinInto(other); bumpCorrelationRev(); }
+    } catch (e) { /* write ours */ }
+  }
+  try { localStorage.setItem(key, JSON.stringify(app.state)); return true; } catch (e) { return false; }
+}
+app.writeLocal = writeLocal;
 app.save = save;
 
 let state = app.load();

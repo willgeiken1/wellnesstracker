@@ -15,6 +15,7 @@ import { useSettingsPrefs, type AppIconId, type Density } from './prefs';
 import { Cl, H, ListRow, Panel, SetPage } from './ui';
 import { MapSection, homeMapArt, homeMapName, homeMapOf } from './map-section';
 import { LiveSection, useLiveLook } from './live-section';
+import { WorkoutSection } from './workout-section';
 
 /** `.st-tp`: a 78 x 128 pt phone in one look, drawn in the palette's colours for that look. */
 function MiniPhone({ palette, look, half, selected }: { palette: Palette; look: 'dark' | 'light' | 'system'; half?: boolean; selected: boolean }) {
@@ -194,6 +195,8 @@ export default function Appearance() {
     <MapSection onPick={() => setPeek(null)} />
 
     <LiveSection peek={peek} setPeek={setPeek} />
+
+    <WorkoutSection />
 
     {showIcons && <>
       <H>{st('settingsAppIcon')}</H>

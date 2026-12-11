@@ -247,7 +247,7 @@ function deleteSheetHTML() {
   return `<h3>${signed ? "Delete account" : "Erase this phone"}</h3>
     <p class="sub" style="margin:-6px 0 12px">${signed
       ? "This permanently deletes your Insight sign-in and everything stored with it: workouts, food, cardio, measurements, weigh-ins, check-ins, progress photos, Oura data, and settings. The copy on this phone is erased too. This can't be undone."
-      : "You aren't signed in, so this only erases what's saved on this phone. It can't delete a cloud account from here. Sign in first if you need the account itself removed."}</p>
+      : "You aren't signed in, so this only erases what's saved on this phone. It can't delete a cloud account from here. Sign in first if you need the account itself removed. Changes from any account used on this phone that haven't been backed up yet are erased too."}</p>
     <ul class="priv-list">
       <li>There is no undo.</li>
       <li>${signed ? "Your email won't be able to sign in again." : "Routines on this phone go back to the defaults."}</li>
@@ -331,11 +331,15 @@ app.dropPhotosInRange = dropPhotosInRange;
 
 async function flushPurges() {
   if (!app.sb || !app.session) return;
+  const stamp = app.authStamp();
+  if (!stamp) return;
   const pending = (app.state.purges || []).filter((p) => p && !p.synced);
   let any = false;
   for (const p of pending) {
+    if (!app.authStill(stamp)) return;   // a delete belongs to the account that made it, never the next one
     try {
-      const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(p.from, p.to) });
+      const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(p.from, p.to), headers: app.authHeaders(stamp) });
+      if (!app.authStill(stamp)) return;
       if (!error) { p.synced = true; any = true; }
     } catch (e) { /* next launch tries again */ }
   }
@@ -359,14 +363,16 @@ async function purgeRange(from, to) {
     await app.dropPhotosInRange(from, to);
     let cloud = !app.session;
     if (app.sb && app.session) {
+      const stamp = app.authStamp();
       try { await app.cloudPush(); } catch (e) {}
       try {
-        const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(from, to) });
+        if (!app.authStill(stamp)) throw new Error("account changed");   // never send it under another account
+        const { error } = await app.sb.functions.invoke("purge-range", { body: purgePayload(from, to), headers: app.authHeaders(stamp) });
         if (!error) { rememberPurge(from, to, true); cloud = true; app.save(); }
       } catch (e) { cloud = false; }
     }
     app.render();
-    app.toast(cloud ? "That range was deleted." : "Removed on this phone. The account copy will finish deleting when you're back online.");
+    app.toast(cloud ? "That range was deleted." : app.session && !app.ownsLocal() ? `Removed on this phone. ${app.OTHER_ACCOUNT}` : "Removed on this phone. The account copy will finish deleting when you're back online.");
   } finally { app.purgeBusy = false; }
 }
 app.purgeRange = purgeRange;
@@ -393,6 +399,17 @@ async function eraseThisPhone() {
   clearTimeout(app.pushTimer);
   await app.clearPhotoStore();
   setLocalLockCred(null);
+  try {
+    localStorage.removeItem(app.ownerKey());
+    if (app.session && app.state && app.state.ownerId) localStorage.removeItem(app.accountKey(app.state.ownerId));   // deleting an account leaves other accounts' copies
+    if (!app.session) {   // erasing the device signed out takes every account's copy, and the guest's
+      localStorage.removeItem(`${app.KEY}:guest`);
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(`${app.KEY}:account:`)) localStorage.removeItem(key);
+      }
+    }
+  } catch (e) {}
   try { localStorage.removeItem(app.KEY); } catch (e) {}
   if (app.clearAllAIConsent) app.clearAllAIConsent();
   try { sessionStorage.removeItem("insight-unlocked"); } catch (e) {}
@@ -419,7 +436,13 @@ async function deleteAccount() {
   if (btn) { btn.disabled = true; btn.textContent = "Deleting…"; }
   try {
     if (app.sb && app.session) {
-      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" } });
+      const stamp = app.authStamp();
+      if (!stamp) {   // never delete an account this page isn't showing
+        app.toast(app.OTHER_ACCOUNT);
+        if (btn) { btn.disabled = false; btn.textContent = "Delete my account"; }
+        return;
+      }
+      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" }, headers: app.authHeaders(stamp) });
       if (error) {
         let gone = false;
         try {
@@ -659,7 +682,13 @@ async function unlockWithPassword() {
     return;
   }
   app.session = res.data.session;
-  app.state.ownerId = app.state.ownerId || uid;
+  if (!app.claimLocalFor(uid)) {   // no room to keep another tab's account aside
+    try { await app.sb.auth.signOut(); } catch (e) {}
+    app.session = null;
+    app.ui.lockMsg = "This device is out of space. Free some space, then try again.";
+    app.renderLock(true);
+    return;
+  }
   app.markUnlocked();
   app.toast("Unlocked.");
 }

@@ -8,7 +8,7 @@ import { MUSCLE_GROUPS, muscleGroup, type MuscleGroup } from '../workout/trainin
 import {
   cleanState, dayFocus, estimateMin, finishDay, freshState, mondayOf, perWeekOf, plusDays, reconcile, sequence, sessionCells,
   skipToday, splitToday, swapNext, swapToday, timesPerWeek, trainToday, weekdayCells, weeklySets,
-  type Coverage, type ExerciseMuscles, type FinishedSplit, type SplitDef, type SplitMode, type SplitState, type SplitToday, type WeekCell,
+  type Coverage, type ExerciseMuscles, type FinishedSplit, type SplitDayDef, type SplitDef, type SplitMode, type SplitState, type SplitToday, type WeekCell,
 } from './model';
 import { defaultWeek, splitPreset, suggestFor, type SplitPreset } from './presets';
 
@@ -22,11 +22,18 @@ import { defaultWeek, splitPreset, suggestFor, type SplitPreset } from './preset
  *   it has got to (the day up, a day that waits, today's swap or skip) stay on this phone, as the plan's membership does
  *   (IN-M209). The plan store is kept in step, so every other Training tile reads the same days.
  */
-const DEF = 'split:def', STATE = 'split:state';
+const DEF = 'split:def', STATE = 'split:state', LIBRARY = 'split:library';
+/** A saved split that isn't the one in use: kept as it was, with where it had got to, so switching back carries on. */
+interface Saved { def: SplitDef; state: SplitState | null }
+export interface SplitSummary { id: string; name: string; days: number; mode: SplitMode; perWeek: number; active: boolean }
+const newId = () => `sp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const restId = () => `rest:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 export interface DayDraft { name: string; focus: MuscleGroup[] | null; exercises: TemplateExercise[]; /** An existing template to keep. */ routineId?: string }
 export interface SplitDayView {
   index: number; routineId: string; name: string; focus: MuscleGroup[];
+  /** A rest day in Rotate in order: no exercises, and it never starts a workout. */
+  rest: boolean;
   exercises: { name: string; sets: number; repMin: number; repMax: number }[];
   sets: number; min: number; weekdays: number[];
 }
@@ -39,7 +46,7 @@ export interface SplitView {
 }
 export type Undo = () => void;
 
-const exercisesOf = (e: readonly (readonly [string, number, number, number])[]): TemplateExercise[] =>
+export const exercisesOf = (e: readonly (readonly [string, number, number, number])[]): TemplateExercise[] =>
   e.map(([exercise, sets, lo, hi]) => ({ exercise, target_sets: sets, target_reps: hi, rep_min: lo, rep_max: hi }));
 const validDay = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -61,18 +68,20 @@ export class SplitStore {
   constructor(readonly repo: Repository) { this.workout = new WorkoutStore(repo); this.plans = new PlanStore(repo); }
 
   /** The split, with any day whose template has gone left out; null until one is chosen. */
-  def(): SplitDef | null {
+  def(): SplitDef | null { return this.readDef(true); }
+  /** The split as saved; with `synced`, how it runs is read from the synced plan row, which another phone may have changed. */
+  private readDef(synced: boolean): SplitDef | null {
     const raw = this.repo.localGet<SplitDef | null>(DEF);
     if (!raw || raw.v !== 1 || !Array.isArray(raw.days)) return null;
     const live = new Set(this.workout.templates().filter(r => r.deleted_at === null).map(r => r.id));
-    const keep = raw.days.map((d, i) => ({ d, i })).filter(x => x.d && live.has(x.d.routineId));
+    const keep = raw.days.map((d, i) => ({ d, i })).filter(x => x.d && (x.d.rest === true || live.has(x.d.routineId)));
     const remap = new Map(keep.map((x, j) => [x.i, j]));
     const week = Array.from({ length: 7 }, (_, i) => { const w = Array.isArray(raw.week) ? raw.week[i] : -1; return remap.get(w) ?? -1; });
-    const def: SplitDef = { v: 1, key: String(raw.key ?? 'custom'), name: String(raw.name ?? ''), mode: raw.mode === 'weekdays' ? 'weekdays' : 'rotate',
-      perWeek: Math.max(1, Math.min(7, Math.round(Number(raw.perWeek)) || 3)), days: keep.map(x => ({ routineId: x.d.routineId, focus: x.d.focus ?? null })),
+    const def: SplitDef = { v: 1, ...(typeof raw.id === 'string' ? { id: raw.id } : {}), key: String(raw.key ?? 'custom'), name: String(raw.name ?? ''), mode: raw.mode === 'weekdays' ? 'weekdays' : 'rotate',
+      perWeek: Math.max(1, Math.min(7, Math.round(Number(raw.perWeek)) || 3)), days: keep.map(x => ({ routineId: x.d.routineId, focus: x.d.focus ?? null, ...(x.d.rest === true ? { rest: true } : {}) })),
       week, since: validDay(raw.since) ? raw.since : localDay(new Date()) };
     // Another phone may have changed how it runs: the synced plan row wins once that table is on.
-    if (this.repo.syncFlags?.syncedV1Columns && this.repo.list('plans').length) {
+    if (synced && this.repo.syncFlags?.syncedV1Columns && this.repo.list('plans').length) {
       const p = this.plans.read();
       def.mode = p.mode === 'fixed' ? 'weekdays' : 'rotate';
       if (def.mode === 'rotate') def.perWeek = p.daysPerWeek;
@@ -100,12 +109,13 @@ export class SplitStore {
   dayName(routineId: string) { return String(this.repo.get('routines', routineId)?.data.name ?? ''); }
   days(def: SplitDef): SplitDayView[] {
     return def.days.map((d, index) => {
+      if (d.rest) return { index, routineId: d.routineId, name: '', focus: [], rest: true, exercises: [], sets: 0, min: 0, weekdays: [] };
       const exercises = this.workout.templateExercises(d.routineId).map(e => {
         const target = Number(e.data.target_reps) || 8, repMin = Number(e.data.rep_min ?? target) || target;
         return { name: String(e.data.exercise), sets: Number(e.data.target_sets) || 3, repMin, repMax: Number(e.data.rep_max ?? target) || repMin };
       });
       const sets = exercises.reduce((n, e) => n + e.sets, 0);
-      return { index, routineId: d.routineId, name: this.dayName(d.routineId), focus: dayFocus(d.focus, exercises, this.muscles), exercises, sets,
+      return { index, routineId: d.routineId, name: this.dayName(d.routineId), focus: dayFocus(d.focus, exercises, this.muscles), rest: false, exercises, sets,
         min: estimateMin(sets), weekdays: def.week.map((w, i) => w === index ? i : -1).filter(i => i >= 0) };
     });
   }
@@ -138,7 +148,9 @@ export class SplitStore {
       week = { done: finished.filter(f => f.day >= monday && f.day <= today).length, target: perWeekOf(def),
         cells: weekdayCells(def, monday, today, trained, name, todayCell) };
     }
-    const coverage = weeklySets(days.map(d => d.exercises), timesPerWeek(def, days.length), this.muscles);
+    const training = days.filter(d => !d.rest).length;
+    const times = def.mode === 'rotate' ? days.map(d => d.rest || !training ? 0 : def.perWeek / training) : timesPerWeek(def, days.length);
+    const coverage = weeklySets(days.map(d => d.exercises), times, this.muscles);
     return { def, state, today, days, now: t, live, week, coverage };
   }
   /** The split days still to come, in order, starting with the one front and centre (seven at most). */
@@ -188,8 +200,9 @@ export class SplitStore {
         created.push(id);
         return id;
       });
+      this.keepCurrent();
       const n = ids.length, week = input.week && input.week.length === 7 ? input.week.map(w => w >= 0 && w < n ? w : -1) : defaultWeek(n, input.perWeek);
-      const def: SplitDef = { v: 1, key: input.key, name: input.name.trim().slice(0, 60), mode: input.mode, perWeek: Math.max(1, Math.min(7, input.perWeek)),
+      const def: SplitDef = { v: 1, id: newId(), key: input.key, name: input.name.trim().slice(0, 60), mode: input.mode, perWeek: Math.max(1, Math.min(7, input.perWeek)),
         days: ids.map((routineId, i) => ({ routineId, focus: input.days[i].focus })), week, since: today };
       this.repo.localSave(DEF, def);
       const start = Math.max(0, Math.min(n - 1, input.start ?? 0));
@@ -210,6 +223,7 @@ export class SplitStore {
   }
   private snapshot() {
     return { def: this.repo.localGet<SplitDef | null>(DEF) ?? null, state: this.repo.localGet<SplitState | null>(STATE) ?? null,
+      library: this.repo.localGet<Saved[]>(LIBRARY) ?? null,
       plan: this.repo.localGet<unknown>('plans:definition') ?? null, planRead: this.plans.read(), name: this.repo.localGet<string>('plans:name') ?? null };
   }
   private restore(s: ReturnType<SplitStore['snapshot']>, created: string[]) {
@@ -217,6 +231,7 @@ export class SplitStore {
       for (const id of created) this.workout.deleteTemplate(id);
       this.repo.localSave(DEF, s.def);
       this.repo.localSave(STATE, s.state);
+      this.repo.localSave(LIBRARY, s.library ?? []);
       if (s.planRead.days.length && s.planRead.days.every(d => this.repo.get('routines', d.routineId)?.deleted_at === null)) this.plans.save(s.planRead);
       else this.repo.localSave('plans:definition', s.plan ?? { days: [] });
       if (s.name !== null) this.repo.localSave('plans:name', s.name);
@@ -225,7 +240,9 @@ export class SplitStore {
   /** Keep the plan store in step with the split, so the Up next, This week and Plan days tiles read the same days. */
   private project(def: SplitDef) {
     const fixed = def.mode === 'weekdays';
-    const days = def.days.map((d, i) => ({ routineId: d.routineId, weekdays: def.week.map((w, wd) => w === i ? wd : -1).filter(wd => wd >= 0) }));
+    // Rest days hold a place in the order only: the plan store's days are the ones with a template.
+    const days = def.days.map((d, i) => ({ d, routineId: d.routineId, weekdays: def.week.map((w, wd) => w === i ? wd : -1).filter(wd => wd >= 0) }))
+      .filter(x => !x.d.rest).map(({ routineId, weekdays }) => ({ routineId, weekdays }));
     // In Set weekdays a day with no weekday yet simply doesn't run, so it stays out of the plan rather than turning the
     // whole plan into a rotation (the synced plan row decides the mode on every phone).
     this.plans.save({ mode: fixed ? 'fixed' : 'rotation',
@@ -251,8 +268,21 @@ export class SplitStore {
   /** Do another day today: the day it replaces waits and comes next. While today's is going or done, it changes the next session. */
   swap(to: number, now = new Date()) {
     const v = this.view(now);
+    // A rest day is never picked to train: it has no workout.
+    if (v?.days[to]?.rest) return () => {};
     if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_def, s) => swapNext(s, to), now);
     return this.change((def, s, today) => swapToday(def, s, today, to), now);
+  }
+  /** Pick the day to train: in Rotate in order the order carries on from it; with set weekdays it is today's only. */
+  pickDay(to: number, now = new Date()) {
+    const def = this.def();
+    if (!def?.days[to] || def.days[to].rest) return () => {};
+    if (def.mode === 'weekdays') return this.swap(to, now);
+    const v = this.view(now);
+    // While today's workout is going or done, the order carries on from the day picked for the next session. A workout
+    // still going doesn't move it on when it ends, since it isn't the day up any more.
+    if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_d, s) => ({ ...s, ptr: to, carry: null }), now);
+    return this.change((_d, s, today) => ({ ...s, ptr: to, carry: null, swap: null, skipped: false, day: today }), now);
   }
   /** Skip today's day: it waits and is the next session. */
   skip(now = new Date()) { return this.change((def, s, today) => skipToday(def, s, today), now); }
@@ -275,7 +305,9 @@ export class SplitStore {
   setMode(mode: SplitMode) {
     const def = this.def();
     if (!def || def.mode === mode) return;
-    const week = mode === 'weekdays' && !def.week.some(w => w >= 0) ? defaultWeek(def.days.length, def.perWeek) : def.week;
+    // A first week of weekdays goes to the training days only: a rest day never gets a weekday.
+    const train = def.days.map((d, i) => d.rest ? -1 : i).filter(i => i >= 0);
+    const week = mode === 'weekdays' && !def.week.some(w => w >= 0) ? defaultWeek(train.length, def.perWeek).map(w => w >= 0 ? train[w] ?? -1 : -1) : def.week;
     this.write({ ...def, mode, week });
   }
   setPerWeek(n: number) { const def = this.def(); if (def) this.write({ ...def, perWeek: Math.max(1, Math.min(7, Math.round(n))) }); }
@@ -311,18 +343,193 @@ export class SplitStore {
     const def = this.def();
     if (!def) return false;
     const focus = new Map(def.days.map(d => [d.routineId, d.focus]));
-    const days = plan.days.map(d => ({ routineId: d.routineId, focus: focus.get(d.routineId) ?? null }));
+    // The builder holds the training days only, so each rest day stays after the day it followed (at the end, if that
+    // day went), and a save that changes nothing leaves the split, and where it has got to, as it was.
+    const after = new Map<string | null, SplitDayDef[]>();
+    let prev: string | null = null;
+    for (const d of def.days) if (d.rest) after.set(prev, [...after.get(prev) ?? [], d]); else prev = d.routineId;
+    const days: SplitDayDef[] = [...after.get(null) ?? []], placed = new Set<string | null>([null]);
+    for (const d of plan.days) {
+      days.push({ routineId: d.routineId, focus: focus.get(d.routineId) ?? null });
+      if (after.has(d.routineId)) { days.push(...after.get(d.routineId)!); placed.add(d.routineId); }
+    }
+    for (const [k, rest] of after) if (!placed.has(k)) days.push(...rest);
     const at = new Map(days.map((d, i) => [d.routineId, i]));
     const mode: SplitMode = plan.mode === 'fixed' ? 'weekdays' : 'rotate';
     const week = mode === 'weekdays'
-      ? Array.from({ length: 7 }, (_, wd) => plan.days.findIndex(d => d.weekdays.includes(wd)))
+      ? Array.from({ length: 7 }, (_, wd) => { const d = plan.days.find(x => x.weekdays.includes(wd)); return d ? at.get(d.routineId) ?? -1 : -1; })
       : def.week.map(w => w >= 0 && def.days[w] ? at.get(def.days[w].routineId) ?? -1 : -1);
-    const same = def.days.every((d, i) => days[i]?.routineId === d.routineId);
+    const same = def.days.length <= days.length && def.days.every((d, i) => days[i]?.routineId === d.routineId);
     const next = { ...def, mode, perWeek: Math.max(1, Math.min(7, Math.round(plan.daysPerWeek))), days, week };
     // Days only added at the end leave where the split has got to as it is; any other change starts it again.
     this.write(next, same ? undefined : freshState(next, 0, this.sequenceNow()));
     return true;
   }
+  /* ---------- several splits ---------- */
+  private library(): Saved[] {
+    const raw = this.repo.localGet<Saved[]>(LIBRARY);
+    return Array.isArray(raw) ? raw.filter(x => x && x.def && x.def.v === 1 && Array.isArray(x.def.days) && typeof x.def.id === 'string') : [];
+  }
+  /** The split in use goes into the saved list as it is (never lost when another is chosen or switched to). */
+  private keepCurrent() {
+    const cur = this.repo.localGet<SplitDef | null>(DEF);
+    if (!cur || cur.v !== 1 || !Array.isArray(cur.days) || !cur.days.length) return;
+    const id = typeof cur.id === 'string' ? cur.id : newId(), live = this.def();
+    const saved = this.library().filter(x => x.def.id !== id);
+    // How it runs is kept as it runs now, which the synced plan row may have changed since it was saved here.
+    this.repo.localSave(LIBRARY, [{ def: { ...cur, id, ...(live ? { mode: live.mode, perWeek: live.perWeek } : {}) }, state: this.repo.localGet<SplitState | null>(STATE) ?? null }, ...saved]);
+  }
+  /** Every split kept on this phone: the one in use first, then the saved ones, newest first. */
+  splits(): SplitSummary[] {
+    const sum = (d: SplitDef, active: boolean): SplitSummary => ({ id: d.id ?? 'current', name: String(d.name ?? ''), mode: d.mode === 'weekdays' ? 'weekdays' : 'rotate',
+      days: d.days.filter(x => !x.rest).length, perWeek: d.mode === 'weekdays' ? (Array.isArray(d.week) ? d.week.filter(w => w >= 0).length : 0) : Number(d.perWeek) || 3, active });
+    const cur = this.def();
+    return [...(cur ? [sum(cur, true)] : []), ...this.library().map(x => sum(x.def, false))];
+  }
+  /** Use a saved split: the one in use is saved first, and the chosen one carries on from where it was left. */
+  switchTo(id: string): Undo {
+    const target = this.library().find(x => x.def.id === id);
+    if (!target) return () => {};
+    const before = this.snapshot();
+    this.repo.atomic(() => {
+      this.keepCurrent();
+      this.repo.localSave(LIBRARY, this.library().filter(x => x.def.id !== id));
+      this.repo.localSave(DEF, target.def);
+      // The plan row still describes the split being left, so the chosen one's own way of running is read and projected.
+      const def = this.readDef(false);
+      this.repo.localSave(STATE, def ? cleanState(def, target.state ?? undefined) : target.state);
+      if (def) this.project(def);
+    });
+    return () => this.restore(before, []);
+  }
+
+  /* ---------- days ---------- */
+  /** Change the days (their order or which ones), keeping the weekdays, the day that is up and any day that waits on
+   * the same days where they are still there. */
+  private reshape(next: SplitDayDef[], now = new Date()): Undo {
+    const def = this.def();
+    if (!def) return () => {};
+    const before = this.snapshot(), today = localDay(now), s = this.state(def, today);
+    const at = (i: number | null) => i == null || i < 0 ? -1 : next.findIndex(d => d.routineId === def.days[i]?.routineId);
+    const n = next.length, upId = def.days[s.ptr % (def.days.length || 1)]?.routineId;
+    let ptr = upId ? next.findIndex(d => d.routineId === upId) : 0;
+    // The day up was removed: the day after it in the old order comes up instead.
+    if (ptr < 0) { ptr = 0; for (let k = 1; k <= def.days.length; k++) { const j = at((s.ptr + k) % def.days.length); if (j >= 0) { ptr = j; break; } } }
+    const carry = at(s.carry), swap = at(s.swap);
+    const week = def.week.map(w => at(w));
+    const nextDef: SplitDef = { ...def, days: next, week };
+    const state: SplitState = { ...s, ptr: n ? ptr : 0, carry: carry >= 0 ? carry : null, swap: swap >= 0 ? swap : null };
+    this.write(nextDef, state);
+    return () => this.restore(before, []);
+  }
+  /** Take a day out of the split. Its template and every workout done with it stay (Undo puts the day back). */
+  removeDay(index: number, now = new Date()): Undo {
+    const def = this.def();
+    if (!def?.days[index]) return () => {};
+    return this.reshape(def.days.filter((_, i) => i !== index), now);
+  }
+  /** Move a day to another place in the order. */
+  moveDay(from: number, to: number, now = new Date()): Undo {
+    const def = this.def();
+    if (!def?.days[from] || to < 0 || to >= def.days.length || from === to) return () => {};
+    const days = def.days.slice(), [d] = days.splice(from, 1);
+    days.splice(to, 0, d);
+    return this.reshape(days, now);
+  }
+  /** A copy of a day right after it, with the same exercises. */
+  duplicateDay(index: number, name: string, now = new Date()): Undo {
+    const def = this.def(), d = def?.days[index];
+    if (!def || !d) return () => {};
+    const before = this.snapshot();
+    let undo: Undo = () => {};
+    this.repo.atomic(() => {
+      let copy: SplitDayDef;
+      if (d.rest) copy = { routineId: restId(), focus: null, rest: true };
+      else {
+        const rows = this.rowsOf(d.routineId);
+        const id = this.workout.saveTemplate(name.trim().slice(0, 60) || this.dayName(d.routineId), rows.map(({ id: _id, ...r }) => r)).id;
+        // The copy's rows are new, so each takes its original's one-side-at-a-time setting.
+        this.rowsOf(id).forEach((r, i) => {
+          const from = rows[i];
+          if (r.id && from?.id && from.exercise === r.exercise && this.repo.localGet<boolean>(`routineUnilateral:${from.id}`) === true) this.repo.localSave(`routineUnilateral:${r.id}`, true);
+        });
+        copy = { routineId: id, focus: d.focus ?? null };
+      }
+      const days = def.days.slice();
+      days.splice(index + 1, 0, copy);
+      this.reshape(days, now);
+      const created = copy.rest ? [] : [copy.routineId];
+      undo = () => this.restore(before, created);
+    });
+    return undo;
+  }
+  /** A rest day at the end of the order (Rotate in order). */
+  addRestDay(now = new Date()): number {
+    const def = this.def();
+    if (!def) return -1;
+    this.reshape([...def.days, { routineId: restId(), focus: null, rest: true }], now);
+    return def.days.length;
+  }
+  /** A day's exercises as rows to save back, with their ids and settings. */
+  rowsOf(routineId: string): TemplateExercise[] {
+    return this.workout.templateExercises(routineId).map(e => ({ id: e.id, exercise: String(e.data.exercise), target_sets: Number(e.data.target_sets) || 3,
+      target_reps: Number(e.data.target_reps) || 8, rep_min: (e.data.rep_min as number | null) ?? undefined, rep_max: (e.data.rep_max as number | null) ?? undefined,
+      superset_group: (e.data.superset_group as string | null) ?? undefined }));
+  }
+  private saveRows(routineId: string, rows: TemplateExercise[]): Undo {
+    const before = this.rowsOf(routineId), name = this.dayName(routineId);
+    const count = new Map<string, number>();
+    for (const r of rows) if (r.superset_group) count.set(r.superset_group, (count.get(r.superset_group) ?? 0) + 1);
+    this.workout.saveTemplate(name, rows.map(r => r.superset_group && (count.get(r.superset_group) ?? 0) < 2 ? { ...r, superset_group: undefined } : r), routineId);
+    return () => this.workout.saveTemplate(name, before, routineId);
+  }
+  /** Move an exercise within a day. */
+  moveExercise(routineId: string, from: number, to: number): Undo {
+    const rows = this.rowsOf(routineId);
+    if (!rows[from] || to < 0 || to >= rows.length || from === to) return () => {};
+    const [r] = rows.splice(from, 1);
+    rows.splice(to, 0, r);
+    return this.saveRows(routineId, rows);
+  }
+  /** Swap an exercise for another in the same place. Sets and reps are learned from what is logged, so the new one
+   * starts from the day's defaults and its own history. */
+  swapExercise(routineId: string, index: number, exercise: string): Undo {
+    const rows = this.rowsOf(routineId);
+    if (!rows[index] || !exercise.trim()) return () => {};
+    rows[index] = { exercise: exercise.trim(), target_sets: rows[index].target_sets, target_reps: 10, rep_min: 8, rep_max: 12, superset_group: rows[index].superset_group };
+    return this.saveRows(routineId, rows);
+  }
+  /** Put a row back as it was, in place of the exercise at `index`: its own sets and reps, and its own id, so what is kept
+   * by row (one side at a time, the workouts made from it) comes back with it. */
+  restoreExercise(routineId: string, index: number, row: TemplateExercise): Undo {
+    const rows = this.rowsOf(routineId);
+    if (!rows[index]) return () => {};
+    rows[index] = row.id && !rows.some((r, i) => i !== index && r.id === row.id) ? row : { ...row, id: undefined };
+    return this.saveRows(routineId, rows);
+  }
+  /** Take an exercise out of a day. */
+  /** Where a day is now. A swipe's delete runs after its slide-off, by which time another delete may have moved it. */
+  dayIndex(routineId: string): number {
+    return this.def()?.days.findIndex(d => d.routineId === routineId) ?? -1;
+  }
+  /** Where an exercise is now in its day, by its id (or, for one never saved, its name). */
+  exerciseIndex(routineId: string, row: { id?: string; exercise: string }): number {
+    const rows = this.rowsOf(routineId);
+    return row.id ? rows.findIndex(r => r.id === row.id) : rows.findIndex(r => r.exercise === row.exercise);
+  }
+  removeExercise(routineId: string, index: number): Undo {
+    const rows = this.rowsOf(routineId);
+    if (!rows[index]) return () => {};
+    return this.saveRows(routineId, rows.filter((_, i) => i !== index));
+  }
+  /** Add exercises to the end of a day (ones already in it are left as they are). */
+  addExercises(routineId: string, names: string[]): Undo {
+    const rows = this.rowsOf(routineId), have = new Set(rows.map(r => r.exercise));
+    const add = names.filter(n => n.trim() && !have.has(n)).map(exercise => ({ exercise, target_sets: 3, target_reps: 10, rep_min: 8, rep_max: 12 }));
+    if (!add.length) return () => {};
+    return this.saveRows(routineId, [...rows, ...add]);
+  }
+
   /** A new empty day at the end of the split. */
   addDay(name: string): number {
     const def = this.def();

@@ -1,12 +1,14 @@
-import { shownLa } from './synced-picks';
+import { WK_DEFAULTS, WK_OPTIONS, type WorkoutLook } from '@/features/workout/logger/look';
+import { shownLa, shownWk } from './synced-picks';
 
 /* The settings choices without React or the account: plain reads and writes, so data code and server tests can use them
  * without loading the app. The hook that redraws screens is in ./prefs. */
 
 /**
  * Settings choices that have no column of their own yet: units, targets, reminders, privacy, workout and look
- * (density, app icon and the Live Activity looks). Saved on this phone with the owner's other local settings under `settings-prefs`.
- * The Live Activity look picks also follow the account (./synced-picks), and the account's win when it has them.
+ * (density, app icon, the Live Activity looks and the workout screen's choices). Saved on this phone with the owner's other local settings under `settings-prefs`.
+ * The Live Activity look picks and the workout screen's choices also follow the account (./synced-picks), and the
+ * account's win when it has them.
  * Choices only: never a health value. Theme, palette and true black live in the theme provider.
  */
 export const SETTINGS_PREFS_KEY = 'settings-prefs';
@@ -22,7 +24,9 @@ export const DEFAULT_PREFS = {
   goals: { kcal: 2200, protein: 165, train: 60, sleep: 480, weight: 178, pace: 0.5 },
   // la: the Live Activity look picked for each Home map case, 0 to 4 (Settings, Appearance, Live Activity). Each case keeps
   // its own pick, so switching maps never loses one; a fresh install starts on Ridge rule, Airglow edge and Accent edge.
-  look: { density: 'balanced' as Density, icon: 'litPeaks' as AppIconId, la: { ridge: 4, aurora: 1, basic: 4 } },
+  // wk: the in-workout screen's three choices (Settings, Appearance, Workout): how it moves between exercises, where the
+  // rest timer sits and how an exercise's details open. Like the Live Activity looks they follow the account.
+  look: { density: 'balanced' as Density, icon: 'litPeaks' as AppIconId, la: { ridge: 4, aurora: 1, basic: 4 }, wk: { ...WK_DEFAULTS } as WorkoutLook },
   // Face ID lock starts off and is only turned on in Settings, Privacy (owner's decision).
   priv: { lock: false, after: '1', blur: true, hide: false, crash: true, analytics: false },
   // Every reminder starts off and is only turned on in Settings, Reminders, which is also the first time iOS is asked
@@ -47,6 +51,7 @@ const ENUMS: Record<string, readonly string[]> = {
   'units.weight': ['lb', 'kg'], 'units.height': ['ftin', 'cm'], 'units.energy': ['kcal', 'kJ'], 'units.water': ['floz', 'ml'],
   'units.distance': ['mi', 'km'], 'units.clock': ['12', '24'], 'units.week': ['mon', 'sun', 'sat'],
   'look.density': DENSITIES, 'look.icon': ICON_IDS, 'priv.after': ['0', '1', '5', '15'],
+  'look.wk.nav': WK_OPTIONS.nav, 'look.wk.rest': WK_OPTIONS.rest, 'look.wk.info': WK_OPTIONS.info,
 };
 const isObj = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
 
@@ -118,6 +123,7 @@ export function snapshot(storage: PrefsStorage): SettingsPrefs {
   try { raw = storage.localGet<unknown>(SETTINGS_PREFS_KEY); } catch { raw = undefined; }
   const prefs = readSettingsPrefs(raw);
   prefs.look.la = shownLa(storage, prefs.look.la);
+  prefs.look.wk = shownWk(storage, prefs.look.wk);
   const key = JSON.stringify(prefs), hit = cache.get(storage);
   if (hit && hit.key === key) return hit.prefs;
   cache.set(storage, { key, prefs });

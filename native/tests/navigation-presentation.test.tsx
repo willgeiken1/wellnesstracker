@@ -31,7 +31,7 @@ jest.mock('expo-router', () => {
 const mockRouter = jest.requireMock('expo-router').router as { push: jest.Mock };
 
 
-type Want = 'push' | 'large' | number | 'fit';
+type Want = 'push' | 'large' | number | 'fit' | 'card';
 /** The design's screens (id, type and detent from each INS.register), the app route that draws each, and how it opens.
  * A number is a medium sheet's measured height as a share of the 852 pt phone. */
 const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
@@ -47,7 +47,7 @@ const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
   ['water-containers', 'food/water-containers', 'large'],
   ['score', 'score', 'push'], ['trend', 'progress/trend', 'push'], ['weekly-report', 'progress/weekly', 'push'],
   ['sleep', 'progress/sleep', 'push'], ['body', 'progress/body', 'push'], ['photos', 'progress/photos', 'push'],
-  ['log-weight', 'progress/log-weight', 0.651], ['photo-capture', 'progress/photo-capture', 'large'],
+  ['log-weight', 'progress/log-weight', 'card'], ['photo-capture', 'progress/photo-capture', 'large'],
   ['measurements', 'progress/measurements', 'large'], ['export', 'progress/export', 'large'],
   ['routine-detail', 'routines/detail', 'push'], ['add-item', 'routines/add', 'large'], ['converter', 'routines/converter', 'large'],
   ['pause-routine', 'routines/pause', 'large'], ['routines-reorder', 'routines/reorder', 'push'],
@@ -73,6 +73,11 @@ function expectOpens(o: NativeStackNavigationOptions, want: Want) {
   if (want === 'push') {
     expect([undefined, 'card', 'push']).toContain(o.presentation);
     expect(o.sheetAllowedDetents).toBeUndefined();
+    return;
+  }
+  if (want === 'card') {
+    // Flow Fit's short form: a card over the page, which fades in with its own backdrop.
+    expect(o).toMatchObject({ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } });
     return;
   }
   expect(o.presentation).toBe('formSheet');

@@ -1,5 +1,5 @@
-/* The Live Activity look picks and the Home map choices follow the account, like the theme and palette: they ride in the
- * settings row's `accent` line as `;la=` and `;map=` pairs (see design/looks), so they sync with no new column. This phone
+/* The Live Activity look picks, the Home map choices and the workout screen's choices follow the account, like the theme
+ * and palette: they ride in the settings row's `accent` line as `;la=`, `;map=` and `;wk=` pairs (see design/looks), so they sync with no new column. This phone
  * keeps its own copy too, which is what a guest, example data, a phone that has not synced yet and an older save read.
  * Known limits, as for the theme: the settings row is one row, so two devices changing different choices before either
  * syncs keep the later device's whole line; and an app from before these synced drops the pairs when it changes the
@@ -9,6 +9,7 @@
 import { accentPair, withAccentPair } from '@/design/looks';
 import { compareRows, type Row } from '@/data/rows';
 import { dropWhenOwnerChanges } from '@/core/session-memory';
+import { formatWk, readWk, WK_OPTIONS, type WorkoutLook } from '@/features/workout/logger/look';
 
 type LaPicks = { ridge: number; aurora: number; basic: number };
 const LA_KEYS = ['ridge', 'aurora', 'basic'] as const;
@@ -32,7 +33,8 @@ export const PICKS_WAITING_KEY = 'syncedPicksWaiting';
  * most once, so a line an older app dropped is not filled again later from this phone's older copy. */
 export const PICKS_SEEDED_KEY = 'syncedPicksSeeded';
 type Patch = Record<string, unknown>;
-type Waiting = { la?: Patch; map?: Patch };
+type PairKey = 'la' | 'map' | 'wk';
+type Waiting = { la?: Patch; map?: Patch; wk?: Patch };
 /* The accounts whose settings have come down in the sync that runs now (its first pull, passed in by SyncedPicksSeed).
  * Forgotten when that sync stops (sign-out, Sync turned off, a new sync after signing in again) and when the phone's
  * owner changes, so each sync waits for its own first pull: a settings row on the phone before then may be stale, and
@@ -52,7 +54,7 @@ function latest(store: RowStore): Row | undefined {
   try { return store.list('settings').sort(compareRows).at(-1); } catch { return undefined; }
 }
 /** One pair of the account's accent line, or undefined when the account has none yet (or the store is not a repository). */
-export function syncedPair(store: unknown, key: 'la' | 'map'): string | undefined {
+export function syncedPair(store: unknown, key: PairKey): string | undefined {
   return isRowStore(store) ? accentPair(latest(store)?.data.accent, key) : undefined;
 }
 /* Only a signed-in account's choices go to it: a guest's and example data's stay on the phone, and example data must
@@ -68,20 +70,20 @@ function waiting(store: RowStore): Waiting {
     const w = store.localGet?.<Waiting>(PICKS_WAITING_KEY);
     if (!w || typeof w !== 'object') return {};
     const part = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? v as Patch : undefined;
-    return { la: part(w.la), map: part(w.map) };
+    return { la: part(w.la), map: part(w.map), wk: part(w.wk) };
   } catch { return {}; }
 }
-function setWaiting(store: RowStore, key: 'la' | 'map', patch: Patch | undefined) {
+function setWaiting(store: RowStore, key: PairKey, patch: Patch | undefined) {
   const w = waiting(store);
   if (!patch && !w[key]) return;
   try { store.localSave?.(PICKS_WAITING_KEY, { ...w, [key]: patch }); } catch { /* the choice is still on the phone */ }
 }
 /** What changed on this phone while waiting for the account, or undefined when nothing waits. */
-export const waitingPatch = (store: unknown, key: 'la' | 'map'): Patch | undefined => isRowStore(store) ? waiting(store)[key] : undefined;
+export const waitingPatch = (store: unknown, key: PairKey): Patch | undefined => isRowStore(store) ? waiting(store)[key] : undefined;
 /** Saves one pair (the whole line, made from the choices on screen) to the account's settings row, keeping every other
  * setting and pair as it is. Before the account's first pull only `patch`, what this change touched, is kept on the
  * phone as waiting, and the seed lays it over the account's line after the pull. */
-export function saveSyncedPair(store: unknown, key: 'la' | 'map', value: string, patch: object) {
+export function saveSyncedPair(store: unknown, key: PairKey, value: string, patch: object) {
   if (!isAccount(store)) return;
   if (!mayGoToAccount(store)) { setWaiting(store, key, { ...waiting(store)[key], ...patch }); return; }
   setWaiting(store, key, undefined);
@@ -107,6 +109,16 @@ export function readLa(saved: string | undefined, phone: LaPicks): LaPicks {
   });
   return out;
 }
+
+/** The workout screen's choices on screen: this phone's, then the account's, then any choice made here waiting to go to it. */
+export function shownWk(store: unknown, phone: WorkoutLook): WorkoutLook {
+  const out = readWk(syncedPair(store, 'wk'), phone), w = waitingPatch(store, 'wk') ?? {};
+  (Object.keys(WK_OPTIONS) as (keyof WorkoutLook)[]).forEach(k => {
+    if ((WK_OPTIONS[k] as readonly unknown[]).includes(w[k])) (out as Record<string, unknown>)[k] = w[k];
+  });
+  return out;
+}
+export { formatWk };
 
 /** The Home map line. `kept` is the account's line now: any field after the ones this app knows (written by a newer
  * app) is carried over, so this app never drops a choice it cannot show. */
@@ -141,16 +153,21 @@ export function readMap(saved: string | undefined): Record<string, unknown> | un
  * yet; otherwise this phone takes the account's. `phone` holds this phone's own copy and whether someone chose it
  * (a copy that equals the defaults was never chosen), so a phone that never chose cannot stand in for one that did.
  * Nothing is cleared. */
-export function seedSyncedPicks(store: unknown, phone: { la: LaPicks; laChosen: boolean; map: MapChoices; mapChosen: boolean }) {
+export function seedSyncedPicks(store: unknown, phone: { la: LaPicks; laChosen: boolean; map: MapChoices; mapChosen: boolean; wk?: WorkoutLook; wkChosen?: boolean }) {
   if (!mayGoToAccount(store)) return;
-  let seeded: { la?: unknown; map?: unknown } | undefined;
-  try { seeded = store.localGet?.<{ la?: unknown; map?: unknown }>(PICKS_SEEDED_KEY); } catch { seeded = undefined; }
-  const done = { la: seeded?.la === true, map: seeded?.map === true };
-  const la = waitingPatch(store, 'la'), map = waitingPatch(store, 'map');
+  let seeded: { la?: unknown; map?: unknown; wk?: unknown } | undefined;
+  try { seeded = store.localGet?.<{ la?: unknown; map?: unknown; wk?: unknown }>(PICKS_SEEDED_KEY); } catch { seeded = undefined; }
+  const done = { la: seeded?.la === true, map: seeded?.map === true, wk: seeded?.wk === true };
+  const la = waitingPatch(store, 'la'), map = waitingPatch(store, 'map'), wk = waitingPatch(store, 'wk');
   if (la) saveSyncedPair(store, 'la', formatLa(shownLa(store, phone.la)), la);
   else if (!done.la && phone.laChosen && syncedPair(store, 'la') === undefined) saveSyncedPair(store, 'la', formatLa(phone.la), phone.la);
   if (map) saveSyncedPair(store, 'map', formatMap({ ...phone.map, ...shownMapOver(store) } as MapChoices, syncedPair(store, 'map')), map);
   else if (!done.map && phone.mapChosen && syncedPair(store, 'map') === undefined) saveSyncedPair(store, 'map', formatMap(phone.map), phone.map);
-  const now = { la: done.la || syncedPair(store, 'la') !== undefined, map: done.map || syncedPair(store, 'map') !== undefined };
-  if (now.la !== done.la || now.map !== done.map) try { store.localSave?.(PICKS_SEEDED_KEY, now); } catch { /* seeded again next pull */ }
+  if (phone.wk) {
+    if (wk) saveSyncedPair(store, 'wk', formatWk(shownWk(store, phone.wk)), wk);
+    else if (!done.wk && phone.wkChosen && syncedPair(store, 'wk') === undefined) saveSyncedPair(store, 'wk', formatWk(phone.wk), phone.wk);
+  }
+  const now = { la: done.la || syncedPair(store, 'la') !== undefined, map: done.map || syncedPair(store, 'map') !== undefined,
+    wk: done.wk || syncedPair(store, 'wk') !== undefined };
+  if (now.la !== done.la || now.map !== done.map || now.wk !== done.wk) try { store.localSave?.(PICKS_SEEDED_KEY, now); } catch { /* seeded again next pull */ }
 }

@@ -1,0 +1,76 @@
+name: Build Android
+
+# Manual only: builds main into a signed Android App Bundle (AAB) for Google Play's closed test.
+# - Runs only when started by hand (Actions tab, Build Android, Run workflow). Each run uses one of the 15 free
+#   Android builds a month, separate from the iPhone builds, so each run is Will's OK for that one build (AGENTS.md).
+# - Nothing runs on merge, and no over-the-air updates go to Android from here.
+# - EAS creates and keeps the Android upload key on the first build; no Mac or local keystore is needed.
+# - The AAB is not uploaded to Play. Download it from the build page on expo.dev and upload it to the closed test in
+#   Play Console (native/docs/google-play.md). Automatic uploads need a Google service account key first.
+# Needs the EXPO_TOKEN repository secret, the same one Deploy iOS uses. Without it the job skips with a green result.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the Android App Bundle on EAS
+    # Builds from other branches would put unmerged code in front of testers.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EAS_CLI: eas-cli@27.11.0
+    steps:
+      - name: Check for the Expo token
+        id: gate
+        working-directory: .
+        env:
+          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: add the EXPO_TOKEN repository secret to build (native/docs/testflight.md)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check out repository
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: native/package-lock.json
+
+      # No token in the environment while package install scripts run.
+      - name: Install packages
+        if: steps.gate.outputs.present == 'true'
+        run: npm ci
+
+      - name: Start the Android build
+        if: steps.gate.outputs.present == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        # --no-wait: EAS builds on its own servers; this runner does not sit and wait.
+        run: |
+          npx --yes "$EAS_CLI" build --platform android --profile production --no-wait --non-interactive
+          echo "Android build started on EAS. When it finishes, download the .aab from the build page on expo.dev and upload it to the closed test in Play Console." >> "$GITHUB_STEP_SUMMARY"
