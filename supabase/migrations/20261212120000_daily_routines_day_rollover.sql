@@ -7,7 +7,7 @@
 do $migrate$
 begin
   if to_regprocedure('public.daily_routines_merge(jsonb, jsonb, numeric)') is null then
-    raise notice '20261122120000 skipped; apply the daily routines migrations first';
+    raise notice '20261212120000 skipped; apply the daily routines migrations first';
     return;
   end if;
   execute $migration$
