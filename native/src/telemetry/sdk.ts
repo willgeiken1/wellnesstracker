@@ -86,4 +86,11 @@ export function track(name:string,props?:Record<string,unknown>){
   if(clean)posthog.capture(clean.event,clean.properties);
 }
 
+/** Send one crash a screen caught (the app root's error screen), only while crash reports are on. The event goes through
+ * the same scrubbing as every other crash report (beforeSend above), so no row values or user text leave the phone. */
+export function reportCrash(error:unknown){
+  if(!crashOn||!sentryStarted)return;
+  Sentry.captureException(error);
+}
+
 export function resetTelemetryForTests(){crashOn=false;sentryStarted=false;posthog=null;analyticsOn=false;user=undefined;posthogUser=undefined;}

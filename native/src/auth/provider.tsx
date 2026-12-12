@@ -1,28 +1,40 @@
 import { ImportPreviewConflict } from '../features/importer/errors';
-import { commitImport, previewImport, type ImportPlan } from '../features/importer/local';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PropsWithChildren } from 'react';
+import { commitPendingAccountImport, type ImportPlan } from '../features/importer/local';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Context, type PropsWithChildren } from 'react';
 import { Alert, AppState } from 'react-native';
 import { t } from '../i18n/en';
 import * as Network from 'expo-network';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { getAuthClient, clearLocalSession } from './client';
+import { getAuthClient, clearLocalSession, storedSessionOwner } from './client';
 import { openLocalDatabase } from '../data/database';
 import type { Repository } from '../data/repository';
 import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
+import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
+import { AccountContext, SyncSource } from '@/core/sync-state';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, finishOwedErases, pendingDeletion, noteDeletionPending, clearDeletionPending, settleDeletion, DELETION_SETTLES_MS, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';
+import { clearSessionMemory, ownerChanged } from '../core/session-memory';
 import { lastOwnerStorage, realOwnerId } from './last-owner-storage';
 import { seedDemo } from '../../fixtures/demo';
 import { ageOn } from '../features/onboarding/model';
 import { assertDemoTransferSafe, promoteDemo } from '../features/onboarding/demo-transfer';
+import { loadSettingsPrefs } from '../features/settings/prefs';
 // Clear the hint for every resumed departure phase, before recovery can wipe/remove its marker.
 const bootSignOutStorage: typeof signOutStorage={
   async read(){const marker=await signOutStorage.read();if(marker)await lastOwnerStorage.clear();return marker;},
   write:marker=>signOutStorage.write(marker),remove:()=>signOutStorage.remove(),
 };
+/** What Continue with Google gives back. Google sign-in needs a Google provider switched on in Supabase first, so until
+ * then it is always `notConfigured` and Welcome says so calmly. */
+export type GoogleSignInResult = { ok: true } | { ok: false; reason: 'notConfigured' | 'cancelled' | 'failed' };
+/** Whether Welcome shows Continue with Google. Off until the backend has a Google provider: a button that can only say
+ *  "not set up yet" is not offered. Turn on together with a real `signInWithGoogle`. */
+export const GOOGLE_SIGN_IN_ENABLED = false;
+/** Continue with Google. Not set up yet: there is no Google provider in the backend, so it reports that and does nothing. */
+export async function signInWithGoogle(): Promise<GoogleSignInResult> { return { ok: false, reason: 'notConfigured' }; }
 export interface AuthState {
   legacyImport?(action:'preview'|'commit', mapping?:Record<string,string>, previewId?:string):Promise<ImportPlan>;
   phoneOnly?: boolean;
@@ -30,16 +42,35 @@ export interface AuthState {
   demoTransferError?: boolean; retryDemoTransfer?():void;
   blockOnboarding?():void; cancelAuthFlow?():void;
   session: Session | null; demo: boolean; ready: boolean; configured: boolean; configError: string | null;
-  repository: Repository | null; pending: number; conflicts: number; syncStatus: SyncStatus;
+  repository: Repository | null;
+  /** Fixed sync numbers where no sync engine runs (Look around first on the phone-only build, and tests). The account build
+   * leaves them out: its live numbers change on every save, so they come from `useSyncState()`, which only the screens that
+   * show them read, rather than redrawing everything that reads the account. */
+  pending?: number; conflicts?: number; syncStatus?: SyncStatus;
   prepareSignOut?(): Promise<void>;
   bootExportOwner?(): string | null;
-  recovery?: 'corrupt-marker' | 'read-error' | 'unreadable-marker' | 'departure' | 'boot-error'; bootErrorClass?: string; bootRetryNeedsConfirmation?: boolean; retryBoot?(confirmed?: boolean): void; retryMarkerRead?():void; countRecoveryUnsynced?():Promise<number|undefined>; recoveryFailed?: boolean; recoverLocalData?(): Promise<void>;
+  recovery?: 'corrupt-marker' | 'read-error' | 'unreadable-marker' | 'departure' | 'boot-error'; bootErrorClass?: string; bootRetryNeedsConfirmation?: boolean; retryBoot?(confirmed?: boolean): void; retryMarkerRead?():void; recoveryFailed?: boolean; recoverLocalData?(): Promise<void>;
   lookAround(): void; signIn(email: string,password: string): Promise<string | null>;
-  createAccount(email: string,password: string,dob?: string): Promise<string | null>; signOut(discardUnsynced?: boolean): Promise<void>; syncNow(): Promise<void>;
+  createAccount(email: string,password: string,dob?: string): Promise<string | null>;
+  /** Signs in (or creates the account) with the identity token from Sign in with Apple and the raw nonce whose hash Apple
+   * signed. Absent where there are no accounts. */
+  signInWithApple?(token: string, nonce: string): Promise<string | null>;
+  /** Email and password with one path for new and returning people: signs in, or makes the account when there is none. */
+  continueWithEmail?(email: string, password: string): Promise<string | null>;
+  /** Continue with Google (not set up yet; see `signInWithGoogle`). */
+  signInWithGoogle?(): Promise<GoogleSignInResult>;
+  /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
+  guest?: boolean; continueAsGuest?(): void; exitGuest?(): void;
+  /** Signs out of the account on this phone. Nothing is erased: the account's data, including what has not synced yet,
+   * stays here under that account and comes back when it signs in again. Leaving the demo erases its sample data. */
+  signOut(): Promise<void>; /** Resolves with where sync stands once this run is over (nothing on a build without sync). */
+  syncNow(): Promise<SyncState | void>;
   /** Permanently deletes the signed-in account on the server, then erases this phone's copy. */
   deleteAccount?(): Promise<void>;
 }
-export const AuthContext = createContext<AuthState | null>(null);
+/** The account; made beside the sync line's numbers (sync-state.ts), which fall back to it. */
+export const AuthContext = AccountContext as Context<AuthState | null>;
+
 export function useAuth() { const value=useContext(AuthContext);if(!value)throw new Error('AuthProvider is required.');return value; }
 export function AuthProvider({children, client: supplied}: PropsWithChildren<{client?: SupabaseClient | null}>) {
   const [clientState,setClientState]=useState<{client:SupabaseClient|null;error:string|null}>({client:null,error:null});
@@ -58,11 +89,15 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   const departingOwner=useRef<string|null>(null);
   const client=clientState.client;
   const [session,setSession]=useState<Session|null>(null), [demo,setDemo]=useState(false), [authReady,setAuthReady]=useState(false);
+  // Guest use is remembered on this phone (the device space), so a guest reopens straight into the app.
+  const [guest,setGuest]=useState(false);
   const [repository,setRepository]=useState<Repository|null>(null),[dataError,setDataError]=useState(false);
   const ageBlocked=useRef(false),authRequest=useRef(0),authInFlight=useRef(false);
   const [demoTarget,setDemoTarget]=useState<string|null>(null),[demoTransferError,setDemoTransferError]=useState(false);
   const [transferAttempt,setTransferAttempt]=useState(0);
   const activeSession=useRef<Session|null>(null);
+  // Bumped to ask the sign-in service again about a deletion that is not settled yet.
+  const [deletionCheck,setDeletionCheck]=useState(0);
   const bootOwner=useRef<string|null>(null);
   useEffect(()=>{
     let active=true;
@@ -75,6 +110,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
           setBootRetryNeedsConfirmation(true);
           // The first boot resumes an already requested sign-out. New recovery retries need consent.
           if(recoveringBoot.current&&!retryWipeConfirmed.current)throw new Error('Sign-out confirmation required.');
+        });
+        // A deleted account whose erase a kill cut short (before the marker was written, or after it was removed) is
+        // finished here, with its session if that is the one still stored. Other accounts' data and sessions stay.
+        await finishOwedErases(database,async owner=>{
+          if(await storedSessionOwner()===owner)await clearLocalSession(true);
+          if(await lastOwnerStorage.read()===owner)await lastOwnerStorage.clear();
         });
         readFailures.current=0;
         if(!active)return;
@@ -118,6 +159,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       setDemoTarget(target=>target&&target!==owner?null:target);setDemoTransferError(false);
       const device=database.forOwner('device');
       if(device.localGet?.('demoUpgradePending'))device.localSave('demoUpgradePending',false);
+      setGuest(owner==='guest'&&device.localGet?.('guestMode')===true);
       const repo=database.forOwner(owner);
       if(owner==='demo')seedDemo(repo);
       setRepository(repo);setDataError(false);
@@ -126,13 +168,16 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   },[owner,bootReady]);
   // Never expose the previous owner's repository during the render before effect cleanup.
   const currentRepo=repository?.owner===owner?repository:null;
+  // What is held in memory outside the owner-keyed values (like the Routines store the tab and the Home tiles share)
+  // belongs to one account. Drop it, before the screen is drawn again, whenever the account changes.
+  useLayoutEffect(()=>()=>{ownerChanged();},[owner]);
   const userId=session?.user.id;
-  const engine=useMemo(()=>!departurePending&&currentRepo&&client&&userId ? new SyncEngine(currentRepo,new SupabaseTransport(client,userId)):null,[currentRepo,client,userId,departurePending]);
-  const pending=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>currentRepo?.pending().length??0);
-  const conflicts=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>currentRepo?.conflicts().length??0);
+  // Settings, Sync across devices. Off means no engine at all: no debounced push, no foreground or reconnect sync,
+  // no Sync now or pull, and turning it off closes the engine, which cancels its timer and any run in flight.
+  // Edits stay in the outbox, so turning it back on makes a new engine whose first sync uploads them.
+  const syncOn=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>!currentRepo||loadSettingsPrefs(currentRepo).sync.on);
+  const engine=useMemo(()=>syncOn&&!departurePending&&currentRepo&&client&&userId ? new SyncEngine(currentRepo,new SupabaseTransport(client,userId)):null,[syncOn,currentRepo,client,userId,departurePending]);
   const initialPullComplete=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.initialPullComplete??false);
-  const syncPullRevision=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.pullRevision??0);
-  const syncStatus=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.status??'idle');
   useEffect(()=>{
     if(!engine)return;
     const triggers=syncTriggers(engine);
@@ -162,21 +207,27 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   },[currentRepo,demoTarget,owner,initialPullComplete,demoTransferError,transferAttempt]);
   // A file intentionally opened while signed out follows the first account on this device.
   useEffect(()=>{let active=true;if(!currentRepo||!userId||!initialPullComplete)return;
-    void openLocalDatabase().then(database=>{if(!active||activeSession.current?.user.id!==currentRepo.owner)return;const guest=database.forOwner('guest'),plan=guest.localGet<ImportPlan>('pwaPendingAccountPlan');if(!plan)return;currentRepo.atomic(()=>{commitImport(currentRepo,previewImport(currentRepo,plan),true);guest.localSave('pwaPendingAccountPlan',null);});}).catch(()=>{/* File and guest copy remain available for an explicit retry. */});return()=>{active=false;};
+    void openLocalDatabase().then(database=>{if(!active||activeSession.current?.user.id!==currentRepo.owner)return;commitPendingAccountImport(database.forOwner('guest'),currentRepo);}).catch(()=>{/* File and guest copy remain available for an explicit retry. */});return()=>{active=false;};
   },[currentRepo,userId,initialPullComplete]);
-  const authenticate=async(email:string,password:string,dob?:string,create=false):Promise<string|null>=>{
+  const authenticate=async(email:string,password:string,dob?:string,create=false,apple?:{token:string;nonce:string},join=false):Promise<string|null>=>{
+    // Sign in with Apple and Continue with email may create the account, so a session's under-13 block stops them too.
+    if((apple||join)&&ageBlocked.current)return 'invalidProfile';
     if(create){const age=ageOn(dob??'');if(ageBlocked.current||age===null||age<13){if(age!==null&&age<13)ageBlocked.current=true;return 'invalidProfile';}}
     if(!bootReady||departingOwner.current||departurePending||!client)return 'authUnavailable';
     const request=++authRequest.current;authInFlight.current=true;setDemoTarget(null);setDemoTransferError(false);
     try {
       if(demo){const database=await openLocalDatabase();try{assertDemoTransferSafe(database.forOwner('demo'));}catch{return 'demoCarryUnavailable';}}
-      const {data,error}=create?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
+      const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
       if(request!==authRequest.current)return 'authFailed';
       if(error)return 'authFailed';
+      // Signing up an email that already has an account comes back with no identities: that was a wrong password.
+      if(join&&Array.isArray(data?.user?.identities)&&data.user.identities.length===0)return 'authFailed';
       // A confirmation-only signup has no transfer intent. No durable device-wide flag.
       const target=data?.session?.user;
-      if(demo&&target&&(!activeSession.current||activeSession.current.user.id===target.id)&&target.email?.trim().toLowerCase()===email.trim().toLowerCase())setDemoTarget(target.id);
-      return create&&!data?.session?'confirmEmail':null;
+      // Apple may hide the email behind a relay address, so its carry checks the account Apple's token named instead.
+      if(demo&&target&&(!activeSession.current||activeSession.current.user.id===target.id)&&(apple?data?.user?.id===target.id:target.email?.trim().toLowerCase()===email.trim().toLowerCase()))setDemoTarget(target.id);
+      if(data?.session)void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',false)).catch(()=>{/* Only a hint. */});
+      return (create||join)&&!data?.session?'confirmEmail':null;
     }catch{return 'authFailed';}
     finally {if(request===authRequest.current)authInFlight.current=false;}
   };
@@ -191,7 +242,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     if(error||!data?.plan||activeSession.current?.user.id!==currentRepo.owner||departureLocked.current)throw new Error('Import unavailable.');
     return data.plan as ImportPlan;
   },[client,currentRepo,userId]);
-  const value: AuthState={legacyImport,initialPullComplete,syncPullRevision,demoTransferError,
+  const value: AuthState={legacyImport,initialPullComplete,demoTransferError,
     retryDemoTransfer:()=>{if(demoTarget===owner){setDemoTransferError(false);setTransferAttempt(n=>n+1);}},
     blockOnboarding:()=>{ageBlocked.current=true;},
     cancelAuthFlow,
@@ -201,42 +252,66 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },recovery,bootErrorClass:bootClass,bootRetryNeedsConfirmation,retryBoot:(confirmed=false)=>{
       if(bootReady||bootInFlight.current||escapeInFlight.current||recovery!=='boot-error'||(bootRetryNeedsConfirmation&&!confirmed))return;
       bootInFlight.current=true;recoveringBoot.current=true;retryWipeConfirmed.current=confirmed;setRecovery(undefined);setDataError(false);setBootAttempt(attempt=>attempt+1);
-    },recoveryFailed,retryMarkerRead:()=>{if(!bootReady&&!bootInFlight.current&&!escapeInFlight.current&&(recovery==='read-error'||recovery==='unreadable-marker')){bootInFlight.current=true;escapeAllowed.current=false;setRecovery(undefined);setBootAttempt(attempt=>attempt+1);}},countRecoveryUnsynced:async()=>{try{return (await openLocalDatabase()).countAllUnsynced?.();}catch{return undefined;}},recoverLocalData:async()=>{
+    },recoveryFailed,retryMarkerRead:()=>{if(!bootReady&&!bootInFlight.current&&!escapeInFlight.current&&(recovery==='read-error'||recovery==='unreadable-marker')){bootInFlight.current=true;escapeAllowed.current=false;setRecovery(undefined);setBootAttempt(attempt=>attempt+1);}},recoverLocalData:async()=>{
       if(!escapeAllowed.current||escapeInFlight.current)return;
       escapeInFlight.current=true;setRecoveryFailed(false);
       try {
         const database=await openLocalDatabase();
         await lastOwnerStorage.clear();
         await escapeSignOut(database,signOutStorage,()=>clearLocalSession(true));
-        // Boot auth only after erasure and marker removal. Never restore the pre-escape session.
+        // Boot auth only after the session is cleared and the marker removed. Never restore the pre-escape session.
         setSession(null);activeSession.current=null;setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
         let next:SupabaseClient|null=null,error:string|null=null;
         try {next=supplied===undefined?getAuthClient():supplied;}catch {error='Invalid sign-in configuration.';}
         setClientState({client:next,error});setBootReady(true);if(!next)setAuthReady(true);
       } catch {setRecoveryFailed(true);throw new Error('Local recovery did not finish.');}
       finally {escapeInFlight.current=false;}
-    },session,demo,ready:bootReady&&authReady&&!!currentRepo&&!departurePending,configured:!!client,configError:clientState.error ?? (dataError?'Local data is unavailable.':null),repository:currentRepo,pending,conflicts,syncStatus,
+    },session,demo,ready:bootReady&&authReady&&!!currentRepo&&!departurePending,configured:!!client,configError:clientState.error ?? (dataError?'Local data is unavailable.':null),repository:currentRepo,
     lookAround:()=>{if(bootReady&&!departingOwner.current&&!departureLocked.current)setDemo(true);},
     signIn:(email,password)=>authenticate(email,password),
     createAccount:(email,password,dob)=>authenticate(email,password,dob,true),
-    signOut:async(discardUnsynced=false)=>{
+    signInWithApple:(token,nonce)=>authenticate('','',undefined,false,{token,nonce}),
+    continueWithEmail:async(email,password)=>{
+      const failure=await authenticate(email,password);
+      // No account with that email and password: make one (8 characters or more), which the server refuses for a taken email.
+      if(failure!=='authFailed'||password.length<8)return failure;
+      return authenticate(email,password,undefined,false,undefined,true);
+    },
+    signInWithGoogle,
+    guest,
+    continueAsGuest:()=>{
+      if(!bootReady||departingOwner.current||departureLocked.current)return;
+      setGuest(true);void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',true)).catch(()=>{/* Guest for this session only. */});
+    },
+    exitGuest:()=>{setGuest(false);void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',false)).catch(()=>{/* Only a hint. */});},
+    signOut:async()=>{
       authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
       if(departurePending&&retryDeparture.current)return retryDeparture.current();
       const prepared=preparedSync.current;preparedSync.current=null;
+      // A last try to upload. Anything still waiting stays queued on this phone under this account and goes up the
+      // next time it signs in, so signing out never asks to give changes up.
       if(!departurePending)await (prepared?.engine===engine?prepared.flight:syncBeforeSignOut(()=>engine?.sync()??Promise.resolve()));
-      if(currentRepo?.hasUnsynced() && !discardUnsynced)throw new Error('Unsynced changes require confirmation.');
-      await depart();
+      // Only the demo's sample data is erased when it is left; an account's data stays on this phone.
+      await depart(currentRepo?.owner==='demo');
     },
     deleteAccount:async()=>{
       // Only a signed-in owner whose repository is loaded. Demo and guest data never reach the server.
       if(!bootReady||!client||!session||!currentRepo||currentRepo.owner!==session.user.id||activeSession.current?.user.id!==session.user.id||departingOwner.current||departurePending||departureLocked.current)throw new AccountDeletionFailed();
       authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
+      const owner=session.user.id;
+      // Noted before the request goes out, so a kill before the reply is settled on the next launch (see the launch check below).
+      let device:Repository;
+      try {device=(await openLocalDatabase()).forOwner('device');noteDeletionPending(device,owner);}
+      catch {throw new AccountDeletionFailed();}
       let confirmed=false;
       try {
         // The server deletes stored files, every row and the sign-in, then checks nothing is left.
         const {data,error}=await client.functions.invoke('delete-account',{body:{confirm:'DELETE'}});
         confirmed=!error&&data?.ok===true;
       } catch {confirmed=false;}
+      // The erase is owed from the moment the server confirms, with nothing awaited in between: a kill after this line
+      // leaves the note, and the next launch finishes the erase.
+      if(confirmed){noteEraseOwed(device,owner);clearDeletionPending(device,owner);}
       if(!confirmed){
         // The reply can be lost after the server has already deleted the account, and a retry is then refused
         // because the account is gone. So ask the sign-in service who this is: "no such user" confirms the deletion.
@@ -247,24 +322,34 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
           if(error)gone=(error as {code?:string}).code==='user_not_found';
           else stillThere=data?.user?.id===session.user.id;
         } catch {/* unknown: reported as unconfirmed below */}
+        // Still there only means not deleted yet: the server may still be at it after a lost reply, so the note stays
+        // and the check below asks again once the server's longest run has passed.
+        settleDeletion(device,owner,gone?'gone':stillThere?'there':'unknown');
+        if(stillThere)setDeletionCheck(n=>n+1);
         if(!gone||activeSession.current?.user.id!==session.user.id)throw stillThere?new AccountDeletionFailed():new AccountDeletionUncertain();
       }
-      // The account is gone: there is nothing to sync, so erase this phone's copy without the unsynced check.
-      await depart();
+      // The account is gone: there is nothing to sync, so erase this phone's copy.
+      await depart(true);
     },
-    syncNow:()=>engine?.sync()??Promise.resolve(),
+    syncNow:()=>engine?engine.sync().then(()=>({status:engine.status,pending:currentRepo?.pending().length??0,conflicts:currentRepo?.conflicts().length??0})):Promise.resolve(),
   };
-  async function depart() {
+  async function depart(erase:boolean) {
       if(!bootReady||!currentRepo||departingOwner.current)throw new Error('Sign-out recovery required.');
       // Retain the original repository/session even if auth emits SIGNED_OUT before cleanup fails.
       const leave=async()=>{
         if(departingOwner.current)throw new Error('Sign-out recovery required.');
         departingOwner.current=currentRepo.owner;departureLocked.current=true;setDeparturePending(true);
+        // Anything held in memory for this owner goes first, so it cannot outlast a sign-out that fails part way.
+        clearSessionMemory();
         engine?.close();
         client?.auth.stopAutoRefresh();
+        let device:Repository|null=null;
         try {
           await lastOwnerStorage.clear();
-          const marker=await beginSignOut(currentRepo.owner,signOutStorage);
+          // An erase is noted apart from the marker too, so it is still finished if the marker later can't be read.
+          if(erase)device=(await openLocalDatabase()).forOwner('device');
+          if(device)noteEraseOwed(device,currentRepo.owner);
+          const marker=await beginSignOut(currentRepo.owner,signOutStorage,Date.now(),erase);
           await completeSignOut(marker,currentRepo,signOutStorage,async()=>{
             if(client && session && (!activeSession.current || activeSession.current.user.id===session.user.id)) {
               client.auth.stopAutoRefresh();
@@ -275,6 +360,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
             } else if(!session && !activeSession.current)await clearLocalSession();
           });
         } catch {retryDeparture.current=leave;departingOwner.current=null;setDataError(true);setRecovery('departure');throw new DepartureFailure();}
+        if(device){try {clearEraseOwed(device,currentRepo.owner);} catch {/* A stale note only repeats an erase already done. */}}
         retryDeparture.current=null;departingOwner.current=null;departureLocked.current=false;setDeparturePending(false);setRecovery(undefined);setDataError(false);
         setDemo(false);
         if(activeSession.current?.user.id===session?.user.id)activeSession.current=null;
@@ -282,5 +368,32 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       };
       await leave();
   }
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  // A deletion the app was killed in the middle of, or whose reply was lost: settled once that account's session is back.
+  // The sign-in service says the account is gone: erase this phone's copy as the deletion would have. It says the account
+  // is still there: the server may still be deleting, so ask again once its longest run has passed, and only then forget
+  // the note. No answer: keep the note for the next launch. Nothing is erased on a guess.
+  useEffect(()=>{
+    let active=true,timer:ReturnType<typeof setTimeout>|undefined;
+    if(!client||!userId||currentRepo?.owner!==userId)return;
+    void openLocalDatabase().then(async database=>{
+      const device=database.forOwner('device');
+      if(!active||!device.localGet||!pendingDeletion(device,userId))return;
+      let answer:'gone'|'there'|'unknown'='unknown';
+      try {
+        const {data,error}=await client.auth.getUser();
+        if(error)answer=(error as {code?:string}).code==='user_not_found'?'gone':'unknown';
+        else if(data?.user?.id===userId)answer='there';
+      } catch {/* no answer: kept */}
+      if(!active||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return;
+      const outcome=settleDeletion(device,userId,answer);
+      if(outcome==='erase'){await depart(true);return;}
+      const pending=pendingDeletion(device,userId);
+      if(outcome==='waiting'&&answer==='there'&&pending)timer=setTimeout(()=>{if(active)setDeletionCheck(n=>n+1);},Math.max(0,pending.at+DELETION_SETTLES_MS-Date.now())+1000);
+    }).catch(()=>{/* A failed erase shows the departure recovery; anything else is tried again on the next launch. */});
+    return ()=>{active=false;if(timer)clearTimeout(timer);};
+    // depart is remade on every render; this asks the server once per account session (and per re-check), not per render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[client,userId,currentRepo,deletionCheck]);
+  const sync=useMemo(()=>({repo:currentRepo,engine}),[currentRepo,engine]);
+  return <AuthContext.Provider value={value}><SyncSource.Provider value={sync}>{children}</SyncSource.Provider></AuthContext.Provider>;
 }

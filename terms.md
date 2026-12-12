@@ -1,8 +1,10 @@
-# Insight Terms of Service
+# Insight Web App Terms of Service
 
-_Last updated: October 6, 2026_
+_Last updated: November 28, 2026_
 
-Insight is a personal fitness app built and run by an individual developer as a hobby project, shared with a small group of friends and family. By creating an account or using Insight, you agree to these terms.
+> This page covers the Insight web app, the earlier version you open in a browser. For the Insight Wellness iPhone and Android app, read the [Insight Wellness Terms of Use](insight-daily-terms).
+
+The Insight web app is built and run by one developer and shared with a small group of people. By creating an account or using Insight, you agree to these terms.
 
 ## What Insight is
 

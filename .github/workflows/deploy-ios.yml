@@ -1,0 +1,164 @@
+name: Deploy iOS
+
+# Native builds wait for "Build now", so several native changes share one of the 15 free builds a month.
+# - A merge to main whose native code already has a TestFlight build (fingerprint match) publishes an over-the-air
+#   update to the production channel, as before.
+# - A merge that changes native code builds nothing and publishes nothing: an update from it would need native code no
+#   installed app has. It waits on main, and so does every merge after it, until a "Build now" run.
+# - "Build now" (Run workflow, mode build) builds main as it is then and sends it to TestFlight: everything merged since
+#   the last build, in one build. Each Build now is Will's OK for that one build (AGENTS.md, no paid EAS builds).
+# - Mode check lists what is waiting without building; mode update publishes an update as a merge would (to resend a
+#   failed one). The summary of a manual run, and of a merge that waits, lists the merges since the last build.
+# The fingerprint, the build lookup and the update export run on GitHub's free runner (public repo), so nothing here
+# uses Expo CI/CD minutes. A build still uses one EAS build; its TestFlight upload runs on EAS Submit (--auto-submit).
+# Needs the EXPO_TOKEN repository secret (an Expo access token). Without it the job skips with a green result.
+# The decision and the summary are in scripts/deploy-ios-plan.sh (tests/deploy-ios-plan.test.mjs).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      # The app also bundles the shared importer.
+      - 'supabase/functions/_shared/**'
+      - '.github/workflows/deploy-ios.yml'
+      - 'scripts/deploy-ios-plan.sh'
+      # Not part of the app: docs, design notes, UI test flows, tests.
+      - '!native/docs/**'
+      - '!native/design/**'
+      - '!native/.maestro/**'
+      - '!native/tests/**'
+      - '!native/**/*.md'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'build: send everything merged so far to TestFlight (uses one of the 15 monthly builds). check: only list what is waiting. update: publish an update, as a merge would.'
+        type: choice
+        options: [check, build, update]
+        default: check
+      force:
+        description: 'With build: build even if a build with this native code already exists'
+        type: boolean
+        default: false
+
+# Merges deploy one at a time; a newer merge waits, and GitHub keeps only the newest waiting one, which is safe because
+# it deploys everything the skipped one had. Manual runs get a group per mode and branch, so neither a merge nor a
+# check run can cancel a waiting Build now. Manual update runs on main share the merges' group, since they publish too.
+concurrency:
+  group: ${{ (github.event_name != 'workflow_dispatch' || inputs.mode == 'update') && github.ref == 'refs/heads/main' && 'deploy-ios-production' || format('deploy-ios-{0}-{1}', inputs.mode, github.ref) }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # A merge looks for a Build now run that is still starting (scripts/deploy-ios-plan.sh).
+  actions: read
+
+jobs:
+  deploy:
+    name: Publish an update, or build for TestFlight on Build now
+    # Manual runs from other branches would ship that branch to production.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Long enough to wait out a free-plan build queue; waiting here costs no Expo minutes.
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: native
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EAS_CLI: eas-cli@27.11.0
+    steps:
+      - name: Check for the Expo token
+        id: gate
+        working-directory: .
+        env:
+          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: add the EXPO_TOKEN repository secret to deploy (native/docs/testflight.md)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check out repository
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The summary lists the merges since the last build.
+          fetch-depth: 0
+
+      - name: Install Node
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: native/package-lock.json
+
+      # No token in the environment while package install scripts run.
+      - name: Install packages
+        if: steps.gate.outputs.present == 'true'
+        run: npm ci
+
+      - name: Fingerprint native code and decide
+        id: plan
+        if: steps.gate.outputs.present == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.mode }}
+          FORCE: ${{ inputs.force }}
+        run: bash ../scripts/deploy-ios-plan.sh
+
+      # Nothing reaches phones unless the app typechecks and its tests pass on this exact commit.
+      - name: Typecheck and test before shipping
+        if: steps.plan.outputs.action == 'build' || steps.plan.outputs.action == 'update'
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+          npm test -- --ci
+
+      - name: Build and send to TestFlight
+        if: steps.plan.outputs.action == 'build'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        # --no-wait: EAS builds and then submits on its own servers; this runner does not sit and wait.
+        run: npx --yes "$EAS_CLI" build --platform ios --profile production --auto-submit --no-wait --non-interactive
+
+      - name: Publish the update (production channel)
+        if: steps.plan.outputs.action == 'update'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message || 'Manual deploy' }}
+        run: |
+          set -euo pipefail
+          message=$(printf '%s\n' "$COMMIT_MESSAGE" | head -n 1 | cut -c1-200)
+          npx --yes "$EAS_CLI" update --channel production --platform ios --environment production --message "$message" --non-interactive
+
+      # The update's bundle and source maps go to Sentry, so a crash from an update points to real file names and
+      # lines, as a store build's already do. Only with the SENTRY_AUTH_TOKEN repository secret (a Sentry organization
+      # token, upload-only), which is added only once crash reporting is approved (native/docs/testflight.md). The
+      # update is already live by now, so a failed upload warns and leaves the deploy green.
+      - name: Send the update's source maps to Sentry
+        if: steps.plan.outputs.action == 'update'
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SENTRY_AUTH_TOKEN:-}" ]; then
+            echo "Source maps not sent: no SENTRY_AUTH_TOKEN secret (native/docs/testflight.md)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The org, project and address come from app.json, where the store builds read them.
+          sentry() { node -p "require('./app.json').expo.plugins.find(p => Array.isArray(p) && p[0] === './plugins/withSentryUploads')[1].$1"; }
+          SENTRY_ORG=$(sentry organization) SENTRY_PROJECT=$(sentry project) SENTRY_URL=$(sentry url) \
+            npx --no-install sentry-expo-upload-sourcemaps dist || {
+              echo "::warning::The update is live, but its source maps did not reach Sentry."
+              echo "Source maps not sent: the upload failed (see the log)." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            }

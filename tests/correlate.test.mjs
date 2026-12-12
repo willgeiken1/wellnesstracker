@@ -1284,7 +1284,7 @@ test("replaceState and wipeLogs bump correlationRev", () => {
 
   const stateSrc = readFileSync(new URL("../logger/js/data/state.js", import.meta.url), "utf8");
   const start = stateSrc.indexOf("function bumpCorrelationRev");
-  const end = stateSrc.indexOf("function save()");
+  const end = stateSrc.indexOf("function save(");
   const host = { correlationRev: 0, state: { sessions: ["keep"] } };
   const api = new Function("app", stateSrc.slice(start, end) + "\nreturn { replaceState, wipeLogs };")(host);
   api.replaceState({ demo: true, sessions: [] });

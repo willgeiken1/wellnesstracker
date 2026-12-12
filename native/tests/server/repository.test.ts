@@ -24,7 +24,7 @@ test('row and outbox survive restart; accounts and demo cannot see each other', 
 });
 test('committed mutations notify; stale ack cannot erase in-flight edits; parents do not cascade', async () => {
   const {repo,sqlite} = await localDatabase();
-  const notify = jest.fn(); repo.subscribe(notify);
+  const notify = jest.fn(), line = jest.fn(); repo.subscribe(notify); repo.subscribeSync(line);
   const row = syntheticRow(); repo.putLocal(row);
   const snapshot = repo.pending();
   repo.putLocal({...row, updated_at: 101, deleted_at: 101});
@@ -32,7 +32,9 @@ test('committed mutations notify; stale ack cannot erase in-flight edits; parent
   expect(repo.pending()).toHaveLength(1);
   repo.putLocal({...syntheticRow('sets'), data: {entry_id: row.id, reps: 5}, updated_at: 102});
   expect(repo.list('sets')).toHaveLength(1);
-  expect(notify).toHaveBeenCalledTimes(4);
+  // Three saves redraw the screens; the ack changed no row, so it tells only the sync line.
+  expect(notify).toHaveBeenCalledTimes(3);
+  expect(line).toHaveBeenCalledTimes(4);
   sqlite.close();
 });
 test('health provenance stays local; local Oura has no outbox; rollback is atomic', async () => {
@@ -197,4 +199,19 @@ test('unsynced count includes flagged outbox rows exactly once and isolates owne
   local.repo.putLocal(syntheticRow('goals'));local.repo.putLocal(syntheticRow('photos'));
   expect(local.repo.unsyncedCount()).toBe(3);expect(other.unsyncedCount()).toBe(1);
  } finally {local.sqlite.close();}
+});
+test('a column a newer build added (before a rollback) is left alone and never breaks a save, delete or push',async()=>{
+ const {repo,sqlite}=await localDatabase();
+ try {
+  const saved=repo.save('sessions',{name:'Fixture leg day',day:'2026-12-01'});
+  sqlite.exec('ALTER TABLE sessions ADD COLUMN future_col TEXT');
+  sqlite.prepare('UPDATE sessions SET future_col=? WHERE id=?').run('kept',saved.id);
+  const row=repo.get('sessions',saved.id)!;
+  expect(Object.keys(row.data)).not.toContain('future_col');
+  expect(()=>repo.save('sessions',{...row.data,notes:'Fixture note'},row.id)).not.toThrow();
+  expect(()=>repo.pending()).not.toThrow();
+  expect(repo.pending().every(p=>!('future_col' in p.row.data))).toBe(true);
+  expect(()=>repo.remove('sessions',row.id)).not.toThrow();
+  expect(sqlite.prepare('SELECT future_col FROM sessions WHERE id=?').get(saved.id)).toEqual({future_col:'kept'});
+ } finally {sqlite.close();}
 });

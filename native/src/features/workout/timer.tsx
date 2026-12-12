@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AppState, Pressable, View } from "react-native";
+import { AppState, View } from "react-native";
+import { Tappable as Pressable } from "@/components/tappable";
 import Svg, { Circle, Path } from "react-native-svg";
 import type { WorkoutStore } from "@/data/workout/store";
 import { remainingSeconds } from "@/core/workout/rules";
@@ -78,7 +79,7 @@ export function RestContours({
 function Chip({ label, onPress }: { label: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    <Pressable dim="fill" accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
       style={{ minHeight: touchTarget, minWidth: 52, justifyContent: "center" }}>
       <View style={{ minHeight: 36, paddingHorizontal: 10, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors["surface-2"] }}>
         <ThemedText numeric style={{ fontSize: 15, fontWeight: "600" }}>{label}</ThemedText>

@@ -159,7 +159,8 @@ test("delete account requires DELETE and removes the known tables", () => {
   assert.match(edge, /body\.confirm !== "DELETE"/);
   assert.match(privacy, /typed !== "DELETE"/);
   assert.match(privacy, /Type DELETE in capital letters to confirm/);
-  assert.match(privacy, /invoke\("delete-account", \{ body: \{ confirm: "DELETE" \} \}\)/);
+  assert.match(privacy, /invoke\("delete-account", \{ body: \{ confirm: "DELETE" \}, headers: app\.authHeaders\(stamp\) \}\)/);
+  assert.match(privacy, /const stamp = app\.authStamp\(\);\s*if \(!stamp\) \{   \/\/ never delete an account this page isn't showing/);
 });
 
 function routineFixture() {
@@ -189,7 +190,8 @@ test("the web privacy policy describes what daily routines store and sync", () =
   const policy = read("../privacy.md");
   const page = read("../logger/js/pages/privacy.js");
   const native = read("../insight-daily-privacy.md");
-  assert.match(policy, /_Last updated: November 19, 2026_/);
+  assert.match(policy, /_Last updated: November 28, 2026_/);
+  assert.match(policy, /This page covers the Insight web app[\s\S]*\(insight-daily-privacy\)/);
   assert.doesNotMatch(policy, /_Last updated: October 16, 2026_/);
   assert.match(policy, /Blocks, the items in them, which block each item is placed in, and preferences/);
   assert.match(policy, /planned amount, a unit, and the day that amount started/);

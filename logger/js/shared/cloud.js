@@ -1,7 +1,7 @@
 import { app } from "../runtime.js";
 import { applyHomeMigration, homeV2Migrated, pickHomeV2 } from "./home-migrate.js";
 import { noteOuraConnected, ouraReturnDialog } from "./oura-gate.js";
-import { mergeDailyRoutines, wellFormedDeep } from "./daily-routines-store.js";
+import { DEFAULT_ROUTINE_BLOCKS, mergeDailyRoutines, wellFormedDeep } from "./daily-routines-store.js";
 
 /* Supabase account, backup, and Oura sync. */
 /* ================= Cloud: account, backup, Oura ================= */
@@ -18,6 +18,35 @@ app.session = session;
 app.pushTimer = pushTimer;
 app.ouraBusy = ouraBusy;
 app.cloudPullOk = false;
+app.authEpoch = app.authEpoch || 0;
+
+/* Which sign-in a request belongs to. A token refresh keeps the same account and the same
+   count, so its reply still lands; a sign-out or a sign-in moves the count on. */
+function ownsLocal() {
+  const s = app.session;
+  return !!s && !!s.user && (!app.state.ownerId || app.state.ownerId === s.user.id);
+}
+/* Another tab can sign in as someone else. This page then holds one account's data under the
+   other's sign-in, so nothing syncs or deletes until the page reloads and claims its own data. */
+function authStamp() {
+  const s = app.session;
+  return ownsLocal() ? { uid: s.user.id, epoch: app.authEpoch, token: s.access_token } : null;
+}
+function authStill(stamp) {
+  return !!stamp && ownsLocal() && app.session.user.id === stamp.uid && app.authEpoch === stamp.epoch;
+}
+/* A function call carries this sign-in's own token. Left to itself the client reads the newest
+   stored token, which another tab may already have switched to another account. Same sign-in:
+   its current token, so one refreshed since the stamp still works. */
+function authHeaders(stamp) {
+  const token = authStill(stamp) ? app.session.access_token : stamp && stamp.token;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+const OTHER_ACCOUNT = "Another window signed in to a different account. Reload this page first.";
+app.OTHER_ACCOUNT = OTHER_ACCOUNT;
+app.ownsLocal = ownsLocal; app.authStamp = authStamp;
+app.authStill = authStill;
+app.authHeaders = authHeaders;
 
 try {
   if (window.supabase && window.supabase.createClient) {
@@ -48,7 +77,10 @@ function userDataBlob() {
   return { machineNotes: app.state.machineNotes || {}, measurements: app.state.measurements || {}, uniEx: app.state.uniEx || {}, layout: app.state.layout || {}, brief: app.state.brief || null, weeklyReports: app.state.weeklyReports || null, muscleMode: app.state.muscleMode, showProgression: app.state.showProgression !== false, settingsAt: app.state.settingsAt || 0, cardio: app.state.cardio ? { ...app.state.cardio, live: null } : null, food: app.state.food, goals: app.state.goals, theme: app.state.theme, profile: app.state.profile, workouts: app.state.workouts, sessions: app.state.sessions, plan: app.state.plan, restSeconds: app.state.restSeconds,
            deleted: app.state.deleted || [], updatedAt: app.state.updatedAt || Date.now(), planAt: app.state.planAt || {},
            appLock: syncedAppLock(app.state.appLock), purges: app.state.purges || [], checkins: app.state.checkins || null, checkinDeleted: app.state.checkinDeleted || [],
-           dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null };
+           dailyRoutines: app.state.dailyRoutines ? wellFormedDeep(app.state.dailyRoutines) : null,
+           // The cloud copy this phone last merged. Another one comes back to merge first, so a
+           // save from another phone isn't replaced. A restored backup replaces it on purpose.
+           ...(app.restorePending && app.restorePending() ? { restoreId: app.state.restoreId } : { seenRev: +app.state.cloudRev || 0 }) };
 }
 app.userDataBlob = userDataBlob;
 
@@ -100,7 +132,8 @@ app.refreshCloudStatus = refreshCloudStatus;
 function rememberCloudPush() {
   app.cloudFailAt = 0;
   app.state.lastCloud = Date.now();
-  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save retries */ }
+  // Another tab may have put another account in the main copy meanwhile: this page's goes to its own.
+  if (app.writeLocal) app.writeLocal(); else { try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); } catch (e) { /* the next save retries */ } }
   refreshCloudStatus();
 }
 
@@ -123,46 +156,102 @@ function keepHomeV2(remoteLayout) {
   app.state.layout.homeV2 = picked;
 }
 
-/* The reply belongs to the session that sent it. A sign-out or a new sign-in
-   during the request leaves that session behind, and its routines must not land here. */
-function sessionStill(session, userId) {
-  const current = app.session;
-  return !!session && current === session && !!current.user && current.user.id === userId;
-}
-
 /* Used only when merge_user_data is not deployed yet. The function itself merges homeV2. */
-async function cloudPushFallback(blob, session, userId) {
+async function cloudPushFallback(blob, stamp) {
   try {
-    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", userId).maybeSingle();
-    if (!sessionStill(session, userId)) return;
+    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) return;
     if (!error && data && data.data) {
       app.state.machineNotes = app.mergeMachineNotes(app.state.machineNotes, data.data.machineNotes);
       keepHomeV2(data.data.layout);
     }
   } catch (e) { /* offline: send this phone's copy; the next pull merges */ }
-  if (!sessionStill(session, userId)) return;
+  if (!authStill(stamp)) return;
   blob.machineNotes = app.state.machineNotes || {};
   blob.layout = app.state.layout || {};
   try {
-    const { error } = await app.sb.from("user_data").upsert({ user_id: userId, data: blob, updated_at: new Date().toISOString() });
-    if (!sessionStill(session, userId)) return;
-    if (!error) rememberCloudPush();
-    else noteCloudFail();
-  } catch (e) {
-    if (!sessionStill(session, userId)) return;
+    const { error } = await app.sb.from("user_data").upsert({ user_id: stamp.uid, data: blob, updated_at: new Date().toISOString() });
+    if (!authStill(stamp)) return;   // signed out or switched account meanwhile: the reply isn't this page's
+    if (!error) {
+      if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;   // the whole copy went up
+      rememberCloudPush();
+    } else noteCloudFail();
+  } catch (e) {   // offline: the next save or app open retries
+    if (!authStill(stamp)) return;
     noteCloudFail();
   }
 }
 
+/* JSON with object keys sorted: the server hands objects back in its own key order. */
+function sortedJson(v) {
+  if (Array.isArray(v)) return `[${v.map(sortedJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+/* Another phone restored a backup, which replaced the cloud's meals and cardio, deletions
+   included. A deletion this phone still holds from before that would delete a restored entry
+   again, here and then in the cloud, so it gives way, once per restore. This phone's own
+   restore, still waiting to go up, comes first. */
+function adoptRemoteRestore(r) {
+  const id = r && typeof r.restoreId === "string" && r.restoreId ? r.restoreId : null;
+  if (!id || id === app.state.restoreId) return false;
+  if (app.restorePending && app.restorePending()) return false;
+  const idsOf = (...lists) => new Set(lists.flatMap((l) => (Array.isArray(l) ? l : [])).map((e) => e && e.id).filter((x) => typeof x === "string"));
+  const keep = (marks, held) => (Array.isArray(marks) ? marks.filter((m) => !held.has(markId(m))) : marks);
+  const f = r.food && typeof r.food === "object" ? r.food : null;
+  const c = r.cardio && typeof r.cardio === "object" ? r.cardio : null;
+  if (f && app.state.food) app.state.food.deleted = keep(app.state.food.deleted, idsOf(...Object.values(f.days && typeof f.days === "object" ? f.days : {}), f.saved));
+  if (c && app.state.cardio) app.state.cardio.deleted = keep(app.state.cardio.deleted, idsOf(c.sessions, c.saved));
+  app.state.restoreId = id; app.state.restoreSent = id;   // seen, so it isn't sent back up as this phone's restore
+  return true;
+}
+app.adoptRemoteRestore = adoptRemoteRestore;
+
+/* Merge the reply's meals and cardio into this phone's. True when anything changed, so a
+   reply that only reorders keys doesn't save and push again. */
+function keepEntries(data) {
+  if (app.restorePending && app.restorePending()) return false;
+  const food = data.food && typeof data.food === "object" && app.mergeFood ? data.food : null;
+  const cardio = data.cardio && typeof data.cardio === "object" && app.mergeCardio ? data.cardio : null;
+  if (!food && !cardio) return false;
+  const before = sortedJson([app.state.food, app.state.cardio]);
+  if (food) app.mergeFood(food);
+  if (cardio) app.mergeCardio(cardio);
+  if (app.applyPurges) app.applyPurges(app.state);   // a deleted date range stays deleted, as on a pull
+  if (app.noteEntries) app.noteEntries();   // entries from the reply keep their own edit times
+  return sortedJson([app.state.food, app.state.cardio]) !== before;
+}
+app.keepEntries = keepEntries;
+
 async function cloudPush() {
   if (!app.sb || !app.session || !app.session.user || !app.session.user.id) return;
-  const session = app.session;
-  const userId = session.user.id;
   const blob = userDataBlob();
+  const stamp = authStamp();
+  if (!stamp) return;
+  const restoreGen = app.state.restoreId || null;
   try {
     const { data, error } = await app.sb.rpc("merge_user_data", { p_data: blob });
-    if (!sessionStill(session, userId)) return;
+    // Signed out or another account signed in while this push was out: its reply isn't this
+    // page's. A token refresh keeps the same sign-in, so its reply still lands.
+    if (!authStill(stamp)) return;
     if (!error && data && typeof data === "object") {
+      if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this reply is the copy from before it
+      if (data.conflict === true) {
+        // Another phone saved since this one last pulled. Nothing was written: merge its copy, and
+        // the save pushes the merged copy again.
+        if (data.data && typeof data.data === "object") {
+          // This phone is mid-push, so its own workouts, plan and theme are its unsent edits: keep
+          // them, as a push did before. Everything with its own edit times merges as on a pull.
+          adoptRemoteRestore(data.data);   // another phone's restore first, so an old deletion here doesn't undo it
+          app.mergeRemote(data.data, { keepLocalWhole: true });
+          applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+          app.state.cloudRev = +data.data.serverRev || 0;   // exactly the copy just merged, so the next push matches it
+        }
+        app.save();
+        if (typeof app.render === "function") app.render();
+        return;
+      }
+      if (typeof data.serverRev === "number") app.state.cloudRev = data.serverRev;   // the copy this push just wrote
       // A note edited while this push was in flight is newer than the reply, so merge instead of replacing.
       let notesChanged = false;
       if (data.machineNotes && typeof data.machineNotes === "object") {
@@ -171,6 +260,12 @@ async function cloudPush() {
         notesChanged = JSON.stringify(app.state.machineNotes) !== before;
       }
       if (data.layout) keepHomeV2(data.layout);
+      // The server merges meals and cardio entry by entry, so the reply can hold another phone's
+      // newer edit. An edit made here while the push was in flight is newer still and stays.
+      // A restore this push carried has now replaced the cloud's meals and cardio.
+      if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;
+      const adopted = adoptRemoteRestore(data);
+      const entriesChanged = keepEntries(data) || adopted;
       // A push can rename the other phone's log. Take that id back, or the next edit writes the old one.
       let routinesChanged = false;
       if (data.dailyRoutines && typeof data.dailyRoutines === "object" && !Array.isArray(data.dailyRoutines)) {
@@ -179,22 +274,22 @@ async function cloudPush() {
         routinesChanged = JSON.stringify(app.state.dailyRoutines || null) !== beforeRoutines;
       }
       rememberCloudPush();
-      if (notesChanged || routinesChanged) {
+      if (notesChanged || entriesChanged || routinesChanged) {
         app.save();
         if (typeof app.render === "function") app.render();
       }
       return;
     }
     if (!(error && mergeRpcMissing(error))) { if (error) noteCloudFail(); return; }
-  } catch (e) {
-    if (!sessionStill(session, userId)) return;
+  } catch (e) {   // offline: the next save or app open retries
+    if (!authStill(stamp)) return;
     noteCloudFail();
     return;
   }
-  if (!sessionStill(session, userId)) return;
-  await cloudPushFallback(blob, session, userId);
+  if (!authStill(stamp)) return;
+  await cloudPushFallback(blob, stamp);
 }
-app.cloudPush = cloudPush;
+app.cloudPush = () => (ownsLocal() ? cloudPush() : Promise.resolve());   // never back up one account into another's
 app.mergeRpcMissing = mergeRpcMissing;
 
 function hasOwn(obj, key) {
@@ -268,8 +363,11 @@ function freestyleBeatsMark(s, marks) {
 }
 
 /* Combines the cloud copy with this phone's copy so nothing logged on either side is lost. */
-function mergeRemote(r) {
+function mergeRemote(r, opts) {
   r = r || {};
+  const keepLocalWhole = !!(opts && opts.keepLocalWhole);
+  const rev = Math.max(+r.serverRev || 0, +r.cloudRev || 0);   // the cloud copy this one has seen
+  if (rev > (+app.state.cloudRev || 0)) app.state.cloudRev = rev;
   if (app.unionPurges) app.state.purges = app.unionPurges(app.state.purges, r.purges);
   if (app.mergeCheckins) {
     const c = app.mergeCheckins(app.state, r);
@@ -307,8 +405,9 @@ function mergeRemote(r) {
   if (r.goals && (!app.state.goals || (r.goals.updatedAt || 0) > (app.state.goals.updatedAt || 0))) app.state.goals = r.goals;
   if (r.brief && (r.brief.updatedAt || 0) > ((app.state.brief && app.state.brief.updatedAt) || 0)) app.state.brief = r.brief;
   if (app.mergeWeeklyReports) app.state.weeklyReports = app.mergeWeeklyReports(app.state.weeklyReports, r.weeklyReports);
-  if (r.food) app.mergeFood(r.food);
-  if (r.cardio) app.mergeCardio(r.cardio);
+  const restoring = app.restorePending && app.restorePending();   // a restored backup's meals and cardio stand until they're backed up
+  if (r.food && !restoring) app.mergeFood(r.food);
+  if (r.cardio && !restoring) app.mergeCardio(r.cardio);
   if (r.measurements) Object.entries(r.measurements).forEach(([d, m]) => { const l = app.meas()[d]; if (!l || (m.at || 0) > (l.at || 0)) app.meas()[d] = m; });
   app.state.machineNotes = app.mergeMachineNotes(app.state.machineNotes, r.machineNotes);
   const layoutBefore = app.state.layout;
@@ -329,7 +428,7 @@ function mergeRemote(r) {
   if (r.profile && app.mergeWeighIns) {
     app.state.profile = app.mergeWeighIns(app.state.profile, r.profile, app.state.purges);
   }
-  if ((r.updatedAt || 0) > (app.state.updatedAt || 0)) {
+  if (!keepLocalWhole && (r.updatedAt || 0) > (app.state.updatedAt || 0)) {
     if (Array.isArray(r.workouts) && r.workouts.length) app.state.workouts = r.workouts;
     if (r.plan) app.state.plan = r.plan;
     if (r.planAt && typeof r.planAt === "object") app.state.planAt = r.planAt;
@@ -342,18 +441,28 @@ function mergeRemote(r) {
   if (app.state.oura && app.state.oura.days && app.datePurged) {
     Object.keys(app.state.oura.days).forEach((d) => { if (app.datePurged(d)) delete app.state.oura.days[d]; });
   }
+  if (app.noteEntries) app.noteEntries();   // entries merged in keep their own edit times
 }
 app.mergeRemote = mergeRemote;
 
 async function cloudPull() {
   app.cloudPullOk = false;
   if (!app.sb || !app.session) return;
+  const stamp = authStamp();
+  if (!stamp) return;
+  const restoreGen = app.state.restoreId || null;
+  const restoreWasPending = !!(app.restorePending && app.restorePending());
   try {
-    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", app.session.user.id).maybeSingle();
+    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) return;   // signed out or switched account meanwhile: this copy isn't theirs
+    if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this copy is from before it
+    if (restoreWasPending && !app.restorePending()) return;   // the restore went up meanwhile: this copy may be from before it
     if (error) return;
     if (data && data.data) {
+      adoptRemoteRestore(data.data);
       app.mergeRemote(data.data);
       applyHomeMigration(app.state, Date.now(), { afterMerge: true });
+      app.state.cloudRev = +data.data.serverRev || 0;   // exactly the cloud copy just merged
     }
     app.cloudPullOk = true;
     app.save();
@@ -364,20 +473,26 @@ app.cloudPull = cloudPull;
 
 async function ouraRefresh(force) {
   if (!app.sb || !app.session || app.ouraBusy) return;
+  const stamp = authStamp();
+  if (!stamp) return;
+  let dropped = false;
   app.ouraBusy = true;
   try {
-    const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", app.session.user.id).maybeSingle();
+    const { data: c } = await app.sb.from("oura_connections").select("*").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) { dropped = true; return; }
     noteOuraConnected(app.state, !!c, { seed: !!app.cloudPullOk });
     app.state.oura.lastError = c ? c.last_error : null;
     if (c) {
       const stale = !c.last_sync || Date.now() - new Date(c.last_sync).getTime() > 3 * 3600_000;
       if (force || stale) {
         app.ui.ouraSyncing = true; app.render();
-        const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 } });
+        const { error } = await app.sb.functions.invoke("oura-sync", { body: { days: c.last_sync ? 14 : 120 }, headers: authHeaders(stamp) });
         app.ui.ouraSyncing = false;
+        if (!authStill(stamp)) { dropped = true; return; }
         if (error) app.toast("Couldn't sync Oura right now. Try Sync now in Settings.");
       }
-      const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", app.session.user.id).gte("day", app.addDays(app.today(), -150));
+      const { data: rows } = await app.sb.from("oura_days").select("day, data").eq("user_id", stamp.uid).gte("day", app.addDays(app.today(), -150));
+      if (!authStill(stamp)) { dropped = true; return; }
       if (rows) {
         const days = {};
         rows.forEach((r) => { if (!(app.datePurged && app.datePurged(r.day))) days[r.day] = r.data; });
@@ -386,40 +501,246 @@ async function ouraRefresh(force) {
       }
     }
     app.save();
-  } catch (e) { app.ui.ouraSyncing = false; }
-  app.ouraBusy = false;
-  app.render();
+  } catch (e) { /* offline */ }
+  finally {
+    app.ui.ouraSyncing = false;
+    app.ouraBusy = false;
+    app.render();
+    // The account that is signed in now was turned away while this one was busy: read its own.
+    if (dropped && app.session && app.session.user && app.state.ownerId === app.session.user.id) app.ouraRefresh(false);
+  }
 }
 app.ouraRefresh = ouraRefresh;
 
-/* Keeps two accounts on one phone from mixing: a different account starts from its own cloud copy. */
+/* Each account's copy on this device, kept aside while another account is signed in. The owner
+   key says whose data the main copy holds, so a page left on another account never writes over it. */
+const accountKey = (uid) => `${app.KEY}:account:${uid}`;
+const OWNER_KEY = () => `${app.KEY}:owner`;
+app.accountKey = accountKey;
+app.ownerKey = OWNER_KEY;
+
+const readCopy = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { return null; } };
+
+/* Joins copies of one account's data the way a sync would, so no tab's changes are dropped. The
+   newest is the base. app.state is untouched. */
+function joinCopies(copies) {
+  const list = copies.filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (list.length < 2) return list[0] || null;
+  const live = app.state;
+  try {
+    app.replaceState(app.migrate(JSON.parse(JSON.stringify(list[0]))));
+    for (const other of list.slice(1)) app.mergeRemote(other);
+    return app.state;
+  } finally { app.replaceState(live); }
+}
+app.joinCopies = joinCopies;
+/* Joins another copy of this page's data into it. When the other copy is newer it's the base, so its
+   edits to the same entries win; when it isn't, it merges in place as before. */
+function joinInto(other) {
+  if ((other.updatedAt || 0) <= (app.state.updatedAt || 0)) { app.mergeRemote(other); return; }
+  const lastCloud = Math.max(app.state.lastCloud || 0, other.lastCloud || 0);
+  app.replaceState(joinCopies([app.state, other]));
+  if (lastCloud) app.state.lastCloud = lastCloud;
+}
+app.joinInto = joinInto;
+
+/* Sets the leaving account's copy aside: this page's, the main copy's (another tab of the account
+   may have saved later) and any kept copy already there, joined. Oura days come back from the
+   cloud, so they're left out. If there's no room, the main copy makes way (its data is in the
+   join, or was kept aside first) and comes back if that still isn't enough. False when the copy
+   couldn't be kept. */
+function keepAside(st) {
+  const key = accountKey(st.ownerId);
+  const stored = readCopy(app.KEY);
+  const existing = readCopy(key);
+  let best;
+  try {
+    best = joinCopies([st, stored && stored.ownerId === st.ownerId && stored !== st ? stored : null,
+      existing && existing.ownerId === st.ownerId ? existing : null]);
+  } catch (e) { return false; }   // a copy that can't be joined is never dropped: the switch waits
+  const text = JSON.stringify({ ...best, oura: { ...(best.oura || {}), days: {} } });
+  try { localStorage.setItem(key, text); return true; } catch (e) { /* full: try once more with room made */ }
+  let main = null;
+  try {
+    main = localStorage.getItem(app.KEY);
+    if (!stored || stored.ownerId !== st.ownerId) return false;   // only a copy of this account's data makes way
+    localStorage.removeItem(app.KEY); localStorage.setItem(key, text); return true;
+  } catch (e) { try { if (main) localStorage.setItem(app.KEY, main); } catch (err) {} return false; }
+}
+
+/* Another tab may have put a different account's data, or a guest's, in the main copy since this
+   page loaded. It's set aside before this page writes over it. False when it can't be kept. */
+function keepOtherMain(uid) {
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(app.KEY) || "null"); } catch (e) { return true; }   // nothing readable to keep
+  if (!stored || stored.ownerId === uid) return true;
+  if ((stored.ownerId || null) === (app.state.ownerId || null)) {
+    // Another tab of the same guest may have saved since this page loaded: it's the same person's data.
+    if (!stored.ownerId && stored.updatedAt) joinInto(stored);
+    return true;
+  }
+  if (stored.ownerId) return keepAside(stored);
+  if (!stored.updatedAt) return true;   // an untouched guest copy holds nothing to keep
+  try {   // a guest used the device in another tab: their saves wait for the next sign-in
+    const saved = readCopy(GUEST_KEY());
+    localStorage.setItem(GUEST_KEY(), JSON.stringify(saved && !saved.ownerId ? joinCopies([stored, saved]) : stored));
+    return true;
+  } catch (e) { return false; }
+}
+
+/* What this account last had on this device, if anything, read as load() would read it. */
+function keptCopyFor(uid) {
+  try {
+    const raw = localStorage.getItem(accountKey(uid));
+    const kept = raw ? app.migrate(JSON.parse(raw)) : null;
+    if (kept && kept.ownerId === uid) return app.applyHomeMigration ? app.applyHomeMigration(kept) : kept;
+  } catch (e) { /* unreadable: start from the cloud copy */ }
+  return null;
+}
+
+/* What a guest logged, for an account to take in. Their defaults, settings, profile and deletes
+   never outrank the account's own: only their own logs and weigh-ins join. */
+function guestPart(st) {
+  if (!st || !st.updatedAt) return null;
+  const p = st.profile && typeof st.profile === "object" ? st.profile : {};
+  return { ...st, ownerId: null, updatedAt: 0, settingsAt: 0, cloudRev: 0, purges: [], deleted: [], layout: null, appLock: null,
+    goals: null, brief: null, checkinDeleted: [], oura: null,
+    profile: { weighIns: Array.isArray(p.weighIns) ? p.weighIns : [], updatedAt: 0 },
+    food: st.food ? { ...st.food, deleted: [], updatedAt: 0 } : st.food,
+    cardio: st.cardio ? { ...st.cardio, live: null, deleted: [], updatedAt: 0 } : st.cardio,
+    dailyRoutines: guestRoutines(st.dailyRoutines),
+    machineNotes: onlyNew(st.machineNotes, app.state && app.state.machineNotes),
+    measurements: onlyNew(st.measurements, app.state && app.state.measurements) };
+}
+/* The entries the account has none of: a guest's note or measurement never replaces the account's. */
+function onlyNew(theirs, mine) {
+  const out = {};
+  const have = mine && typeof mine === "object" ? mine : {};
+  if (theirs && typeof theirs === "object") for (const [k, v] of Object.entries(theirs)) if (!Object.hasOwn(have, k)) out[k] = v;
+  return out;
+}
+/* A guest's routine logs and the routines they made join. Routines the account also has (the
+   defaults share ids) stay the account's, with the account's settings. */
+function guestRoutines(dr) {
+  if (!dr || typeof dr !== "object" || Array.isArray(dr)) return null;
+  let mine = app.state && app.state.dailyRoutines;
+  if (!mine || typeof mine !== "object") mine = { prefs: null };
+  const theirs = (list) => (Array.isArray(list) ? list : []);
+  const only = (k) => {
+    const have = new Set(theirs(mine[k]).map((x) => x && x.id));
+    if (k === "blocks") DEFAULT_ROUTINE_BLOCKS.forEach((b) => have.add(b.id));   // the defaults stay the account's own
+    return theirs(dr[k]).filter((x) => x && !have.has(x.id));
+  };
+  return { updatedAt: 0, blocks: only("blocks"), items: only("items"), placements: only("placements"),
+    compounds: only("compounds"), logs: only("logs"), prefs: mine.prefs };
+}
+/* A guest page left open after another tab signed in saves here, and the next sign-in takes it. */
+const GUEST_KEY = () => `${app.KEY}:guest`;
+app.guestKey = GUEST_KEY;
+function takeGuestSaves() {
+  const saved = readCopy(GUEST_KEY());
+  if (!saved || saved.ownerId) return false;
+  const part = guestPart(saved);
+  if (part) app.mergeRemote(part);
+  return true;
+}
+
+/* Keeps two accounts on one device from mixing. The account leaving keeps what it hasn't backed up
+   yet and gets it back on its next sign-in here, where the usual sync merges it with the cloud copy.
+   Guest data goes to the account that signs in. False when the leaving account's unsaved changes
+   can't be kept: then nothing changes, and the caller signs the new account back out. */
 function claimLocalFor(uid) {
-  if (app.state.ownerId && app.state.ownerId !== uid) {
-    const fresh = app.migrate({ sessions: [] });
-    fresh.ownerId = uid;
-    app.replaceState(fresh);
+  app.authEpoch += 1;   // anything still in flight belongs to the sign-in before this one
+  if (app.state.ownerId === uid) {
+    let owner = null;
+    try { owner = localStorage.getItem(OWNER_KEY()); } catch (e) {}
+    const leftover = keptCopyFor(uid);   // saved by a page that was left on this account meanwhile
+    const guestSaves = !!readCopy(GUEST_KEY());
+    if (leftover || guestSaves || owner !== uid) {   // this page's account takes the main copy back
+      let joined = null;   // the newer of the two is the base, so its edits to the same entries win
+      try { joined = leftover ? joinCopies([app.state, leftover]) : null; } catch (e) { return false; }
+      if (!keepOtherMain(uid)) return false;
+      if (joined) app.replaceState(joined);
+      const tookGuest = takeGuestSaves();
+      try {
+        localStorage.setItem(app.KEY, JSON.stringify(app.state));
+        if (app.markMainWrite) app.markMainWrite();
+        localStorage.setItem(OWNER_KEY(), uid);
+        if (leftover) localStorage.removeItem(accountKey(uid));
+        if (tookGuest) localStorage.removeItem(GUEST_KEY());
+      } catch (e) { /* the kept copies stay until the next switch */ }
+    }
+    app.correlationRev = (app.correlationRev || 0) + 1;
+    return true;
+  }
+  const leaving = app.state.ownerId;
+  let inMain = null;   // another tab already signed this account in here and saved to the main copy
+  try {
+    const stored = JSON.parse(localStorage.getItem(app.KEY) || "null");
+    if (stored && stored.ownerId === uid) { inMain = app.migrate(stored); if (app.applyHomeMigration) inMain = app.applyHomeMigration(inMain); }
+  } catch (e) { /* start from the kept copy */ }
+  const kept = keptCopyFor(uid);
+  let mine;   // the account's own copy: with both here, the newer is the base, so its edits to the same entries win
+  try { mine = inMain && kept ? joinCopies([inMain, kept]) : inMain || kept; } catch (e) { return false; }
+  if (!keepOtherMain(uid)) return false;
+  if (leaving && !keepAside(app.state)) return false;
+  const guestSaves = !!readCopy(GUEST_KEY());
+  if (leaving || mine || guestSaves) {
+    /* A guest page whose account has no copy here keeps its own data as the account's. Otherwise only
+       what the guest logged joins the account's copy (see guestPart). */
+    const guestPage = !leaving && mine ? app.state : null;
+    app.replaceState(mine || (leaving ? app.migrate({ sessions: [] }) : app.state));
+    const guest = guestPart(guestPage);   // read against the account's copy, now in place
+    if (guest) app.mergeRemote(guest);
+    const tookGuest = takeGuestSaves();
+    app.state.ownerId = uid;
+    try {
+      localStorage.setItem(app.KEY, JSON.stringify(app.state));
+      if (app.markMainWrite) app.markMainWrite();
+      localStorage.setItem(OWNER_KEY(), uid);
+      localStorage.removeItem(accountKey(uid));   // it lives in the main copy now
+      if (tookGuest) localStorage.removeItem(GUEST_KEY());
+    } catch (e) { /* the kept copies stay until the next switch */ }
     app.applyTheme();
     app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false;
   }
   app.state.ownerId = uid;
+  try {   // anything else that was in the main copy is in this page's data or kept aside by now
+    localStorage.setItem(app.KEY, JSON.stringify(app.state));
+    if (app.markMainWrite) app.markMainWrite();
+    localStorage.setItem(OWNER_KEY(), uid);
+  } catch (e) {   // the kept copies stay; the next save retries, and says so if the phone is full
+    if (app.toast) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  }
   app.correlationRev = (app.correlationRev || 0) + 1;
+  return true;
+}
+/* The device is full and the account signed in here has changes not backed up yet: undo the new sign-in. */
+async function refuseSwitch() {
+  if (app.signOut) await app.signOut({ skipPush: true, quiet: true });
+  app.toast("This device is out of space. Sign in to the other account first so its unsaved changes back up.");
 }
 app.claimLocalFor = claimLocalFor;
 
 async function initCloud() {
-  if (!app.sb) { await app.loadPhotos(); app.render(); return; }
+  if (!app.sb) { await app.loadPhotos(); app.render(); if (app.pendingOuraFinish) await finishOura(); return; }
   try {
     const { data } = await app.sb.auth.getSession();
     app.session = data.session;
     if (app.syncSentryUser) app.syncSentryUser(app.session);
     if (app.syncUsageUser) app.syncUsageUser(app.session);
     app.sb.auth.onAuthStateChange((_event, s) => {
+      const before = app.session && app.session.user ? app.session.user.id : null;
+      const after = s && s.user ? s.user.id : null;
+      if (before !== after) app.authEpoch += 1;   // a token refresh keeps the account, so it keeps the count
       app.session = s;
       if (app.syncSentryUser) app.syncSentryUser(s);
       if (app.syncUsageUser) app.syncUsageUser(s);
     });
+    // Oura's code goes back first, so a slow or failed backup below can't leave the person with no answer.
+    if (app.session && app.pendingOuraFinish) await finishOura();
     if (app.session) {
-      app.claimLocalFor(app.session.user.id);
+      if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); await app.loadPhotos(); app.render(); return; }
       await app.cloudPull();
       app.checkProfileGate();
       await app.loadPhotos();
@@ -431,6 +752,9 @@ async function initCloud() {
     }
     else { await app.loadPhotos(); app.render(); }
   } catch (e) { /* offline */ }
+  finally {   // signed out or offline, the person who came back from Oura still gets an answer
+    if (app.pendingOuraFinish) await finishOura().catch(() => {});
+  }
 }
 app.initCloud = initCloud;
 
@@ -475,7 +799,7 @@ async function signIn(mode) {
   if (app.syncSentryUser) app.syncSentryUser(app.session);
   if (app.syncUsageUser) app.syncUsageUser(app.session);
   app.ui.sheet = null;
-  app.claimLocalFor(app.session.user.id);
+  if (!app.claimLocalFor(app.session.user.id)) { await refuseSwitch(); return; }
   app.cloudPullOk = false;
   app.toast(mode === "signup" ? "Account created. Your workouts are backing up." : "Signed in.");
   await app.cloudPull();
@@ -494,6 +818,7 @@ async function signOut(opts) {
   if (!skipPush) { try { await app.cloudPush(); } catch (e) {} }   // make sure the latest is backed up first
   if (app.sb) { try { await app.sb.auth.signOut(); } catch (e) {} }
   app.session = null;
+  app.authEpoch += 1;
   app.cloudFailAt = 0; lastCloudFailToast = 0;   // the next account starts with a clean backup status
   if (app.clearAIConsent) { app.clearAIConsent(id); app.clearAIConsent("local"); }
   app.cloudPullOk = false;
@@ -509,7 +834,10 @@ app.signOut = signOut;
 async function connectOura() {
   if (!app.sb) { app.toast("Can't reach the server. Check your connection."); return; }
   if (!app.session) { app.ui.sheet = "auth"; app.ui.sd = { mode: "signin", email: "" }; app.renderSheet(); app.toast("Sign in first, then connect Oura."); return; }
-  const { data, error } = await app.sb.functions.invoke("oura-connect", { body: {} });
+  const stamp = authStamp();
+  if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
+  const { data, error } = await app.sb.functions.invoke("oura-connect", { body: {}, headers: authHeaders(stamp) });
+  if (!authStill(stamp)) return;
   if (error || !data || !data.url) { app.toast("Couldn't start the Oura connection. Check that the functions are deployed."); return; }
   app.state.demo = false; app.save();
   window.location.href = data.url;
@@ -518,7 +846,10 @@ app.connectOura = connectOura;
 
 async function disconnectOura() {
   if (!(await app.ask({ title: "Disconnect Oura?", body: "Your Oura data will be removed from Insight. You can reconnect any time.", ok: "Disconnect", danger: true }))) return;
-  const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" } });
+  const stamp = authStamp();
+  if (!stamp) { app.toast(OTHER_ACCOUNT); return; }
+  const { error } = await app.sb.functions.invoke("oura-connect", { body: { action: "disconnect" }, headers: authHeaders(stamp) });
+  if (!authStill(stamp)) return;   // another account signed in meanwhile: its Oura stays as it is
   if (error) { app.toast("Couldn't disconnect right now."); return; }
   app.state.oura = { connected: false, lastSync: null, days: {} };
   // Leave homeV2 items and hidden alone. Oura widgets hide while the ring is off.
@@ -526,12 +857,37 @@ async function disconnectOura() {
 }
 app.disconnectOura = disconnectOura;
 
+/* Oura's one-time code, handed back by oura-callback. The server saves the login only for the account that
+   started it, so a link someone else started can't pull this person's Oura data into their account. Runs once
+   the sign-in is back; signed out, nothing is sent and the person is asked to connect again. */
+async function finishOura() {
+  const pending = app.pendingOuraFinish;
+  app.pendingOuraFinish = null;
+  const stamp = app.session ? authStamp() : null;
+  let status = "cancelled";
+  if (pending && stamp) {
+    status = "error";
+    try {
+      const { data, error } = await app.sb.functions.invoke("oura-connect", { body: { action: "finish", code: pending.code, state: pending.state }, headers: authHeaders(stamp) });
+      if (!error && data && typeof data.status === "string") status = data.status;
+    } catch (e) { /* shown as not connected */ }
+    if (!authStill(stamp)) return;
+  }
+  if (status === "connected") app.pendingOuraConnect = true;
+  const dialog = ouraReturnDialog(status);
+  setTimeout(() => app.ask({ title: dialog.title, body: dialog.body, ok: "OK", cancel: "Close" }), 300);
+}
+app.finishOura = finishOura;
+
 /* After Oura's login page sends you back here */
 (function handleOuraReturn() {
   if (typeof location === "undefined" || !location.search) return;
-  const p = new URLSearchParams(location.search).get("oura");
+  const params = new URLSearchParams(location.search);
+  const p = params.get("oura");
   if (!p) return;
   history.replaceState(null, "", location.pathname);
+  const code = params.get("code"), state = params.get("state");
+  if (p === "finish" && code && state) { app.pendingOuraFinish = { code, state }; return; }
   const dialog = ouraReturnDialog(p);
   if (p === "connected") app.pendingOuraConnect = true;
   setTimeout(() => app.ask({ title: dialog.title, body: dialog.body, ok: "OK", cancel: "Close" }), 300);

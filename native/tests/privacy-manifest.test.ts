@@ -8,13 +8,15 @@ const disclosed: Record<string, string> = {
   NSPrivacyCollectedDataTypeEmailAddress: 'We collect your email address',
   NSPrivacyCollectedDataTypeName: 'your profile (name',
   NSPrivacyCollectedDataTypeUserID: 'with your account ID',
+  NSPrivacyCollectedDataTypeDeviceID: 'an ID for this device',
   NSPrivacyCollectedDataTypeHealth: 'your daily Oura data is stored with your account',
-  NSPrivacyCollectedDataTypeFitness: 'workouts, sets, routines, cardio',
+  NSPrivacyCollectedDataTypeFitness: 'workouts, sets, workout templates, cardio',
   NSPrivacyCollectedDataTypeOtherUserContent: 'notes, food logs, saved foods',
   NSPrivacyCollectedDataTypeCrashData: 'crash details and basic device information are sent to Sentry',
   NSPrivacyCollectedDataTypePerformanceData: 'crash details and basic device information are sent to Sentry',
   NSPrivacyCollectedDataTypeOtherDiagnosticData: 'basic device information',
   NSPrivacyCollectedDataTypeProductInteraction: 'feature-use events',
+  NSPrivacyCollectedDataTypeOtherDataTypes: 'date of birth',
 };
 test('the app declares no tracking and no tracking domains (policy: no ads, no cross-app tracking)', () => {
   expect(manifest.NSPrivacyTracking).toBe(false);
@@ -33,11 +35,11 @@ test('every collected data type is disclosed in the published policy, linked and
     expect(type.NSPrivacyCollectedDataTypePurposes.join()).not.toMatch(/Advertising/);
   }
 });
-test('only usage analytics and the account ID are used for analytics', () => {
+test('only usage analytics, the account ID and the device ID are used for analytics', () => {
   const analytics = manifest.NSPrivacyCollectedDataTypes
     .filter((t: { NSPrivacyCollectedDataTypePurposes: string[] }) => t.NSPrivacyCollectedDataTypePurposes.includes('NSPrivacyCollectedDataTypePurposeAnalytics'))
     .map((t: { NSPrivacyCollectedDataType: string }) => t.NSPrivacyCollectedDataType).sort();
-  expect(analytics).toEqual(['NSPrivacyCollectedDataTypeProductInteraction', 'NSPrivacyCollectedDataTypeUserID']);
+  expect(analytics).toEqual(['NSPrivacyCollectedDataTypeDeviceID', 'NSPrivacyCollectedDataTypeProductInteraction', 'NSPrivacyCollectedDataTypeUserID']);
 });
 test('required-reason APIs carry an approved reason code', () => {
   const reasons = Object.fromEntries(manifest.NSPrivacyAccessedAPITypes.map((t: { NSPrivacyAccessedAPIType: string; NSPrivacyAccessedAPITypeReasons: string[] }) => [t.NSPrivacyAccessedAPIType, t.NSPrivacyAccessedAPITypeReasons]));

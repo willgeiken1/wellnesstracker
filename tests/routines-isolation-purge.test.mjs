@@ -49,7 +49,7 @@ function armDelete() {
   app.sb = null;
 }
 
-test("a push reply after an account or session switch does not change this phone", async () => {
+test("a push reply after an account switch does not change this phone, and one after a token refresh lands", async () => {
   const local = { updatedAt: 1, logs: [dose("mine", "2026-11-21", 100, 100)] };
   const foreign = { updatedAt: 50, logs: [dose("theirs", "2026-11-21", 200, 200)] };
   let release;
@@ -82,16 +82,19 @@ test("a push reply after an account or session switch does not change this phone
     }),
   };
   const again = app.cloudPush();
+  // A token refresh keeps the same sign-in, so the reply is still this phone's and lands.
   app.session = { user: { id: "account-a" }, access_token: "session-a-2" };
   release();
   await again;
-  assert.equal(saved, 0);
-  assert.equal(app.state.lastCloud, 1);
-  assert.deepEqual(app.state.dailyRoutines, local);
+  assert.equal(saved, 1);
+  assert.ok(app.state.lastCloud > 1);
+  assert.deepEqual(app.state.dailyRoutines, app.mergeDailyRoutines(structuredClone(local), structuredClone(foreign)));
+  assert.ok(app.state.dailyRoutines.logs.some((l) => l.id === "theirs"), "the other phone's dose lands after a token refresh");
 
   let upserts = 0;
   app.session = started;
   app.state.machineNotes = {};
+  app.state.lastCloud = 1;
   app.sb = {
     rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function merge_user_data" } }),
     from() {
