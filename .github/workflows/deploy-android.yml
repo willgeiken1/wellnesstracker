@@ -7,7 +7,9 @@ name: Build Android
 # - EAS creates and keeps the Android upload key on the first build; no Mac or local keystore is needed.
 # - The AAB is not uploaded to Play. Download it from the build page on expo.dev and upload it to the closed test in
 #   Play Console (native/docs/google-play.md). Automatic uploads need a Google service account key first.
-# Needs the EXPO_TOKEN repository secret, the same one Deploy iOS uses. Without it the job skips with a green result.
+# Runs in the expo-release environment, like Deploy iOS's ship job: GitHub holds it until Will approves, and its
+# EXPO_PUBLISH_TOKEN secret is the only Expo token that can build. Without it, or with the environment unprotected,
+# the run fails and builds nothing.
 
 on:
   workflow_dispatch:
@@ -18,12 +20,16 @@ concurrency:
 
 permissions:
   contents: read
+  # The build checks that expo-release still requires Will's approval.
+  actions: read
 
 jobs:
   build:
     name: Build the Android App Bundle on EAS
     # Builds from other branches would put unmerged code in front of testers.
     if: github.ref == 'refs/heads/main'
+    # Will is this environment's required reviewer, and its EXPO_PUBLISH_TOKEN is the only token that can build.
+    environment: expo-release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -34,27 +40,34 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EAS_CLI: eas-cli@27.11.0
     steps:
-      - name: Check for the Expo token
-        id: gate
+      - name: Check that expo-release waits for Will
         working-directory: .
         env:
-          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+          GH_TOKEN: ${{ github.token }}
+          HAS_TOKEN: ${{ secrets.EXPO_PUBLISH_TOKEN != '' }}
         run: |
-          if [ "$HAS_TOKEN" = "true" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error title=No Expo token::Add EXPO_PUBLISH_TOKEN to the expo-release environment (native/docs/testflight.md). Nothing was built."
+            exit 1
+          fi
+          # The token only means something behind the approval, so refuse to use it from an environment without one.
+          if rules=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
+            --jq '"\([.protection_rules[]? | select(.type == "required_reviewers")] | length) \(.deployment_branch_policy != null)"'); then
+            read -r reviewers branches <<<"$rules"
+            if [ "$reviewers" = "0" ] || [ "$branches" != "true" ]; then
+              echo "::error title=expo-release isn't protected::Add Will as a required reviewer and limit it to main (native/docs/testflight.md). Nothing was built."
+              exit 1
+            fi
           else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "Skipped: add the EXPO_TOKEN repository secret to build (native/docs/testflight.md)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Couldn't read expo-release's settings::Going on, since this job only runs once the environment lets it."
           fi
 
       - name: Check out repository
-        if: steps.gate.outputs.present == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Node
-        if: steps.gate.outputs.present == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.21.0'
@@ -63,13 +76,11 @@ jobs:
 
       # No token in the environment while package install scripts run.
       - name: Install packages
-        if: steps.gate.outputs.present == 'true'
         run: npm ci
 
       - name: Start the Android build
-        if: steps.gate.outputs.present == 'true'
         env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_TOKEN: ${{ secrets.EXPO_PUBLISH_TOKEN }}
         # --no-wait: EAS builds on its own servers; this runner does not sit and wait.
         run: |
           npx --yes "$EAS_CLI" build --platform android --profile production --no-wait --non-interactive

@@ -1,5 +1,6 @@
 // Warn when the pinned supabase-js devDependency is not the latest 2.x.
-// The app requests the floating @2 CDN build; the stub serves the pin.
+// The app serves the same pin from logger/js/lib, so a bump means copying the new
+// dist/umd/supabase.js there too (tests/web-csp.test.mjs checks they agree).
 // This is a warning only. It needs the npm registry, so it runs outside the OS lock.
 import { readFileSync } from "node:fs";
 
@@ -34,8 +35,7 @@ try {
 if (latest !== pinned) {
   console.warn(
     `WARNING: pinned @supabase/supabase-js@${pinned} is not latest 2.x (${latest}). ` +
-    "index.html loads the floating @2 CDN build; the smoke stub serves the pin. " +
-    "Drift can hide production client bugs. Bump the devDependency when you want smoke on the newer client."
+    "To move up, bump the devDependency and replace logger/js/lib/supabase-js-*.js with the new dist/umd/supabase.js."
   );
 } else {
   console.log(`supabase-js pin ${pinned} matches latest ${latest}.`);

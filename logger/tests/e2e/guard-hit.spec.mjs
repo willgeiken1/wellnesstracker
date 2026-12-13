@@ -4,6 +4,9 @@ import { MUST_FAIL_WITH, test } from "./fixtures/app.mjs";
 // any error as success; the annotation requires the guard's message. If the
 // teardown check is removed, this test passes and the witness fails the run.
 // The host is reserved (.invalid) and is not a real service.
+// The page's content security policy now stops a fetch to that host before the
+// browser sends it, so the probe is a top-level navigation, which the policy does
+// not cover and the route layer must catch.
 test.fail("a guard hit fails the test", {
   annotation: {
     type: MUST_FAIL_WITH,
@@ -11,7 +14,8 @@ test.fail("a guard hit fails the test", {
   },
 }, async ({ page }) => {
   await page.goto("/index.html");
-  await page.evaluate(async () => {
-    try { await fetch("https://leak-probe.invalid/must-not-leave"); } catch (e) { /* aborted or unreachable */ }
-  });
+  const probe = page.waitForRequest(/leak-probe\.invalid/, { timeout: 10000 });
+  await page.evaluate(() => { location.href = "https://leak-probe.invalid/must-not-leave"; }).catch(() => { /* the page is leaving */ });
+  await probe;
+  await page.waitForTimeout(200);
 });

@@ -49,25 +49,37 @@ lookup
 
 # A "Build now" run registers its build on EAS a few minutes after it starts. A merge that lands in that gap finds no
 # build for its native code yet and would wait for the next "Build now" by mistake, so it waits for that run to finish
-# (at most 30 minutes) and then looks again.
+# (at most 30 minutes) and then looks again. A Build now run that is still waiting for Will's approval (status
+# "waiting", the expo-release environment) has not started its build yet, so time spent on it doesn't count toward
+# those 30 minutes; the merge keeps waiting up to 200 minutes in all, inside the job's 240-minute limit.
 # A manual run skips this: it would count itself.
+held_too_long=false
 if [ "$EVENT" = "push" ] && [ "$finished" -eq 0 ] && [ -z "$pending" ]; then
   waited=false
-  for _ in $(seq 1 30); do
+  active=0
+  for _ in $(seq 1 200); do
     # Only runs on main can build; a check run also counts, which only delays this merge a little.
     if ! starting=$(gh_cli api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-ios.yml/runs?event=workflow_dispatch&branch=main&per_page=20" \
-      --jq '[.workflow_runs[] | select(.status != "completed")] | length'); then
+      --jq '[.workflow_runs[] | select(.status != "completed") | .status] | "\(length) \([.[] | select(. == "waiting")] | length)"'); then
       echo "::warning title=Couldn't check for Build now::If a Build now run was starting, this merge ships with the build after it."
       break
     fi
-    [[ "$starting" =~ ^[0-9]+$ ]] && [ "$starting" -gt 0 ] || break
-    echo "Waiting for a Build now run to finish starting its build."
+    read -r running held <<<"$starting"
+    [[ "$running" =~ ^[0-9]+$ ]] && [[ "${held:-}" =~ ^[0-9]+$ ]] && [ "$running" -gt 0 ] || break
+    if [ "$held" -lt "$running" ]; then
+      active=$((active + 1))
+      [ "$active" -le 30 ] || break
+      echo "Waiting for a Build now run to finish starting its build."
+    else
+      echo "Waiting for a Build now run that is waiting for Will's approval."
+    fi
     waited=true
     sleep "$POLL_SECONDS"
   done
+  # The loop ran out while the run was still held: say so, since this merge then waits for the next Build now.
+  if [ "$waited" = "true" ] && [ "${held:-0}" -gt 0 ] && [ "${running:-0}" -gt 0 ] && [ "$held" -ge "$running" ]; then held_too_long=true; fi
   if [ "$waited" = "true" ]; then lookup; fi
 fi
-
 # On a merge: a build with this native code still queued or running is waited for, so the merge ships as an update
 # once that build is out. If it fails or is canceled, the merge waits for the next "Build now" instead of building.
 if [ "$publishing" = "true" ] && [ "$finished" -eq 0 ] && [ -n "$pending" ]; then
@@ -110,6 +122,10 @@ if [ "$publishing" = "true" ]; then
       say "The build with this native code, \`$failed\`, didn't finish, so this waits for the next **Build now** (no build used, no update published)."
     else
       say "Native code changed since the last TestFlight build, so this waits for **Build now** (no build used, no update published). Merges after it wait too, since they carry the same new native code."
+    fi
+    if [ "$held_too_long" = "true" ]; then
+      say "A Build now run was still waiting for approval after 200 minutes. Once it is approved and built, run Deploy iOS in mode \`update\` to send this merge, which that build doesn't include."
+      echo "::warning title=Build now still waiting for approval::This merge isn't in that build. After approving it, run mode update."
     fi
     echo "::notice title=Waiting for Build now::No TestFlight build has this native code; nothing was built or published."
   fi
