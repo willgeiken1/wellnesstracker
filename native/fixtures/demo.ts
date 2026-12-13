@@ -27,12 +27,15 @@ const KJ=4.184;
 const SLOT_KEYS=['foodBreakfast','foodLunch','foodDinner','foodSnack'] as const;
 type Item=[name:string,grams:number,kcal:number,protein:number,carbs:number,fat:number,fiber:number];
 type Meal=[slot:number,items:Item[]];
+/** When each meal is eaten, in minutes after midnight, by slot: Breakfast 7:40 AM, Lunch 12:35 PM, Dinner 6:45 PM,
+ * Snack 3:20 PM. Each sample food is logged at its meal's time, so the Food tab and Meal detail read as the mockup does. */
+const MEAL_AT=[7*60+40,12*60+35,18*60+45,15*60+20];
 /** Today, per the mockup: 412 + 618 + 334 = 1,364 kcal. Slots: 0 Breakfast, 1 Lunch, 3 Snack (Dinner still open).
  * A slot names the meal, not its place on the Food tab: 0 Breakfast, 1 Lunch, 2 Dinner, 3 Snack. */
-const TODAY:[hour:number,meal:Meal][]=[
-  [7,[0,[['Greek yogurt, plain 2%',227,180,20,9,5,0],['Blueberries',74,42,1,11,1,2],['Granola',40,190,5,27,9,4]]]],
-  [12,[1,[['Chicken breast, grilled',170,280,52,0,9,0],['Jasmine rice',158,205,4,45,1,1],['Broccoli',91,31,3,6,0,3],['Teriyaki sauce',36,102,2,17,0,0]]]],
-  [15,[3,[['Apple, medium',182,95,0,25,0,5],['Peanut butter',32,190,8,7,16,3],['Cold brew, black',473,5,0,1,0,0],['String cheese',28,44,6,0,3,0]]]],
+const TODAY:Meal[]=[
+  [0,[['Greek yogurt, plain 2%',227,180,20,9,5,0],['Blueberries',74,42,1,11,1,2],['Granola',40,190,5,27,9,4]]],
+  [1,[['Chicken breast, grilled',170,280,52,0,9,0],['Jasmine rice',158,205,4,45,1,1],['Broccoli',91,31,3,6,0,3],['Teriyaki sauce',36,102,2,17,0,0]]],
+  [3,[['Apple, medium',182,95,0,25,0,5],['Peanut butter',32,190,8,7,16,3],['Cold brew, black',473,5,0,1,0,0],['String cheese',28,44,6,0,3,0]]],
 ];
 /** Three whole days that rotate through the week before today. Each is scaled to that day's total below. */
 const DAYS:Meal[][]=[
@@ -65,18 +68,31 @@ const WATER:[container:string,hour:number][][]=[
 ];
 const food=([name,grams,kcal,protein,carbs,fat,fiber]:Item)=>({name,amount_g:grams,energy_kj:kcal*KJ,protein_g:protein,carbs_g:carbs,fat_g:fat,fiber_g:fiber,sugar_g:null,sodium_mg:null});
 
-/** The week's food, water, weigh-ins and targets, dated back from `now` so the sample always ends today. */
-function seedWeek(repo:Repository,now:number) {
-  const at=(ago:number,hour=12,minute=0)=>{const d=new Date(now);return new Date(d.getFullYear(),d.getMonth(),d.getDate()-ago,hour,minute);};
-  const day=(ago:number)=>localDay(at(ago)), today=day(0), hour=new Date(now).getHours(), slots=SLOT_KEYS.map(key=>defaultMeals().find(meal=>meal.name===t(key))!);
-  setTargets(repo,day(WEIGHT_LB.length-1),{energy_kj:2200*KJ,protein_g:165,carbs_g:240,fat_g:70},today);
-  WEIGHT_LB.forEach((lb,i)=>saveWeighIn(repo,lb,'lb',day(WEIGHT_LB.length-1-i)));
+const dayAt=(now:number,ago:number,hour=12,minute=0)=>{const d=new Date(now);return new Date(d.getFullYear(),d.getMonth(),d.getDate()-ago,hour,minute);};
+
+/** The week's meals, each food at its meal's time, oldest first. A row reads as logged when it was saved, and the
+ * repository never saves a row earlier than one it already wrote, so these go in before any other sample row. */
+function seedMeals(repo:Repository,now:number) {
+  const day=(ago:number)=>localDay(dayAt(now,ago)), today=day(0), slots=SLOT_KEYS.map(key=>defaultMeals().find(meal=>meal.name===t(key))!);
+  const log=(ago:number,meals:Meal[],scale:number)=>[...meals].sort((a,b)=>MEAL_AT[a[0]]-MEAL_AT[b[0]]).forEach(([slot,items])=>{
+    const at=dayAt(now,ago,0,MEAL_AT[slot]).getTime();
+    items.forEach((item,n)=>saveFood(repo,day(ago),slots[slot].id,food(item),scale,undefined,today,at+n));
+  });
   EATEN.forEach((kcal,i)=>{
     const meals=DAYS[i%DAYS.length], total=meals.flatMap(([,items])=>items).reduce((sum,item)=>sum+item[2],0);
-    for(const [slot,items] of meals)for(const item of items)saveFood(repo,day(EATEN.length-i),slots[slot].id,food(item),kcal/total,undefined,today);
+    log(EATEN.length-i,meals,kcal/total);
   });
   // Today only shows the meals whose time has come.
-  for(const [from,[slot,items]] of TODAY)if(hour>=from)for(const item of items)saveFood(repo,today,slots[slot].id,food(item),1,undefined,today);
+  const minute=new Date(now).getHours()*60+new Date(now).getMinutes();
+  log(0,TODAY.filter(([slot])=>MEAL_AT[slot]<=minute),1);
+}
+
+/** The week's water, weigh-ins and targets, dated back from `now` so the sample always ends today. */
+function seedWeek(repo:Repository,now:number) {
+  const at=(ago:number,hour=12,minute=0)=>dayAt(now,ago,hour,minute);
+  const day=(ago:number)=>localDay(at(ago)), today=day(0);
+  setTargets(repo,day(WEIGHT_LB.length-1),{energy_kj:2200*KJ,protein_g:165,carbs_g:240,fat_g:70},today);
+  WEIGHT_LB.forEach((lb,i)=>saveWeighIn(repo,lb,'lb',day(WEIGHT_LB.length-1-i)));
   const water=readWater(repo), log:Record<string,Drink[]>={...water.log};
   WATER.forEach((drinks,i)=>{
     const ago=WATER.length-1-i, list=drinks.map(([id,h],n)=>({c:DEFAULT_CONTAINERS.find(c=>c.id===id)!,stamp:at(ago,h,10+n*7).getTime()}))
@@ -111,11 +127,13 @@ export function seedDemo(repo: Repository, now = Date.now()) {
   if(repo.list('routines').length)return;
   repo.atomic(()=>{
     const before=new Set(syncedTables.flatMap(table=>repo.list(table,true)).map(row=>row.id));
+    const sample=withSampleIds(repo);
+    // First, so each meal keeps its own time (see seedMeals).
+    seedMeals(sample,now);
     repo.save('routines',{name:t('demoFullBody'),position:0},DEMO_ROUTINE_ID);
     repo.save('sessions',{name:t('demoWorkoutName'),day:'2026-01-01',origin:'routine',finished_at:1767272400000},DEMO_SESSION_ID);
     // Listed before the Training sample runs, which adds its own rows to this list.
     repo.localSave('demoSamples',[DEMO_ROUTINE_ID,DEMO_SESSION_ID]);
-    const sample=withSampleIds(repo);
     seedWeek(sample,now);
     seedTrainingDemo(sample,now);
     const generated=syncedTables.flatMap(table=>repo.list(table,true)).filter(row=>!before.has(row.id)).map(row=>row.id);
