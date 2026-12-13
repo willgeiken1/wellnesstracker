@@ -18,8 +18,9 @@ name: Deploy iOS
 # - ship runs only when plan says build or update, in the expo-release environment (main only). Will merges every
 #   change to main, so his merge yes is the approval; on Dec 13 2026 he removed the extra Approve tap ("im not doing
 #   this every time"). The token that can publish is that environment's EXPO_PUBLISH_TOKEN, a name no repository
-#   secret has, so the job can't fall back to an unprotected copy. It refuses to run if expo-release has lost its
-#   main-only rule. If a required reviewer is ever added back, GitHub holds the job until it is approved.
+#   secret has, so the job can't fall back to an unprotected copy. Before it uses the token it refuses a manual run
+#   or re-run not started by Will, and an expo-release whose Deployment branches aren't exactly main or can't be read
+#   (scripts/check-release-env.sh). If a required reviewer is ever added back, GitHub holds the job until approved.
 # The decision and the summary are in scripts/deploy-ios-plan.sh (tests/deploy-ios-plan.test.mjs).
 
 on:
@@ -31,6 +32,7 @@ on:
       - 'supabase/functions/_shared/**'
       - '.github/workflows/deploy-ios.yml'
       - 'scripts/deploy-ios-plan.sh'
+      - 'scripts/check-release-env.sh'
       # Not part of the app: docs, design notes, UI test flows, tests.
       - '!native/docs/**'
       - '!native/design/**'
@@ -148,31 +150,23 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EAS_CLI: eas-cli@27.11.0
     steps:
-      - name: Check that expo-release is limited to main
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HAS_TOKEN: ${{ secrets.EXPO_PUBLISH_TOKEN != '' }}
-        run: |
-          if [ "$HAS_TOKEN" != "true" ]; then
-            echo "::error title=No Expo token::Add EXPO_PUBLISH_TOKEN to the expo-release environment (native/docs/testflight.md). Nothing was published or built."
-            exit 1
-          fi
-          # The token is only safe while other branches can't reach it, so refuse an environment open to them.
-          if branches=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
-            --jq '.deployment_branch_policy != null'); then
-            if [ "$branches" != "true" ]; then
-              echo "::error title=expo-release isn't limited to main::Set its Deployment branches to main only (native/docs/testflight.md). Nothing was published or built."
-              exit 1
-            fi
-          else
-            echo "::warning title=Couldn't read expo-release's settings::Going on, since this job only runs once the environment lets it."
-          fi
-
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Before anything else uses the token: only Will releases, and only main can reach expo-release. Anything the
+      # check can't confirm stops the run in red (scripts/check-release-env.sh).
+      - name: Check that only Will releases and expo-release is limited to main
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_TOKEN: ${{ secrets.EXPO_PUBLISH_TOKEN != '' }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          NOTHING: Nothing was published or built.
+        run: bash scripts/check-release-env.sh
 
       - name: Install Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
