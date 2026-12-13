@@ -74,7 +74,7 @@ function TrayBody({ page, storage, close, bottom }: { page: TilePageId; storage?
   const [backTo, setBackTo] = useState<Record<string, number>>({});
   const [shelfAt, setShelfAt] = useState<Record<string, number>>({});
   const onPage = useMemo(() => new Set(state.tiles.map(e => e.id)), [state.tiles]);
-  const pickOf = (x: PlacedTile): TrayPick => picks[x.key] ?? libraryStart(state.tiles, x);
+  const pickOf = (x: PlacedTile): TrayPick => picks[x.key] ?? libraryStart(state.tiles, x, page);
   const tintFor = (x: PlacedTile, g: LibraryShelf) => cardTint(colors, pickOf(x),
     home ? colors[g.color] as string : (colors[x.def.color] as string) ?? colors.accent);
   const optsOf = (x: PlacedTile, pk: TrayPick) => ({ ...optionValues(x.def, pk.style, pk.options), ...extrasOf(pk.options) });

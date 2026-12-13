@@ -1,5 +1,5 @@
 import { t, type MessageKey } from '@/i18n/en';
-import { defaultStyle, firstSize } from './model';
+import { defaultStyle, firstSize, sizesOf } from './model';
 import type { PlacedTile } from './registry';
 import type { LayoutEntry, TileColor, TileOptionValues, TilePageConfig, TilePageId, TileSize } from './types';
 
@@ -147,10 +147,15 @@ export function librarySearch(page: TilePageId, shelves: readonly LibraryShelf[]
     .map(tile => ({ tile, shelf })));
 }
 
-/** What a library card starts on: the tile's entry on the page if it has one, else its own defaults. */
-export function libraryStart(list: readonly LayoutEntry[], tile: PlacedTile): { style: string; size: TileSize; options: TileOptionValues } {
+/**
+ * What a library card starts on: the tile's entry on the page if it has one, else its own defaults. On Home a tile starts
+ * small (S) wherever its style has that size, as the mockup's Home library does, so its card shows, and + adds, the tile at
+ * the size Home suggests.
+ */
+export function libraryStart(list: readonly LayoutEntry[], tile: PlacedTile, page?: TilePageId): { style: string; size: TileSize; options: TileOptionValues } {
   const e = list.find(x => x.id === tile.key);
   if (e) return { style: e.style, size: e.size, options: { ...e.options } };
   const style = defaultStyle(tile.def);
-  return { style, size: firstSize(tile.def, style), options: {} };
+  const size = page === 'home' && sizesOf(tile.def, style).includes('S') ? 'S' : firstSize(tile.def, style);
+  return { style, size, options: {} };
 }
