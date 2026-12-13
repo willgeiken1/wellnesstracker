@@ -15,7 +15,7 @@ import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { toggleDone } from './actions';
 import {
-  addDays, byType, count, daysLeft, daysWord, fmt, h12, isDone, markOf, nextItem, peptides, routineOf, supplies, weekdayOf,
+  addDays, byType, daysLeft, daysWord, fmt, h12, isDone, markOf, nextItem, peptides, routineOf, supplies, tileHeadKey, weekdayOf,
   type Item, type Now, type RoutinesState,
 } from './model';
 import { routinesRoutes, routinesTab, type RoutinesTab } from './nav';
@@ -53,7 +53,7 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
   const pick = (next: RoutinesTab) => { if (tileEdit.get()) tileEdit.set('routines', false); routinesTab.set(next); };
   const eyebrow = tab === 'routines' ? longDate(n.day) : subFor(s, tab);
   // The tiles' headers say the counts and the next item: they are worked out again when those change.
-  const gridKey = `${n.day}|${s.routines.map(r => `${r.id}${count(s, r.id, n).done}`).join(',')}|${nx?.id ?? ''}|${Math.floor(n.h * 6)}`;
+  const gridKey = tileHeadKey(s, n);
   return <Animated.ScrollView ref={scrollRef} style={{ flex: 1, backgroundColor: k.c.bg }} testID="routines-tab"
     contentContainerStyle={{ paddingTop: insets.top, paddingHorizontal: 16, paddingBottom: pageEndSpace(insets.bottom) }}>
     <StackGapContext.Provider value={0}>

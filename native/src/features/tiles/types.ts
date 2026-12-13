@@ -10,15 +10,24 @@ export type TileColor = keyof ThemeColors;
 
 /** One choice of an option: its stored value, its full label (VoiceOver, the section sheet) and an optional short label for the segmented row. */
 export type TileChoice = readonly [value: string, label: string, short?: string];
-/** Something a person can pick for a tile (what it shows, a range). The first choice is the default. */
-export interface TileOption { id: string; label: string; choices: readonly TileChoice[] }
+/** Something a person can pick for a tile (what it shows, a range): one of its choices. The first choice is the default. */
+export interface TileSingleOption { id: string; label: string; choices: readonly TileChoice[]; multi?: undefined }
+/**
+ * Several choices picked at once (Pinned numbers' numbers, Quick actions' buttons), kept as a comma list of choice values in
+ * the order they were picked. Between `min` and `max` of them; `def` is the list a new tile starts with.
+ */
+export interface TileMultiOption { id: string; label: string; choices: readonly TileChoice[]; multi: true; min: number; max: number; def: string }
+export type TileOption = TileSingleOption | TileMultiOption;
 export type TileOptionValues = Record<string, string>;
 
 export interface TileFrameSize { w: number; h: number }
 /** What a tile renderer is given. Draw only inside `body`; colours come from `colors` (the tile's own colour is `tint`). */
 export interface TileRenderProps {
+  /** The tab the tile comes from, and its id there: a tile drawn on another page gets the same as on its own tab. */
   page: TilePageId;
   id: string;
+  /** The page the tile is placed on, when that is not its own tab (Food's Calories on Home: page 'food', host 'home'). */
+  host?: TilePageId;
   size: TileSize;
   /** The style key (see TileDef.versions); 'A' for a tile with one style. */
   style: string;
@@ -80,20 +89,27 @@ export interface TileDef {
   /** What a tap does, for VoiceOver ("Open the plan"). */
   label?: string;
   /** What a tap opens. The page packet wires this to its routes. */
-  open?: (options: TileOptionValues) => void;
+  open?: (options: TileOptionValues, at?: TileOpenAt) => void;
   /** A cover over the tile's figures (Hide numbers): while covered, a tap shows them instead of opening the tile. */
   cover?: TileCover;
   /** More of the tile's own controls under its sizes in the customize sheet (the Split tile's Change split). */
   editExtra?: (props: { close: () => void }) => ReactNode;
 }
 
+/** Where a tap came from: the page the tile is placed on, which may not be its own tab. */
+export interface TileOpenAt { host: TilePageId }
+
 /** An outside store that says when a tile's figures are covered, what VoiceOver says then, and how a tap shows them. */
 export interface TileCover {
   subscribe: (listener: () => void) => () => void;
-  covered: () => boolean;
+  /** Whether it is covered now, for a tile with these options (a tile may show weight or energy for some options only). */
+  covered: (options?: TileOptionValues) => boolean;
   /** The tile's label while covered, from its title ("Weight hidden. Show numbers"). */
   label: (title: string) => string;
   reveal: () => void;
+  /** What the engine draws over the tile while covered, for a tile whose own body does not draw its cover (a tile from
+   * another tab under the page's cover). */
+  overlay?: (props: { colors: ThemeColors; w: number; h: number }) => ReactNode;
 }
 
 /** [id, size, style key?, options?] the compact form a default layout is written in. */

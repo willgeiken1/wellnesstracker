@@ -7,8 +7,9 @@ import { tokens, type ThemeColors } from '@/design/tokens';
 import { t } from '@/i18n/en';
 import { TileIcon } from '@/features/tiles/tile-icon';
 import { showToast } from '@/features/shell/toast';
-import { implementTile, tilePage } from '@/features/tiles/registry';
-import type { TileOptionValues, TileRenderProps } from '@/features/tiles/types';
+import { implementHostCover, implementTile, implementTileFeed, tilePage } from '@/features/tiles/registry';
+import { showsWeightOrEnergy } from '@/features/tiles/look';
+import type { TileCover, TileOptionValues, TileRenderProps } from '@/features/tiles/types';
 import { SessionTile } from '@/features/workout/tiles/today';
 import { EmptyTile } from './empty';
 import { Markup } from './markup';
@@ -16,6 +17,7 @@ import { homeTileState, tileView, useHomeTileState } from './state';
 import { drawTile } from './studio';
 import { useUnitOverride } from '@/features/settings/unit-override';
 import { HIDDEN_TILES, numbersCover, useTileCovered } from '../hide-numbers';
+import { HomeTileFeed } from './feed';
 
 /** Where the cover starts: under the tile's own header row. */
 const COVER_TOP = 44;
@@ -44,7 +46,8 @@ const go = (href: string) => { if (href === '/food/log' || href === '/food/water
 export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
   const s = useHomeTileState();
   const uid = 'h' + useId().replace(/[^a-zA-Z0-9]/g, '');
-  const covered = useTileCovered(p.id);
+  // Hide numbers is Home's: the same tile placed on another tab is not covered there.
+  const covered = useTileCovered(p.id, p.options) && (p.host ?? 'home') === 'home';
   const def = tilePage('home').tiles.find(d => d.id === p.id);
   const key = JSON.stringify(p.options);
   const view = useMemo(() => s ? tileView(s, p.id, p.style, p.size, p.options) : null, [s, p.id, p.style, p.size, key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,8 +60,8 @@ export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
     return s && w && s.data.water && s.data.water.unit !== w ? { ...s.data, water: { ...s.data.water, unit: w } } : s?.data;
   }, [s, own]);
   const html = useMemo(() => s && data && view && 'options' in view
-    ? drawTile({ id: p.id, style: p.style, size: p.size, options: view.options, colors: p.colors, mode: p.mode, data, units, uid })
-    : null, [s, data, units, view, p.id, p.style, p.size, p.colors, p.mode, uid]);
+    ? drawTile({ id: p.id, style: p.style, size: p.size, options: view.options, colors: p.colors, mode: p.mode, data, units, uid, covered })
+    : null, [s, data, units, view, p.id, p.style, p.size, p.colors, p.mode, uid, covered]);
   if (!html || !s) {
     return <EmptyTile icon={def?.icon ?? 'grid'} title={def?.title ?? ''} tint={p.tint} colors={p.colors}
       why={view && 'empty' in view ? view.empty : null} />;
@@ -76,6 +79,8 @@ export const HomeTileView = memo(function HomeTileView(p: TileRenderProps) {
 const render = (p: TileRenderProps) => <HomeTileView {...p} />;
 
 type Open = (options: TileOptionValues) => void;
+/** Week vs last's number, as the trend screen names it. */
+const COMPARE_TREND: Record<string, string> = { steps: 'steps', cal: 'kcal', sleep: 'sleep', train: 'training' };
 // What a tap opens, as in the design: a tab, a pushed screen (a trend, Body, Sleep, Nutrition, the weekly report) or a sheet.
 const OPEN: Record<string, { open: Open; label?: string }> = {
   score: { open: () => go('/score') },
@@ -99,13 +104,31 @@ const OPEN: Record<string, { open: Open; label?: string }> = {
   mindful: { open: () => showToast(t('homeMindfulFromHealth'), { color: 'sleep' }), label: t('homeMindfulFromHealth') },
   hrv: { open: () => go('/progress/trend?metric=hrv') },
   rhr: { open: () => go('/progress/trend?metric=rhr') },
+  pinned: { open: () => go('/score') },
+  streaks: { open: () => go('/progress/weekly') },
+  compare: { open: o => go(`/progress/trend?metric=${COMPARE_TREND[o.metric ?? ''] ?? 'steps'}`) },
+  vo2: { open: () => showToast(t('homeVo2FromHealth'), { color: 'training' }), label: t('homeVo2FromHealth') },
+  calendar: { open: () => go('/progress/trend?metric=training') },
+  weighin: { open: () => go('/progress/log-weight') },
+  eta: { open: () => go('/progress/body') },
+  heart: { open: () => go('/progress/trend?metric=rhr') },
+  bedtime: { open: () => go('/progress/sleep') },
 };
+
+/** Hide numbers over a tile from another tab on Home that shows weight or energy ('progress:weight', 'food:cal'): the same
+ * cover as Home's own, drawn by the tile engine over that tile's body. */
+export function homeForeignCover(key: string): TileCover | undefined {
+  if (!showsWeightOrEnergy(key)) return undefined;
+  return { ...numbersCover(key), overlay: ({ colors, w, h }) => <NumbersCover colors={colors} w={w} h={h} /> };
+}
 
 /** Puts every Home tile's renderer and tap in the tile catalogue. Safe to call more than once. */
 let done = false;
 export function registerHomeTiles() {
   if (done) return;
   done = true;
+  implementHostCover('home', homeForeignCover);
+  implementTileFeed('home', HomeTileFeed);
   // The Workout tile reads the workout store itself, so it shows the live workout or the next one to start in every state.
   implementTile('home', 'workout', { render: p => <SessionTile {...p} />,
     open: () => go(homeTileState()?.data.next.activeWorkout ? '/workout' : '/workouts') });

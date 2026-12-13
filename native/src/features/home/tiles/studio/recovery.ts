@@ -60,6 +60,7 @@ export function install(window) {
         '<div style="flex:none;margin-top:6px;height:' + k.bh + 'px;position:relative">' + body + '</div></div>';
     };
     k.head = function (icon, color, title, meta) {
+      if (ctx.covered) meta = ''; /* Hide numbers: the header's figure (a goal weight, a goal in kcal) goes with the body's */
       return '<div style="display:flex;align-items:center;gap:6px;height:20px;flex:none"><span style="display:flex;flex:none;width:18px;height:18px">' + ctx.icon(icon, 18, color) + '</span>' +
         '<span style="flex:1 1 auto;min-width:0;font:600 14px/20px ' + fb + ';color:' + T.text + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</span>' +
         (meta ? '<span style="flex:none;font:500 13px/20px ' + fb + ';color:' + T.muted + ';white-space:nowrap">' + esc(meta) + '</span>' : '') + '</div>';
@@ -991,4 +992,6 @@ export function install(window) {
   let root = (typeof window !== 'undefined' ? window : globalThis);
   root.TS2 = root.TS2 || { tiles: [] }; root.TS2.tiles = root.TS2.tiles || [];
   root.TS2.tiles.push(sleepTile, sleepScoreTile, mindfulTile, hrvTile, rhrTile, sleepPillarTile, readinessTile);
+  /* the shared kit, for the newer tiles (./new.ts), as tiles-recovery.js shares it (TS2.kitR) */
+  root.TS2.kitR = { kit: kit, mixc: mixc, fx: fx, esc: esc, avg: avg, dur: dur, clock: clock, parseClock: parseClock, hourLabel: hourLabel, ringPath: ringPath, arcPath: arcPath, polar: polar, recWeek: recWeek, rline: rline, readiness: readinessTile };
 }

@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { StyleSheet } from 'react-native';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { memoryRepository } from './workout-repository';
 import { attributedDay, meals, saveFood, setTargets } from '../src/features/food/model';
@@ -8,7 +9,10 @@ import Home from '../src/app/(tabs)/index';
 import { SETTINGS_PREFS_KEY } from '../src/features/settings/prefs';
 import { coverNumbers, numbersHidden } from '../src/features/home/hide-numbers';
 import { tileEdit } from '../src/features/tiles/store';
-import { resetTileStores } from '../src/features/tiles';
+import { TileGrid, resetTileStores } from '../src/features/tiles';
+import '../src/features/progress/tiles';
+import '../src/features/workout/tiles';
+import '../src/features/food/tiles';
 import { useFocused } from '../src/features/home/use-focused';
 import { EDGE_BELOW, edgeStrength } from '../src/features/home/screen';
 import { SOFT_EDGE_STOPS } from '../src/features/shell/fade';
@@ -131,6 +135,85 @@ test('a tap on the hero\'s hidden food energy shows the numbers too', async () =
   expect(numbersHidden()).toBe(false);
   expect(foodArc().props.accessibilityLabel).toContain('1,364 of 2,200 kcal');
   expect(weightShown()).toBe(true);
+});
+
+/* Tiles from other tabs on Home (mockup v32): one that shows weight or energy gets Home's cover too; one that does not stays
+   as it is. Hide numbers is Home's: Home's own Weight placed on Training is not covered there. */
+const withOtherTabs = (repo: ReturnType<typeof open>) => repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [
+  ['next', 'M', 'B'], ['weight', 'S', 'A'], ['progress:weight', 'M', 'A'], ['training:goal', 'S', 'A']] });
+
+test('with Hide numbers on, a tile from another tab that shows weight is covered on Home, and one tap shows the numbers', async () => {
+  withOtherTabs(open(true));
+  await render(<Home />, { wrapper });
+  await settle();
+  // Home's own Weight and Progress's Weight are both covered; Training's goal (minutes or sets) is not.
+  expect(screen.getAllByRole('button', { name: 'Weight hidden. Show numbers' })).toHaveLength(2);
+  expect(screen.getByRole('button', { name: "Today's goal. Open training trend" })).toBeTruthy();
+  const covers = screen.getAllByTestId('home-numbers-cover', { includeHiddenElements: true }).length;
+  expect(covers).toBeGreaterThanOrEqual(3);
+  jest.mocked(router.push).mockClear();
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Weight hidden. Show numbers' })[1]);
+  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('button', { name: 'Weight. Open body' })).toHaveLength(2);
+  expect(screen.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
+});
+
+test('with Hide numbers on, Week vs last is covered while it shows calories, and VoiceOver does not hear them', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['compare', 'M', 'A', { metric: 'cal' }], ['protein', 'S']] });
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.getByRole('button', { name: 'Week vs last hidden. Show numbers' })).toBeTruthy();
+  expect(screen.getAllByTestId('home-numbers-cover', { includeHiddenElements: true }).length).toBeGreaterThan(0);
+});
+
+test('with Hide numbers on, Week vs last on steps is not covered', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['compare', 'M', 'A', { metric: 'steps' }], ['protein', 'S']] });
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.queryByRole('button', { name: 'Week vs last hidden. Show numbers' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Week vs last\. / })).toBeTruthy();
+  expect(screen.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
+});
+
+test('with Hide numbers on, Food\'s What fits today on Home drops its kcal-left figure from the header while covered', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-home', { v: 1, rev: 1, tiles: [['food:fits', 'M', 'A'], ['protein', 'S']] });
+  await render(<Home />, { wrapper });
+  await settle();
+  expect(screen.getAllByTestId('home-numbers-cover', { includeHiddenElements: true }).length).toBeGreaterThan(0);
+  expect(screen.queryAllByText(/kcal left/, { includeHiddenElements: true })).toHaveLength(0);
+  // The body's figure sits under the cover and is kept from VoiceOver; nothing VoiceOver reaches says 836.
+  expect(screen.queryAllByText(/836/)).toHaveLength(0);
+});
+
+const goalTiles: [string, string, string][][] = [[['eta', 'M', 'A'], ['weight', 'M', 'B']], [['eta', 'M', 'B']], [['eta', 'L', 'B']]];
+describe.each([false, true])('with Hide numbers %s', hide => {
+  test.each(goalTiles)('Goal date and Weight show their goal weight in the header only while not covered (%j)', async (...tiles) => {
+    const repo = open(hide);
+    repo.save('goals', { kind: 'weight', target_value: 75, target_unit: 'kg' });
+    repo.localSave('tiles-home', { v: 1, rev: 1, tiles });
+    await render(<Home />, { wrapper });
+    await settle();
+    // The header row (13 pt on a 20 pt line) shows it with Hide numbers off; with it on the header drops it, as the cover starts
+    // below the header. A figure further down (Path L's footer) sits under the cover, out of VoiceOver's reach.
+    const inHeader = screen.queryAllByText(/Goal 75 kg/, { includeHiddenElements: true }).filter(n => StyleSheet.flatten(n.props.style).lineHeight === 20);
+    expect(inHeader).toHaveLength(hide ? 0 : tiles.length);
+    if (hide) expect(screen.queryAllByText(/75 kg/)).toHaveLength(0);
+    expect(screen.queryAllByTestId('home-numbers-cover', { includeHiddenElements: true })).toHaveLength(hide ? tiles.length : 0);
+  });
+});
+
+test('Hide numbers is Home\'s: Home\'s Weight placed on Training is not covered there', async () => {
+  const repo = open(true);
+  repo.localSave('tiles-training', { v: 1, rev: 1, tiles: [['home:weight', 'S', 'A'], ['goal', 'S']] });
+  await render(<><Home /><TileGrid page="training" /></>, { wrapper });
+  await settle();
+  expect(numbersHidden()).toBe(true);
+  const training = within(screen.getByLabelText('Training tiles'));
+  expect(training.getByRole('button', { name: 'Weight. Open body' })).toBeTruthy();
+  expect(training.queryByTestId('home-numbers-cover', { includeHiddenElements: true })).toBeNull();
 });
 
 /* The profile button stays at the top right while Home scrolls (Will, Nov 28): it sits over the page, not in it. */

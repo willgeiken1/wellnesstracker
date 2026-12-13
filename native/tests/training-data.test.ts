@@ -5,6 +5,7 @@ import { PlanStore } from '../src/features/plans/store';
 import { TrainingData, clock, epley, liftNames, muscleGroup } from '../src/features/workout/training-data';
 import { fromKg } from '../src/core/workout/rules';
 import { seedTrainingDemo } from '../src/features/workout/training-demo';
+import { readNewTiles } from '../src/features/home/tiles/read';
 
 const NOW = new Date(2026, 10, 22, 16, 13).getTime();
 const repo = () => memoryRepository() as unknown as Repository;
@@ -65,6 +66,13 @@ describe('Training data', () => {
     expect(d.records().length).toBeGreaterThan(0);
     expect(d.liftHistory('Back squat').length).toBeGreaterThan(4);
     expect(d.weekHits()).toHaveLength(8);
+    // A longer window ends on the same eight weeks; Home's Streaks reads back to the first session.
+    expect(d.weekHits(12)).toHaveLength(12);
+    expect(d.weekHits(12).slice(-8)).toEqual(d.weekHits());
+    const hits = readNewTiles(new WorkoutStore(r), new Date(NOW), []).weekHits;
+    expect(hits.slice(-8)).toEqual(d.weekHits().map(([, n]) => n));
+    // Every strength session falls in one of the weeks read, back to the first.
+    expect(hits.reduce((t, n) => t + n, 0)).toBe(d.history().length);
     expect(d.cardioWeek().length).toBeGreaterThan(0);
     expect(d.muscles('sets', false).some(m => m.v > 0)).toBe(true);
     // seeding twice changes nothing
@@ -76,6 +84,21 @@ describe('Training data', () => {
     const r = { ...memoryRepository(), owner: 'user-1' } as unknown as Repository;
     seedTrainingDemo(r, NOW);
     expect(r.list('routines')).toHaveLength(0);
+  });
+  test('Home\'s Streaks reads strength weeks back to the first session, past the eight the tiles draw', () => {
+    const r = repo();
+    // One finished session a week for twelve weeks, the oldest 77 days back (made-up sample rows).
+    for (let w = 0; w < 12; w++) {
+      const t = NOW - w * 7 * 86_400_000, d = new Date(t);
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      r.save('sessions', { day, name: 'Synthetic full body', started_at: t - 3_600_000, finished_at: t });
+    }
+    const d = new TrainingData(r, NOW);
+    expect(d.weekHits(12)).toHaveLength(12);
+    expect(d.weekHits(12).slice(-8)).toEqual(d.weekHits());
+    const hits = readNewTiles(new WorkoutStore(r), new Date(NOW), []).weekHits;
+    expect(hits.length).toBeGreaterThanOrEqual(12);
+    expect(hits.reduce((n, x) => n + x, 0)).toBe(12);
   });
   test('one-side-at-a-time sets count both sides in muscle volume and lift history', () => {
     const r = repo();
