@@ -85,7 +85,8 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     for (const w of weighed) { const i = index.get(w.day); if (i != null) d.days.weight[i] = w.kg; }
     const last = weighed[weighed.length - 1];
     if (!demo || last.day >= (d.weight.day ?? '')) d.weight = { ...d.weight, kg: last.kg, day: last.day, at: lastWeighIn(repo, today)?.at ?? null };
-    if (!demo) { d.weight.startKg = weighed[0].kg; d.weight.startDay = weighed[0].day; }
+    // Where the goal starts: the first weigh-in, as on Goals. The sample's weigh-ins go back to its own start.
+    d.weight.startKg = weighed[0].kg; d.weight.startDay = weighed[0].day;
   }
   if (!demo) {
     const goal = repo.list('goals').filter(r => r.data.kind === 'weight' && finite(r.data.target_value)).sort((a, b) => b.updated_at - a.updated_at)[0];

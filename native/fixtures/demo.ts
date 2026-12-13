@@ -54,8 +54,10 @@ const DAYS:Meal[][]=[
 ];
 /** Energy eaten on each of the six days before today, oldest first (kcal). */
 const EATEN=[2140,2310,1980,2260,2050,2410];
-/** The month of weigh-ins in lb, oldest first; the last is this morning. */
-const WEIGHT_LB=[184.4,184.6,184.1,184.3,183.9,184.0,183.8,183.6,183.9,183.5,183.4,183.6,183.2,183.1,183.3,182.9,183.0,182.8,182.9,182.6,182.7,182.5,182.6,182.4,182.3,182.5,182.2,182.3,182.0,182.1];
+/** Seven weeks of weigh-ins in lb, oldest first; the last is this morning. The first, 186.4 lb seven weeks ago, is where
+ * the weight goal starts on Goals and on Body, and the progress photos' weights are the weigh-ins of their days. */
+const WEIGHT_LB=[186.4,186.6,186.1,186.3,185.9,186.0,185.7,185.8,185.5,185.6,185.3,185.5,185.1,185.3,185.2,184.9,185.0,184.7,184.8,184.5,
+  184.4,184.6,184.1,184.3,183.9,184.0,183.8,183.6,183.9,183.5,183.4,183.6,183.2,183.1,183.3,182.9,183.0,182.8,182.9,182.6,182.7,182.5,182.6,182.4,182.3,182.5,182.2,182.3,182.0,182.1];
 /** Water on each day of the week, oldest first, as quick-add containers (Glass, Bottle, Tumbler, Large bottle). */
 const WATER:[container:string,hour:number][][]=[
   [['bottle',8],['tumbler',12],['glass',15],['large',18]],

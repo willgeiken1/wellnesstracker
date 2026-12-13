@@ -44,7 +44,7 @@ describe('Explore with sample data: the example week', () => {
       expect(week.map(kcal)).toEqual([2140, 2310, 1980, 2260, 2050, 2410, 1364]);
       expect(demo.list('food_targets')).toHaveLength(1);
       expect(Math.round(Number(demo.list('food_targets')[0].data.energy_kj) / KJ)).toBe(2200);
-      expect(demo.list('weigh_ins')).toHaveLength(30);
+      expect(demo.list('weigh_ins')).toHaveLength(50);
       expect(demo.list('weigh_ins').find(row => row.data.day === today)?.data.entered_value).toBe(182.1);
       const water = readWater(demo);
       for (const day of week) expect(litresOn(water, day)).toBeGreaterThan(1);
