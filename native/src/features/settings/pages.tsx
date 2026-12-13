@@ -510,11 +510,13 @@ export function UnitsPage() {
 }
 
 /* ---------- Workout settings ---------- */
+/** Wide enough that five plates never fit the 329 pt row on a 393 pt iPhone, so the seven wrap 4 + 3 as the mockup does. */
+const PLATE_CHIP_MIN = 60;
 /** `.st-plates .chip`: a 40 pt plate pill in the display face with even figures, on the grouped list's inner fill; Training when you have it. */
 function PlateChip({ label, a11y, selected, onPress }: { label: string; a11y: string; selected: boolean; onPress: () => void }) {
   const k = useKit();
   return <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ selected }} onPress={onPress} hitSlop={{ top: 4, bottom: 4 }}
-    style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center',
+    style={{ minHeight: 40, minWidth: PLATE_CHIP_MIN, paddingHorizontal: 15, borderRadius: 999, justifyContent: 'center', alignItems: 'center',
       backgroundColor: selected ? k.c.training : k.dark ? k.c['surface-2'] : k.c.bg, boxShadow: selected || k.dark ? undefined : k.cardEdge }}>
     <KitText weight={600} size={13.5} numeric color={selected ? 'on-accent' : 'text'}>{label}</KitText>
   </Tappable>;
