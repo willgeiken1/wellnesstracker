@@ -22,6 +22,8 @@ import { sheetScreenLayout } from '@/features/navigation/sheet-frame';
 import '@/features/food/tiles';
 import '@/features/progress/tiles';
 import '@/features/workout/tiles';
+// Routine check-ins live in the Routines tab's own tables: this lets Settings › Delete a date range remove them.
+import '@/features/routines/range-delete';
 import { registerHomeTiles } from '@/features/home/tiles/register';
 import { showToast } from '@/features/shell/toast';
 import { ThemeProvider, useTheme } from '@/design/theme-provider';
