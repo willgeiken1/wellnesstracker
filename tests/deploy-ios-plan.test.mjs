@@ -193,6 +193,7 @@ test('the workflow builds only on a Build now run and keeps those runs out of th
   // A merge or a check run never shares a group with a waiting Build now, so neither can cancel it.
   assert.match(workflow, /group: \$\{\{ \(github\.event_name != 'workflow_dispatch' \|\| inputs\.mode == 'update'\) && github\.ref == 'refs\/heads\/main' && 'deploy-ios-production' \|\| format\('deploy-ios-\{0\}-\{1\}', inputs\.mode, github\.ref\) \}\}/);
   assert.match(workflow, /- 'scripts\/deploy-ios-plan\.sh'/);
+  assert.match(workflow, /- 'scripts\/check-release-env\.sh'/);
   assert.match(workflow, /fetch-depth: 0/);
   assert.match(workflow, /actions: read/);
 });
@@ -210,9 +211,9 @@ test('only the ship job, in the main-only expo-release environment, holds the Ex
   // so ship must not require a reviewer.
   assert.equal((shipJob.match(/secrets\.EXPO_PUBLISH_TOKEN \}\}/g) || []).length, 2);
   assert.doesNotMatch(shipJob, /secrets\.EXPO_TOKEN|EXPO_VIEW_TOKEN/);
-  assert.match(shipJob, /environments\/expo-release/);
+  // Only Will releases, and expo-release must allow exactly main (tests/check-release-env.test.mjs).
+  assert.match(shipJob, /run: bash scripts\/check-release-env\.sh/);
   assert.doesNotMatch(shipJob, /required_reviewers|waits for Will/);
-  assert.match(shipJob, /deployment_branch_policy != null/);
   // Plan decides in expo-plan with the planning token, never builds or publishes, and never sees the publishing token.
   assert.match(planJob, /\n    environment: expo-plan\n/);
   assert.doesNotMatch(planJob, /environment: expo-release|secrets\.EXPO_PUBLISH_TOKEN/);
@@ -223,7 +224,8 @@ test('only the ship job, in the main-only expo-release environment, holds the Ex
   assert.match(planJob, /npm test -- --ci/);
   // A missing token fails the run instead of skipping it green, so deploys never stop in silence.
   assert.match(planJob, /::error title=No Expo token::/);
-  assert.match(shipJob, /::error title=No Expo token::/);
+  // Ship's token check is in scripts/check-release-env.sh, which fails in red without the token.
+  assert.match(readFileSync(path.join(root, 'scripts/check-release-env.sh'), 'utf8'), /refuse "No Expo token"/);
   assert.doesNotMatch(workflow, /present=false/);
 });
 
@@ -232,10 +234,8 @@ test('Build Android also runs in expo-release, with the same token and checks', 
   assert.match(android, /\n    environment: expo-release\n/);
   assert.match(android, /EXPO_TOKEN: \$\{\{ secrets\.EXPO_PUBLISH_TOKEN \}\}/);
   assert.doesNotMatch(android, /secrets\.EXPO_TOKEN/);
-  assert.match(android, /environments\/expo-release/);
-  assert.match(android, /deployment_branch_policy != null/);
+  assert.match(android, /run: bash scripts\/check-release-env\.sh/);
   assert.doesNotMatch(android, /required_reviewers/);
-  assert.match(android, /::error title=No Expo token::/);
   assert.match(android, /actions: read/);
   assert.doesNotMatch(android, /steps\.gate/);
 });
