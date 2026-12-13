@@ -94,8 +94,9 @@ describe('the bar\'s geometry', () => {
   });
   test('the + menu is a card 12 pt above the dock, two tiles a row, an odd last tile spanning the row', () => {
     const plus = layoutDock(W, H, 0, 5, ALL, 0).plusCenter, card = menuCard(W, H, plus, 5);
-    // The dock's top is 5 pt above the 56 pt +, and the card's bottom edge stands 12 pt clear of it.
-    expect(H - card.bottom).toBeCloseTo(plus.y - 28 - 5 - 12, 5);
+    // The dock is 56 pt tall, its top level with the top of the 56 pt +, and the card's bottom edge stands 12 pt clear of it
+    // (mockup v33, shell.js: "the card's bottom sits 12 pt above the top of the +").
+    expect(H - card.bottom).toBeCloseTo(plus.y - 28 - 12, 5);
     expect(card.rows).toEqual([[0, 1], [2, 3], [4]]);
     expect(menuCard(W, H, plus, 4).rows).toEqual([[0, 1], [2, 3]]);
     // A half tile's line is the card less its sides, the gap and each tile's padding.

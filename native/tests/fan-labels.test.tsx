@@ -29,8 +29,8 @@ test('the + menu is one card above the dock, with the page name and Customize on
   await open();
   const card = style('fan-card');
   expect(card).toMatchObject({ position: 'absolute', left: 12, right: 12, bottom: menuCard(W, H, PLUS, 4).bottom, borderRadius: 21 });
-  // 12 pt clear of the dock, whose top is 5 pt above the 56 pt +.
-  expect(H - (card.bottom as number)).toBeCloseTo(PLUS.y - 28 - 5 - 12, 5);
+  // 12 pt clear of the dock, whose top is level with the top of the 56 pt + (mockup v33).
+  expect(H - (card.bottom as number)).toBeCloseTo(PLUS.y - 28 - 12, 5);
   expect(style('fan-page')).toMatchObject({ fontSize: 17 });
   expect(screen.getByText('Routines')).toBeTruthy();
   expect(screen.getByTestId('fan-customize')).toBeTruthy();
