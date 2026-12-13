@@ -8,10 +8,13 @@ import { onDevHost, pushCapped, sanitizeCapture, sanitizePosthogEvent } from "./
 resolveAnalyticsPref();
 
 /* PostHog is loaded only while analytics is on and never on a dev host.
-   A CDN failure leaves the stub in place and does not affect the rest of the app. */
+   The script is a pinned copy served from this site (the build that never loads
+   more code from PostHog's servers). A load failure leaves the stub in place and
+   does not affect the rest of the app. */
 
 const POSTHOG_KEY = "phc_mrhCyaL8ahxYYfzBgYFnr5U98Cb6zk67HRfkv52o6Uhm";
 const POSTHOG_HOST = "https://us.i.posthog.com";
+const POSTHOG_SRC = "js/lib/posthog-js-1.458.9.no-external.js";
 
 const STUB_METHODS = "capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_out_capturing has_opted_in_capturing clear_opt_in_out_capturing debug";
 
@@ -58,7 +61,7 @@ function installStub() {
     script.async = true;
     script.crossOrigin = "anonymous";
     script.dataset.usage = "1";
-    script.src = String(config.api_host || POSTHOG_HOST).replace(".i.posthog.com", "-assets.i.posthog.com") + "/static/array.js";
+    script.src = POSTHOG_SRC;
     script.onerror = function () {
       // Ad blocker or offline: stop queueing for the rest of this page load.
       posthogUnavailable = true;

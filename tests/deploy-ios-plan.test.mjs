@@ -31,14 +31,16 @@ case "$1" in
   *) exit 1 ;;
 esac
 `;
-// Answers the "Build now runs still going" question with the next number in $STARTING (comma separated), then 0.
+// Answers the "Build now runs still going" question with the next entry in $STARTING (comma separated), then 0.
+// An entry is the number of runs still going, or "running:held" where held of them wait for Will's approval.
 const GH = `#!/bin/bash
 [ "$1 $2" = "api repos/o/r/actions/workflows/deploy-ios.yml/runs?event=workflow_dispatch&branch=main&per_page=20" ] || exit 2
-[ "$3" = "--jq" ] && [ "$4" = '[.workflow_runs[] | select(.status != "completed")] | length' ] || exit 2
+[ "$3" = "--jq" ] && [ "$4" = '[.workflow_runs[] | select(.status != "completed") | .status] | "\\(length) \\([.[] | select(. == "waiting")] | length)"' ] || exit 2
 [ -z "$GH_FAIL" ] || exit 1
 n=$(cat "$STATE/gh" 2>/dev/null || echo 0); echo $((n + 1)) > "$STATE/gh"
 IFS=, read -ra seq <<<"\${STARTING:-0}"
-echo "\${seq[$n]:-0}"
+v="\${seq[$n]:-0}"
+if [[ "$v" == *:* ]]; then echo "\${v%%:*} \${v#*:}"; else echo "$v 0"; fi
 `;
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -185,12 +187,74 @@ test('check mode only reports', () => {
 
 test('the workflow builds only on a Build now run and keeps those runs out of the merge queue', () => {
   assert.match(workflow, /run: bash \.\.\/scripts\/deploy-ios-plan\.sh/);
-  assert.match(workflow, /if: steps\.plan\.outputs\.action == 'build'/);
-  assert.match(workflow, /if: steps\.plan\.outputs\.action == 'update'/);
+  assert.match(workflow, /if: needs\.plan\.outputs\.action == 'build'\n/);
+  assert.match(workflow, /if: needs\.plan\.outputs\.action == 'update'\n/);
   assert.match(workflow, /options: \[check, build, update\]\n\s+default: check/);
   // A merge or a check run never shares a group with a waiting Build now, so neither can cancel it.
   assert.match(workflow, /group: \$\{\{ \(github\.event_name != 'workflow_dispatch' \|\| inputs\.mode == 'update'\) && github\.ref == 'refs\/heads\/main' && 'deploy-ios-production' \|\| format\('deploy-ios-\{0\}-\{1\}', inputs\.mode, github\.ref\) \}\}/);
   assert.match(workflow, /- 'scripts\/deploy-ios-plan\.sh'/);
   assert.match(workflow, /fetch-depth: 0/);
   assert.match(workflow, /actions: read/);
+});
+
+test('only the approval-gated ship job holds the Expo token that can publish', () => {
+  const [planJob, shipJob] = workflow.split('\n  ship:\n');
+  assert.ok(shipJob, 'Deploy iOS has a ship job');
+  // Ship waits for Will's approval in the expo-release environment, and only after plan chose build or update.
+  assert.match(shipJob, /\n    environment: expo-release\n/);
+  assert.match(shipJob, /\n    needs: plan\n    if: needs\.plan\.outputs\.action == 'build' \|\| needs\.plan\.outputs\.action == 'update'\n/);
+  assert.match(shipJob, /EAS_CLI" build --platform ios/);
+  assert.match(shipJob, /EAS_CLI" update --channel production/);
+  // The publishing token has a name no repository secret has, so ship can't fall back to an unprotected copy,
+  // and ship refuses an expo-release that has lost its reviewer or its main-only rule.
+  assert.equal((shipJob.match(/secrets\.EXPO_PUBLISH_TOKEN \}\}/g) || []).length, 2);
+  assert.doesNotMatch(shipJob, /secrets\.EXPO_TOKEN|EXPO_VIEW_TOKEN/);
+  assert.match(shipJob, /environments\/expo-release/);
+  assert.match(shipJob, /select\(\.type == "required_reviewers"\)/);
+  assert.match(shipJob, /deployment_branch_policy != null/);
+  // Plan decides in expo-plan with the planning token, never builds or publishes, and never sees the publishing token.
+  assert.match(planJob, /\n    environment: expo-plan\n/);
+  assert.doesNotMatch(planJob, /environment: expo-release|secrets\.EXPO_PUBLISH_TOKEN/);
+  assert.doesNotMatch(planJob, /EAS_CLI" (build|update) /);
+  assert.match(planJob, /EXPO_TOKEN: \$\{\{ secrets\.EXPO_VIEW_TOKEN \|\| secrets\.EXPO_TOKEN \}\}/);
+  assert.match(planJob, /outputs:\n      action: \$\{\{ steps\.plan\.outputs\.action \}\}/);
+  // The app's checks run before Will is asked.
+  assert.match(planJob, /npm test -- --ci/);
+  // A missing token fails the run instead of skipping it green, so deploys never stop in silence.
+  assert.match(planJob, /::error title=No Expo token::/);
+  assert.match(shipJob, /::error title=No Expo token::/);
+  assert.doesNotMatch(workflow, /present=false/);
+});
+
+test('Build Android also waits for Will in expo-release, with the same token and checks', () => {
+  const android = readFileSync(path.join(root, '.github/workflows/deploy-android.yml'), 'utf8');
+  assert.match(android, /\n    environment: expo-release\n/);
+  assert.match(android, /EXPO_TOKEN: \$\{\{ secrets\.EXPO_PUBLISH_TOKEN \}\}/);
+  assert.doesNotMatch(android, /secrets\.EXPO_TOKEN/);
+  assert.match(android, /environments\/expo-release/);
+  assert.match(android, /::error title=No Expo token::/);
+  assert.match(android, /actions: read/);
+  assert.doesNotMatch(android, /steps\.gate/);
+});
+
+test('a Build now run held for approval keeps a merge waiting past 30 minutes, then the merge ships with that build', () => {
+  const held = Array(40).fill('1:1').join(',');
+  const r = run({ EVENT: 'push', STARTING: held + ',1,0', BUILDS_JSON: '[]', BUILDS_JSON_LATER: runningBuild, VIEW_STATUS: 'FINISHED' });
+  assert.equal(r.action, 'update');
+  assert.equal((r.stdout.match(/waiting for Will's approval/g) || []).length, 40);
+  assert.doesNotMatch(r.summary, /still waiting for approval/);
+});
+
+test('a Build now run that is starting its build still gets only 30 minutes', () => {
+  const r = run({ EVENT: 'push', STARTING: Array(40).fill('1').join(',') });
+  assert.equal(r.action, 'none');
+  assert.equal((r.stdout.match(/finish starting its build/g) || []).length, 30);
+});
+
+test('a Build now run held past 200 minutes leaves the merge waiting and says how to send it', () => {
+  const r = run({ EVENT: 'push', STARTING: Array(205).fill('1:1').join(',') });
+  assert.equal(r.action, 'none');
+  assert.equal((r.stdout.match(/waiting for Will's approval/g) || []).length, 200);
+  assert.match(r.summary, /still waiting for approval after 200 minutes/);
+  assert.match(r.stdout, /::warning title=Build now still waiting for approval::/);
 });

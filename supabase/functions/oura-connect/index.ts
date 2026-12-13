@@ -37,7 +37,9 @@ Deno.serve(async (req) => {
       try {
         await disconnect(admin, user.id);
       } catch (e) {
-        return json({ error: e instanceof Error ? e.message : "Couldn't disconnect Oura. Try again." }, 500);
+        // The store's or the database's own words stay in the log; the app gets a fixed message.
+        console.error("oura disconnect failed:", e instanceof Error ? e.name : "unknown");
+        return json({ error: "Couldn't disconnect Oura. Try again." }, 500);
       }
       return json({ ok: true });
     }
@@ -85,7 +87,10 @@ Deno.serve(async (req) => {
     // (insight://oura) instead of the web logger. The rest of the state is still a fresh random id.
     const state = (body.return === "app" ? APP_STATE_PREFIX : "") + crypto.randomUUID();
     const { error } = await admin.from("oura_oauth_states").insert({ state, user_id: user.id });
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      console.error("oura state insert failed:", error.code ?? "unknown");
+      return json({ error: "Couldn't start the Oura connection. Try again." }, 500);
+    }
 
     const params = new URLSearchParams({
       response_type: "code",
