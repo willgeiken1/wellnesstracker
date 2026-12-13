@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react-native';
+import type { ReactTestRendererJSON } from 'react-test-renderer';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { useAuth } from '../src/auth/provider';
 import { emptyProgress, weekReport } from '../src/features/progress/model';
@@ -71,6 +72,18 @@ describe('the usual day score', () => {
       expect(d.usualScore).toBeNull();
       expect(screen.queryByText(/your usual/)).toBeNull();
       expect(weekReport(d).usual).toBe(d.usualScore);
+      // With no usual, the score-by-day stems grow from the floor of their chart, inside its 112 pt, not from a 0 off its scale.
+      const stems: number[][] = [];
+      const walk = (n: ReactTestRendererJSON | ReactTestRendererJSON[] | string | null) => {
+        if (!n || typeof n === 'string') return;
+        if (Array.isArray(n)) { n.forEach(walk); return; }
+        const { x1, x2, y1, y2 } = n.props ?? {};
+        if (n.type === 'RNSVGLine' && x1 != null && x1 === x2 && y1 !== y2) stems.push([Number(y1), Number(y2)]);
+        (n.children ?? []).forEach(c => walk(c as ReactTestRendererJSON));
+      };
+      walk(screen.toJSON() as ReactTestRendererJSON);
+      expect(stems.length).toBeGreaterThanOrEqual(7);
+      for (const y of stems.flat()) { expect(y).toBeGreaterThanOrEqual(0); expect(y).toBeLessThanOrEqual(112); }
     } finally { sqlite.close(); }
   }, 60000);
 });
