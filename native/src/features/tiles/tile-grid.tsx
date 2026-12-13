@@ -13,7 +13,8 @@ import { useTheme } from '@/design/theme-provider';
 import { tokens, type ThemeColors, type ThemeMode } from '@/design/tokens';
 import { t } from '@/i18n/en';
 import { liftShadows, rgba } from './depth';
-import { FRAMES, GRID_W, bestOrder, fitGrid, layoutTiles, outlineFor, readingOrder, resizeTarget } from './geometry';
+import { fits, tileFit, useTileFits } from './fit';
+import { FRAMES, GRID_W, bestOrder, fitGrid, layoutTiles, outlineFor, readingOrder, resizeTarget, type FitHeight } from './geometry';
 import { nextSize, optionValues, sizesOf } from './model';
 import { tileRoutes } from './nav';
 import { placedTile, tileDeck, tileFeed, type PlacedTile } from './registry';
@@ -92,7 +93,15 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   const [feedKeys, setFeedKeys] = useState<Readonly<Partial<Record<TilePageId, string>>>>({});
   const feedRefresh = useMemo(() => new Map(feeds.map(o => [o, (key: string) => setFeedKeys(m => m[o] === key ? m : { ...m, [o]: key })])), [feeds]);
   const heads = feeds.reduce((s, o) => feedKeys[o] ? `${s}\u0000${o}:${feedKeys[o]}` : s, refresh);
-  const L = useMemo(() => layoutTiles(shown), [shown]);
+  // Tiles that size to what they show (TileDef.fit) lay out at their measured height. The first measure of a tile places
+  // the page at once rather than gliding it, so a page opens where it settles.
+  const measured = useTileFits();
+  const fitH = useMemo<FitHeight>(() => e => fits(placed.get(e.id)?.def, e.size) ? measured.get(tileFit.key(page, e.id, e.size)) : undefined, [placed, page, measured]);
+  const L = useMemo(() => layoutTiles(shown, fitH), [shown, fitH]);
+  const [seen, setSeen] = useState(() => new Set<string>());
+  const unseen = shown.filter(e => fits(placed.get(e.id)?.def, e.size) && fitH(e) != null && !seen.has(`${e.id}:${e.size}`));
+  if (unseen.length) setSeen(new Set([...seen, ...unseen.map(e => `${e.id}:${e.size}`)]));
+  const jump = unseen.length > 0;
   // Where each tile last stood, so a tile on its way out fades where it was.
   const [known, setKnown] = useState(() => ({ L, pos: L.pos }));
   if (known.L !== L) setKnown({ L, pos: { ...known.pos, ...L.pos } });
@@ -132,9 +141,9 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   const liveRef = useRef<LayoutEntry[] | null>(null);
   const onDragMove = useCallback((id: string, cx: number, cy: number) => {
     const list = liveRef.current ?? store.getState().tiles;
-    const o = bestOrder(list, id, cx, cy);
+    const o = bestOrder(list, id, cx, cy, fitH);
     if (o) { liveRef.current = o; setLive(o); haptic(); }
-  }, [store, haptic]);
+  }, [store, haptic, fitH]);
   const lastSent = useSharedValue({ x: -1e6, y: -1e6 });
   const autoscroll = useFrameCallback(() => {
     'worklet';
@@ -210,21 +219,21 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   // A tile resized in its sheet moves in the reading order, so it rises back to the top above the sheet (edApply).
   useEffect(() => {
     const id = state.flash.resized; if (!id || customizing !== id) return;
-    const p = layoutTiles(state.tiles).pos[id]; if (!p) return;
+    const p = layoutTiles(state.tiles, fitH).pos[id]; if (!p) return;
     const h = setTimeout(() => scrollGridTo(p.y, 70), 60);
     return () => clearTimeout(h);
   }, [state.flash.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   // A resized tile that now runs past the bottom of the screen scrolls into view.
   useEffect(() => {
     const id = state.flash.resized; if (!id || customizing) return;
-    const p = layoutTiles(state.tiles).pos[id]; if (!p) return;
+    const p = layoutTiles(state.tiles, fitH).pos[id]; if (!p) return;
     const h = setTimeout(() => scrollGridTo(p.y + p.h, win.height - 130), 120);
     return () => clearTimeout(h);
   }, [state.flash.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   // A tile just added from the tray scrolls up into view.
   useEffect(() => {
     const id = state.flash.fresh; if (!id) return;
-    const p = layoutTiles(state.tiles).pos[id]; if (!p) return;
+    const p = layoutTiles(state.tiles, fitH).pos[id]; if (!p) return;
     const h = setTimeout(() => scrollGridTo(p.y, 220), 60);
     return () => clearTimeout(h);
   }, [state.flash.seq]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -244,7 +253,7 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
   });
 
   const height = useSharedValue(L.h * k);
-  useEffect(() => { height.value = rm ? L.h * k : withTiming(L.h * k, { duration: 440, easing: EASE }); }, [L.h, k, rm, height]);
+  useEffect(() => { height.value = rm || jump ? L.h * k : withTiming(L.h * k, { duration: 440, easing: EASE }); }, [L.h, k, rm, height]); // eslint-disable-line react-hooks/exhaustive-deps
   const boxStyle = useAnimatedStyle(() => ({ height: height.value }));
 
   const label = cfg.label;
@@ -266,7 +275,7 @@ export function TileGrid({ page, storage, scrollRef, stickyTop, refresh = '' }: 
             const tile = placed.get(e.id);
             if (!tile) return null;
             const pos = L.pos[e.id] ?? known.pos[e.id] ?? { x: 0, y: 0, ...FRAMES[e.size] };
-            return <GridTile key={e.id} cfg={cfg} tile={tile} entry={e} pos={pos} index={i} colors={colors} mode={mode} rm={rm}
+            return <GridTile key={e.id} cfg={cfg} tile={tile} entry={e} pos={pos} index={i} colors={colors} mode={mode} rm={rm} jump={jump}
               editing={editing} lifted={lifted} customizing={customizing} leaving={leaving.includes(e.id)} settle={settle}
               entrance={animateIn} fresh={state.flash.fresh === e.id ? state.flash.seq : 0} resized={state.flash.resized === e.id ? state.flash.seq : 0}
               sizing={outline?.id === e.id} drag={drag} onHeld={onHeld} onLift={onLift} onDragEnd={onDragEnd} onRemove={remove}
@@ -300,6 +309,8 @@ interface GridTileProps {
   /** The page's configuration (its copy); `tile` is the tile as the page holds it, which may come from another tab. */
   cfg: TilePageConfig; tile: PlacedTile; entry: LayoutEntry; pos: TilePos; index: number;
   colors: ThemeColors; mode: ThemeMode; rm: boolean;
+  /** A fitted tile has just measured for the first time: tiles move to their slots at once. */
+  jump: boolean;
   editing: boolean; lifted: string | null; customizing: string | null; leaving: boolean; settle: number;
   entrance: boolean; fresh: number; resized: number; sizing: boolean; drag: DragShared;
   onHeld: () => void; onLift: (id: string) => void; onDragEnd: () => void; onRemove: (id: string) => void;
@@ -312,16 +323,17 @@ const noSubscribe = () => () => {};
 const GridTile = memo(function GridTile(p: GridTileProps) {
   const { cfg, tile, entry, pos, index, colors, mode, rm, editing, lifted, customizing, leaving, drag } = p;
   const def = tile.def, cover = tile.cover;
-  const id = entry.id, f = FRAMES[entry.size], wide = entry.size !== 'S';
+  // The slot's size: the size's frame, or a fitted tile's measured height.
+  const id = entry.id, f = { w: pos.w, h: pos.h }, wide = entry.size !== 'S';
   const isLifted = lifted === id, cz = customizing === id;
 
   /* position: glides to its slot; jumps there on first draw and under Reduce Motion */
   const x = useSharedValue(pos.x), y = useSharedValue(pos.y);
   useEffect(() => {
-    if (rm) { x.value = pos.x; y.value = pos.y; return; }
+    if (rm || p.jump) { x.value = pos.x; y.value = pos.y; return; }
     x.value = withTiming(pos.x, { duration: REFLOW_MS, easing: SPRING });
     y.value = withTiming(pos.y, { duration: REFLOW_MS, easing: SPRING });
-  }, [pos.x, pos.y, p.settle, rm, x, y]);
+  }, [pos.x, pos.y, p.settle, rm, x, y]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* wiggle in edit mode (wide tiles less); every other tile a little faster and reversed, every third out of phase */
   const rot = useSharedValue(0);
@@ -418,14 +430,17 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
   const title = def.title;
   const coverOpts = useMemo(() => optionValues(def, entry.style, entry.options), [def, entry.style, entry.options]);
   const covered = useSyncExternalStore(cover?.subscribe ?? noSubscribe, () => cover?.covered(coverOpts) ?? false, () => cover?.covered(coverOpts) ?? false);
-  const tapLabel = covered && !editing && cover ? cover.label(title) : `${title}. ${editing ? t('tilesCustomize') : def.label ?? t('tilesOpen')}`;
+  const live = typeof def.label === 'object' ? def.label : null;
+  const label = useSyncExternalStore(live?.subscribe ?? noSubscribe, () => live ? live.get() : def.label as string | undefined, () => live ? live.get() : def.label as string | undefined);
+  const tapLabel = covered && !editing && cover ? cover.label(title) : live?.whole && !editing && label ? label : `${title}. ${editing ? t('tilesCustomize') : label ?? t('tilesOpen')}`;
+  const openName = live?.action?.() ?? label ?? t('tilesOpen');
   const ok = sizesOf(def, entry.style), nx = ok[(ok.indexOf(entry.size) + 1) % ok.length];
   const rzLabel = ok.length > 1 ? fill(t('tilesResize'), { title, size: SIZE_WORD[entry.size], next: SIZE_WORD[nx] })
     : fill(t(cfg.variant === 'home' ? 'tilesResizeOnlyHome' : 'tilesResizeOnly'), { title, size: SIZE_WORD[entry.size] });
   const actions = editing
     ? [{ name: 'activate', label: t('tilesCustomize') }, { name: 'earlier', label: t('tilesMoveEarlier') }, { name: 'later', label: t('tilesMoveLater') },
       { name: 'resize', label: t('tilesResizeAction') }, { name: 'remove', label: t('tilesRemoveAction') }]
-    : [{ name: 'activate', label: covered ? t('tilesShowNumbers') : def.label ?? t('tilesOpen') }, { name: 'longpress', label: t(cfg.variant === 'home' ? 'tilesEditHome' : 'tilesEditPage') }];
+    : [{ name: 'activate', label: covered ? t('tilesShowNumbers') : openName }, { name: 'longpress', label: t(cfg.variant === 'home' ? 'tilesEditHome' : 'tilesEditPage') }];
   const onAction = (e: AccessibilityActionEvent) => {
     switch (e.nativeEvent.actionName) {
       case 'activate': if (editing) p.onCustomize(id); else p.onOpen(id); break;

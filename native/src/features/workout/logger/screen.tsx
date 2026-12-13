@@ -26,7 +26,7 @@ import { clock } from '../training-data';
 import { tr, trCount } from '../tr';
 import { useWorkout } from '../use-workout';
 import { warmCount } from '../warmups';
-import { dropNote, splitDayOf, splitNotes } from '../../splits/notes';
+import { batchOf, dropNote, splitDayOf, splitNotes } from '../../splits/notes';
 import { SplitStrip } from '../../splits/strip';
 import { ElapsedClock } from './chrome';
 import { DetailsSheet, StretchView } from './details';
@@ -80,6 +80,8 @@ function StayAwake() {
   return null;
 }
 
+/** The store's repository, read from the store so the memos above follow each new store. */
+const readsOf = (store: WorkoutStore) => store.repo;
 const isWeight = (f: SetField) => f === 'weight' || f === 'rightWeight';
 const PAD_GUESS = 480;
 
@@ -92,8 +94,9 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   // and typing on the number pad (which only changes what this screen holds) never reads the whole workout again.
   const view = useMemo(() => loggerView(store, session), [store, session]);
   // An exercise added or swapped in a split day's workout is for today; its card offers to keep it in the day.
-  const splitDay = useMemo(() => editing ? null : splitDayOf(store.repo, session.id), [store, session.id, editing]);
-  const notes = useMemo(() => splitDay ? splitNotes(store.repo, session.id) : {}, [store, session.id, splitDay]);
+  // Read through the store itself (a new one after every change), so a choice made on the strip shows at once.
+  const splitDay = useMemo(() => editing ? null : splitDayOf(readsOf(store), session.id), [store, session.id, editing]);
+  const notes = useMemo(() => splitDay ? splitNotes(readsOf(store), session.id) : {}, [store, session.id, splitDay]);
   const [focusId, setFocusId] = useState<string | null>(null), [reveal, setReveal] = useState(0);
   const [pad, setPad] = useState<PadState | null>(null), [padH, setPadH] = useState(PAD_GUESS);
   const [tagOpen, setTagOpen] = useState<string | null>(null), [flash, setFlash] = useState<{ id: string; index: number } | null>(null);
@@ -305,6 +308,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     remove: (e, s) => { tuck(); askRemoveSet(e, s); },
     rpe: (e, s, v) => store.repo.localSave(rpeKey(e.entry.id, s.index), s.rpe === v ? null : v),
     more: e => { tuck(); exerciseMore(e); },
+    swap: e => { tuck(); trainingNav.picker({ mode: 'replace', entry: e.entry.id }); },
     addSet: e => { tuck(); run(() => { glide(); store.addSet(e.entry.id); }); },
     warm: e => { tuck(); run(() => { glide(); addWarmups(store, e.entry.id, warmCount(prefs.work.warmN)); }); },
     note: (e, text) => saveNote(e, text),
@@ -319,20 +323,31 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const card = (ei: number, opts: { eyebrow?: string; solo?: boolean } = {}) => {
     const e = view.exercises[ei], focused = ei === focusIdx, t = focused ? target : -1;
     const tagIdx = tagOpen?.startsWith(`${e.entry.id}:`) ? Number(tagOpen.split(':')[1]) : null;
-    return <ExerciseCard e={e} ei={ei} target={t} pad={pad} tagOpen={tagIdx} flash={flash?.id === e.entry.id ? flash.index : null}
+    const cardEl = <ExerciseCard e={e} ei={ei} target={t} pad={pad} tagOpen={tagIdx} flash={flash?.id === e.entry.id ? flash.index : null}
       plates={focused ? plates(e) : null} rest={focused ? inRow : null}
-      info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} col={col} acts={acts}
-      strip={strip(ei, -14)} />;
+      info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} col={col} acts={acts} />;
+    // The split day's strip sits just under the exercise's card, between it and the next (split-editor-final `.keep`).
+    const note = strip(ei, opts.solo ? 10 : -2);
+    return note ? <View>{cardEl}{note}</View> : cardEl;
   };
-  /** The split day's note on an exercise added or swapped in today, with Keep in the day. */
-  const strip = (ei: number, inset = 0) => {
-    const e = view.exercises[ei];
-    return splitDay && notes[e.entry.id] ? <View style={{ marginHorizontal: inset, marginTop: inset ? -6 : 0, marginBottom: 10 }}>
-      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} name={e.name} day={splitDay.name} note={notes[e.entry.id]} /></View> : undefined;
+  /** The split day's note on an exercise added or swapped in today, with Keep in the day. Nothing once it is put away. */
+  const strip = (ei: number, top = 0) => {
+    const e = view.exercises[ei], note = notes[e.entry.id];
+    if (!splitDay || !note || note.dismissed) return undefined;
+    // Exercises added together share one line, under the last of them still in the workout.
+    const group = view.exercises.filter(x => batchOf(notes, e.entry.id).includes(x.entry.id));
+    if (group.length > 1 && group[group.length - 1].entry.id !== e.entry.id) return undefined;
+    return <View style={{ marginTop: top, marginBottom: 10 }}>
+      <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} names={group.length > 1 ? group.map(x => x.name) : [e.name]} day={splitDay.name} note={note} /></View>;
   };
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
-  const fold = (ei: number, next: boolean) => <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col}
-    onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
+  // A folded exercise keeps its split note too, so a second swap's line is never hidden behind the focused one.
+  const fold = (ei: number, next: boolean) => {
+    const line = <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col} onSwap={() => acts.swap(view.exercises[ei])}
+      onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
+    const note = strip(ei, 8);
+    return note ? <View>{line}{note}</View> : line;
+  };
 
   // The details for the focused exercise and for the stretched one. Each exercise in the view is read again after any change
   // to the workout or its setup (a swap, a new unit or step), so they follow it, and stay put while the pad types.
