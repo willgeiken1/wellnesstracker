@@ -6,7 +6,7 @@ import { buildTileData, DAYS, tileReady, type HomeInput } from '../src/features/
 import { buildState, tileView } from '../src/features/home/tiles/state';
 import { DEFAULT_UNITS, drawTile } from '../src/features/home/tiles/studio';
 import { createTheme } from '../src/design/tokens';
-import { checkedWhen } from '../src/features/score/sleep-screen';
+import { checkedWhen, goalLabelBelow } from '../src/features/score/sleep-screen';
 import { setAndroidCopy, t } from '../src/i18n/en';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -216,4 +216,16 @@ test('on Android, where sleep comes only from Oura, the Sleep screen with no sou
   try { expect(t('sleepNoSource')).toBe('Sleep comes from Oura, and nothing has come in yet.'); }
   finally { setAndroidCopy(false); }
   expect(t('sleepNoSource')).toBe('Sleep comes from Apple Health or Oura, and nothing has come in from either yet.');
+});
+
+describe('the sleep track\'s goal label', () => {
+  // A 297 pt track from 3h to 9h, as on a 393 pt iPhone.
+  const W = 297, x = (min: number) => (min - 180) / 360 * W;
+  test('sits above the bar beside the night\'s, as in the mockup, when the night is an hour or more from the goal', () => {
+    expect(goalLabelBelow(x(413), x(480), W)).toBe(false); // 6h 53m against an 8h goal
+  });
+  test('drops below the bar only when the two marks would run into each other', () => {
+    expect(goalLabelBelow(x(460), x(480), W)).toBe(true);
+    expect(goalLabelBelow(null, x(480), W)).toBe(false);
+  });
 });

@@ -30,11 +30,19 @@ export function checkedWhen(at: Date, ck: ClockUnit, now = new Date()): { day: s
   return { day: ago <= 0 ? null : ago === 1 ? t('sleepYesterday') : weekday(day), at: time };
 }
 
+/**
+ * Whether the track's goal label drops below the bar: only when the night's mark is within 14% of the track of the goal's,
+ * where the two labels would run into each other. Otherwise it sits above the bar beside the night's, as in the mockup.
+ */
+export function goalLabelBelow(nightX: number | null, goalX: number, width: number) {
+  return nightX != null && Math.abs(nightX - goalX) < 0.14 * width;
+}
+
 /** How the score works, on a track from 3h to 9h: 0 up to 4h, rising to full at 7h, the goal marked on its own. */
 function Track({ f }: { f: SleepFacts }) {
   const k = useKit(), [w, setW] = useState(0), lo = 180, hi = 540;
   const at = (m: number) => (Math.max(lo, Math.min(hi, m)) - lo) / (hi - lo) * w;
-  const g = at(f.goalMin), kn = f.minutes == null ? null : at(f.minutes), near = kn != null && Math.abs(kn - g) < 90;
+  const g = at(f.goalMin), kn = f.minutes == null ? null : at(f.minutes), near = goalLabelBelow(kn, g, w);
   // A label is 84 pt wide, centred on its mark but kept inside the track. The goal's drops below the bar when the two would touch.
   const lbl = (x: number) => Math.max(0, Math.min(w - 84, x - 42));
   const goal = goalHm(f.goalMin), aria = f.minutes == null ? fill(t('sleepTrackAriaNone'), { goal })
