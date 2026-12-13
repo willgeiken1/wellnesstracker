@@ -11,7 +11,8 @@ import { fresh, useFoodRevision } from './use-food-revision';
 import { FLOZ, QUICK_MAX, QUICK_MIN, WATER_ICONS, quickContainers, readWater, setContainers, setWaterUnit, sizeSpoken, sizeText, type Container, type WaterIconName, type WaterUnit } from './water';
 
 const OZ_PRESETS = [8, 12, 16.9, 20, 24, 32, 40], ML_PRESETS = [250, 330, 500, 750, 1000];
-const ROW = 60;
+/** A container row is 68 pt (69 with the hairline above it) and its grip is 52 pt wide, as in the mockup (`.fd-crow`, `.fd-grip`). */
+const ROW = 68, GRIP_W = 52;
 const ICON_NAME: Record<WaterIconName, () => string> = { glass: () => t('foodIcGlass'), bottle: () => t('foodIcBottle'), tumbler: () => t('foodIcTumbler'), jug: () => t('foodIcJug') };
 
 interface Draft { name: string; oz: number | null; icon: WaterIconName; quick: boolean }
@@ -64,13 +65,13 @@ function ContainerRow({ c, u, i, count, onEdit, onToggle, onMove }: {
     onPanResponderRelease: (_, g) => { setDrag(false); setDy(0); const { i: at, count: n, onMove: mv } = live(); const to = Math.max(0, Math.min(n - 1, at + Math.round(g.dy / ROW))); if (to !== at) mv(to, false); },
     onPanResponderTerminate: () => { setDrag(false); setDy(0); },
   }));
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: i > 0 ? ROW + 1 : ROW, paddingTop: i > 0 ? 1 : 0, paddingLeft: 2, paddingRight: 8, backgroundColor: drag ? k.cardBg : 'transparent',
+  return <View testID={`container-row-${c.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: i > 0 ? ROW + 1 : ROW, paddingTop: i > 0 ? 1 : 0, paddingLeft: 2, paddingRight: 8, backgroundColor: drag ? k.cardBg : 'transparent',
     zIndex: drag ? 2 : 0, transform: [{ translateY: dy }, { scale: drag && !k.reduceMotion ? 1.02 : 1 }], boxShadow: drag ? '0px 10px 24px -10px rgba(0,0,0,0.6)' : undefined }}>
     {i > 0 && !drag && <RowLine inset={0} />}
     <View {...pan.panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('foodReorder'), { name: c.name })}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={e => { const to = i + (e.nativeEvent.actionName === 'decrement' ? 1 : -1); if (to >= 0 && to < count) onMove(to, true); }}
-      style={{ width: 36, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+      style={{ width: GRIP_W, height: 44, alignItems: 'center', justifyContent: 'center' }} testID={`container-grip-${c.id}`}>
       <Icon name="rt-grip" size={20} color={k.c.ghost} />
     </View>
     <Tappable dim="row" accessibilityRole="button" accessibilityLabel={fill(t('foodEditNamed'), { name: c.name, size: sizeSpoken(c.oz, u) })} onPress={onEdit}

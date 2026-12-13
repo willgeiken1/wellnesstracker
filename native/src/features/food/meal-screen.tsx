@@ -118,7 +118,7 @@ function FoodRow({ item, unit, first, editing, open, anyOpen, onOpen, onCloseAll
   return <SwipeRow actions={[{ id: 'delete', label: t('foodDeleteBtn'), a11yLabel: fill(t('foodDeleteNamed'), { name: item.name }), icon: 'trash', color: k.c.danger, run: onDelete, removes: true }]}
     open={open} onOpenChange={onOpen} anyOpen={anyOpen} onCloseAll={onCloseAll} testID={`food-row-${item.id}`}
     outerProps={{ accessibilityActions: [{ name: 'delete', label: t('foodDeleteBtn') }], onAccessibilityAction: e => { if (e.nativeEvent.actionName === 'delete') onDelete(); } }}
-    contentStyle={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 16, backgroundColor: k.cardBg }}>
+    contentStyle={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 16, backgroundColor: k.cardBg }}>
     {!first && <RowLine />}
     {editing ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodDeleteNamed'), { name: item.name })} onPress={() => onOpen(!open)}
       style={{ width: 44, height: 44, marginLeft: -10, marginRight: -8, alignItems: 'center', justifyContent: 'center' }}>

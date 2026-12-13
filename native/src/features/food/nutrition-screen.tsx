@@ -93,7 +93,8 @@ function Waffle({ cells, label }: { cells: ('p' | 'c' | 'f' | null)[]; label: st
 function NuRow({ x, first }: { x: Nu; first: boolean }) {
   const k = useKit(), known = x.v != null;
   const [w, setW] = useState(0), mx = x.goal * 1.2;
-  return <View style={{ paddingVertical: 12, paddingHorizontal: 16 }} accessible
+  // 74 pt a row with a meter, as in the mockup: 10 pt above and below, and the note 2 pt under the meter.
+  return <View style={{ paddingVertical: 10, paddingHorizontal: 16 }} accessible testID={`nutrient-${x.key}`}
     accessibilityLabel={`${x.key}, ${known ? `${num(x.v!)} ${t('foodOf')} ${num(x.goal)} ${x.u}` : t('foodUnknownLower')}, ${nuNote(x)}`}>
     {!first && <RowLine />}
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: known ? 8 : 0 }}>
@@ -107,7 +108,7 @@ function NuRow({ x, first }: { x: Nu; first: boolean }) {
           {w ? <View style={{ position: 'absolute', top: -4, bottom: -4, width: 2, marginLeft: -1, left: x.goal / mx * w, borderRadius: 1, backgroundColor: k.c.text, boxShadow: `0px 0px 0px 1.5px ${k.cardBg}` }} /> : null}
         </View>
       : <View><Cells states={meter(x.v! / x.goal, 20)} color={k.tok(x.color ?? 'food')} h={7} gap={2} r={2} /></View> : null}
-    <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: 6 }}>{nuNote(x)}</KitText>
+    <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: known ? 2 : 6 }}>{nuNote(x)}</KitText>
   </View>;
 }
 
