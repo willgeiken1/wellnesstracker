@@ -175,7 +175,8 @@ export function monthOf(byDay: Readonly<Record<string, number>>, today: Date, wh
     cells.push({ d, kind, today: isToday });
   }
   let thisWeek = 0;
-  if (which === 'this') for (let k = 0; k <= weekdayIndex(today); k++) { const d = addDays(today, -k); if (d.getMonth() === mo && cells[d.getDate() - 1]?.kind === 'done') thisWeek++; }
+  // The whole Monday-to-Sunday week, even the days of it in last month; today counts once its workout is done.
+  if (which === 'this') for (let k = 0; k <= weekdayIndex(today); k++) { if (k === 0 && live) continue; if ((byDay[dayKey(addDays(today, -k))] ?? 0) > 0) thisWeek++; }
   return { y, mo, name: MONTH[mo], short: MON[mo], lead, cells, count, live: isLive, rows: Math.ceil((lead + days) / 7), thisWeek, last: which === 'last', liveName: isLive ? live : null };
 }
 

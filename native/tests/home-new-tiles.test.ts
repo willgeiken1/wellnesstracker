@@ -304,6 +304,14 @@ describe('what the new tiles read', () => {
     expect(m.cells[25].kind).toBe('now');
     expect(m.cells[26].kind).toBe('future');
     expect(m.lead).toBe(6); // November 2026 starts on a Sunday
+    // Tuesday, December 1: Monday, November 30 is in this week too, though the calendar shows December.
+    const tue = new Date(2026, 11, 1, 9, 0);
+    const dec = monthOf({ [key(new Date(2026, 10, 30))]: 50, [key(new Date(2026, 10, 29))]: 40 }, tue, 'this', null);
+    expect(dec.thisWeek).toBe(1);
+    expect(dec.count).toBe(0);
+    // A workout going today is not yet counted.
+    expect(monthOf({ [key(tue)]: 20 }, tue, 'this', 'Legs A').thisWeek).toBe(0);
+    expect(monthOf({ [key(tue)]: 20 }, tue, 'this', null).thisWeek).toBe(1);
   });
   test('bedtime takes both ends of a night from Apple Health, and never sets Oura\'s hours against Apple Health\'s wake time', () => {
     // Apple Health and Oura both recorded the last 7 nights. Apple Health: 11:00 PM to 6:30 AM. Oura: 9 h asleep, which would
