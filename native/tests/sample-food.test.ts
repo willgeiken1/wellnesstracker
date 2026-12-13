@@ -1,13 +1,39 @@
 import { attributedDay, defaultMeals, meals, saveFood } from '../src/features/food/model';
 import { dayView } from '../src/features/food/day';
 import { memoryRepository } from './workout-repository';
-import { AFTERNOON, clockOf, dayKey, demoAt } from './sample-demo';
+import { AFTERNOON, DAWN, clockOf, dayKey, demoAt, progressAt } from './sample-demo';
 
 /* Look around first: the sample's meals, on the Food tab and wherever else today's food is read. Made-up data only. */
 jest.mock('expo-sqlite', () => require('./server/expo-sqlite-stub'));
 const KJ = 4.184;
 
 describe('the sample meals', () => {
+  test('before breakfast, Progress and Food both have nothing logged today, never a made-up total', async () => {
+    const { repo, store, sqlite } = await demoAt(DAWN);
+    try {
+      const today = dayKey(DAWN), food = dayView(repo, today, { today });
+      expect(food.logged).toBe(0);
+      const d = progressAt(store, DAWN);
+      expect(d.food.eatenKcal).toBeNull();
+      expect(d.food.proteinG).toBeNull();
+      expect(d.days.kcal[d.days.kcal.length - 1]).toBeNull();
+      expect(d.dayNotes[6]).not.toMatch(/kcal/);
+    } finally { sqlite.close(); }
+  }, 60000);
+
+  test('in the afternoon, Progress reads the same calories and protein the Food tab adds up', async () => {
+    const { repo, store, sqlite } = await demoAt(AFTERNOON);
+    try {
+      const today = dayKey(AFTERNOON), food = dayView(repo, today, { today });
+      const d = progressAt(store, AFTERNOON);
+      expect(Math.round(food.eaten!)).toBe(1364);
+      expect(d.food.eatenKcal).toBe(Math.round(food.eaten!));
+      expect(d.food.proteinG).toBe(Math.round(food.p!));
+      expect(d.days.kcal[d.days.kcal.length - 1]).toBe(Math.round(food.eaten!));
+      expect(d.dayNotes[6]).toMatch(/1,364 kcal so far/);
+    } finally { sqlite.close(); }
+  }, 60000);
+
   test('each sample meal is logged at its own time, and only once that time has come', async () => {
     const byName = new Map(defaultMeals().map(m => [m.name, m.id]));
     const { repo, sqlite } = await demoAt(AFTERNOON);

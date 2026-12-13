@@ -16,7 +16,7 @@ import { foodDays, scoreDays } from '@/features/score/days';
 import { loadSettingsPrefs } from '@/features/settings/prefs';
 import { entryVolumeKg } from '@/features/workout/volume';
 import { t } from '@/i18n/en';
-import { fill, hm } from './format';
+import { fill, fmt, hm } from './format';
 import { lastWeighIn, readBodyFat, readMeasures, readPhotos } from './local';
 import { addDays, avg, daysEnding, emptyProgress, finite, HISTORY, LB, parseDay, type Daily, type ProgressData } from './model';
 import { sampleProgress } from './sample';
@@ -110,7 +110,13 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     // nights by the same function as for anyone else, so Home's hero and Progress show one score for a day.
     const sleep = withDemoSleep(null, repo.owner, 7)?.sleepHours ?? null;
     if (sleep) { d.days.sleep = d.days.sleep.slice(); sleep.forEach((h, i) => { d.days.sleep[HISTORY - 7 + i] = h; }); }
-    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep });
+    // Food is the sample's own meals, read as the Food tab reads them: before breakfast today has nothing logged, so it
+    // reads No data here too. Older days keep the design's history.
+    const foods = foodDays(repo, days);
+    d.days.kcal = d.days.kcal.map((v, i) => foods[i].logged ? finite(foods[i].kcal) ? foods[i].kcal : null : i === HISTORY - 1 ? null : v);
+    d.food = foodToday(repo, today, foods);
+    if (d.food.eatenKcal != null) d.dayNotes[6] = `${d.dayNotes[6]} ${fill(t('progressSampleNoteSoFar'), { kcal: fmt(d.food.eatenKcal) })}`;
+    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods });
     const scores = all.map(dayScore);
     d.days.score = d.days.score.map((v, i) => scores[i] ?? v);
     d.pillars = all[HISTORY - 1];
@@ -158,12 +164,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   const byDay = new Set(repo.list('food_entries').map(r => String(r.data.day)));
   const foods = foodDays(repo, days);
   d.days.kcal = foods.map(f => f.logged && finite(f.kcal) ? f.kcal : null);
-  const todayFood = foods[HISTORY - 1];
-  let targetsToday: ReturnType<typeof foodTargets>['targets'] = null;
-  try { targetsToday = foodTargets(repo, today).targets; } catch { targetsToday = null; }
-  d.food = { goalKcal: targetsToday ? Math.round(targetsToday.energy_kj / KJ) : null, eatenKcal: todayFood.logged && finite(todayFood.kcal) ? Math.round(todayFood.kcal) : null,
-    proteinG: todayFood.protein == null ? null : Math.round(todayFood.protein), proteinGoal: targetsToday ? Math.round(targetsToday.protein_g) : null,
-    goalByDay: foods.map(f => finite(f.goalKcal) ? f.goalKcal : null) };
+  d.food = foodToday(repo, today, foods);
 
   /* training */
   const sessions = store.trainingHistory(), active = store.active();
@@ -225,6 +226,15 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   return d;
 }
 const round = (n: number | null) => n == null ? null : Math.round(n);
+/** Today's food against today's targets, from the days' food (today last). Nothing logged reads as unknown, never 0. */
+function foodToday(repo: SourceInput['store']['repo'], today: string, foods: ReturnType<typeof foodDays>): ProgressData['food'] {
+  const todayFood = foods[foods.length - 1];
+  let targetsToday: ReturnType<typeof foodTargets>['targets'] = null;
+  try { targetsToday = foodTargets(repo, today).targets; } catch { targetsToday = null; }
+  return { goalKcal: targetsToday ? Math.round(targetsToday.energy_kj / KJ) : null, eatenKcal: todayFood.logged && finite(todayFood.kcal) ? Math.round(todayFood.kcal) : null,
+    proteinG: todayFood.protein == null ? null : Math.round(todayFood.protein), proteinGoal: targetsToday ? Math.round(targetsToday.protein_g) : null,
+    goalByDay: foods.map(f => finite(f.goalKcal) ? f.goalKcal : null) };
+}
 /**
  * What today's score is compared with: yesterday, and the usual from the 28 days before, each only when it counted the same
  * pillars as today. A day without a sleep reading averages two pillars instead of three, so comparing it with a day that had

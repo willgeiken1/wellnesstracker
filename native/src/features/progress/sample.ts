@@ -101,6 +101,6 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
     ],
     streak: 12,
   };
-  d.food = { goalKcal: 2200, eatenKcal: 1364, proteinG: 92, proteinGoal: 165 };
+  // Today's food and targets are read from the sample's own meals (source.ts), so Progress and Food add up the same day.
   return d;
 }
