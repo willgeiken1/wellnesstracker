@@ -160,6 +160,12 @@ describe('edit routines', () => {
     expect(store.read().routines.map(r => r.id)).toEqual(['midday', 'morning', 'night']);
     expect(showToast).toHaveBeenCalledWith('Morning moved to place 2', expect.anything());
   });
+
+  it('wraps its subtitle at about 300 pt, as the mockup does, so it reads as two even lines', async () => {
+    await render(<RoutinesReorder store={demoStore()} />, { wrapper });
+    const { StyleSheet } = require('react-native');
+    expect(StyleSheet.flatten(screen.getByText('Drag to reorder. Routines show on the tab in this order.').props.style).maxWidth).toBe(300);
+  });
 });
 
 describe('routine history', () => {

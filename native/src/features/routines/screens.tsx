@@ -47,10 +47,10 @@ function Page({ children, bar, testID }: { children: React.ReactNode; bar: React
   </View>;
 }
 /** The big title and line under it (`.rt-big`, `.rt-bsub`). */
-function BigTitle({ title, sub }: { title: string; sub: string }) {
+function BigTitle({ title, sub, subWidth }: { title: string; sub: string; subWidth?: number }) {
   return <>
     <KitText weight={700} size={32} lineHeight={1.1} tracking={-0.035} accessibilityRole="header" style={{ marginTop: 6, marginBottom: 2 }}>{title}</KitText>
-    <KitText weight={500} size={14} color="text-muted" style={{ marginBottom: 18 }}>{sub}</KitText>
+    <KitText weight={500} size={14} color="text-muted" style={{ marginBottom: 18, maxWidth: subWidth }}>{sub}</KitText>
   </>;
 }
 /** Three stats in a row (`.rt-stats`). */
@@ -121,7 +121,8 @@ export function RoutinesReorder({ store }: { store: RoutinesStore }) {
   const say = (ids: string[]) => showToast(fill(t('routinesOrderSaved'), { names: ids.map(id => rById(store.read(), id)?.name ?? '').join(', ') }), { color: 'sleep' });
   return <GestureHandlerRootView style={{ flex: 1 }}>
     <Page testID="routines-reorder" bar={<NavBar back={t('routinesTitle')} right={<NavButton label={t('routinesDoneBtn')} onPress={() => router.back()} />} />}>
-      <BigTitle title={t('routinesEditRoutines')} sub={t('routinesDragSub')} />
+      {/* The mockup's pretty wrap breaks this line at about 300 pt, two even lines rather than one long one. */}
+      <BigTitle title={t('routinesEditRoutines')} sub={t('routinesDragSub')} subWidth={300} />
       <View style={{ gap: ROW_GAP }}>
         {s.routines.map((r, idx) => {
           const cnt = rItems(s, r.id, n, true).length, dragging = drag?.id === r.id;
