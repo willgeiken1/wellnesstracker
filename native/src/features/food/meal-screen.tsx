@@ -88,7 +88,7 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
           </View>)}
       </View>
       {/* The split needs all three macros: one that isn't listed is unknown, not 0, so the bar stays empty rather than lean on the others. */}
-      <View accessible accessibilityRole="image" testID="food-meal-split" accessibilityLabel={whole ? fill(t('foodSplitA11y'), { p: pc[0], c: pc[1], f: pc[2] }) : t('foodSplitUnavailable')}>
+      <View accessible accessibilityRole="image" testID="food-meal-split" accessibilityLabel={whole ? fill(t('foodSplitA11y'), { p: pc[0], c: pc[1], f: pc[2] }) : t(empty ? 'foodNothingYet' : 'foodSplitUnavailable')}>
         <SplitBar h={10} gap={3} radius={5} track={k.c['surface-2']} parts={whole ? [{ v: m.p! * 4, color: k.tok(MACRO_COLOR.p) }, { v: m.c! * 4, color: k.tok(MACRO_COLOR.c) }, { v: m.f! * 9, color: k.tok(MACRO_COLOR.f) }] : []} />
       </View>
       <KitText weight={500} size={12.5} lineHeight={1.4} tracking={-0.02} numeric color="text-muted" style={{ marginTop: 10, marginHorizontal: 2 }}>{share == null ? fill(enText(t('foodShareUnknown'), u), { goal: enNum(view.goal, u) }) : fill(enText(t('foodShareOfDay'), u), { pct: share, goal: enNum(view.goal, u) })}</KitText>

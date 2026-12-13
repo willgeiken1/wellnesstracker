@@ -48,6 +48,8 @@ function DayPart({ repo }: { repo: Repository }) {
   const v = fresh(() => dayView(repo, day, { today, burned }), useFoodRevision(repo));
   // A share of the calories needs all three macros: with any unknown, the split is unknown, never drawn or spoken as 0%.
   const whole = macrosComplete(v.items);
+  // With nothing logged there is no split to explain: say so, rather than blame food that isn't there.
+  const splitNote = v.items.length ? t('foodSplitUnavailable') : isToday ? t('foodNothingYet') : fill(t('foodNothingOnDay'), { day: weekdayName(day) });
   const cells = whole ? waffleCells(v.p!, v.c!, v.f!) : waffleCells(0, 0, 0), N = nutrients(v), pcs = macroPercents(known(v.p), known(v.c), known(v.f)).pc;
   const round = (x: number | null) => x == null ? null : Math.round(x);
   const macros: Nu[] = [{ key: t('foodMacroProtein'), v: round(v.p), goal: Math.round(v.goals.p), u: 'g', color: MACRO_COLOR.p },
@@ -70,8 +72,8 @@ function DayPart({ repo }: { repo: Repository }) {
       </View>
       <View accessible accessibilityLabel={fill(enText(t('foodOfGoalA11y'), u), { v: enNum(v.eaten, u), goal: enNum(v.goal, u) })}><Cells states={meter(known(v.eaten) / v.goal, 22)} color={k.c.food} h={14} gap={3} r={3} /></View>
       <SectionLabel inset title={t('foodWhereFrom')} aside={t('foodEachSquare')} />
-      <Waffle cells={cells} label={whole ? fill(t('foodSplitA11y'), { p: pcs[0], c: pcs[1], f: pcs[2] }) : t('foodSplitUnavailable')} />
-      {!whole && <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: 8 }}>{t('foodSplitUnavailable')}</KitText>}
+      <Waffle cells={cells} label={whole ? fill(t('foodSplitA11y'), { p: pcs[0], c: pcs[1], f: pcs[2] }) : splitNote} />
+      {!whole && <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: 8 }}>{splitNote}</KitText>}
       <EnergyLegend p={v.p} c={v.c} f={v.f} complete={whole} />
     </Card>
     <SectionHeader title={t('foodMacrosTitle')} />

@@ -67,6 +67,14 @@ describe('nutrients no logged food gives', () => {
     expect(screen.queryByLabelText(/^Calories from protein 100%/)).toBeNull();
   });
 
+  test('with nothing logged, the Nutrition screen says so instead of blaming food for missing macros', async () => {
+    await render(<NutritionScreen repo={memoryRepository()} />, { wrapper });
+    expect(screen.queryByText('Some of this food has no protein, carbs or fat listed, so the split is unknown.')).toBeNull();
+    expect(screen.queryByLabelText('Some of this food has no protein, carbs or fat listed, so the split is unknown.')).toBeNull();
+    expect(screen.getAllByText('Nothing logged yet').length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText(/^Calories from protein/)).toBeNull();
+  });
+
   test('read as unknown on the Protein tile, not as 0 g with the whole target to go', async () => {
     const Protein = FOOD_TILES.protein;
     const p = { page: 'food', id: 'protein', size: 'S', style: 'A', options: { view: 'day' }, editing: false, preview: true,
