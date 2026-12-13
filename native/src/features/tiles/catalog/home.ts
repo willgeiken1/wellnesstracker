@@ -119,8 +119,11 @@ const newTiles: TileDef[] = [
 const allHomeTiles: TilePageConfig = {
   id: 'home', label: 'Home', color: 'accent', variant: 'home',
   groups: [['Today', 'accent'], ['Training', 'training'], ['Food', 'food'], ['Body', 'accent-2'], ['Recovery & Sleep', 'sleep'], ['Routines', 'sleep'], ['Shortcuts', 'accent']],
-  defaults: [['next', 'M', 'B'], ['workout', 'M'], ['protein', 'S', 'A'], ['water', 'S', 'E'], ['steps', 'S', 'A'], ['weight', 'S', 'A']],
-  // The Workout tile joined Home's starting layout after the first TestFlight builds; Homes saved before then get it once.
+  // The design's starting layout (v34): Next, Sleep score and Oura Readiness, then four small tiles. With no Oura ring,
+  // Readiness says what fills it rather than drawing a number. Only a fresh Home starts here; a saved Home keeps its tiles.
+  defaults: [['next', 'M', 'B'], ['recovery', 'M', 'A'], ['readiness', 'M', 'A'], ['protein', 'S', 'A'], ['water', 'S', 'E'], ['steps', 'S', 'A'], ['weight', 'S', 'A']],
+  // The Workout tile was in Home's starting layout from soon after the first TestFlight builds until v34, and stays in
+  // Add a tile; a Home saved before it joined gets it once, so the layouts it reached are never changed under anyone.
   arrivals: [{ id: 'workout', rev: 1, size: 'M', after: 'next' }],
   tiles: [
     {
