@@ -19,6 +19,8 @@ jest.mock('expo-sqlite', () => require('./server/expo-sqlite-stub'));
 const AFTERNOON = new Date(2026, 10, 22, 16, 12).getTime();
 const KJ = 4.184;
 const days = (now: number) => lastWeek(new Date(now));
+/** The 23 local days ending on `now`'s day, oldest first: the days the sample has food logged. */
+const loggedDays = (now: number) => Array.from({ length: 23 }, (_, i) => { const d = new Date(now); return localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 22 + i)); });
 const allRows = (repo: Repository) => syncedTables.flatMap(table => repo.list(table, true));
 async function demoRepo() {
   const { db, repo: account, sqlite } = await localDatabase();
@@ -39,7 +41,8 @@ describe('Explore with sample data: the example week', () => {
       seedDemo(demo, AFTERNOON);
       const week = days(AFTERNOON), today = week[6];
       const food = demo.list('food_entries');
-      expect([...new Set(food.map(row => String(row.data.day)))].sort()).toEqual(week);
+      // Food is logged every day for 23 days ending today (the mockup's logging streak): the week, and 16 days before it.
+      expect([...new Set(food.map(row => String(row.data.day)))].sort()).toEqual(loggedDays(AFTERNOON));
       const kcal = (day: string) => Math.round(food.filter(row => row.data.day === day).reduce((sum, row) => sum + Number(row.data.energy_kj), 0) / KJ);
       expect(week.map(kcal)).toEqual([2140, 2310, 1980, 2260, 2050, 2410, 1364]);
       expect(demo.list('food_targets')).toHaveLength(1);
@@ -106,7 +109,7 @@ describe('Explore with sample data: the example week', () => {
       seedDemo(demo, when.getTime());
       const dates = demo.list('food_entries').map(row => String(row.data.day)).sort();
       expect(dates[dates.length - 1]).toBe(localDay(when));
-      expect(dates[0]).toBe(days(when.getTime())[0]);
+      expect(dates[0]).toBe(loggedDays(when.getTime())[0]);
       expect(demo.list('weigh_ins').map(row => String(row.data.day)).sort().at(-1)).toBe(localDay(when));
     } finally { sqlite.close(); }
   }, 60000);

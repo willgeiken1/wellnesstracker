@@ -15,6 +15,9 @@ function gen(seed: number, n: number, base: number, amp: number, dec = 0) {
   return out;
 }
 const kg = (lb: number) => lb / LB;
+/** Calories eaten on the 23 days before the sample week, oldest first (29 days back to 7 days back): the month the
+ * Calories trend draws. The sample logs its meals at these totals on the days it has food logged (fixtures/demo.ts). */
+export const SAMPLE_MONTH_KCAL: readonly number[] = gen(61, 23, 2170, 240);
 /** A 365-day list: the last `recent` values as given, and each older day its month's value from `year` (12 months, this month last). */
 function history(today: string, recent: readonly (number | null)[], year: readonly (number | null)[] | null): Daily {
   const out: Daily = Array(HISTORY).fill(null), t0 = parseDay(today);
@@ -55,7 +58,7 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
     steps: history(today, [...gen(51, 23, 8300, 2600).map(x => Math.round(x / 10) * 10), ...steps], [7200, 6900, 7400, 7900, 8600, 9100, 9400, 9000, 8500, 8200, 8400, 8500]),
     // The example has no Apple Health active energy, as Home's example has none: its trend says No data.
     active: Array(HISTORY).fill(null),
-    kcal: history(today, [...gen(61, 23, 2170, 240), ...kcalWeek], [...N10, 2230, 2190]),
+    kcal: history(today, [...SAMPLE_MONTH_KCAL, ...kcalWeek], [...N10, 2230, 2190]),
     // Training adds up each month, so older days carry a month's minutes spread over its sessions.
     training: history(today, [...train, ...minWeek], [...N10, 640 / 13, 760 / 15]),
     score: history(today, [...gen(71, 23, 78, 11), ...scoreWeek], [...N10, 75, 80]),

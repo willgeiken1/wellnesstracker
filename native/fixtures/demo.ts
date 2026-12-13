@@ -5,6 +5,7 @@ import { saveWeighIn } from '../src/features/body/model';
 import { defaultMeals, saveFood, setTargets } from '../src/features/food/model';
 import { DEFAULT_CONTAINERS, WATER_KEY, readWater, type Drink } from '../src/features/food/water';
 import { seedTrainingDemo } from '../src/features/workout/training-demo';
+import { SAMPLE_MONTH_KCAL } from '../src/features/progress/sample';
 import { t } from '../src/i18n/en';
 export const DEMO_ROUTINE_ID='de000000-0000-4000-8000-000000000001';
 export const DEMO_SESSION_ID='de000000-0000-4000-8000-000000000002';
@@ -19,9 +20,10 @@ export function sampleRow(row:Row,legacy=false) {
 }
 
 /* The example week behind "Explore with sample data". Made-up numbers from the frozen mockup: today is 1,364 kcal of
- * 2,200 with breakfast, lunch and a snack logged; the six days before it eat around the goal; weight drifts down a
- * little over a month. Training comes from the Training tab's own sample (a five day plan with a workout going now),
- * so Home and Training tell the same story. Sleep is read from Apple Health or Oura only, so the sample has none. */
+ * 2,200 with breakfast, lunch and a snack logged; the six days before it, and sixteen more before those, eat around the
+ * goal; weight drifts down a little over a month. Training comes from the Training tab's own sample (a five day plan
+ * with a workout going now), so Home and Training tell the same story. Sleep is read from Apple Health or Oura only, so
+ * the sample has none. */
 const KJ=4.184;
 /** The meal each sample slot is logged to. Looked up by meal, since the Food tab orders Snack before Dinner. */
 const SLOT_KEYS=['foodBreakfast','foodLunch','foodDinner','foodSnack'] as const;
@@ -54,6 +56,10 @@ const DAYS:Meal[][]=[
 ];
 /** Energy eaten on each of the six days before today, oldest first (kcal). */
 const EATEN=[2140,2310,1980,2260,2050,2410];
+/** Days of food logged before the sample week, so the logging streak is the mockup's 23 days and every day the usual
+ * day score is drawn from counts the same three pillars as the week (Training, Food and Sleep). They eat the Calories
+ * trend's own month (SAMPLE_MONTH_KCAL), so the trend and the logs agree. */
+const LOGGED_BEFORE=16;
 /** Seven weeks of weigh-ins in lb, oldest first; the last is this morning. The first, 186.4 lb seven weeks ago, is where
  * the weight goal starts on Goals and on Body, and the progress photos' weights are the weigh-ins of their days. */
 const WEIGHT_LB=[186.4,186.6,186.1,186.3,185.9,186.0,185.7,185.8,185.5,185.6,185.3,185.5,185.1,185.3,185.2,184.9,185.0,184.7,184.8,184.5,
@@ -80,9 +86,11 @@ function seedMeals(repo:Repository,now:number) {
     const at=dayAt(now,ago,0,MEAL_AT[slot]).getTime();
     items.forEach((item,n)=>saveFood(repo,day(ago),slots[slot].id,food(item),scale,undefined,today,at+n));
   });
-  EATEN.forEach((kcal,i)=>{
-    const meals=DAYS[i%DAYS.length], total=meals.flatMap(([,items])=>items).reduce((sum,item)=>sum+item[2],0);
-    log(EATEN.length-i,meals,kcal/total);
+  // Oldest first, the three days rotating so the week keeps its own menus (6 days back is the first).
+  [...SAMPLE_MONTH_KCAL.slice(-LOGGED_BEFORE),...EATEN].forEach((kcal,i,all)=>{
+    const ago=all.length-i, meals=DAYS[((EATEN.length-ago)%DAYS.length+DAYS.length)%DAYS.length];
+    const total=meals.flatMap(([,items])=>items).reduce((sum,item)=>sum+item[2],0);
+    log(ago,meals,kcal/total);
   });
   // Today only shows the meals whose time has come.
   const minute=new Date(now).getHours()*60+new Date(now).getMinutes();

@@ -10,7 +10,7 @@ import { createTheme } from '../src/design/tokens';
 import { weekLines } from '../src/features/progress/tiles/more';
 import { WeeklyScreen } from '../src/features/progress/screens/weekly';
 import { usualFor } from '../src/features/score/day';
-import { AFTERNOON, demoAt, fixClock, progressAt } from './sample-demo';
+import { AFTERNOON, DAWN, demoAt, fixClock, progressAt } from './sample-demo';
 
 /* The weekly report and Progress's score tiles hold the day score to Home's usual: the average of earlier days that counted
  * the same pillars (usualFor). Made-up data only. */
@@ -59,29 +59,56 @@ describe('the usual day score', () => {
     expect(screen.getByText(/The line is your usual 72\./)).toBeTruthy();
   });
 
-  test('in the sample, the weekly report says no usual it can\'t back with like days', async () => {
+  /** The score-by-day stems the weekly report draws, as [y1, y2] in its chart. */
+  const stemsOf = () => {
+    const stems: number[][] = [];
+    const walk = (n: ReactTestRendererJSON | ReactTestRendererJSON[] | string | null) => {
+      if (!n || typeof n === 'string') return;
+      if (Array.isArray(n)) { n.forEach(walk); return; }
+      const { x1, x2, y1, y2 } = n.props ?? {};
+      if (n.type === 'RNSVGLine' && x1 != null && x1 === x2 && y1 !== y2) stems.push([Number(y1), Number(y2)]);
+      (n.children ?? []).forEach(c => walk(c as ReactTestRendererJSON));
+    };
+    walk(screen.toJSON() as ReactTestRendererJSON);
+    return stems;
+  };
+
+  test('in the sample, the weekly report holds the week to a usual backed by like days', async () => {
     const { repo, store, sqlite } = await demoAt(AFTERNOON);
     try {
       fixClock(AFTERNOON);
       jest.mocked(useAuth).mockReturnValue({ repository: repo, pending: 0, syncStatus: 'idle', demo: true } as ReturnType<typeof useAuth>);
       await render(<ThemeProvider><WeeklyScreen /></ThemeProvider>);
-      // Before, it said "below your usual 98": the 28 days before the sample week log no food, so they score high on
-      // Training and Sleep alone, and Home never compares today with them.
+      // Before, it said "below your usual 98": the 28 days before the sample week logged no food, so they scored high on
+      // Training and Sleep alone. The sample now logs food on the 16 days before the week too, so every day the usual is
+      // drawn from counted the same three pillars as the week, and the report can say it.
       expect(screen.queryByText(/your usual 98/)).toBeNull();
       const d = progressAt(store, AFTERNOON);
-      expect(d.usualScore).toBeNull();
-      expect(screen.queryByText(/your usual/)).toBeNull();
+      expect(d.weekPillars.every(p => p.training != null && p.food != null && p.sleep != null)).toBe(true);
+      expect(d.usualScore).not.toBeNull();
       expect(weekReport(d).usual).toBe(d.usualScore);
+      expect(screen.getByText(`Usual ${d.usualScore}`)).toBeTruthy();
+      expect(screen.getByText(`The line is your usual ${d.usualScore}. Sunday is still going.`)).toBeTruthy();
+      // Each day off the usual has a stem from the usual's line, inside the chart's 112 pt.
+      const stems = stemsOf();
+      expect(stems).toHaveLength(d.days.score.slice(-7).filter(v => v != null && v !== d.usualScore).length);
+      for (const y of stems.flat()) { expect(y).toBeGreaterThanOrEqual(0); expect(y).toBeLessThanOrEqual(112); }
+    } finally { sqlite.close(); }
+  }, 60000);
+
+  test('in the sample before breakfast, the weekly report says no usual it can\'t back with like days', async () => {
+    const { repo, store, sqlite } = await demoAt(DAWN);
+    try {
+      fixClock(DAWN);
+      jest.mocked(useAuth).mockReturnValue({ repository: repo, pending: 0, syncStatus: 'idle', demo: true } as ReturnType<typeof useAuth>);
+      await render(<ThemeProvider><WeeklyScreen /></ThemeProvider>);
+      // Today has no food yet, so it counts other pillars than the days before it: nothing backs a usual.
+      const d = progressAt(store, DAWN);
+      expect(d.usualScore).toBeNull();
+      expect(weekReport(d).usual).toBeNull();
+      expect(screen.queryByText(/your usual/)).toBeNull();
       // With no usual, the score-by-day stems grow from the floor of their chart, inside its 112 pt, not from a 0 off its scale.
-      const stems: number[][] = [];
-      const walk = (n: ReactTestRendererJSON | ReactTestRendererJSON[] | string | null) => {
-        if (!n || typeof n === 'string') return;
-        if (Array.isArray(n)) { n.forEach(walk); return; }
-        const { x1, x2, y1, y2 } = n.props ?? {};
-        if (n.type === 'RNSVGLine' && x1 != null && x1 === x2 && y1 !== y2) stems.push([Number(y1), Number(y2)]);
-        (n.children ?? []).forEach(c => walk(c as ReactTestRendererJSON));
-      };
-      walk(screen.toJSON() as ReactTestRendererJSON);
+      const stems = stemsOf();
       expect(stems.length).toBeGreaterThanOrEqual(7);
       for (const y of stems.flat()) { expect(y).toBeGreaterThanOrEqual(0); expect(y).toBeLessThanOrEqual(112); }
     } finally { sqlite.close(); }
