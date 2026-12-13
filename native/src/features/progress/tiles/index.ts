@@ -2,3 +2,4 @@
 import './today';
 import './body';
 import './more';
+import './feed';

@@ -87,7 +87,9 @@ test("adding to a split day keeps the split editor's own sheet", async () => {
   mockParams = { mode: 'routine', routine: split.view()!.days[0].routineId };
   await render(<ExercisePickerRoute />, { wrapper });
   expect(screen.getByTestId('split-picker-search')).toBeTruthy();
-  expect(screen.getByText('Add to Upper A')).toBeTruthy();
+  // The split editor's own sheet: "Add exercises" to the day it was opened from (mockup v33).
+  expect(screen.getByText('Add exercises')).toBeTruthy();
+  expect(screen.getByText('to Upper A')).toBeTruthy();
 });
 
 test('a name the library lacks exactly can still be created beside longer matches, and goes into the workout', async () => {

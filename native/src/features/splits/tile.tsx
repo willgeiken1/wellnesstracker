@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useAuth } from '@/auth/provider';
 import { Icon } from '@/components/icon';
-import { alpha, mix } from '@/components/kit-style';
+import { alpha, capitals, mix } from '@/components/kit-style';
 import type { ThemeColors, ThemeMode } from '@/design/tokens';
 import type { TileRenderProps } from '@/features/tiles';
+import type { TileLiveLabel } from '@/features/tiles/types';
 import { trainingNav } from '../workout/nav';
-import { IconChip, K, LiveDot, Material, S, T, TileButton, useTrainingData } from '../workout/tiles/parts';
+import { IconChip, Material, S, T, TileButton, useTrainingData } from '../workout/tiles/parts';
 import { tr } from '../workout/tr';
-import { frequency, timesPerWeek, weeklySets, type WeekCell } from './model';
+import { frequency, timesPerWeek, weeklySets } from './model';
 import { SPLIT_PRESETS, dayKinds, type SplitPreset } from './presets';
-import { splitMenu, startSplitDay, statusLine } from './menu';
 import { SplitStore, type SplitView } from './store';
+import { restName, runLine, upIndex } from './a-lines';
+import { AIcon } from './a-ui';
+import { weekdayOfToday } from './ui';
 
 /** The split store and today's view, read again whenever the repository changes or the minute turns. */
 export function useSplit(): { store: SplitStore; view: SplitView | null } | null {
@@ -37,18 +41,25 @@ export const scheduleLine = (v: Pick<SplitView, 'def'>) => v.def.mode === 'rotat
 /** The Split tile (Insight Mockup v21): a one-time picker until a split is chosen, then today's day and the week. */
 export function SplitTile(p: TileRenderProps) {
   const split = useSplit(), chosen = !!split?.view, { preview } = p;
-  useEffect(() => { if (!preview) chosenNow = chosen; }, [chosen, preview]);
+  useEffect(() => { if (!preview && chosenNow !== chosen) { chosenNow = chosen; heard.forEach(f => f()); } }, [chosen, preview]);
   if (!split) return null;
   return split.view ? <Tracker {...p} store={split.store} v={split.view} /> : <Picker {...p} store={split.store} />;
 }
 
 /** Whether the tile on the page shows a split, for what a tap on the tile opens (the picker's cards take their own taps). */
-let chosenNow = false;
+let chosenNow = false, labelNow = '';
 export function openSplit() { if (chosenNow) trainingNav.plan(); }
+const heard = new Set<() => void>();
+/** What VoiceOver reads for the whole tile once a split is chosen: "Edit Upper Lower", how it runs and today's day. */
+export const splitTileLabel: TileLiveLabel = {
+  subscribe: f => { heard.add(f); return () => { heard.delete(f); }; },
+  get: () => chosenNow && labelNow ? labelNow : tr('splitTileLabel'),
+};
+const setLabel = (x: string) => { if (x !== labelNow) { labelNow = x; heard.forEach(f => f()); } };
 
 /* ---------- the first-time picker ---------- */
-// The cards and the Change pill sink a touch while held, and stay still with Reduce Motion.
-const CARD_W = 250, CARD_H = 184, CARD_GAP = 10, CARD_PRESS_SCALE = 0.98, PILL_PRESS_SCALE = 0.95;
+// The cards sink a touch while held, and stay still with Reduce Motion.
+const CARD_W = 250, CARD_H = 184, CARD_GAP = 10, CARD_PRESS_SCALE = 0.98;
 function Picker(p: TileRenderProps & { store: SplitStore }) {
   const { colors, mode, size, body, editing, preview, store, reduceMotion } = p, tint = colors.training;
   const [page, setPage] = useState(0);
@@ -76,7 +87,8 @@ function Picker(p: TileRenderProps & { store: SplitStore }) {
     const i = contentOffset.x + layoutMeasurement.width >= contentSize.width - 4 ? count - 1 : Math.round(contentOffset.x / (CARD_W + CARD_GAP));
     if (i !== page) setPage(Math.max(0, Math.min(count - 1, i)));
   };
-  return <View style={{ flex: 1 }} testID="split-picker">
+  // L sizes to what it shows (TileDef.fit), so the picker does not stretch.
+  return <View testID="split-picker">
     <T w={700} s={19} lh={1.15} tr={-0.02} c={colors.text} style={{ marginTop: 0 }}>{tr('splitChooseTitle')}</T>
     <S colors={colors} lines={2} style={{ marginTop: 3, lineHeight: 16.25 }}>{tr('splitChooseLead')}</S>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={CARD_W + CARD_GAP} decelerationRate="fast" disableIntervalMomentum
@@ -92,7 +104,7 @@ function Picker(p: TileRenderProps & { store: SplitStore }) {
         <S colors={colors} size={12} lines={3} style={{ marginTop: 6 }}>{tr('splitBuildOwnBody')}</S>
       </Pressable>
     </ScrollView>
-    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 'auto' }} accessible accessibilityLabel={tr('splitPageOf', { n: page + 1, total: count })}>
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 4 }} accessible accessibilityLabel={tr('splitPageOf', { n: page + 1, total: count })}>
       {Array.from({ length: count }, (_, i) => <View key={i} style={{ width: i === page ? 18 : 6, height: 6, borderRadius: 3,
         backgroundColor: i === page ? tint : alpha(colors.text, 0.18) }} />)}
     </View>
@@ -136,165 +148,128 @@ function PresetCard({ preset, store, colors, mode, live, sink }: { preset: Split
 }
 
 /* ---------- the tracker ---------- */
+/**
+ * The split tile once a split is chosen (split-editor-final, direction A `tile tA`): the split's name and how it runs,
+ * Edit, and a station track of its days in order with today's marked, then back to the first. Set weekdays shows Monday
+ * to Sunday. The tile is one button, corners and all, that opens the editor ("Edit Upper Lower"): nothing inside it takes
+ * a tap of its own. L adds the Then line and ends there.
+ */
 function Tracker(p: TileRenderProps & { store: SplitStore; v: SplitView }) {
-  const { colors, mode, size, body, v, editing, preview, reduceMotion } = p, tint = colors.training;
-  const live = !editing && !preview, t = v.now, name = (i: number) => v.days[i]?.name ?? '';
-  const menu = live ? () => splitMenu(p.store.repo, reduceMotion) : undefined;
-  // The head: the split's name and how it runs, and the minimal Change pill.
-  const change = <Pressable accessibilityRole="button" accessibilityLabel={tr('splitChangeLabel')} onPress={menu} testID="split-change" hitSlop={{ top: 7, bottom: 7, left: 4, right: 4 }}
-    style={({ pressed }) => ({ transform: [{ scale: pressed && !reduceMotion ? PILL_PRESS_SCALE : 1 }] })}>
-    <Material kind="plate" mode={mode} colors={colors} radius={999} w={size === 'S' ? 30 : 88} h={30}>
-      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingLeft: size === 'S' ? 0 : 9, paddingRight: size === 'S' ? 0 : 11 }}>
-        <Icon name="swap" size={15} color={tint} />
-        {size === 'S' ? null : <T w={700} s={12.5} c={colors.text}>{tr('splitChange')}</T>}
-      </View>
-    </Material>
-  </Pressable>;
-  const head = size === 'S'
-    ? <View style={{ height: 30, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <S colors={colors} size={11.5} style={{ flex: 1 }}>{v.def.name}</S>{change}
-    </View>
-    : <View style={{ height: 34, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <IconChip name="sp-split" color={tint} size={30} icon={17} radius={10} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T w={700} s={14.5} lh={1.15} tr={-0.01} c={colors.text}>{v.def.name}</T>
-        <S colors={colors} size={11.5} style={{ marginTop: 1 }}>{scheduleLine(v)}</S>
-      </View>
-      {change}
-    </View>;
-
-  // The focus: today's day, or (done, skipped or rest) the next session.
-  const focusDay = t.kind === 'live' ? (t.focus >= 0 ? v.days[t.focus] : null) : v.days[t.focus] ?? null;
-  const dayName = t.kind === 'live' ? (v.live?.name || name(t.focus) || tr('splitFreestyle')) : focusDay?.name ?? tr('splitRest');
-  const muscles = focusDay?.focus ?? [];
-  const kicker = t.kind === 'live' ? <LiveDot label={tr('splitInProgress')} colors={colors} />
-    : t.kind === 'planned' ? <K colors={colors} color={tint} track={0.12}>{(v.def.mode === 'rotate' ? tr('splitUpNext') : tr('splitToday')) + (t.carried ? tr('splitCarried') : '')}</K>
-      : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        {t.kind === 'done' ? <Icon name="check" size={12} color={tint} /> : null}
-        <K colors={colors} color={t.kind === 'done' ? tint : undefined} track={0.12}>{statusLine(v)}</K>
-      </View>;
-  let right = null;
-  if (t.kind === 'live' && v.live) {
-    const sets = liveSets(p.store, v.live.id);
-    right = <View style={{ alignItems: 'flex-end' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-        <T w={700} s={22} lh={1} tr={-0.02} c={colors.text} num>{String(sets.done)}</T>
-        <T w={600} s={12} c={colors['text-muted']} style={{ marginLeft: 2 }}>{tr('trainingOf', { total: sets.total })}</T>
-      </View>
-      <S colors={colors} size={11.5} style={{ marginTop: 3 }}>{tr('trainingUnitSets')}</S>
-    </View>;
-  } else if (t.kind === 'planned' && focusDay) {
-    right = <TileButton label={size === 'S' ? '' : tr('splitStart')} icon="play" small={size === 'S'} w={size === 'S' ? 40 : 92} tint={tint} colors={colors} mode={mode}
-      a11y={tr('splitStartName', { name: focusDay.name })} onPress={live ? () => startSplitDay(p.store.repo, focusDay.routineId) : undefined} />;
-  }
-  const focus = size === 'S'
-    ? <View style={{ marginTop: 8, minWidth: 0 }}>
-      {kicker}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 }}>
-        <T w={700} s={21} lh={1.05} tr={-0.03} c={colors.text} style={{ flex: 1, minWidth: 0 }}>{dayName}</T>
-      </View>
-      <S colors={colors} style={{ marginTop: 3 }}>{muscles.join(', ')}</S>
-    </View>
-    : <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: size === 'L' ? 14 : 10 }}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {kicker}
-        <T w={700} s={size === 'M' ? 22 : 26} lh={1.05} tr={-0.03} c={colors.text} style={{ marginTop: size === 'M' ? 5 : 7 }}>{dayName}</T>
-        {size === 'M' ? <S colors={colors} style={{ marginTop: 3 }}>{muscles.join(' · ')}</S> : <MuscleChips muscles={muscles} colors={colors} />}
-      </View>
-      {right}
-    </View>;
-
-  const thenList = size === 'L' ? thenNames(v) : [];
-  const then = thenList.length ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, minWidth: 0 }}>
-    <View style={{ opacity: 0.6 }}><Icon name="chevron-right" size={12} color={colors['text-muted']} /></View>
-    <T w={500} s={12} c={colors['text-muted']} style={{ flex: 1 }}>{tr('splitThen') + ' '}
-      {thenList.map((n, i) => <T key={i} w={600} s={12} c={colors.text}>{(i ? ' · ' : '') + n}</T>)}</T>
-  </View> : null;
-
-  return <View style={{ flex: 1, minWidth: 0 }} testID="split-tracker">
-    {head}
-    {focus}
-    {then}
-    {size === 'L' ? <View style={{ height: 14 }} /> : null}
-    <WeekStrip v={v} size={size} w={body.w} colors={colors} mode={mode} />
+  const { colors: c, mode, size, body, frame, v, editing, preview } = p;
+  const live = !editing && !preview, dark = mode === 'dark', rotate = v.def.mode === 'rotate';
+  const accent = c.accent, fill = dark ? c['surface-2'] : mix(c.text, c.surface, 0.065);
+  // Edit reads as the tile's action, but it is a label: the press belongs to the whole tile.
+  const edit = <View testID="split-edit" importantForAccessibility="no-hide-descendants" style={{ height: 34, minWidth: 34, borderRadius: 999, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: 6, paddingHorizontal: size === 'S' ? 0 : 14, backgroundColor: alpha(accent, 0.16) }}>
+    <Icon name="edit" size={15} color={accent} />
+    {size === 'S' ? null : <T w={700} s={14} lh={1.2} c={accent}>{tr('saEdit')}</T>}
   </View>;
-}
-
-function liveSets(store: SplitStore, sessionId: string) {
-  let done = 0, total = 0;
-  for (const e of store.workout.entries(sessionId)) for (const d of store.workout.drafts(e.id)) {
-    if (d.warmup || d.tag === 'warmup') continue;
-    total++; if (d.setId) done++;
-  }
-  return { done, total };
-}
-/** The next few split days after the one front and centre. */
-function thenNames(v: SplitView) { return v.now.then.slice(0, 3).map(i => v.days[i]?.name ?? '').filter(Boolean); }
-
-function MuscleChips({ muscles, colors }: { muscles: readonly string[]; colors: ThemeColors }) {
-  const tint = colors.training;
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 9, maxHeight: 23, overflow: 'hidden' }}>
-    {muscles.slice(0, 6).map(m => <View key={m} style={{ height: 23, paddingHorizontal: 9, borderRadius: 999, justifyContent: 'center', backgroundColor: alpha(tint, 0.13) }}>
-      <T w={600} s={11.5} lh={1} c={mix(tint, colors.text, 0.7)}>{m}</T>
-    </View>)}
+  const icon = <View style={{ width: size === 'S' ? 34 : 42, height: size === 'S' ? 34 : 42, borderRadius: size === 'S' ? 11 : 13, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: alpha(accent, 0.15) }}>
+    <AIcon name={rotate ? 'loop' : 'cal'} size={size === 'S' ? 17 : 20} color={accent} />
   </View>;
-}
+  const eyebrow = <T w={700} s={11.5} lh={1.3} tr={0.06} c={c['text-muted']} style={capitals}>{tr('saYourSplit')}</T>;
+  const name = <T w={700} s={size === 'S' ? 16 : 19} lh={1.2} tr={-0.01} c={c.text} lines={size === 'S' ? 2 : 1}>{v.def.name}</T>;
+  const run = <T w={600} s={13} lh={1.35} c={c['text-muted']} lines={size === 'L' ? 2 : 1}>{runLine(v.def)}</T>;
+  // The tile's wash (`.tile`): the accent faint at the top left, fading out by the middle.
+  const wash = <View pointerEvents="none" style={{ position: 'absolute', left: -16, top: -16, width: frame.w, height: frame.h }}>
+    <Svg width={frame.w} height={frame.h}>
+      <Defs><LinearGradient id="splitWash" x1="0.38" y1="0" x2="0.62" y2="1">
+        <Stop offset="0" stopColor={accent} stopOpacity={0.08} /><Stop offset="0.46" stopColor={accent} stopOpacity={0} />
+      </LinearGradient></Defs>
+      <Rect x={0} y={0} width={frame.w} height={frame.h} fill="url(#splitWash)" />
+    </Svg>
+  </View>;
+  const on = v.now.kind === 'live' ? v.now.focus : upIndex(v);
+  const dayName = (i: number) => { const d = v.days[i]; return d ? (d.rest ? restName(d.name) : d.name) : ''; };
+  const label = [tr('saTileEdit', { name: v.def.name }), runLine(v.def), on >= 0 ? tr('saStationToday', { name: dayName(on) }) : '']
+    .filter(Boolean).join('. ');
+  useEffect(() => { if (live) setLabel(label); }, [live, label]);
 
-/** This week: sessions in order against the target (Rotate in order) or Monday to Sunday (Set weekdays). */
-function WeekStrip({ v, size, w, colors, mode }: { v: SplitView; size: TileRenderProps['size']; w: number; colors: ThemeColors; mode: ThemeMode }) {
-  const tint = colors.training, big = size === 'L', rotate = v.def.mode === 'rotate', cells = v.week.cells;
-  const letters = tr('splitWeekdayShort').split(',').map(x => x.charAt(0));
-  const cols = rotate ? Math.max(cells.length, big ? 5 : 7) : 7, gap = 4, colW = (w - gap * (cols - 1)) / cols;
-  const px = big ? 32 : size === 'M' ? 24 : 18;
-  const done = Math.min(v.week.done, v.week.target);
-  const label = rotate ? tr('splitWeekLabel', { done, target: v.week.target }) : cells.map(c => cellLabel(c)).join(', ');
-  return <View style={{ marginTop: 'auto' }}>
-    {big ? <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-      <K colors={colors}>{tr('splitThisWeek')}</K>
-      <S colors={colors}><T w={600} s={12.5} c={colors.text} num>{String(done)}</T>{tr(rotate ? 'splitOfSessions' : 'splitOfSplitDays', { n: v.week.target })}</S>
-    </View> : null}
-    <View accessible accessibilityRole="image" accessibilityLabel={label} testID="split-week"
-      style={{ flexDirection: 'row', gap, marginTop: big ? 10 : 0 }}>
-      {cells.map((c, i) => {
-        const now = c.now || c.kind === 'live';
-        const top = rotate ? String(i + 1) : letters[c.n] ?? '';
-        return <View key={i} style={{ width: colW, alignItems: 'center', gap: 5 }}>
-          {big ? <T w={700} s={10.5} lh={1} c={now ? tint : colors['text-muted']} num>{top}</T> : null}
-          <Circle cell={c} px={px} big={big} rotate={rotate} inner={big ? '' : rotate ? String(i + 1) : letters[c.n] ?? ''} now={now} colors={colors} mode={mode} />
-          {big ? <T w={600} s={9.5} lh={1.1} c={now ? colors.text : colors['text-muted']} style={{ maxWidth: colW }}>{c.kind === 'rest' ? '' : shortName(c.name)}</T> : null}
-        </View>;
+  if (size === 'S') {
+    const d = on >= 0 ? v.days[on] : undefined, n = d && !d.rest ? v.days.slice(0, on + 1).filter(x => !x.rest).length : 0;
+    return <View style={{ flex: 1, minWidth: 0 }} testID="split-tracker">
+      {wash}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {icon}<View style={{ flex: 1 }} />{edit}
+      </View>
+      <View style={{ marginTop: 6 }}>{eyebrow}</View>
+      {name}
+      {d ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
+        <Station n={n} on rest={d.rest} c={c} fill={fill} px={24} />
+        <T w={700} s={13} lh={1.2} c={c.text} lines={1} style={{ flex: 1 }}>{d.rest ? restName(d.name) : d.name}</T>
+      </View> : null}
+    </View>;
+  }
+
+  let track: React.ReactNode;
+  if (!v.days.length) track = <View style={{ marginTop: 12, padding: 14, borderRadius: 16, backgroundColor: fill }}>
+    <T w={600} s={14} lh={1.35} c={c['text-muted']} style={{ textAlign: 'center' }} lines={2}>{tr('saTileEmpty')}</T>
+  </View>;
+  else if (rotate) {
+    let k = 0;
+    const gap = Math.max(0, Math.min(8, (7 - v.days.length) * 3));
+    track = <Track c={c} gap={gap} w={body.w}>
+      {v.days.map((d, i) => {
+        if (!d.rest) k++;
+        const label = d.rest ? restName(d.name) : d.name;
+        return <StationButton key={d.routineId} testID={`split-station-${i}`}>
+          <Station n={k} on={i === on} rest={d.rest} c={c} fill={fill} />
+          <T w={700} s={12} lh={1.2} c={i === on ? c.text : c['text-muted']} lines={2} style={{ textAlign: 'center' }}>{label}</T>
+        </StationButton>;
       })}
-    </View>
-  </View>;
-}
-const shortName = (n: string) => n.replace(/^Push day /, 'Push ');
-function cellLabel(c: WeekCell) {
-  const key = c.kind === 'done' ? 'splitCellDone' : c.kind === 'live' ? 'splitCellLive' : c.kind === 'skip' ? 'splitCellSkip' : c.kind === 'plan' ? 'splitCellPlan' : 'splitCellRest';
-  const day = tr('splitWeekdayLong').split(',')[c.n] ?? '';
-  return `${day} ${tr(key, { name: c.name })}`;
-}
-function Circle({ cell, px, big, rotate, inner, now, colors, mode }: { cell: WeekCell; px: number; big: boolean; rotate: boolean; inner: string; now: boolean; colors: ThemeColors; mode: ThemeMode }) {
-  const tint = colors.training, r = px / 2;
-  if (cell.kind === 'done') return <Material kind="fill" fill={tint} mode={mode} colors={colors} radius={r} w={px} h={px}>
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Icon name="check" size={big ? 16 : 11} color={colors['on-accent']} /></View>
-  </Material>;
-  if (!big) {
-    const ring = now ? tint : cell.kind === 'rest' ? 'transparent' : colors['hair-2'];
-    const ink = now ? tint : cell.kind === 'rest' ? alpha(colors['text-muted'], 0.6) : colors['text-muted'];
-    return <View style={{ width: px, height: px, borderRadius: r, borderWidth: 1.5, borderColor: ring, alignItems: 'center', justifyContent: 'center' }}>
-      <T w={700} s={10} lh={1} c={ink} num style={cell.kind === 'skip' ? { textDecorationLine: 'line-through' } : undefined}>{inner}</T>
-    </View>;
+    </Track>;
+  } else {
+    const abbr = tr('splitWeekdayAbbr').split(','), today = weekdayOfToday(v.today);
+    track = <Track c={c} gap={0} w={body.w}>
+      {v.def.week.map((di, k) => {
+        const d = di >= 0 ? v.days[di] : undefined, train = !!d && !d.rest;
+        const n = train ? v.days.slice(0, di + 1).filter(x => !x.rest).length : 0;
+        return <StationButton key={k} testID={`split-station-${k}`}>
+          <Station n={n} on={k === today} rest={!train} c={c} fill={fill} />
+          <T w={700} s={12} lh={1.2} c={k === today ? c.text : c['text-muted']} lines={1} style={{ textAlign: 'center' }}>{abbr[k]}</T>
+        </StationButton>;
+      })}
+    </Track>;
   }
-  if (cell.kind === 'rest') return <View style={{ width: px, height: px, alignItems: 'center', justifyContent: 'center' }}>
-    <Material kind="well" mode={mode} colors={colors} radius={px * 0.21} w={px * 0.42} h={px * 0.42} />
+  // At L the tile is as tall as what it shows (TileDef.fit): it ends after the track and its Then line, as the design does.
+  return <View style={size === 'L' ? { minWidth: 0 } : { flex: 1, minWidth: 0 }} testID="split-tracker">
+    {wash}
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 2 }}>
+      {icon}
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>{eyebrow}{name}{run}</View>
+      {edit}
+    </View>
+    {track}
+    {size === 'L' && rotate && v.days.length ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingLeft: 4 }}>
+      <AIcon name="loop" size={14} color={c['text-muted']} />
+      <T w={600} s={12.5} lh={1.3} c={c['text-muted']} style={{ flex: 1 }}>{tr('saThenBack', { name: v.days[0].rest ? restName(v.days[0].name) : v.days[0].name })}</T>
+    </View> : null}
   </View>;
-  if (cell.kind === 'skip') return <Material kind="well" mode={mode} colors={colors} radius={r} w={px} h={px}>
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Icon name="sp-skip" size={14} color={colors['text-muted']} /></View>
-  </Material>;
-  if (cell.kind === 'live') return <View style={{ width: px, height: px, borderRadius: r, borderWidth: 2, borderColor: tint, alignItems: 'center', justifyContent: 'center' }}>
-    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: tint }} />
+}
+
+/** The track (`.trk`): stations side by side on a hairline that joins their circles. */
+function Track({ c, gap, w, children }: { c: ThemeColors; gap: number; w: number; children: React.ReactNode }) {
+  return <View style={{ flexDirection: 'row', gap, marginTop: 12 }}>
+    <View pointerEvents="none" style={{ position: 'absolute', left: w * 0.07, right: w * 0.07, top: 25, height: 2, borderRadius: 1, backgroundColor: c['hair-2'] }} />
+    {children}
   </View>;
-  return <View style={{ width: px, height: px, borderRadius: r, borderWidth: 2, borderColor: alpha(tint, 0.7), alignItems: 'center', justifyContent: 'center' }}>
-    {now || !rotate ? <Icon name="play" size={13} color={tint} /> : null}
+}
+/** A station's place on the track: part of the tile's picture, not a button of its own. */
+function StationButton({ testID, children }: { testID?: string; children: React.ReactNode }) {
+  return <View testID={testID} style={{ flex: 1, flexBasis: 0, minWidth: 0, alignItems: 'center', gap: 6, paddingTop: 8, paddingBottom: 4 }}>
+    {children}
+  </View>;
+}
+/** One station (`.st i`): the day's number, filled in Training's colour today, a moon on a ring for a rest day. */
+function Station({ n, on, rest, c, fill, px = 34 }: { n: number; on: boolean; rest: boolean; c: ThemeColors; fill: string; px?: number }) {
+  const ring = `0px 0px 0px 4px ${c.surface}`;
+  if (rest && !on) return <View style={{ width: px, height: px, borderRadius: px / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface,
+    boxShadow: `${ring}, inset 0px 0px 0px 1.5px ${c['hair-2']}` }}>
+    <Icon name="moon" size={px * 0.41} color={c['text-muted']} />
+  </View>;
+  return <View style={{ width: px, height: px, borderRadius: px / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? c.training : fill, boxShadow: ring }}>
+    {rest ? <Icon name="moon" size={px * 0.41} color={c['on-accent']} />
+      : <T w={700} s={px > 30 ? 14 : 12} lh={1} c={on ? c['on-accent'] : c.text} num>{String(n)}</T>}
   </View>;
 }
