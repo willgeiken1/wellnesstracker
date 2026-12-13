@@ -29,7 +29,7 @@ export interface TileImplementation {
   render?: TileRender;
   meta?: (props: TileRenderProps) => string;
   open?: (options: TileOptionValues, at?: TileOpenAt) => void;
-  label?: string;
+  label?: TileDef['label'];
   cover?: TileCover;
   editExtra?: TileDef['editExtra'];
   /** For a tile with styles: the renderer and meta of each style by key. */

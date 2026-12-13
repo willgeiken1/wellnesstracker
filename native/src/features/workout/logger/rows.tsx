@@ -2,6 +2,7 @@ import { t } from '@/i18n/en';
 import { useEffect } from 'react';
 import { Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Icon } from '@/components/icon';
 import { alpha, font, tabular } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import type { WorkoutStore } from '@/data/workout/store';
@@ -26,6 +27,8 @@ export interface RowActs {
 }
 export interface CardActs extends RowActs {
   more: (e: ExerciseView) => void; addSet: (e: ExerciseView) => void; warm: (e: ExerciseView) => void;
+  /** Swap the exercise for another (the picker), the same as the menu's Swap exercise. */
+  swap: (e: ExerciseView) => void;
   note: (e: ExerciseView, text: string) => void; info: (e: ExerciseView) => void;
 }
 /** Where the rest countdown sits in this card, if anywhere: on the Log button, or between sets. */
@@ -193,6 +196,7 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
         <LT w={700} s={20} lh={1.2} tr={-0.01} lines={3} color={c.text}>{e.label}</LT>
         <LT w={600} s={13} num lines={2} color={c['text-muted']} style={{ marginTop: 3 }}>{cardLine(e)}</LT>
       </View>
+      <SwapAction name={e.label} col={col} onPress={() => acts.swap(e)} testID={`swap-${ei}`} />
       <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('trainingExOptions', { name: e.label })} onPress={() => acts.more(e)}
         style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c['surface-2'] }} hitSlop={4}>
         <Glyph name="more" size={20} weight={2.6} color={c['text-muted']} />
@@ -214,7 +218,7 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
 }
 
 /** An exercise folded to one line (`.fl`): its number or a check, sets and best, and a way in. */
-export function FoldLine({ e, ei, next, col, onPress }: { e: ExerciseView; ei: number; next?: boolean; col: LoggerColors; onPress: () => void }) {
+export function FoldLine({ e, ei, next, col, onPress, onSwap }: { e: ExerciseView; ei: number; next?: boolean; col: LoggerColors; onPress: () => void; onSwap: () => void }) {
   const { c, go } = col, sets = trCount('trainingSetCount', e.total);
   const first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const plan = first ? (first.lastW != null && first.lastR != null ? wr(first.lastW, first.lastR)
@@ -222,18 +226,32 @@ export function FoldLine({ e, ei, next, col, onPress }: { e: ExerciseView; ei: n
   const line = e.all && e.best ? tr('wkSetsBest', { sets, set: wr(e.best.w, e.best.r) })
     : e.done ? (plan ? tr('wkSetsPart', { done: e.done, sets, set: plan }) : tr('wkSetsPartOnly', { done: e.done, sets }))
       : plan ? tr('wkSetsLine', { sets, set: plan }) : sets;
-  return <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityLabel={`${e.label}, ${line}`} accessibilityHint={tr('wkGoTo', { name: e.label })} onPress={onPress}
-    style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 20, marginBottom: 8,
-      backgroundColor: col.card, boxShadow: next ? [col.k.cardEdge, `inset 0px 0px 0px 1.5px ${c['hair-2']}`].filter(Boolean).join(', ') : col.k.cardEdge }}>
-    <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: e.all ? alpha(go, 0.18) : c['surface-2'] }}>
-      {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{ei + 1}</LT>}
-    </View>
-    <View style={{ flex: 1, minWidth: 0 }}>
-      <LT w={700} s={15} lines={2} color={e.all ? c['text-muted'] : c.text}>{e.label}</LT>
-      <LT w={600} s={13} num lines={2} color={c['text-muted']}>{line}</LT>
-    </View>
-    {e.all && e.sets.some(s => s.pr) && <PrBadge col={col} />}
-    <Glyph name="right" size={18} color={c['text-muted']} />
+  // The row opens the exercise; its labeled Swap beside it is a button of its own (`.fl`: `.flm` and `.wsw.q`).
+  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 20, marginBottom: 8,
+    backgroundColor: col.card, boxShadow: next ? [col.k.cardEdge, `inset 0px 0px 0px 1.5px ${c['hair-2']}`].filter(Boolean).join(', ') : col.k.cardEdge }}>
+    <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityLabel={`${e.label}, ${line}`} accessibilityHint={tr('wkGoTo', { name: e.label })} onPress={onPress}
+      style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: 14, paddingRight: 4, borderRadius: 20 }}>
+      <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: e.all ? alpha(go, 0.18) : c['surface-2'] }}>
+        {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{ei + 1}</LT>}
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <LT w={700} s={15} lines={2} color={e.all ? c['text-muted'] : c.text}>{e.label}</LT>
+        <LT w={600} s={13} num lines={2} color={c['text-muted']}>{line}</LT>
+      </View>
+      {e.all && e.sets.some(s => s.pr) && <PrBadge col={col} />}
+    </Tappable>
+    <SwapAction quiet name={e.label} col={col} onPress={onSwap} testID={`swap-row-${ei}`} />
+  </View>;
+}
+
+/** The labeled Swap (`.wsw`): an icon and the word, on a soft pill on the open card and bare on a folded row (`.q`). */
+function SwapAction({ name, col, onPress, quiet, testID }: { name: string; col: LoggerColors; onPress: () => void; quiet?: boolean; testID?: string }) {
+  const { c } = col;
+  return <Tappable dim={quiet ? 'text' : 'fill'} accessibilityRole="button" accessibilityLabel={tr('sxSwapTitle', { name })} onPress={onPress} testID={testID}
+    style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999,
+      paddingLeft: quiet ? 8 : 13, paddingRight: quiet ? 14 : 13, backgroundColor: quiet ? undefined : c['surface-2'] }}>
+    <Icon name="swap" size={16} color={c.accent} />
+    <LT w={700} s={quiet ? 15 : 14} color={quiet ? c.accent : c.text}>{tr('sxSwap')}</LT>
   </Tappable>;
 }
 

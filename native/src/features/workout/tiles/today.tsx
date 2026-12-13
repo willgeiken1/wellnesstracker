@@ -1,39 +1,30 @@
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { useAuth } from '@/auth/provider';
 import { mix } from '@/components/kit-style';
 import type { TileRenderProps } from '@/features/tiles';
 import { t } from '@/i18n/en';
 import { clockMs } from '@/features/settings/clock';
 import { useClockUnit } from '@/features/settings/prefs';
 import { clock, DAY_LETTERS } from '../training-data';
-import { startTraining } from '../start-workout';
 import { trainingNav } from '../nav';
 import { tr } from '../tr';
 import { setText } from '../set-text';
 import { Cells, Gauge, Glow, IconChip, K, LiveDot, Material, N, S, B, T, TileButton, useNow, useTrainingData } from './parts';
+import { TodayCard } from './today-card';
+import { setSession } from './session-label';
 
 /** 1. The workout going now, or the next plan day to start. */
 export function SessionTile(p: TileRenderProps) {
   const { colors, mode, body, size, options, editing, preview } = p;
-  const data = useTrainingData(), { repository } = useAuth(), ck = useClockUnit();
+  const data = useTrainingData(), ck = useClockUnit();
   const live = data?.live() ?? null;
   const now = useNow(!!live && !editing && !preview);
   const tint = colors.training, W = body.w;
-  if (!data || !live) {
-    const next = data?.plan().next ?? null;
-    const name = next?.name || t('trainingEmptyWorkout');
-    return <View style={{ flex: 1, justifyContent: 'space-between' }}>
-      <Glow w={p.frame.w} h={p.frame.h} color={tint} />
-      <View>
-        <K colors={colors}>{t('trainingNothingInProgress')}</K>
-        <T w={700} s={20} lh={1.2} c={colors.text} style={{ marginTop: 8 }}>{name}</T>
-        {next ? <S colors={colors} style={{ marginTop: 3 }}>{tr('trainingNextLine', { when: data!.today === next.last ? t('trainingTomorrow') : t('trainingToday'), n: next.exercises.length, min: data!.estimate(next) })}</S> : null}
-      </View>
-      <TileButton label={tr('trainingStartName', { name })} icon="play" small={size === 'S'} w={size === 'S' ? W : W} tint={tint} colors={colors} mode={mode}
-        onPress={() => repository && startTraining(repository, next?.routineId)} />
-    </View>;
-  }
+  // While a workout is going the whole tile reads as it and resumes it (with nothing going, the Today card reports).
+  const said = live ? tr('trainingCardLiveSaid', { name: live.name, done: live.done, total: live.total }) : '', resumeName = live ? tr('trainingResumeName', { name: live.name }) : '';
+  useEffect(() => { if (live && !editing && !preview) setSession(`${said} ${resumeName}`, resumeName, () => trainingNav.logger()); }, [live, editing, preview, said, resumeName]);
+  if (!data || !live) return <TodayCard {...p} />;
   const elapsed = clock(Math.max(0, now - live.startedAt));
   const cellsLabel = tr('trainingSetsDoneLabel', { done: live.done, total: live.total });
   const resume = (small: boolean, w: number, h?: number) => <TileButton label={small ? t('trainingResume') : t('trainingResumeWorkout')} icon="play" small={small} w={w} h={h}
@@ -91,7 +82,8 @@ export function SessionTile(p: TileRenderProps) {
         </View>
       </View>
     </Material> : <S colors={colors}>{t('trainingAllSetsDone')}</S>;
-  return <View style={{ flex: 1 }}>
+  // L sizes to what it shows (TileDef.fit), so nothing here stretches.
+  return <View>
     <Glow w={p.frame.w} h={p.frame.h} color={tint} />
     {head}
     <T w={700} s={24} lh={1.15} tr={-0.025} c={colors.text} style={{ marginTop: 10 }}>{live.name}</T>
@@ -107,7 +99,7 @@ export function SessionTile(p: TileRenderProps) {
     </View>
     <View style={{ marginTop: 12 }}>{cells}</View>
     <View style={{ marginTop: 12 }}>{under}</View>
-    <View style={{ marginTop: 'auto' }}>{resume(false, W, 44)}</View>
+    <View style={{ marginTop: 16 }}>{resume(false, W, 44)}</View>
   </View>;
 }
 
