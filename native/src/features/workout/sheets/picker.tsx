@@ -112,7 +112,7 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
       {/* The bank's equipment (Insight Mockup v21): any, or one kind. */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 8 }}
         accessibilityLabel={tr('splitFilterEquipment')} testID="exercise-picker-equipment">
-        {[null, ...EQUIPMENT_KINDS].map(m => <Chip key={m ?? 'any'} label={m ?? tr('splitAllEquipment')} selected={equip === m} onPress={() => setEquip(m)} />)}
+        {[null, ...EQUIPMENT_KINDS].map(m => <Chip key={m ?? 'any'} label={m ?? tr('splitAllEquipment')} selected={equip === m} small onPress={() => setEquip(m)} />)}
       </ScrollView>
       <View style={{ paddingHorizontal: 16 }}>
         {!filtered && recent.length > 0 && <>{group(tr('trainingRecent'))}{list(recent, 'r')}</>}
