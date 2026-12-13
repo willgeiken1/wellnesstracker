@@ -456,7 +456,8 @@ function Timeline({ d, w, h, mh, mw = 6, target, ticks }: { d: Data; w: number; 
   </View>;
 }
 const Timing: TileBody = ({ p, repo, d }) => {
-  const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : (W.live ? Math.max(W.last!, W.now) : W.last!) - W.first;
+  // The window is first meal to last meal, today too (the design's 7h 40m); the band on the line still runs on to now.
+  const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : W.last! - W.first;
   const close = tg && W.first != null ? W.first + tg : null;
   const note = W.first == null ? t('foodNothingLoggedYet') : tg ? W.live ? <>{t('foodWindowCloses')} <B>{hm(close!, d.ck)}</B></> : span <= tg ? tx('foodInsideWindow', { n: tg }) : tx('foodPastWindow', { d: dur(span - tg), n: tg })
     : <>{t('foodLastMeal')} <B>{hm(W.last!, d.ck)}</B></>;
