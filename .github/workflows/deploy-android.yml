@@ -7,9 +7,9 @@ name: Build Android
 # - EAS creates and keeps the Android upload key on the first build; no Mac or local keystore is needed.
 # - The AAB is not uploaded to Play. Download it from the build page on expo.dev and upload it to the closed test in
 #   Play Console (native/docs/google-play.md). Automatic uploads need a Google service account key first.
-# Runs in the expo-release environment, like Deploy iOS's ship job: GitHub holds it until Will approves, and its
-# EXPO_PUBLISH_TOKEN secret is the only Expo token that can build. Without it, or with the environment unprotected,
-# the run fails and builds nothing.
+# Runs in the expo-release environment (main only), like Deploy iOS's ship job, and its EXPO_PUBLISH_TOKEN secret is
+# the only Expo token that can build. Only Will starts it. Without the token, or with the environment open to other
+# branches, the run fails and builds nothing.
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ concurrency:
 
 permissions:
   contents: read
-  # The build checks that expo-release still requires Will's approval.
+  # The build checks that expo-release is still limited to main.
   actions: read
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
     name: Build the Android App Bundle on EAS
     # Builds from other branches would put unmerged code in front of testers.
     if: github.ref == 'refs/heads/main'
-    # Will is this environment's required reviewer, and its EXPO_PUBLISH_TOKEN is the only token that can build.
+    # Limited to main, and its EXPO_PUBLISH_TOKEN is the only token that can build.
     environment: expo-release
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -40,7 +40,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EAS_CLI: eas-cli@27.11.0
     steps:
-      - name: Check that expo-release waits for Will
+      - name: Check that expo-release is limited to main
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,12 +50,11 @@ jobs:
             echo "::error title=No Expo token::Add EXPO_PUBLISH_TOKEN to the expo-release environment (native/docs/testflight.md). Nothing was built."
             exit 1
           fi
-          # The token only means something behind the approval, so refuse to use it from an environment without one.
-          if rules=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
-            --jq '"\([.protection_rules[]? | select(.type == "required_reviewers")] | length) \(.deployment_branch_policy != null)"'); then
-            read -r reviewers branches <<<"$rules"
-            if [ "$reviewers" = "0" ] || [ "$branches" != "true" ]; then
-              echo "::error title=expo-release isn't protected::Add Will as a required reviewer and limit it to main (native/docs/testflight.md). Nothing was built."
+          # The token is only safe while other branches can't reach it, so refuse an environment open to them.
+          if branches=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
+            --jq '.deployment_branch_policy != null'); then
+            if [ "$branches" != "true" ]; then
+              echo "::error title=expo-release isn't limited to main::Set its Deployment branches to main only (native/docs/testflight.md). Nothing was built."
               exit 1
             fi
           else

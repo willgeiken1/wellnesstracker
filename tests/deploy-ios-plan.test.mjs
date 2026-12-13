@@ -197,20 +197,21 @@ test('the workflow builds only on a Build now run and keeps those runs out of th
   assert.match(workflow, /actions: read/);
 });
 
-test('only the approval-gated ship job holds the Expo token that can publish', () => {
+test('only the ship job, in the main-only expo-release environment, holds the Expo token that can publish', () => {
   const [planJob, shipJob] = workflow.split('\n  ship:\n');
   assert.ok(shipJob, 'Deploy iOS has a ship job');
-  // Ship waits for Will's approval in the expo-release environment, and only after plan chose build or update.
+  // Ship runs in the expo-release environment, and only after plan chose build or update.
   assert.match(shipJob, /\n    environment: expo-release\n/);
   assert.match(shipJob, /\n    needs: plan\n    if: needs\.plan\.outputs\.action == 'build' \|\| needs\.plan\.outputs\.action == 'update'\n/);
   assert.match(shipJob, /EAS_CLI" build --platform ios/);
   assert.match(shipJob, /EAS_CLI" update --channel production/);
   // The publishing token has a name no repository secret has, so ship can't fall back to an unprotected copy,
-  // and ship refuses an expo-release that has lost its reviewer or its main-only rule.
+  // and ship refuses an expo-release that other branches can reach. Will removed the Approve tap on Dec 13 2026,
+  // so ship must not require a reviewer.
   assert.equal((shipJob.match(/secrets\.EXPO_PUBLISH_TOKEN \}\}/g) || []).length, 2);
   assert.doesNotMatch(shipJob, /secrets\.EXPO_TOKEN|EXPO_VIEW_TOKEN/);
   assert.match(shipJob, /environments\/expo-release/);
-  assert.match(shipJob, /select\(\.type == "required_reviewers"\)/);
+  assert.doesNotMatch(shipJob, /required_reviewers|waits for Will/);
   assert.match(shipJob, /deployment_branch_policy != null/);
   // Plan decides in expo-plan with the planning token, never builds or publishes, and never sees the publishing token.
   assert.match(planJob, /\n    environment: expo-plan\n/);
@@ -226,12 +227,14 @@ test('only the approval-gated ship job holds the Expo token that can publish', (
   assert.doesNotMatch(workflow, /present=false/);
 });
 
-test('Build Android also waits for Will in expo-release, with the same token and checks', () => {
+test('Build Android also runs in expo-release, with the same token and checks', () => {
   const android = readFileSync(path.join(root, '.github/workflows/deploy-android.yml'), 'utf8');
   assert.match(android, /\n    environment: expo-release\n/);
   assert.match(android, /EXPO_TOKEN: \$\{\{ secrets\.EXPO_PUBLISH_TOKEN \}\}/);
   assert.doesNotMatch(android, /secrets\.EXPO_TOKEN/);
   assert.match(android, /environments\/expo-release/);
+  assert.match(android, /deployment_branch_policy != null/);
+  assert.doesNotMatch(android, /required_reviewers/);
   assert.match(android, /::error title=No Expo token::/);
   assert.match(android, /actions: read/);
   assert.doesNotMatch(android, /steps\.gate/);
