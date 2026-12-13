@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { router } from 'expo-router';
-import { Badge } from '@/components/badge';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip, Chips } from '@/components/chip';
@@ -21,9 +20,9 @@ import { MUSCLE_GROUPS, type MuscleGroup } from '../workout/training-data';
 import { tr, trCount } from '../workout/tr';
 import { timesPerWeek, weeklySets, type SplitMode } from './model';
 import { ControlRow, CoverageCard, DayNumber, ModeControl, PerWeekStepper, SheetEyebrow, WeekdayChips } from './parts';
-import { SPLIT_PRESETS, spreadWeek, type SplitPreset } from './presets';
-import { presetFor, type DayDraft, type SplitStore, type Undo } from './store';
-import { presetFrequency, scheduleLine, useSplit } from './tile';
+import { LIBRARY_PRESETS, spreadWeek, type SplitPreset } from './presets';
+import { presetFor, type DayDraft, type SplitStore, type SplitView, type Undo } from './store';
+import { useSplit } from './tile';
 
 /** Close every sheet back to Training; with `then`, open the Split screen once they have gone. */
 function closeAll(reduceMotion: boolean, then?: () => void) {
@@ -40,6 +39,20 @@ function chosenToast(store: SplitStore, had: boolean, undo: Undo) {
 }
 
 /* ---------- Change split: the library (Flow Fit, mockup v33) ---------- */
+/** Your split's line in the library: "6 days · in order · 5 a week", with " and 1 rest" after the days when it has rest days,
+ * or "4 days · set weekdays · 4 a week". */
+export function libraryMeta(v: Pick<SplitView, 'def' | 'days'>) {
+  const n = v.days.filter(d => !d.rest).length, r = v.days.length - n, days = trCount('splitDays', n);
+  return v.def.mode === 'rotate'
+    ? tr('splitLibMetaRotate', { days, rest: r ? tr('splitLibMetaRest', { n: r }) : '', n: v.def.perWeek })
+    : tr('splitLibMetaWeekdays', { days, n: v.def.week.filter(w => w >= 0).length });
+}
+/** The preset a split was made from: Push Pull Legs comes as six days and as three, so it is the one with as many days. */
+function isCurrent(v: Pick<SplitView, 'def' | 'days'>, p: SplitPreset) {
+  const family = (key: string) => key === 'ppl3' ? 'ppl' : key;
+  if (family(v.def.key) !== family(p.key)) return false;
+  return family(p.key) !== 'ppl' || v.days.filter(d => !d.rest).length === p.days.length;
+}
 type Jump = 'your' | 'build' | 'presets';
 /** Which section the list is in: the last one whose top has reached the pinned header (24 pt of slack), or Presets once
  * the list is at its end. `tops` are the sections' tops in the list, under the header. */
@@ -108,7 +121,7 @@ export function SplitLibrarySheet() {
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <KitText weight={700} size={16} lineHeight={1.2} tracking={-0.01} numberOfLines={1}>{v.def.name}</KitText>
-          <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1} style={{ marginTop: 2 }}>{`${trCount('splitDays', v.days.length)} · ${scheduleLine(v)}`}</KitText>
+          <KitText weight={500} size={12.5} lineHeight={1.3} color="text-muted" style={{ marginTop: 2 }} testID="split-library-meta">{libraryMeta(v)}</KitText>
         </View>
         <Button label={tr('splitEdit')} size="sm" variant="quiet" onPress={() => closeAll(reduceMotion, () => trainingNav.plan())} />
       </Card>
@@ -117,39 +130,43 @@ export function SplitLibrarySheet() {
       <SheetEyebrow first={!v}>{tr('splitBuildOwn')}</SheetEyebrow>
       <List>
         <ListRow icon="plus" color="training" title={tr('splitStartBlank')} sub={tr('splitStartBlankSub')} onPress={() => trainingNav.splitNew(true)} testID="split-start-blank" />
-        <ListRow icon="copy" color="training" title={tr('splitFromPreset')} sub={tr('splitFromPresetSub')} onPress={() => {
+        <ListRow icon="copy" color="training" title={tr('splitFromPreset')} sub={tr('splitFromPresetSub')} chevron={false} onPress={() => {
           setCurrent('presets'); scroll.current?.scrollTo({ y: Math.max(0, (tops.presets ?? 0) - 6), animated: !reduceMotion });
         }} />
       </List>
     </View>
     <View onLayout={at('presets')} testID="split-section-presets" style={{ gap: 10 }}>
       <SheetEyebrow>{tr('splitPresets')}</SheetEyebrow>
-      {SPLIT_PRESETS.map(p => <PresetRow key={p.key} preset={p} store={split.store} current={!!v && v.def.key === p.key} />)}
+      {LIBRARY_PRESETS.map(p => <PresetRow key={p.key} preset={p} current={!!v && isCurrent(v, p)} />)}
     </View>
     <ListFooter>{tr('splitLibraryFoot')}</ListFooter>
   </Sheet>;
 }
-function PresetRow({ preset, store, current }: { preset: SplitPreset; store: SplitStore; current: boolean }) {
-  const k = useKit(), freq = presetFrequency(store, preset);
+/** A preset's badge (`.ff-badge`): its number of days, or Current in the training colour. */
+function PresetBadge({ label, on }: { label: string; on: boolean }) {
+  const k = useKit();
+  return <View style={{ height: 24, paddingHorizontal: 9, borderRadius: 8, justifyContent: 'center', backgroundColor: on ? alpha(k.c.training, 0.15) : alpha(k.c.text, 0.08) }}>
+    <KitText weight={600} size={12} color={on ? 'training' : 'text-muted'}>{label}</KitText>
+  </View>;
+}
+function PresetRow({ preset, current }: { preset: SplitPreset; current: boolean }) {
+  const k = useKit(), days = trCount('splitDays', preset.days.length);
   return <Tappable dim="row" accessibilityRole="button" onPress={() => trainingNav.splitSetup(preset.key)} testID={`split-preset-${preset.key}`}
-    accessibilityLabel={`${preset.name}. ${preset.blurb}`}>
+    accessibilityLabel={`${preset.name}, ${days}. ${preset.blurb}`}>
     <Card style={{ padding: 16 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <KitText weight={700} size={17} lineHeight={1.2} tracking={-0.015} style={{ flex: 1 }}>{preset.name}</KitText>
-        {current ? <Badge label={tr('splitCurrent')} color="training" /> : <Badge label={tr('splitNAWeek', { n: preset.perWeek })} />}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <KitText weight={700} size={17} lineHeight={1.2} tracking={-0.015} style={{ flex: 1, minWidth: 0 }}>{preset.name}</KitText>
+        <PresetBadge label={current ? tr('splitCurrent') : days} on={current} />
       </View>
       <KitText weight={500} size={13} lineHeight={1.4} color="text-muted" style={{ marginTop: 5, marginBottom: 12 }}>{preset.blurb}</KitText>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-        {preset.days.map(d => <View key={d.name} style={{ height: 26, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.12) }}>
-          <KitText weight={600} size={12} color="training">{d.name}</KitText>
+        {preset.days.map(d => <View key={d.name} style={{ minHeight: 26, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.12) }}>
+          <KitText weight={600} size={12} lineHeight={1.2} color="training">{d.name}</KitText>
         </View>)}
       </View>
-      <View style={{ flexDirection: 'row', gap: 14, marginTop: 12 }}>
-        {([['sp-split', trCount('splitDays', preset.days.length)], ['repeat', tr(freq === 2 ? 'splitFreq2' : 'splitFreq1').replace(/^Each muscle /, '')], ['person', preset.level]] as const)
-          .map(([icon, text]) => <View key={icon} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <Icon name={icon} size={14} color={k.c['text-muted']} />
-            <KitText weight={600} size={12} color="text-muted" numberOfLines={1}>{text}</KitText>
-          </View>)}
+      <View testID={`split-preset-meta-${preset.key}`} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4, marginTop: 12 }}>
+        <KitText weight={600} size={12} lineHeight={1.3} color="text-muted">{tr('splitSessionsAWeek', { n: preset.perWeek })}</KitText>
+        <KitText weight={600} size={12} lineHeight={1.3} color="text-muted">{days}</KitText>
       </View>
     </Card>
   </Tappable>;
