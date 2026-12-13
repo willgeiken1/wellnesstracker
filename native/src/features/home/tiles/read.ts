@@ -97,9 +97,9 @@ function readUpNext(store: WorkoutStore, now: Date): string | null {
 
 /** The day score for each day of the window, from the same day-score model as Home's hero and Progress, so every
  * surface shows the same number for a day. The tile's third pillar is the day score's Sleep. Held in memory only. */
-function readScores(store: WorkoutStore, days: string[], health: HealthDays | null): ScoreDayIn[] {
+function readScores(store: WorkoutStore, days: string[], health: HealthDays | null, now: Date): ScoreDayIn[] {
   try {
-    return scoreDays({ store, days, steps: lastOf(health?.steps, days.length), sleepHours: lastOf(health?.sleepHours, days.length) })
+    return scoreDays({ store, days, steps: lastOf(health?.steps, days.length), sleepHours: lastOf(health?.sleepHours, days.length), now })
       .map(p => ({ value: dayScore(p), training: p.training, food: p.food, recovery: p.sleep }));
   } catch { return days.map(() => ({ value: null, training: null, food: null, recovery: null })); }
 }
@@ -168,7 +168,7 @@ export function readAppData(store: WorkoutStore, now: Date, health: HealthDays |
   return {
     days, food, nextMeal, recentFoods: recent, weighIns, water: readWaterIn(store.repo, days, now),
     volumeKg: training.volumeKg, volumeByGroupKg: training.byGroup, volumeLastWeekKg: training.lastWeek, workoutsThisWeek: training.workouts,
-    active: readActive(store), upNext: readUpNext(store, now), score: readScores(store, days, health),
+    active: readActive(store), upNext: readUpNext(store, now), score: readScores(store, days, health, now),
     weightUnit: store.unit(), newTiles: readNewTiles(store, now, weighIns),
   };
 }

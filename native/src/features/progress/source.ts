@@ -117,7 +117,16 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     d.days.kcal = d.days.kcal.map((v, i) => foods[i].logged ? finite(foods[i].kcal) ? foods[i].kcal : null : i === HISTORY - 1 ? null : v);
     d.food = foodToday(repo, today, foods);
     if (d.food.eatenKcal != null) d.dayNotes[6] = `${d.dayNotes[6]} ${fill(t('progressSampleNoteSoFar'), { kcal: fmt(d.food.eatenKcal) })}`;
-    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods });
+    // The workout going now is the sample's own: today's minutes are its minutes so far against the goal in Settings, as
+    // Home shows them and as the Training pillar counts them, so "24 of 60 min" never sits beside another share.
+    const going = store.active(), start = Number(going?.data.started_at);
+    d.training = { ...d.training, goalMin: trainGoalOf(repo, trainGoalMin) };
+    if (going && finite(start) && d.training.active) {
+      const min = Math.max(0, Math.round((now.getTime() - start) / 60000));
+      d.days.training = d.days.training.slice(); d.days.training[HISTORY - 1] = min;
+      d.training.active = { ...d.training.active, min };
+    }
+    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods, now, trainGoalMin });
     const scores = all.map(dayScore);
     d.days.score = d.days.score.map((v, i) => scores[i] ?? v);
     scoreFrom(d, all);
@@ -203,7 +212,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   /* the day score, each day: the same function Home's hero reads */
   const logsTraining = !!firstDay;
   const sleep = d.days.sleep;
-  const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods });
+  const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods, now, trainGoalMin });
   d.days.score = all.map(dayScore);
   scoreFrom(d, all);
   d.dayNotes = daysEnding(today, 7).map((day, i) => {
