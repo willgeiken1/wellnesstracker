@@ -127,6 +127,12 @@ export class WorkoutStore {
     });
   }
   skipped(entryId: string) { return this.repo.localGet<boolean>(`skipped:${entryId}`) === true; }
+  /**
+   * How many times this exercise was changed in place (a swap with nothing logged, or one whose logged sets were thrown
+   * away). The Live Activity names each set by exercise and turn, so a press made for the old exercise can't log into
+   * the new one that took over its id and slots.
+   */
+  exerciseTurn(entryId: string) { const n = this.repo.localGet<number>(`exerciseTurn:${entryId}`); return Number.isInteger(n) && n! > 0 ? n! : 0; }
   skipExercise(entryId: string, skipped = true) {
     this.beginEditing(String(this.repo.get('entries', entryId)?.data.session_id));
     if (skipped && this.sets(entryId).length > 0) throw Error('Cannot skip completed sets.');
@@ -197,6 +203,7 @@ export class WorkoutStore {
         this.repo.localSave(`repRange:${entryId}`, null);
         this.repo.localSave(`draft:${entryId}`, Array.from({ length: Math.max(1, drafts.length) }, () => ({weight:'',reps:''})));
         this.repo.localSave(`skipped:${entryId}`, false);
+        this.repo.localSave(`exerciseTurn:${entryId}`, this.exerciseTurn(entryId) + 1);
         return updated;
       }
       const replacement = this.addExercise(String(entry.data.session_id), name, Math.max(1,pending.length));

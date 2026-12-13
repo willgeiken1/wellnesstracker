@@ -189,6 +189,54 @@ describe('the widget’s buttons', () => {
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
     expect(store.timer()!.endAt).toBe(NOW - 5000 + store.rest('Squat').seconds * 1000);
   });
+  test('a press made before a swap with nothing logged does not log into the new exercise, and a fresh one does', () => {
+    const { store, session, squat } = workout();
+    const before = workoutActivityState(store, session, 'orchidEvening').set!;
+    expect(before.entryId).toBe(squat.id);
+    store.replaceExercise(squat.id, 'Hack Squat', 'swap');
+    applyActivityEvents(store, [
+      { type: 'draft', entryId: before.entryId, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW },
+      { type: 'log', entryId: before.entryId, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW },
+    ]);
+    expect(store.drafts(squat.id).every(d => !d.setId && d.weight === '' && d.reps === '')).toBe(true);
+    expect(store.sets(squat.id)).toHaveLength(0);
+    const after = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(after).toMatchObject({ entryId: `${squat.id}~1`, name: 'Hack Squat', index: 0 });
+    applyActivityEvents(store, [{ type: 'log', entryId: after.entryId, index: 0, weight: 100, reps: 8, sessionId: session.id, at: NOW }]);
+    expect(store.sets(squat.id)).toHaveLength(1);
+    expect(store.sets(squat.id)[0].data).toMatchObject({ reps: 8, entered_value: 100 });
+    expect(store.repo.get('entries', squat.id)!.data.exercise).toBe('Hack Squat');
+  });
+  test('a press made before a swap that threw the logged sets away does not log into the new exercise', () => {
+    const { store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const stale = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(stale).toMatchObject({ entryId: squat.id, index: 1 });
+    const logged = store.sets(squat.id).map(x => x.id);
+    store.replaceExercise(squat.id, 'Hack Squat', 'swap', { sourceExercise: 'Squat', loggedSetIds: logged, keepLogged: false });
+    applyActivityEvents(store, [
+      { type: 'log', entryId: stale.entryId, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW + 1000 },
+      { type: 'log', entryId: stale.entryId, index: 1, weight: 135, reps: 5, sessionId: session.id, at: NOW + 1000 },
+    ]);
+    expect(store.sets(squat.id)).toHaveLength(0);
+    const fresh = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(fresh).toMatchObject({ entryId: `${squat.id}~1`, name: 'Hack Squat' });
+    store.replaceExercise(squat.id, 'Leg Press', 'swap');
+    applyActivityEvents(store, [{ type: 'log', entryId: fresh.entryId, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW + 2000 }]);
+    expect(store.sets(squat.id)).toHaveLength(0);
+    expect(workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!.entryId).toBe(`${squat.id}~2`);
+  });
+  test('a press for a swap that kept the logged sets still matches only the exercise it was made for', () => {
+    const { store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const logged = store.sets(squat.id).map(x => x.id);
+    const replacement = store.replaceExercise(squat.id, 'Hack Squat', 'swap', { sourceExercise: 'Squat', loggedSetIds: logged, keepLogged: true });
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 1, weight: 135, reps: 5, sessionId: session.id, at: NOW + 1000 }]);
+    expect(store.sets(squat.id)).toHaveLength(1);
+    expect(store.sets(replacement.id)).toHaveLength(0);
+    const next = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(next).toMatchObject({ entryId: replacement.id, name: 'Hack Squat' });
+  });
   test('the steppers change the set without logging it', () => {
     const { store, session, squat } = workout();
     applyActivityEvents(store, [{ type: 'draft', entryId: squat.id, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW }]);

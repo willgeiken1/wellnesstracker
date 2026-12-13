@@ -147,14 +147,28 @@ function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): Activ
         || before.has(`${m.entry.id}:${slot.index}`));
       rest = roundDone ? Math.max(...members.map(m => m.rest)) : 0;
     }
-    out.push(activitySet(e, s, rest));
+    out.push(activitySet(store, e, s, rest));
   });
   return out;
 }
 
-function activitySet(e: ExerciseView, s: SetView, rest: number): ActivitySet {
+/**
+ * The name the widget echoes back for an exercise's sets: its id, then its turn once it was swapped in place, so a press
+ * made before the swap no longer matches. An unswapped exercise keeps its plain id, as builds before turns sent it.
+ */
+export function activityEntryKey(store: WorkoutStore, entryId: string) {
+  const turn = store.exerciseTurn(entryId);
+  return turn === 0 ? entryId : `${entryId}~${turn}`;
+}
+/** The exercise a press names, or null when it named an earlier turn of it (the exercise was swapped since). */
+function pressedEntry(store: WorkoutStore, key: string) {
+  const [, entryId, turn] = /^(.+?)(?:~([1-9]\d*))?$/.exec(key) ?? [];
+  return entryId && Number(turn ?? 0) === store.exerciseTurn(entryId) ? entryId : null;
+}
+
+function activitySet(store: WorkoutStore, e: ExerciseView, s: SetView, rest: number): ActivitySet {
   const set: ActivitySet = {
-    entryId: e.entry.id, index: s.index, name: clip(e.label, NAME_MAX), short: clip(e.label.split(/\s+/)[0] || e.label, SHORT_MAX),
+    entryId: activityEntryKey(store, e.entry.id), index: s.index, name: clip(e.label, NAME_MAX), short: clip(e.label.split(/\s+/)[0] || e.label, SHORT_MAX),
     num: s.num, of: e.total, weight: num(s.draft.weight || s.weightHint), reps: Math.round(num(s.draft.reps || s.repsHint)),
     unit: e.unit, rest,
   };
@@ -204,22 +218,25 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
   for (const event of events) {
     if (event.type === 'draft' || event.type === 'log') {
       if (!event.entryId || event.index == null) continue;
-      const entry = store.repo.get('entries', event.entryId);
-      const draft = store.drafts(event.entryId)[event.index];
-      if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(event.entryId)) continue;
+      // A press for an exercise that was since swapped in place is dropped, so it can't log into the new one.
+      const entryId = pressedEntry(store, event.entryId);
+      if (!entryId) continue;
+      const entry = store.repo.get('entries', entryId);
+      const draft = store.drafts(entryId)[event.index];
+      if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(entryId)) continue;
       const session = store.repo.get('sessions', String(entry.data.session_id));
       if (!session || session.id !== event.sessionId || session.data.finished_at != null) continue;
       if (event.weight != null && event.reps != null) {
-        store.editDraft(event.entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
+        store.editDraft(entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
       }
       if (event.type === 'log') {
-        const e = loggerView(store, session).exercises.find(x => x.entry.id === event.entryId);
+        const e = loggerView(store, session).exercises.find(x => x.entry.id === entryId);
         const s = e?.sets[event.index];
         if (!e || !s || s.done || checkSet(store, e, s, event.at) !== 'done') continue;
         // The rest the widget started, so the app matches the countdown the person saw: a +15s on the rest before may
         // since have become this exercise's rest, and after the last set it carried the widget started none. No length (its
         // carried sets ran out with more waiting in the app): the app's own rest stands.
-        const setId = store.drafts(event.entryId)[event.index]?.setId, timer = store.timer();
+        const setId = store.drafts(entryId)[event.index]?.setId, timer = store.timer();
         if (event.length == null || !setId || !timer || timer.setId !== setId || timer.ended) continue;
         if (event.length <= 0) store.skipTimer();
         else if (timer.duration !== event.length) store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });
