@@ -11,15 +11,15 @@ name: Deploy iOS
 #   failed one). The summary of a manual run, and of a merge that waits, lists the merges since the last build.
 # The fingerprint, the build lookup and the update export run on GitHub's free runner (public repo), so nothing here
 # uses Expo CI/CD minutes. A build still uses one EAS build; its TestFlight upload runs on EAS Submit (--auto-submit).
-# Two jobs, so the Expo token that can publish is used only after Will taps Approve:
+# Two jobs, so the Expo token that can publish is used only by the job that publishes, and only on main:
 # - plan decides with EXPO_VIEW_TOKEN, ideally a read-only Expo token, kept in the expo-plan environment (main only,
 #   no approval), and runs the app's checks. Until that exists it falls back to the repository EXPO_TOKEN with a
 #   warning. With neither it fails, so a deploy never stops in silence.
-# - ship runs only when plan says build or update, in the expo-release environment. Will is its required reviewer,
-#   so GitHub holds the job until he approves it. The token that can publish is that environment's EXPO_PUBLISH_TOKEN,
-#   a name no repository secret has, so the job can't fall back to an unprotected copy. It also refuses to run if
-#   expo-release has lost its required reviewer or its main-only rule.
-#   A merge that only waits for Build now, and every check run, asks for nothing.
+# - ship runs only when plan says build or update, in the expo-release environment (main only). Will merges every
+#   change to main, so his merge yes is the approval; on Dec 13 2026 he removed the extra Approve tap ("im not doing
+#   this every time"). The token that can publish is that environment's EXPO_PUBLISH_TOKEN, a name no repository
+#   secret has, so the job can't fall back to an unprotected copy. It refuses to run if expo-release has lost its
+#   main-only rule. If a required reviewer is ever added back, GitHub holds the job until it is approved.
 # The decision and the summary are in scripts/deploy-ios-plan.sh (tests/deploy-ios-plan.test.mjs).
 
 on:
@@ -124,8 +124,7 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: bash ../scripts/deploy-ios-plan.sh
 
-      # Nothing reaches phones unless the app typechecks and its tests pass on this exact commit, and Will is asked
-      # to approve only once they have.
+      # Nothing reaches phones unless the app typechecks and its tests pass on this exact commit.
       - name: Typecheck and test before shipping
         if: steps.plan.outputs.action == 'build' || steps.plan.outputs.action == 'update'
         run: |
@@ -134,10 +133,10 @@ jobs:
           npm test -- --ci
 
   ship:
-    name: Publish the update or start the TestFlight build (waits for Will's approval)
+    name: Publish the update or start the TestFlight build
     needs: plan
     if: needs.plan.outputs.action == 'build' || needs.plan.outputs.action == 'update'
-    # Will is this environment's required reviewer, and its EXPO_PUBLISH_TOKEN is the only token that can publish.
+    # Limited to main, and its EXPO_PUBLISH_TOKEN is the only token that can publish.
     environment: expo-release
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -149,7 +148,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EAS_CLI: eas-cli@27.11.0
     steps:
-      - name: Check that expo-release waits for Will
+      - name: Check that expo-release is limited to main
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,12 +158,11 @@ jobs:
             echo "::error title=No Expo token::Add EXPO_PUBLISH_TOKEN to the expo-release environment (native/docs/testflight.md). Nothing was published or built."
             exit 1
           fi
-          # The token only means something behind the approval, so refuse to use it from an environment without one.
-          if rules=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
-            --jq '"\([.protection_rules[]? | select(.type == "required_reviewers")] | length) \(.deployment_branch_policy != null)"'); then
-            read -r reviewers branches <<<"$rules"
-            if [ "$reviewers" = "0" ] || [ "$branches" != "true" ]; then
-              echo "::error title=expo-release isn't protected::Add Will as a required reviewer and limit it to main (native/docs/testflight.md). Nothing was published or built."
+          # The token is only safe while other branches can't reach it, so refuse an environment open to them.
+          if branches=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
+            --jq '.deployment_branch_policy != null'); then
+            if [ "$branches" != "true" ]; then
+              echo "::error title=expo-release isn't limited to main::Set its Deployment branches to main only (native/docs/testflight.md). Nothing was published or built."
               exit 1
             fi
           else
