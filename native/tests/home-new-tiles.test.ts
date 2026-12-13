@@ -135,6 +135,18 @@ describe('the new Home tiles draw at every size', () => {
     homeTileAction(null, null, { ql: 'nt', nt: 'photo' });
     expect(push.mock.calls.map(c => c[0])).toEqual(['/progress/log-weight', '/food/water', { pathname: '/food/log', params: { meal: 'd' } }, '/workouts', '/routines', '/progress/photo-capture']);
   });
+  test('a small Pinned numbers tile labels calories as Calories left, as in the design, and shortens it only where the number would not fit', () => {
+    const rows = texts(draw(full(), 'pinned', 'A', 'S')!);
+    expect(rows).toContain('Calories left');
+    expect(rows).not.toContain('Calories');
+    expect(texts(draw(full(), 'pinned', 'A', 'S', { pick: 'left,protein' })!)).toContain('Calories left');
+    // 1,200 left beside the label would run past the row: the short label keeps both whole.
+    const light = full();
+    light.food = light.food.map((d, i) => (i === light.food.length - 1 ? { ...d, kcal: 1000 } : d));
+    const wide = texts(draw(light, 'pinned', 'A', 'S')!);
+    expect(wide).toContain('Calories');
+    expect(wide).not.toContain('Calories left');
+  });
   test('a multi-pick option reaches the drawing as its list, and a list the tile cannot use falls back to its default', () => {
     const two = texts(draw(full(), 'pinned', 'B', 'M', { pick: 'water,weight' })!);
     expect(two).toContain('Water');
