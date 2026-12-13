@@ -129,6 +129,7 @@ describe('the first-time picker', () => {
   test('Build your own: days, their muscles and suggested exercises', async () => {
     fresh();
     await render(<SplitNewSheet />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-new-scratch'));
     await fireEvent.changeText(screen.getByTestId('split-new-name'), 'My two days');
     await fireEvent.press(screen.getByTestId('split-new-days-less'));
     await fireEvent.changeText(screen.getByTestId('split-new-day-0'), 'Chest day');

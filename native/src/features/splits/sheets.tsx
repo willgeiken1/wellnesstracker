@@ -234,14 +234,55 @@ export function SplitSetupSheet({ presetKey }: { presetKey?: string }) {
   </Sheet>;
 }
 
+/* ---------- New split: a template or from scratch (mockup v33, split-new) ---------- */
+type NewStep = 'choose' | 'tpl' | 'build';
+/** One of the chooser's two big options (`.spx-opt`): an icon in a 44 pt tinted square, a title and a line under it. */
+function NewOption({ icon, title, sub, onPress, testID }: { icon: 'grid' | 'edit'; title: string; sub: string; onPress: () => void; testID: string }) {
+  const k = useKit();
+  return <Tappable dim="row" accessibilityRole="button" accessibilityLabel={`${title}. ${sub}`} onPress={onPress} testID={testID}
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, padding: 16, borderRadius: 20, backgroundColor: k.cardBg, boxShadow: k.cardEdge }}>
+    <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.14) }}>
+      <Icon name={icon} size={22} color={k.c.training} />
+    </View>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <KitText weight={700} size={17} lineHeight={1.25} tracking={-0.015}>{title}</KitText>
+      <KitText weight={500} size={14} lineHeight={1.4} color="text-muted" style={{ marginTop: 4 }}>{sub}</KitText>
+    </View>
+  </Tappable>;
+}
+/** The chooser's note (`.spx-foot`). */
+const NewNote = ({ children }: { children: string }) =>
+  <KitText weight={500} size={13} lineHeight={1.45} color="text-muted" style={{ marginTop: 10, marginHorizontal: 16 }}>{children}</KitText>;
+
 /* ---------- build your own from blank ---------- */
 interface NewDay { name: string; focus: MuscleGroup[] }
+/**
+ * New split. From the Training page it opens on a chooser, Start from a template or Start from scratch; the template step
+ * lists the presets, and scratch is the build form, each with Back to the chooser in the same sheet. Start blank in Change
+ * split opens straight on the build form, with a back arrow to the library.
+ */
 export function SplitNewSheet({ fromLibrary = false }: { fromLibrary?: boolean } = {}) {
   const split = useSplit(), k = useKit(), { reduceMotion } = useTheme();
+  const [step, setStep] = useState<NewStep>(fromLibrary ? 'build' : 'choose');
   const [name, setName] = useState(''), [mode, setMode] = useState<SplitMode>('rotate'), [pw, setPw] = useState(3), [fill, setFill] = useState(false);
   const [days, setDays] = useState<NewDay[]>(() => [1, 2, 3].map(n => ({ name: tr('splitNewDay', { n }), focus: [] })));
   const [week, setWeek] = useState<number[]>([0, -1, 1, -1, 2, -1, -1]);
-  const head = <FlowHeader title={tr('splitNewTitle')} back={fromLibrary ? tr('splitLibraryTitle') : undefined} onBack={() => router.back()}
+  if (step === 'choose') return <Sheet testID="split-new-choose" header={<SheetHeader title={tr('splitNewTitle')} left={tr('splitNewCancel')} testID="split-new-choose-head" />}>
+    <View style={{ gap: 10, marginTop: 4 }}>
+      <NewOption icon="grid" title={tr('splitNewFromTemplate')} sub={tr('splitNewFromTemplateSub')} onPress={() => setStep('tpl')} testID="split-new-template" />
+      <NewOption icon="edit" title={tr('splitNewFromScratch')} sub={tr('splitNewFromScratchSub')} onPress={() => setStep('build')} testID="split-new-scratch" />
+    </View>
+    <NewNote>{tr('splitNewStays')}</NewNote>
+  </Sheet>;
+  if (step === 'tpl') return <Sheet testID="split-new-templates" header={<SheetHeader title={tr('splitTemplates')} left={tr('splitNewBack')} onLeft={() => setStep('choose')} testID="split-new-tpl-head" />}>
+    <KitText weight={500} size={14} lineHeight={1.4} color="text-muted" style={{ marginHorizontal: 4, marginBottom: 2 }}>{tr('splitTemplatesSub')}</KitText>
+    <List>
+      {LIBRARY_PRESETS.map(p => <ListRow key={p.key} title={p.name} sub={p.blurb} value={trCount('splitDays', p.days.length)} chevron={false}
+        onPress={() => trainingNav.splitSetup(p.key)} testID={`split-new-tpl-${p.key}`} />)}
+    </List>
+    <NewNote>{tr('splitNewStays')}</NewNote>
+  </Sheet>;
+  const head = <FlowHeader title={tr('splitNewTitle')} back={fromLibrary ? tr('splitLibraryTitle') : tr('splitNewTitle')} onBack={() => fromLibrary ? router.back() : setStep('choose')}
     onClose={() => closeAll(reduceMotion)} testID="split-new-head" />;
   if (!split) return <Sheet header={head}><View /></Sheet>;
   const store = split.store;

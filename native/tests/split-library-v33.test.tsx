@@ -2,9 +2,10 @@
 // Made-up sample data only.
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
+import { router } from 'expo-router';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { SplitStore } from '../src/features/splits/store';
-import { SplitLibrarySheet, SplitSetupSheet, libraryMeta } from '../src/features/splits/sheets';
+import { SplitLibrarySheet, SplitNewSheet, SplitSetupSheet, libraryMeta } from '../src/features/splits/sheets';
 import { LIBRARY_PRESETS, SPLIT_PRESETS, splitPreset } from '../src/features/splits/presets';
 import { memoryRepository } from './workout-repository';
 
@@ -67,4 +68,46 @@ test('your split\'s line counts rest days apart and names set weekdays', () => {
   const day = (rest = false) => ({ rest }) as never;
   expect(libraryMeta({ def: { mode: 'rotate', perWeek: 4, week: [] } as never, days: [day(), day(), day(true), day(), day()] })).toBe('4 days and 1 rest · in order · 4 a week');
   expect(libraryMeta({ def: { mode: 'weekdays', perWeek: 3, week: [0, -1, 1, -1, 2, -1, -1] } as never, days: [day(), day(), day()] })).toBe('3 days · set weekdays · 3 a week');
+});
+
+describe('New split (mockup v33, split-new)', () => {
+  test('from Training it opens on the chooser: a template or from scratch, and the note', async () => {
+    fresh();
+    await render(<SplitNewSheet />, { wrapper });
+    expect(screen.getByText('New split')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start from a template. Push Pull Legs, Upper Lower, Full body and more. Change anything after.' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start from scratch. Name it, then add your own days and exercises.' })).toBeTruthy();
+    expect(screen.getByText('Your current split stays under Your splits, so you can switch back any time.')).toBeTruthy();
+    expect(screen.queryByTestId('split-new-create')).toBeNull();
+    await fireEvent.press(screen.getByTestId('split-new-choose-head-left'));
+    expect(router.back).toHaveBeenCalled();
+  });
+  test('a template lists the presets with their days and opens one\'s setup; Back returns to the chooser', async () => {
+    fresh();
+    await render(<SplitNewSheet />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-new-template'));
+    expect(screen.getByText('Templates')).toBeTruthy();
+    expect(screen.getByText('Pick one to start from. You can rename, reorder or change any day after.')).toBeTruthy();
+    expect(LIBRARY_PRESETS.map(p => screen.getByTestId(`split-new-tpl-${p.key}`))).toHaveLength(7);
+    await fireEvent.press(screen.getByTestId('split-new-tpl-ppl3'));
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/training/split-setup', params: { key: 'ppl3' } });
+    await fireEvent.press(screen.getByTestId('split-new-tpl-head-left'));
+    expect(screen.getByTestId('split-new-choose')).toBeTruthy();
+  });
+  test('from scratch is the build form, with a back arrow to the chooser in the same sheet', async () => {
+    fresh();
+    (router.back as jest.Mock).mockClear();
+    await render(<SplitNewSheet />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-new-scratch'));
+    expect(screen.getByTestId('split-new-create')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('split-new-head-back'));
+    expect(screen.getByTestId('split-new-choose')).toBeTruthy();
+    expect(router.back).not.toHaveBeenCalled();
+  });
+  test('Start blank in Change split still opens straight on the build form', async () => {
+    fresh();
+    await render(<SplitNewSheet fromLibrary />, { wrapper });
+    expect(screen.getByTestId('split-new-create')).toBeTruthy();
+    expect(screen.queryByTestId('split-new-choose')).toBeNull();
+  });
 });
