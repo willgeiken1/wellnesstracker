@@ -3,10 +3,10 @@
 # ship job, Build Android). It goes on only when all of these are confirmed, and anything it can't confirm stops
 # the run in red, with nothing published or built:
 # - the token is there;
-# - a run started by hand was started by Will, and a re-run was started by Will or by whoever started the run;
+# - a run started by hand was started by Will, and any re-run was started by Will;
 # - expo-release can be read, and its Deployment branches are exactly main: Selected branches with one rule, the
 #   branch main. Protected branches, any other branch or tag, no rule, or settings it can't read all stop the run.
-# Env: GITHUB_REPOSITORY, HAS_TOKEN, EVENT, ACTOR, TRIGGERING_ACTOR, NOTHING (the "Nothing was ..." sentence).
+# Env: GITHUB_REPOSITORY, HAS_TOKEN, EVENT, ACTOR, TRIGGERING_ACTOR, RUN_ATTEMPT, NOTHING (the "Nothing was ..." sentence).
 # Tests: tests/check-release-env.test.mjs runs this script against a stand-in gh.
 set -uo pipefail
 
@@ -25,12 +25,14 @@ refuse() {
 event=${EVENT:-}
 actor=${ACTOR:-}
 triggering=${TRIGGERING_ACTOR:-}
-[ -n "$event" ] && [ -n "$actor" ] && [ -n "$triggering" ] ||
-  refuse "Couldn't tell who started this run" "The run's event or actor is missing."
+attempt=${RUN_ATTEMPT:-}
+[ -n "$event" ] && [ -n "$actor" ] && [ -n "$triggering" ] && [[ "$attempt" =~ ^[1-9][0-9]*$ ]] ||
+  refuse "Couldn't tell who started this run" "The run's event, actor or attempt is missing."
 if [ "$event" = "workflow_dispatch" ] && { [ "$actor" != "$RELEASER" ] || [ "$triggering" != "$RELEASER" ]; }; then
   refuse "Only Will starts a release by hand" "This run was started by $triggering, not $RELEASER."
 fi
-if [ "$triggering" != "$actor" ] && [ "$triggering" != "$RELEASER" ]; then
+# A re-run deploys an older commit again, so it is a release by whoever re-ran it.
+if { [ "$attempt" != "1" ] || [ "$triggering" != "$actor" ]; } && [ "$triggering" != "$RELEASER" ]; then
   refuse "Only Will re-runs a release" "This run was re-run by $triggering, not $RELEASER."
 fi
 

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,7 @@ function run(env) {
         EVENT: 'push',
         ACTOR: 'willgeiken1',
         TRIGGERING_ACTOR: 'willgeiken1',
+        RUN_ATTEMPT: '1',
         NOTHING: 'Nothing was published or built.',
         ENV_JSON: selected,
         POLICIES_JSON: mainOnly,
@@ -94,13 +95,19 @@ test('refuses a manual run started by anyone but Will, before reading anything',
   }
 });
 
-test("refuses a re-run of a merge's deploy by anyone but Will", () => {
-  refused(run({ EVENT: 'push', ACTOR: 'willgeiken1', TRIGGERING_ACTOR: 'cole' }), 'Only Will re-runs a release');
+test("refuses a re-run of a merge's deploy by anyone but Will, even whoever merged it", () => {
+  refused(run({ EVENT: 'push', ACTOR: 'willgeiken1', TRIGGERING_ACTOR: 'cole', RUN_ATTEMPT: '2' }), 'Only Will re-runs a release');
+  refused(run({ EVENT: 'push', ACTOR: 'cole', TRIGGERING_ACTOR: 'cole', RUN_ATTEMPT: '2' }), 'Only Will re-runs a release');
+  assert.equal(run({ EVENT: 'push', ACTOR: 'cole', TRIGGERING_ACTOR: 'willgeiken1', RUN_ATTEMPT: '3' }).status, 0);
+  // A merge's own first run goes on whoever merged, since the merge is the approval.
+  assert.equal(run({ EVENT: 'push', ACTOR: 'cole', TRIGGERING_ACTOR: 'cole' }).status, 0);
 });
 
 test("refuses when it can't tell who started the run", () => {
   refused(run({ TRIGGERING_ACTOR: '' }), "Couldn't tell who started this run");
   refused(run({ EVENT: '' }), "Couldn't tell who started this run");
+  refused(run({ RUN_ATTEMPT: '' }), "Couldn't tell who started this run");
+  refused(run({ RUN_ATTEMPT: '0' }), "Couldn't tell who started this run");
 });
 
 test('refuses without the token', () => {
@@ -163,9 +170,24 @@ test('both jobs that hold the publishing token run this check, with the run and 
     assert.match(job, /EVENT: \$\{\{ github\.event_name \}\}/);
     assert.match(job, /ACTOR: \$\{\{ github\.actor \}\}/);
     assert.match(job, /TRIGGERING_ACTOR: \$\{\{ github\.triggering_actor \}\}/);
+    assert.match(job, /RUN_ATTEMPT: \$\{\{ github\.run_attempt \}\}/);
     assert.match(job, /HAS_TOKEN: \$\{\{ secrets\.EXPO_PUBLISH_TOKEN != '' \}\}/);
     assert.match(job, new RegExp(`NOTHING: ${nothing.replace('.', '\\.')}`));
     // The old check let a run go on when the settings couldn't be read.
     assert.doesNotMatch(job, /Going on, since this job only runs/);
+  }
+});
+
+test('no other workflow can reach expo-release, and neither release workflow runs on a trigger others can start', () => {
+  const dir = path.join(root, '.github/workflows');
+  for (const file of readdirSync(dir)) {
+    const wf = readFileSync(path.join(dir, file), 'utf8');
+    if (file === 'deploy-ios.yml' || file === 'deploy-android.yml') {
+      const on = wf.slice(wf.indexOf('\non:'), wf.indexOf('\nconcurrency:'));
+      assert.doesNotMatch(on, /pull_request|workflow_run|issue_comment|repository_dispatch|schedule/, file);
+      assert.doesNotMatch(wf, /run-name:|github\.event\.(pull_request|issue|comment)/, file);
+    } else {
+      assert.doesNotMatch(wf, /expo-release|EXPO_PUBLISH_TOKEN/, `${file} must not use the publishing environment`);
+    }
   }
 });
