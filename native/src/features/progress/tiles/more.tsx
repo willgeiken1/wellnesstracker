@@ -86,7 +86,7 @@ function TrendTile({ size, options, body }: TileRenderProps) {
 
 /* ---------- 10. weekly report ---------- */
 export function weekLines(d: ProgressData) {
-  const R = weekReport(d), Bs = d.baseline.score, out: [string, string, string][] = [];
+  const R = weekReport(d), Bs = R.usual, out: [string, string, string][] = [];
   if (R.avgScore != null) out.push(['score', 'accent', Bs != null ? fill(t(R.avgScore >= Bs ? 'progressHlScoreAbove' : 'progressHlScoreBelow'), { n: R.avgScore, usual: Math.round(Bs) }) : fill(t('progressHlScore'), { n: R.avgScore })]);
   out.push(['workouts', 'training', R.volPct != null ? fill(t('progressHlWorkoutsVol'), { n: R.workouts, pct: signed(R.volPct) }) : fill(t('progressHlWorkouts'), { n: R.workouts })]);
   if (R.sleepAvg != null) out.push(['sleep', 'sleep', fill(t('progressHlSleep'), { v: hm(R.sleepAvg) })]);

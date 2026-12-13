@@ -119,10 +119,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods });
     const scores = all.map(dayScore);
     d.days.score = d.days.score.map((v, i) => scores[i] ?? v);
-    d.pillars = all[HISTORY - 1];
-    d.weekPillars = all.slice(-7);
-    d.baseline = { ...d.baseline, score: round(avg(d.days.score.slice(-29, -1))) };
-    compareToday(d, all);
+    scoreFrom(d, all);
     return d;
   }
 
@@ -207,14 +204,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   const sleep = d.days.sleep;
   const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods });
   d.days.score = all.map(dayScore);
-  d.pillars = all[HISTORY - 1];
-  d.weekPillars = all.slice(-7);
-  const prior = all.slice(-29, -1);
-  d.baseline = {
-    score: round(avg(d.days.score.slice(-29, -1))), training: round(avg(prior.map(p => p.training))),
-    food: round(avg(prior.map(p => p.food))), sleep: round(avg(prior.map(p => p.sleep))),
-  };
-  compareToday(d, all);
+  scoreFrom(d, all);
   d.dayNotes = daysEnding(today, 7).map((day, i) => {
     const parts: string[] = [], n = names.get(day), m = minutes.get(day), h = sleep[HISTORY - 7 + i];
     if (n?.length) parts.push(fill(t('progressNoteWorkout'), { name: n.filter(Boolean).join(', ') || t('progressWorkout'), min: m ?? 0 }));
@@ -234,6 +224,14 @@ function foodToday(repo: SourceInput['store']['repo'], today: string, foods: Ret
   return { goalKcal: targetsToday ? Math.round(targetsToday.energy_kj / KJ) : null, eatenKcal: todayFood.logged && finite(todayFood.kcal) ? Math.round(todayFood.kcal) : null,
     proteinG: todayFood.protein == null ? null : Math.round(todayFood.protein), proteinGoal: targetsToday ? Math.round(targetsToday.protein_g) : null,
     goalByDay: foods.map(f => finite(f.goalKcal) ? f.goalKcal : null) };
+}
+/** Today's pillars, the week's, each pillar's usual and what today's score is compared with, from each day's pillars. */
+function scoreFrom(d: ProgressData, all: readonly DayPillars[]) {
+  d.pillars = all[HISTORY - 1];
+  d.weekPillars = all.slice(-7);
+  const prior = all.slice(-29, -1);
+  d.baseline = { training: round(avg(prior.map(p => p.training))), food: round(avg(prior.map(p => p.food))), sleep: round(avg(prior.map(p => p.sleep))) };
+  compareToday(d, all);
 }
 /**
  * What today's score is compared with: yesterday, and the usual from the 28 days before, each only when it counted the same
