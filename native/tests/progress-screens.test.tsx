@@ -69,6 +69,12 @@ test('with nothing logged, the day score says No data instead of adding up zeros
   expect(screen.getByLabelText('Training adds No data, Food No data, Sleep No data, total No data')).toBeTruthy();
 });
 
+test('the day score explains that a pillar with no reading is left out, never counted as 0 (mockup v33 wording)', async () => {
+  jest.mocked(useAuth).mockReturnValue({ repository: memoryRepository(), pending: 0, syncStatus: 'idle', demo: false } as ReturnType<typeof useAuth>);
+  await render(<ThemeProvider><DayScoreScreen /></ThemeProvider>);
+  expect(screen.getByText(/each worth a third: Training, Food and Sleep\. A pillar with no reading that day is left out, never counted as 0, and the day is then only compared with days that counted the same pillars\. It is worked out on this phone/)).toBeTruthy();
+});
+
 test('in the sample data the Sleep screen names each night by the morning it ended and reads out each night\'s score', async () => {
   const repo = memoryRepository();
   repo.save('profile', { name: 'Sample', weight_unit: 'lb' });
