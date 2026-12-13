@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
-import { StyleSheet, type ViewStyle } from 'react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
+import { StyleSheet, type TextStyle } from 'react-native';
+import type { TestInstance } from 'test-renderer';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { tokens } from '../src/design/tokens';
 import { MealScreen } from '../src/features/food/meal-screen';
@@ -32,13 +32,13 @@ const DAY = '2026-10-28';
 beforeEach(() => { jest.useFakeTimers(); jest.setSystemTime(new Date(2026, 9, 28, 13, 0)); resetFoodDay(); closeCart(); });
 afterEach(() => jest.useRealTimers());
 
-const flat = (n: ReactTestInstance): ViewStyle => {
+const flat = (n: TestInstance): TextStyle => {
   const s = n.props.style;
   return StyleSheet.flatten(typeof s === 'function' ? s({ pressed: false }) : s) ?? {};
 };
 const num = (v: unknown) => typeof v === 'number' ? v : 0;
 /** A row's height: its own padding round the 48 pt tap area inside it. */
-function rowAround(tap: ReactTestInstance) {
+function rowAround(tap: TestInstance) {
   const inner = num(flat(tap).minHeight);
   for (let n = tap.parent; n; n = n.parent) {
     const s = flat(n);
