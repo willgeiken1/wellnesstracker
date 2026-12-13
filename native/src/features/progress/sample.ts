@@ -27,7 +27,8 @@ function history(today: string, recent: readonly (number | null)[], year: readon
   }
   return out;
 }
-const HYP: (readonly [Stage, number])[] = [['awake', 6], ['core', 28], ['deep', 34], ['core', 30], ['rem', 18], ['awake', 3], ['core', 36], ['deep', 26], ['core', 34], ['rem', 24], ['awake', 4], ['core', 40], ['deep', 12], ['core', 28], ['rem', 30], ['awake', 5], ['core', 25], ['rem', 22], ['awake', 8]];
+/** Last night in order: 439 minutes in bed (11:02 PM to 6:21 AM), 413 of them asleep (the 6 h 53 m Home shows) and 26 awake. */
+const HYP: (readonly [Stage, number])[] = [['awake', 6], ['core', 32], ['deep', 34], ['core', 34], ['rem', 18], ['awake', 3], ['core', 40], ['deep', 26], ['core', 38], ['rem', 24], ['awake', 4], ['core', 44], ['deep', 12], ['core', 31], ['rem', 30], ['awake', 5], ['core', 28], ['rem', 22], ['awake', 8]];
 
 /** The sample's progress photos: days back, weight in lb and silhouette width. */
 const SAMPLE_PHOTOS = [[49, 186.4, 16.6], [35, 185.2, 16.2], [28, 184.6, 16.0], [21, 183.9, 15.7], [14, 182.9, 15.4], [7, 182.6, 15.2]] as const;
@@ -74,7 +75,7 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
   d.weekUsual = Array(7).fill(76);
   d.baseline = { score: 76, training: 70, food: 74, sleep: 84 };
   d.dayNotes = [0, 1, 2, 3, 4, 5, 6].map(i => fill(t(`progressSampleNote${i}` as 'progressSampleNote0'), { squat: wtS(kg(245), unit, 0) }));
-  d.night = { min: 413, bed: -32, wake: 381, deep: 72, rem: 94, core: 221, awake: 26, source: 'Oura', segments: HYP };
+  d.night = { min: 439, bed: -58, wake: 381, deep: 72, rem: 94, core: 247, awake: 26, source: 'Oura', segments: HYP };
   d.wake = [...SAMPLE_WAKES];
   d.hrvBand = [46, 62]; d.rhrBand = [54, 60];
   d.sources = { oura: true, apple: true, ouraSynced: '6:40 AM', heart: 'Oura' };
