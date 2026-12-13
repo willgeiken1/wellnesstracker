@@ -1162,7 +1162,7 @@ export const en = {
   trainingWorkingSets: 'Working sets', trainingMuscleSets: '{m}, {n} working sets', trainingAlsoWorked: 'Also worked: {list}',
   trainingExSub: '{sets} · top {set}', trainingExSubWarm: '{sets} + {warm} warm-up · top {set}', trainingNotesPlaceholder: 'How did it feel? Anything to remember next time',
   trainingWorkoutNotes: 'Workout notes', trainingSavedHistory: 'Saved to History', trainingWorkoutNotFound: 'Workout not found', trainingNotFoundSub: 'It may have been deleted on another device.',
-  trainingEdit: 'Edit', trainingDayMin: '{day} · {min} min', trainingDayTimeMin: '{day} · {time} · {min} min', trainingNewRecord: 'New personal record',
+  trainingEdit: 'Edit', trainingDayMin: '{day} · {min} min', trainingNewRecord: 'New personal record',
   trainingExercisesCount_one: '1 exercise', trainingExercisesCount_other: '{n} exercises', trainingActions: 'Actions', trainingStartAgain: 'Start {name} again',
   trainingUpdateTemplate: 'Update {name} template', trainingSaveAsTemplate: 'Save as template', trainingTemplateUpdated: '{name} template updated', trainingTemplateSaved: 'Saved as a template',
   trainingDeleteWorkout: 'Delete workout', trainingDeleteTitle: 'Delete {name}?', trainingDeleteBody: 'This removes it from your history and your Training minutes.', trainingWorkoutDeleted: 'Workout deleted',

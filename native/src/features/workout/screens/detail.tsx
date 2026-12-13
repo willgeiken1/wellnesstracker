@@ -15,7 +15,7 @@ import type { Unit } from '@/core/workout/rules';
 import { showToast } from '@/features/shell/toast';
 import { actionSheet } from '../action-sheet';
 import { setText, weightText } from '../set-text';
-import { clockTime, dayLabel } from '../training-data';
+import { dayLabel } from '../training-data';
 import { tr, trCount } from '../tr';
 import { PrBadge, useTrainingData } from '../training-viz';
 import { discardSession, exLabel } from '../logger/model';
@@ -65,7 +65,7 @@ export function WorkoutDetail() {
     <View style={{ marginTop: 8 }}>
       <KitText weight={700} size={30} lineHeight={1.1} tracking={-0.03} accessibilityRole="header">{res.name}</KitText>
       <KitText weight={500} size={14.5} color="text-muted" style={{ marginTop: 4, marginBottom: 4 }}>
-        {tr('trainingDayTimeMin', { day: dayLabel(res.day), time: clockTime(res.startedAt), min: res.min })}</KitText>
+        {tr('trainingDayMin', { day: dayLabel(res.day), min: res.min })}</KitText>
     </View>
     <StatsCard min={res.min} sets={res.sets} volume={res.volume} unit={u} />
     {pr ? <List><ListRow icon="trophy" color="warning" title={tr('trainingNewRecord')} sub={`${pr.name} ${setText(pr.w, pr.r, u)}`} onPress={() => trainingNav.exercise(pr.name)} /></List> : null}
