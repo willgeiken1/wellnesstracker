@@ -236,11 +236,12 @@ export function SplitSetupSheet({ presetKey }: { presetKey?: string }) {
 
 /* ---------- New split: a template or from scratch (mockup v33, split-new) ---------- */
 type NewStep = 'choose' | 'tpl' | 'build';
-/** One of the chooser's two big options (`.spx-opt`): an icon in a 44 pt tinted square, a title and a line under it. */
+/** One of the chooser's two big options (`.spx-opt`): an icon in a 44 pt tinted square, a title and a line under it, on the plain
+ * surface colour as the mockup draws it (the sheet's own colour in dark, so only the card edge shows in light). */
 function NewOption({ icon, title, sub, onPress, testID }: { icon: 'grid' | 'edit'; title: string; sub: string; onPress: () => void; testID: string }) {
   const k = useKit();
   return <Tappable dim="row" accessibilityRole="button" accessibilityLabel={`${title}. ${sub}`} onPress={onPress} testID={testID}
-    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, padding: 16, borderRadius: 20, backgroundColor: k.cardBg, boxShadow: k.cardEdge }}>
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, padding: 16, borderRadius: 20, backgroundColor: k.c.surface, boxShadow: k.cardEdge }}>
     <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.14) }}>
       <Icon name={icon} size={22} color={k.c.training} />
     </View>
