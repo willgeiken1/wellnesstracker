@@ -54,18 +54,28 @@ export function tintedColors(cfg: TilePageConfig, def: TileDef, colors: ThemeCol
 }
 
 /** The tile's own units, or null when it follows Settings. */
-export const tileUnits = (o: TileOptionValues | undefined): UnitOverride | null => unitOverrideOf(o);
+/** The tile's own units. With `offered` (what the editor offers for that tile), a unit saved before the editor stopped
+ * offering it is ignored, so nothing the person can no longer change stays in force. */
+export function tileUnits(o: TileOptionValues | undefined, offered?: readonly UnitKey[]): UnitOverride | null {
+  const all = unitOverrideOf(o);
+  if (!all || !offered) return all;
+  const kept = Object.fromEntries(Object.entries(all).filter(([k]) => offered.includes(k as UnitKey))) as UnitOverride;
+  return Object.keys(kept).length ? kept : null;
+}
 
 /**
  * The units each tile shows, so the editor offers only those. Found by drawing each tile in both units of each kind, and
  * tests/tile-editor-units.test.tsx keeps it honest both ways. Clock times on the Training, Food, Progress and Routines
  * tiles are 12-hour today and follow no setting, so those tiles list no Time. Progress shows lengths in the unit its
  * weights use, so a Progress tile's Weight also sets its lengths and Measurements' Length also sets its weights.
+ * Home's Next tile offers Time only, as the design does: its energy follows Settings, and an energy saved on it before is ignored.
  */
 export const TILE_UNITS: Partial<Record<`${TilePageId}:${string}`, readonly UnitKey[]>> = {
-  'home:next': ['energy', 'clock'], 'home:workout': ['weight'], 'home:volume': ['weight'], 'home:exercise': ['clock'], 'home:active': ['energy', 'clock'],
+  'home:next': ['clock'], 'home:workout': ['weight'], 'home:volume': ['weight'], 'home:exercise': ['clock'], 'home:active': ['energy', 'clock'],
   'home:steps': ['clock'], 'home:calories': ['energy', 'clock'], 'home:logMeal': ['energy', 'clock'], 'home:water': ['water', 'clock'],
   'home:weight': ['weight'], 'home:bodyFat': ['weight'], 'home:sleep': ['clock'], 'home:sleepScore': ['clock'], 'home:mindful': ['clock'],
+  'home:pinned': ['weight', 'energy', 'water'], 'home:compare': ['energy'], 'home:weighin': ['weight'], 'home:eta': ['weight'], 'home:bedtime': ['clock'],
+  'home:heart': ['clock'], 'home:actions': ['water'],
   'training:session': ['weight'], 'training:week': ['weight'], 'training:next': ['weight'], 'training:e1rm': ['weight'], 'training:recent': ['weight'],
   'training:records': ['weight'], 'training:muscles': ['weight'], 'training:cardio': ['distance'],
   'food:cal': ['energy'], 'food:protein': ['energy'], 'food:meals': ['energy'], 'food:week': ['energy'], 'food:quick': ['energy'], 'food:net': ['energy'],
@@ -73,6 +83,13 @@ export const TILE_UNITS: Partial<Record<`${TilePageId}:${string}`, readonly Unit
   'progress:weight': ['weight'], 'progress:bodyfat': ['weight'], 'progress:goal': ['weight'], 'progress:weekly': ['weight'], 'progress:records': ['weight'],
   'progress:photos': ['weight'], 'progress:training': ['weight'], 'progress:trend': ['weight'], 'progress:measure': ['height'],
 };
+const isTileKey = (k: string): k is `${TilePageId}:${string}` => /^(home|training|food|progress|routines):./.test(k);
+/** Whether a tile shows body weight or energy, by its '<tab>:<id>' (the units it offers say so): Home's Hide numbers covers
+ * such a tile from another tab, as tilelib.js masks() does. */
+export function showsWeightOrEnergy(key: string): boolean {
+  const u = isTileKey(key) ? TILE_UNITS[key] : undefined;
+  return !!u && (u.includes('weight') || u.includes('energy'));
+}
 export type GoalKey = 'kcal' | 'protein' | 'train' | 'sleep' | 'weight' | 'water';
 /** The shared goal each tile measures against, where it has one. */
 export const TILE_GOALS: Partial<Record<`${TilePageId}:${string}`, readonly GoalKey[]>> = {

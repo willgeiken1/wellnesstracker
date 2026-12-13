@@ -1,5 +1,5 @@
 import { getAuthClient } from '@/auth/client';
-import { isExpired, isOuraUrl, type OuraSource } from './oura';
+import { isExpired, isOuraUrl, ouraFinish, type OuraSource } from './oura';
 
 // The free iPhone build swaps this file for src/phone-only/oura-client.ts, which has no account and so no Oura.
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -29,6 +29,10 @@ export function oura(): OuraSource | null {
       const url = (await invoke('oura-connect', { return: 'app' }))?.url;
       if (!isOuraUrl(url)) throw new Error('Oura request failed.');
       return url;
+    },
+    async finish(code, state) {
+      // The server checks that this signed-in account started the login before it saves anything.
+      return ouraFinish((await invoke('oura-connect', { action: 'finish', code, state }))?.status);
     },
     async sync(days) { await invoke('oura-sync', { days }); },
     async days(from, to) {

@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 
 /** Where the Routines screens and sheets live. */
 export const routinesRoutes = {
+  /** The Routines tab itself (from a tile placed on another tab). */
+  tab: () => router.navigate('/routines'),
   detail: (routine: string) => router.push({ pathname: '/routines/detail', params: { routine } }),
   reorder: () => router.push('/routines/reorder'),
   history: (routine = 'all') => router.push({ pathname: '/routines/history', params: { routine } }),

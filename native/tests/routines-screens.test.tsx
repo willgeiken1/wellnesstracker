@@ -131,12 +131,14 @@ describe('add item, on hand', () => {
 });
 
 describe('unit converter', () => {
-  it('converts what was typed and says it is not a dose recommendation or medical advice', async () => {
+  it('converts what was typed and says it is not a dose recommendation or medical advice, with no second close button', async () => {
     await render(<Converter />, { wrapper });
     expect(screen.getByText('This converts units only. It is not a dose recommendation or medical advice.')).toBeTruthy();
     expect(screen.getByText('1 mcg = 0.001 mg')).toBeTruthy();
     expect(screen.getByText('250 mcg ÷ 1,000 = 0.25 mg')).toBeTruthy();
     expect(screen.getByText('Copy result')).toBeTruthy();
+    // The sheet closes with its ✕ only, as the design has it.
+    expect(screen.queryByText('Close')).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@
 // atomically by consume_ai_quota (describe, at 20, uses the same function).
 // Secrets: ANTHROPIC_API_KEY (required), FOOD_MODEL (optional, default claude-haiku-4-5-20251001)
 // Deploy with JWT verification OFF; this function checks the user's sign-in itself.
-import { cors, json, requireUser } from "../_shared/http.ts";
+import { cors, Friendly, json, requireUser, shownError } from "../_shared/http.ts";
 import { FOOD_MODEL_ID } from "../_shared/food-model.js";
 import { consumeQuota, PHOTO_KIND, releaseQuota, resolveQuotaDay } from "../_shared/quota.ts";
 import { callFoodModel } from "../_shared/strip.ts";
@@ -22,7 +22,7 @@ const num = (v: unknown) => { const n = Math.round(Number(v)); return Number.isF
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  let userId: string | null = null, counted = false, day = "";
+  let userId: string | null = null, counted = false, charged = false, day = "";
   try {
     const user = await requireUser(req);
     if (!user) return json({ error: "Sign in to analyze food photos." }, 401);
@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
     if ("error" in when) return json({ error: when.error }, 400);
     day = when.day;
 
-    // One atomic increment. A failed estimate is given back below.
+    // One atomic increment. An estimate that fails before the model answers is given back below.
     const quota = await consumeQuota(userId, day, PHOTO_KIND);
     if (!quota.allowed) {
       return json({
@@ -70,12 +70,15 @@ Deno.serve(async (req) => {
     }));
     if (!res.ok) {
       console.error("Claude API error", res.status, await res.text());
-      throw new Error("The food analysis service didn't respond. Try again in a moment.");
+      throw new Friendly("The food analysis service didn't respond. Try again in a moment.");
     }
+    // The model has answered, so the call is paid for. From here on a failure keeps the count: otherwise a
+    // prompt that makes the model skip the JSON would be refunded every time and the daily cap would mean nothing.
+    charged = true;
     const data = await res.json();
     const text = (data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
     const match = text.match(/\{[\s\S]*\}/);
-    if (!match) throw new Error("Couldn't read the analysis. Try another photo.");
+    if (!match) throw new Friendly("Couldn't read the analysis. Try another photo.");
     const parsed = JSON.parse(match[0]);
     const items = (Array.isArray(parsed.items) ? parsed.items : []).slice(0, 12).map((it: any) => ({
       name: String(it.name ?? "Food").slice(0, 80),
@@ -90,12 +93,12 @@ Deno.serve(async (req) => {
       limit: quota.limit,
     });
   } catch (e) {
-    // Failed analyses don't count against the daily limit.
-    if (counted && userId && day) await releaseQuota(userId, day, PHOTO_KIND);
+    // An analysis that failed before the model answered doesn't count against the daily limit.
+    if (counted && !charged && userId && day) await releaseQuota(userId, day, PHOTO_KIND);
     const msg = e instanceof Error ? e.message : String(e);
     if (/consume_ai_quota|could not find the function/i.test(msg)) {
       return json({ error: "Food photo limits aren't set up yet." }, 500);
     }
-    return json({ error: msg }, 500);
+    return json({ error: shownError(e, "Couldn't analyze the photo. Try again in a moment.") }, 500);
   }
 });

@@ -23,9 +23,12 @@ export function sampleRow(row:Row,legacy=false) {
  * little over a month. Training comes from the Training tab's own sample (a five day plan with a workout going now),
  * so Home and Training tell the same story. Sleep is read from Apple Health or Oura only, so the sample has none. */
 const KJ=4.184;
+/** The meal each sample slot is logged to. Looked up by meal, since the Food tab orders Snack before Dinner. */
+const SLOT_KEYS=['foodBreakfast','foodLunch','foodDinner','foodSnack'] as const;
 type Item=[name:string,grams:number,kcal:number,protein:number,carbs:number,fat:number,fiber:number];
 type Meal=[slot:number,items:Item[]];
-/** Today, per the mockup: 412 + 618 + 334 = 1,364 kcal. Slots: 0 Breakfast, 1 Lunch, 3 Snack (Dinner still open). */
+/** Today, per the mockup: 412 + 618 + 334 = 1,364 kcal. Slots: 0 Breakfast, 1 Lunch, 3 Snack (Dinner still open).
+ * A slot names the meal, not its place on the Food tab: 0 Breakfast, 1 Lunch, 2 Dinner, 3 Snack. */
 const TODAY:[hour:number,meal:Meal][]=[
   [7,[0,[['Greek yogurt, plain 2%',227,180,20,9,5,0],['Blueberries',74,42,1,11,1,2],['Granola',40,190,5,27,9,4]]]],
   [12,[1,[['Chicken breast, grilled',170,280,52,0,9,0],['Jasmine rice',158,205,4,45,1,1],['Broccoli',91,31,3,6,0,3],['Teriyaki sauce',36,102,2,17,0,0]]]],
@@ -65,7 +68,7 @@ const food=([name,grams,kcal,protein,carbs,fat,fiber]:Item)=>({name,amount_g:gra
 /** The week's food, water, weigh-ins and targets, dated back from `now` so the sample always ends today. */
 function seedWeek(repo:Repository,now:number) {
   const at=(ago:number,hour=12,minute=0)=>{const d=new Date(now);return new Date(d.getFullYear(),d.getMonth(),d.getDate()-ago,hour,minute);};
-  const day=(ago:number)=>localDay(at(ago)), today=day(0), hour=new Date(now).getHours(), slots=defaultMeals().sort((a,b)=>a.position-b.position);
+  const day=(ago:number)=>localDay(at(ago)), today=day(0), hour=new Date(now).getHours(), slots=SLOT_KEYS.map(key=>defaultMeals().find(meal=>meal.name===t(key))!);
   setTargets(repo,day(WEIGHT_LB.length-1),{energy_kj:2200*KJ,protein_g:165,carbs_g:240,fat_g:70},today);
   WEIGHT_LB.forEach((lb,i)=>saveWeighIn(repo,lb,'lb',day(WEIGHT_LB.length-1-i)));
   EATEN.forEach((kcal,i)=>{

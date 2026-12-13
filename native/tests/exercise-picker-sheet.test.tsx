@@ -46,6 +46,28 @@ test('an exercise already in the workout says Added', async () => {
   expect(screen.getByRole('button', { name: /^Squat, .*Added$/ })).toBeTruthy();
 });
 
+test('an exercise already in the workout cannot be ticked or added again', async () => {
+  const { store, session } = sample();
+  await render(<ExercisePickerSheet mode="add" />, { wrapper });
+  await fireEvent.changeText(screen.getByPlaceholderText('Search exercises'), 'squat');
+  const squat = screen.getByRole('button', { name: /^Squat, .*Added$/ });
+  expect(squat.props.accessibilityState).toMatchObject({ disabled: true });
+  await fireEvent.press(squat);
+  expect(screen.queryByText('Add (1)')).toBeNull();
+  expect(store.entries(session.id)).toHaveLength(1);
+});
+
+test('an exercise already in the day cannot be added to it again', async () => {
+  mockRepository = memoryRepository();
+  const store = new WorkoutStore(mockRepository);
+  const legs = store.saveTemplate('Legs', [{ exercise: 'Squat', target_sets: 3, target_reps: 5, rep_min: 3, rep_max: 5 }]);
+  await render(<ExercisePickerSheet mode="routine" routine={legs.id} />, { wrapper });
+  await fireEvent.changeText(screen.getByPlaceholderText('Search exercises'), 'squat');
+  await fireEvent.press(screen.getByRole('button', { name: /^Squat, .*Added$/ }));
+  expect(screen.queryByText('Add (1)')).toBeNull();
+  expect(store.templateExercises(legs.id)).toHaveLength(1);
+});
+
 test('replace swaps the exercise with one tap', async () => {
   const { store, session, squat } = sample();
   await render(<ExercisePickerSheet mode="replace" entry={squat.id} />, { wrapper });

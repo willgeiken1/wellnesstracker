@@ -85,7 +85,10 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (busyOnReturn()) app.tick();
   else app.render();
-  if (Date.now() - app.lastWake > 60_000) { app.lastWake = Date.now(); try { app.cloudPull().then(() => app.ouraRefresh(false)).then(() => app.syncPhotos()); } catch (e) {} }
+  if (Date.now() - app.lastWake > 60_000) {
+    app.lastWake = Date.now();
+    if (app.session && app.ownsLocal && !app.ownsLocal()) { app.toast(app.OTHER_ACCOUNT); return; }   // this page's data isn't the signed-in account's
+    try { app.cloudPull().then(() => app.ouraRefresh(false)).then(() => app.syncPhotos()); } catch (e) {} }
 });
 
 /* The iPhone keyboard covers the page without shrinking it, so a sheet's fields sat behind it.

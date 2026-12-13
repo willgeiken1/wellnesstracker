@@ -8,12 +8,12 @@ import type { Repository } from '@/data/repository';
 import { useHealthDays } from '@/features/health/use-health-days';
 import { lastDays } from '@/features/health/days';
 import { pageEndSpace } from '@/features/shell/geometry';
-import { useQuickActions, useShellEditMode } from '@/features/shell/registry';
+import { useQuickActions, useShellEditMode, type QuickActionHandlers } from '@/features/shell/registry';
 import { TileGrid, tileEdit, useTileEdit } from '@/features/tiles';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { addWater, mealName } from './actions';
-import { daySums, dayView, fullDate, monthDay, nextMealId, plural, stripDays, weekdayName } from './day';
+import { daySums, dayView, fullDate, monthDay, nextMealId, plural, shortDate, stripDays, weekdayName } from './day';
 import { useSettingsPrefs } from '@/features/settings/prefs';
 import { combos, shiftDay } from './model';
 import { foodRoutes } from './nav';
@@ -21,7 +21,7 @@ import { pickFoodDay, setBurned, useFoodDay } from './selection';
 import { setFoodTileRepo } from './tiles';
 import { useFoodRevision } from './use-food-revision';
 import { quickContainers, readWater, sizeText } from './water';
-import { enAmt, useEnergyUnit } from './energy';
+import { enAmt, useEnergyUnit, type EnergyUnit } from './energy';
 
 /** Apple Health's active calories for the strip's two weeks, kept in memory for the tiles. */
 function useBurned(focused: boolean) {
@@ -35,12 +35,45 @@ function useBurned(focused: boolean) {
   }, [health]);
 }
 
-/** What the Food tab reads for today. `revision` is the repository's: the compiler keeps a call's answer while its arguments
+/** What the Food tab reads for today and for the day it shows. `revision` is the repository's: the compiler keeps a call's answer while its arguments
  * stay the same, and the repository is the same object after a save, so without it the tab kept the day as it first read it. */
-function tabData(repo: Repository, today: string, _revision: number) {
+function tabData(repo: Repository, day: string, today: string, _revision: number) {
+  return { todayView: dayView(repo, today, { today }), shown: dayView(repo, day, { today }) };
+}
+
+/**
+ * The + menu's Food actions, for the day the tab shows (Cole's menus audit, Nov 27, items 1, 2 and 7: on an earlier day
+ * they used to suggest today's next meal, add water to today in one tap, and describe yesterday from today). Each one
+ * works on `day` and says so when it isn't today:
+ * - Log a meal, Scan, Quick add and Saved meals open on that day's next meal, and the hint names the day.
+ * - Water adds a drink in one tap only for today; for an earlier day it opens that day's Water sheet, so nothing is
+ *   written to a day you didn't mean.
+ * - Copy meals describes the day it copies from (the day before `day`), as the Copy sheet does.
+ * `_revision` is there for the same reason as tabData's: so a save is read again.
+ */
+export function foodQuickActions(repo: Repository, day: string, today: string, eu: EnergyUnit, _revision = 0): QuickActionHandlers {
+  const isToday = day === today, on = shortDate(day), view = dayView(repo, day, { today });
+  const from = shiftDay(day, -1), before = dayView(repo, from, { today });
+  const water = readWater(repo), saved = combos(repo), first = isToday ? quickContainers(water)[0] : undefined;
+  const next = nextMealId(view), nextName = mealName(repo, next);
+  const copied = before.logged ? `${plural(before.logged, t('foodMealWord'), t('foodMealsWord'))}, ${enAmt(before.eaten, eu)}` : undefined;
   return {
-    todayView: dayView(repo, today, { today }), water: readWater(repo), saved: combos(repo),
-    yesterday: dayView(repo, shiftDay(today, -1), { today }),
+    meal: { run: () => foodRoutes.log(next),
+      hint: isToday ? fill(t('shellMealNext'), { meal: nextName }) : fill(t('shellMealFor'), { meal: nextName, day: on }),
+      hints: isToday ? [fill(t('shellMealNext'), { meal: nextName }), fill(t('shellMealNextShort'), { meal: nextName })]
+        : [fill(t('shellMealFor'), { meal: nextName, day: on }), on] },
+    scan: { run: () => foodRoutes.barcode(next) },
+    water: { run: () => { if (first) addWater(repo, day, { c: first }); else foodRoutes.water(); },
+      hint: first ? `${first.name}, ${sizeText(first.oz, water.unit)}` : isToday ? undefined : fill(t('shellWaterFor'), { day: on }),
+      hints: first ? [`${first.name}, ${sizeText(first.oz, water.unit)}`, fill(t('foodWaterAdds'), { size: sizeText(first.oz, water.unit) })]
+        : isToday ? undefined : [fill(t('shellWaterFor'), { day: on }), on] },
+    quick: { run: () => foodRoutes.quick(next) },
+    saved: { run: () => foodRoutes.saved(next), hint: saved.length ? fill(t('foodNSaved'), { n: saved.length }) : undefined },
+    copy: { run: () => foodRoutes.copy(before.logged),
+      hint: isToday ? copied : copied && fill(t('shellCopyFrom'), { day: shortDate(from) }),
+      hints: !copied ? undefined : isToday ? [copied, t('shellHint_copy'), t('shellHintShort_copy')]
+        : [fill(t('shellCopyFrom'), { day: shortDate(from) }), shortDate(from)] },
+    tiles: { run: () => tileEdit.set('food', true) },
   };
 }
 
@@ -59,23 +92,10 @@ export function FoodTab({ repo }: { repo: Repository }) {
   useShellEditMode('food', editing, () => tileEdit.end());
   useEffect(() => { if (!focused) tileEdit.set('food', false); }, [focused]);
 
-  const { todayView, water, saved, yesterday } = tabData(repo, sel.today, revision);
-  const next = nextMealId(todayView), nextName = mealName(repo, next);
-  const first = quickContainers(water)[0];
-  useQuickActions('food', {
-    meal: { run: () => foodRoutes.log(next), hint: fill(t('shellMealNext'), { meal: nextName }),
-      hints: [fill(t('shellMealNext'), { meal: nextName }), fill(t('shellMealNextShort'), { meal: nextName })] },
-    scan: { run: () => foodRoutes.barcode(next) },
-    water: { run: () => { if (first) addWater(repo, sel.today, { c: first }); else foodRoutes.water(); },
-      hint: first ? `${first.name}, ${sizeText(first.oz, water.unit)}` : undefined,
-      hints: first ? [`${first.name}, ${sizeText(first.oz, water.unit)}`, fill(t('foodWaterAdds'), { size: sizeText(first.oz, water.unit) })] : undefined },
-    quick: { run: () => foodRoutes.quick(next) },
-    saved: { run: () => foodRoutes.saved(next), hint: saved.length ? fill(t('foodNSaved'), { n: saved.length }) : undefined },
-    copy: { run: () => foodRoutes.copy(yesterday.logged),
-      hint: yesterday.logged ? `${plural(yesterday.logged, t('foodMealWord'), t('foodMealsWord'))}, ${enAmt(yesterday.eaten, eu)}` : undefined,
-      hints: yesterday.logged ? [`${plural(yesterday.logged, t('foodMealWord'), t('foodMealsWord'))}, ${enAmt(yesterday.eaten, eu)}`, t('shellHint_copy'), t('shellHintShort_copy')] : undefined },
-    tiles: { run: () => tileEdit.set('food', true) },
-  });
+  const { todayView, shown } = tabData(repo, sel.day, sel.today, revision);
+  // Scan and Log open on the shown day's next meal, as the + menu does.
+  const next = nextMealId(shown);
+  useQuickActions('food', foodQuickActions(repo, sel.day, sel.today, eu, revision));
 
   return <Animated.ScrollView ref={scrollRef} style={{ flex: 1, backgroundColor: k.c.bg }} testID="food-tab"
     contentContainerStyle={{ paddingTop: insets.top, paddingHorizontal: 16, paddingBottom: pageEndSpace(insets.bottom) }}>
@@ -92,7 +112,7 @@ export function FoodTab({ repo }: { repo: Repository }) {
       <Button variant="secondary" size="sm" color="food" label={t('foodBackToToday')} onPress={() => pickFoodDay(null)} />
     </View>}
     {/* The tiles' headers say the day, the meals logged and what is next: they are worked out again when those change. */}
-    <TileGrid refresh={`${sel.day}|${todayView.logged}|${next}|${todayView.left == null || todayView.left > 0}`} page="food" scrollRef={scrollRef} />
+    <TileGrid refresh={`${sel.day}|${shown.logged}|${next}|${shown.left == null || shown.left > 0}`} page="food" scrollRef={scrollRef} />
   </Animated.ScrollView>;
 }
 

@@ -1,7 +1,8 @@
-// oura-connect: starts the Oura login for the signed-in user, or disconnects Oura.
+// oura-connect: starts the Oura login for the signed-in user, finishes it once Oura has answered, or disconnects Oura.
 // Deploy with JWT verification OFF; this function checks the user's sign-in itself.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { disconnect } from "../_shared/oura-store.js";
+import { disconnect, saveLogin } from "../_shared/oura-store.js";
+import { APP_STATE_PREFIX, finishLogin } from "../_shared/oura-login.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -21,8 +22,6 @@ function serverKey(): string {
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 }
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-// Must match oura-callback.
-const APP_STATE_PREFIX = "app.";
 const admin = createClient(SUPABASE_URL, serverKey(), { auth: { persistSession: false } });
 
 Deno.serve(async (req) => {
@@ -38,9 +37,45 @@ Deno.serve(async (req) => {
       try {
         await disconnect(admin, user.id);
       } catch (e) {
-        return json({ error: e instanceof Error ? e.message : "Couldn't disconnect Oura. Try again." }, 500);
+        // The store's or the database's own words stay in the log; the app gets a fixed message.
+        console.error("oura disconnect failed:", e instanceof Error ? e.name : "unknown");
+        return json({ error: "Couldn't disconnect Oura. Try again." }, 500);
       }
       return json({ ok: true });
+    }
+
+    if (body.action === "finish") {
+      // Oura's one-time code, handed back to the app by oura-callback. Saved only for the account that started the
+      // login (_shared/oura-login.js). The answer is a status word; nothing from Oura is passed on or logged.
+      const status = await finishLogin({ userId: user.id, code: body.code, state: body.state }, {
+        takeState: async (state: string) => {
+          const { data, error } = await admin.from("oura_oauth_states").delete().eq("state", state).select("user_id, created_at").maybeSingle();
+          if (error) throw new Error("state lookup failed");
+          return data;
+        },
+        exchange: async (code: string) => {
+          const res = await fetch("https://api.ouraring.com/oauth/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              grant_type: "authorization_code",
+              code,
+              redirect_uri: `${SUPABASE_URL}/functions/v1/oura-callback`,
+              client_id: Deno.env.get("OURA_CLIENT_ID") ?? "",
+              client_secret: Deno.env.get("OURA_CLIENT_SECRET") ?? "",
+            }),
+          });
+          if (!res.ok) {
+            // Status only: Oura's answer body is never logged.
+            console.error("Oura token exchange failed", res.status);
+            return null;
+          }
+          return await res.json();
+        },
+        save: (userId: string, login: { access_token: string; refresh_token: string; expires_at: string }) => saveLogin(admin, userId, login),
+      });
+      if (status === "other-account") console.error("Oura finish refused: login started by another account");
+      return json({ status });
     }
 
     const clientId = Deno.env.get("OURA_CLIENT_ID");
@@ -52,7 +87,10 @@ Deno.serve(async (req) => {
     // (insight://oura) instead of the web logger. The rest of the state is still a fresh random id.
     const state = (body.return === "app" ? APP_STATE_PREFIX : "") + crypto.randomUUID();
     const { error } = await admin.from("oura_oauth_states").insert({ state, user_id: user.id });
-    if (error) return json({ error: error.message }, 500);
+    if (error) {
+      console.error("oura state insert failed:", error.code ?? "unknown");
+      return json({ error: "Couldn't start the Oura connection. Try again." }, 500);
+    }
 
     const params = new URLSearchParams({
       response_type: "code",
@@ -63,6 +101,8 @@ Deno.serve(async (req) => {
     });
     return json({ url: `https://cloud.ouraring.com/oauth/authorize?${params}` });
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    // Oura's or the database's own words can carry more than the app should see, so they stay in the log.
+    console.error("oura-connect failed:", e instanceof Error ? e.name : "unknown");
+    return json({ error: "Oura request failed." }, 500);
   }
 });

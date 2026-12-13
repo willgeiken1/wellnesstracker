@@ -133,6 +133,17 @@ test('existing account singleton tables and profile extras win demo promotion',a
  expect(repo.list('profile')).toEqual([profile]);expect(repo.list('food_targets')).toEqual([targets]);expect(repo.list('weigh_ins')).toEqual([weight]);expect(repo.localGet('profileExtras')).toEqual({activity:'active'});sqlite.close();
 });
 
+test('existing account settings win demo promotion; a new account keeps the settings picked while looking around',async()=>{
+ const {repo,db,sqlite}=await localDatabase();const demo=new Repository(db,'demo',repo.device,randomUUID);seedDemo(demo);
+ repo.save('settings',{theme_override:'dark',accent:'dusk',rest_seconds:180,plate_set:'{"kg":[25]}'});const settings=repo.list('settings');
+ demo.save('settings',{theme_override:'light',accent:'sun'});
+ promoteDemo(demo,repo);
+ expect(repo.list('settings')).toEqual(settings);expect(repo.pending().filter(p=>p.row.table==='settings')).toHaveLength(1);sqlite.close();
+ const fresh=await localDatabase();const demo2=new Repository(fresh.db,'demo',fresh.repo.device,randomUUID);seedDemo(demo2);
+ demo2.save('settings',{theme_override:'light',accent:'sun'});
+ promoteDemo(demo2,fresh.repo);
+ expect(fresh.repo.list('settings').map(r=>r.data)).toEqual([expect.objectContaining({theme_override:'light',accent:'sun'})]);fresh.sqlite.close();
+});
 test.each([null,'2000-01-01'])('first sync loads existing server profile (DOB %s) before stale completion can create anything',async dob=>{
  const {SyncEngine}=await import('../../src/data/sync/engine');const {syntheticRow}=await import('../../fixtures/sync');
  const {repo,sqlite}=await localDatabase();

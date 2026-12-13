@@ -1,4 +1,4 @@
-import { SAMPLE_NIGHTS } from '@/features/home/demo-sleep';
+import { SAMPLE_NIGHTS, SAMPLE_WAKES } from '@/features/home/demo-sleep';
 import type { Unit } from '@/features/onboarding/model';
 import { t } from '@/i18n/en';
 import { fill, wtS } from './format';
@@ -28,6 +28,13 @@ function history(today: string, recent: readonly (number | null)[], year: readon
   return out;
 }
 const HYP: (readonly [Stage, number])[] = [['awake', 6], ['core', 28], ['deep', 34], ['core', 30], ['rem', 18], ['awake', 3], ['core', 36], ['deep', 26], ['core', 34], ['rem', 24], ['awake', 4], ['core', 40], ['deep', 12], ['core', 28], ['rem', 30], ['awake', 5], ['core', 25], ['rem', 22], ['awake', 8]];
+
+/** The sample's progress photos: days back, weight in lb and silhouette width. */
+const SAMPLE_PHOTOS = [[49, 186.4, 16.6], [35, 185.2, 16.2], [28, 184.6, 16.0], [21, 183.9, 15.7], [14, 182.9, 15.4], [7, 182.6, 15.2]] as const;
+/** How many progress photos the sample shows, so a count of photos says what the Photos screen shows. */
+export const SAMPLE_PHOTO_COUNT = SAMPLE_PHOTOS.length;
+/** When the sample's own weigh-in this morning was taken: 6:52 AM, as minutes after midnight. */
+export const SAMPLE_WEIGH_MINUTE = 6 * 60 + 52;
 
 export function sampleProgress(today: string, unit: Unit, now = Date.now()): ProgressData {
   const d = emptyProgress(today, unit, now), back = (n: number) => addDays(today, -n);
@@ -63,13 +70,15 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
   d.weekPillars = dp.map(([training, food, sleep]) => ({ training, food, sleep }));
   d.pillars = { training: 40, food: 62, sleep: 86 };
   d.yesterdayScore = 71;
+  d.usualScore = 76;
+  d.weekUsual = Array(7).fill(76);
   d.baseline = { score: 76, training: 70, food: 74, sleep: 84 };
   d.dayNotes = [0, 1, 2, 3, 4, 5, 6].map(i => fill(t(`progressSampleNote${i}` as 'progressSampleNote0'), { squat: wtS(kg(245), unit, 0) }));
   d.night = { min: 413, bed: -32, wake: 381, deep: 72, rem: 94, core: 221, awake: 26, source: 'Oura', segments: HYP };
-  d.wake = [370, 405, 365, 380, 435, 460, 381];
+  d.wake = [...SAMPLE_WAKES];
   d.hrvBand = [46, 62]; d.rhrBand = [54, 60];
   d.sources = { oura: true, apple: true, ouraSynced: '6:40 AM', heart: 'Oura' };
-  d.weight = { kg: kg(182.1), day: today, time: '6:52 AM', startKg: kg(186.4), startDay: back(49), goalKg: kg(178) };
+  d.weight = { kg: kg(182.1), day: today, at: parseDay(today).setHours(Math.floor(SAMPLE_WEIGH_MINUTE / 60), SAMPLE_WEIGH_MINUTE % 60), startKg: kg(186.4), startDay: back(49), goalKg: kg(178) };
   d.bodyFat = [[63, 19.1], [49, 18.8], [35, 18.5], [21, 18.2], [7, 17.8]].map(([b, pct]) => ({ day: back(b), pct, health: true }));
   const inch = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v * IN]));
   d.measures = [
@@ -77,7 +86,7 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
     { day: back(21), cm: inch({ chest: 41.2, waist: 34.0, hips: 38.8, neck: 15.6, arm: 14.4, thigh: 23.2 }) },
     { day: back(7), cm: inch({ chest: 41.0, waist: 33.5, hips: 38.5, neck: 15.5, arm: 14.5, thigh: 23.0 }) },
   ];
-  d.photos = ([[49, 186.4, 16.6], [35, 185.2, 16.2], [28, 184.6, 16.0], [21, 183.9, 15.7], [14, 182.9, 15.4], [7, 182.6, 15.2]] as const)
+  d.photos = SAMPLE_PHOTOS
     .map(([b, lb, fig], i) => ({ id: `sample-${i}`, day: back(b), kg: kg(lb), pose: 'Front' as const, uri: null, fig }));
   d.training = {
     goalMin: 60, weekVolumeKg: kg(52890), lastWeekVolumeKg: kg(64200), sessions: 4,

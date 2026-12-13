@@ -497,7 +497,7 @@ async function analyzeFoodPhoto(file, reuse) {
     if (!app.sb || !app.session) throw new Error("Sign in (Settings → Account) to use food photos.");
     const id = app.session.user && app.session.user.id;
     const image = reuse || await app.compressForAI(file);
-    if (!app.aiConsentGiven() || !app.session || !app.session.user || app.session.user.id !== id) {
+    if (!app.aiConsentGiven() || !app.session || !app.session.user || app.session.user.id !== id || (app.ownsLocal && !app.ownsLocal())) {
       throw new Error("Nothing was sent because the account changed. Try again.");
     }
     app.ui.sd.image = image;
@@ -531,6 +531,7 @@ async function analyzeFoodText() {
   app.renderSheet();
   try {
     if (!app.sb || !app.session) throw new Error("Sign in (Settings → Account) to describe a meal.");
+    if (app.ownsLocal && !app.ownsLocal()) throw new Error(app.OTHER_ACCOUNT);
     const { data, error } = await app.sb.functions.invoke("food-describe", { body: { text, ...app.aiClock() } });
     if (error) {
       let msg = "Couldn't reach the food analysis service. Check your connection and try again.";
@@ -567,12 +568,13 @@ function loadScript(src) {
 }
 app.loadScript = loadScript;
 
+/* Served from this site, pinned, so the scanner never runs a copy from another host. */
+const ZXING_SRC = "js/lib/zxing-library-0.21.3.min.js";
+
 async function loadZXing() {
   if (window.ZXing) return;
-  for (const src of ["https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js", "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"]) {
-    try { await app.loadScript(src); if (window.ZXing) return; } catch (e) { /* try the next source */ }
-  }
-  throw new Error("scanner unavailable");
+  try { await app.loadScript(ZXING_SRC); } catch (e) { /* reported below */ }
+  if (!window.ZXing) throw new Error("scanner unavailable");
 }
 app.loadZXing = loadZXing;
 
@@ -683,6 +685,10 @@ async function lookupBarcode(code) {
 app.lookupBarcode = lookupBarcode;
 
 /* merge cloud copy: union of entries per day, deletions respected, favorites by id */
+/* True when a was edited before b (see the edit times in data/state.js). */
+const olderEdit = (a, b) => app.entryEditTime(a) < app.entryEditTime(b);
+app.olderEdit = olderEdit;
+
 function mergeFood(r) {
   if (!r) return;
   const f = app.food(), del = new Set([...(f.deleted || []), ...(r.deleted || [])]);
@@ -691,10 +697,10 @@ function mergeFood(r) {
     if (del.has(e.id)) return;
     const arr = (days[d] = days[d] || []);
     const k = arr.findIndex((x) => x.id === e.id);
-    if (k >= 0) arr[k] = e; else arr.push(e);
+    if (k < 0) arr.push(e); else if (!olderEdit(e, arr[k])) arr[k] = e;   // the newer edit wins; a tie keeps this phone's
   })));
   const saved = new Map();
-  [...(r.saved || []), ...f.saved].forEach((s) => { if (!del.has(s.id)) saved.set(s.id, s); });
+  [...(r.saved || []), ...f.saved].forEach((s) => { if (!del.has(s.id) && !(saved.has(s.id) && olderEdit(s, saved.get(s.id)))) saved.set(s.id, s); });
   const newerRemote = (r.updatedAt || 0) > (f.updatedAt || 0);
   app.state.food = { days, saved: [...saved.values()], targets: newerRemote && r.targets ? r.targets : f.targets, deleted: [...del], updatedAt: Math.max(r.updatedAt || 0, f.updatedAt || 0) };
 }

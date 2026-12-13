@@ -931,8 +931,8 @@ test("the Insights screen still calls effect(), and the engine does not phone ho
   assert.match(analyze, /app\.correlations/);
   assert.match(analyze, /weightDir/);
   assert.doesNotMatch(engine, /posthog|sentry|sendBeacon|fetch\(/i);
-  assert.match(sw, /insight-shell-v81/);
-  assert.match(sentry, /insight-shell-v81/);
+  assert.match(sw, /insight-shell-v82/);
+  assert.match(sentry, /insight-shell-v82/);
   assert.match(insights, /listFindings/);
   assert.match(insights, /open \? all : top/);
   assert.match(engine, /mergeMirrors/);
@@ -1284,7 +1284,7 @@ test("replaceState and wipeLogs bump correlationRev", () => {
 
   const stateSrc = readFileSync(new URL("../logger/js/data/state.js", import.meta.url), "utf8");
   const start = stateSrc.indexOf("function bumpCorrelationRev");
-  const end = stateSrc.indexOf("function save()");
+  const end = stateSrc.indexOf("function save(");
   const host = { correlationRev: 0, state: { sessions: ["keep"] } };
   const api = new Function("app", stateSrc.slice(start, end) + "\nreturn { replaceState, wipeLogs };")(host);
   api.replaceState({ demo: true, sessions: [] });

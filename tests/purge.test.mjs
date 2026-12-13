@@ -656,6 +656,7 @@ test("the server clamp ignores a year-ahead purge and the save reads the blob ag
     const second = {
       purges: [{ from: "2026-10-01", to: "2026-10-04", deletedAt: T + 120_000, at: T + 120_000 }],
       sessions: [{ id: "during", date: "2026-10-04", mod: T + 60_000 }],
+      serverRev: 4,
     };
     let reads = 0;
     let saved = null;
@@ -698,6 +699,7 @@ test("the server clamp ignores a year-ahead purge and the save reads the blob ag
       reads,
       sessions: (saved.data.sessions || []).map((s) => s.id),
       removed,
+      serverRev: saved.data.serverRev,
     }));
   `;
   const r = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], {
@@ -713,6 +715,7 @@ test("the server clamp ignores a year-ahead purge and the save reads the blob ag
   assert.equal(got.reads, 2);
   assert.deepEqual(got.sessions, ["during"]);
   assert.deepEqual(got.removed, ["user-1/old.jpg"]);
+  assert.equal(got.serverRev, 5, "a range delete is a new cloud copy");
 });
 
 test("a phone one day fast loses the photo and weigh-in on the server", () => {

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
-import { Eyebrow, IconButton, List, ListRow, NavButton, SectionHeader, SegmentedControl, font, mix, useKit, Tappable } from '@/components/kit';
+import { EXTRA_BOLD, Eyebrow, IconButton, List, ListRow, NavButton, SectionHeader, SegmentedControl, font, mix, useKit, Tappable } from '@/components/kit';
 import { useAuth } from '@/auth/provider';
+import { clockMs } from '@/features/settings/clock';
+import { useSettingsPrefs } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { compareRows } from '@/data/rows';
 import { sharedAppleHealth } from '@/features/health/shared';
@@ -93,7 +95,7 @@ function Typed({ d }: { d: ProgressData }) {
 }
 
 export function BodyScreen() {
-  const d = useProgress(), k = useKit(), u = d.unit, w = d.weight, auth = useAuth(), repo = auth.repository;
+  const d = useProgress(), k = useKit(), u = d.unit, w = d.weight, auth = useAuth(), repo = auth.repository, [prefs] = useSettingsPrefs();
   // Opening Body quietly picks up new Apple Health weigh-ins once Health is connected and the person has not turned it off.
   // It never prompts, and does nothing in Look around first.
   useEffect(() => {
@@ -113,7 +115,7 @@ export function BodyScreen() {
   const fat = d.bodyFat.length ? d.bodyFat[d.bodyFat.length - 1] : null, waist = val('waist');
   const edit = () => router.push('/progress/measurements');
   const lastPhoto = d.photos.length ? d.photos[d.photos.length - 1] : null;
-  const weighIn = w.day ? (w.time ? fill(t('progressLastWeighInAt'), { day: dayWord(d, w.day), time: w.time }) : fill(t('progressLastWeighIn'), { day: dayWord(d, w.day) })) : t('progressNoWeighIns');
+  const weighIn = w.day ? (w.at != null ? fill(t('progressLastWeighInAt'), { day: dayWord(d, w.day), time: clockMs(w.at, prefs.units.clock) }) : fill(t('progressLastWeighIn'), { day: dayWord(d, w.day) })) : t('progressNoWeighIns');
   return <Page back={t('progress')} title={t('progressBody')} right={<NavButton label={t('progressLog')} onPress={() => router.push('/progress/log-weight')} />}>
     <View style={{ paddingTop: 6, paddingBottom: 6 }}>
       <Eyebrow style={{ marginBottom: 8 }}>{se.labels[at] ?? ''}</Eyebrow>
@@ -135,7 +137,7 @@ export function BodyScreen() {
         <GoalRuler d={d} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
           {([[t('progressStart'), wtN(w.startKg!, u)], [t('progressNow'), wtN(w.kg!, u)], [t('progressGoal'), wGoal(w.goalKg, u)]] as const).map(([l, n]) =>
-            <Text key={l} style={[font(600, 12), { color: k.c['text-muted'] }]}>{l} <Text style={[font(700, 12), { color: k.c.text, fontVariant: ['tabular-nums'] }]}>{n}</Text></Text>)}
+            <Text key={l} style={[font(600, 12), { color: k.c['text-muted'] }]}>{l} <Text style={[font(700, 12), { fontFamily: EXTRA_BOLD, color: k.c.text, fontVariant: ['tabular-nums'] }]}>{n}</Text></Text>)}
         </View>
         {eta && c30 != null ? <><Divider />
           <Split style={{ marginBottom: 0 }}><Cap style={{ flex: 1 }}>{fill(t('progressPaceWeek'), { v: wtS(-c30 / 30 * 7, u) })}</Cap>

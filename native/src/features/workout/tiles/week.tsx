@@ -200,9 +200,12 @@ export function PlanTile(p: TileRenderProps) {
         onPress={() => repository && (d.kind === 'live' ? trainingNav.logger() : startTraining(repository, d.routineId))}
         style={({ pressed }) => ({ width: cw, height: ch, borderRadius: 14, transform: [{ scale: pressed ? DAY_PRESS_SCALE : 1 }] })}>
         <TileSurface spec={plate(colors, mode, 14)} width={cw} height={ch} />
+        {/* The live day's outline is an absolute layer inside the cell (behind its text, which has no fill), as the mockup's inset ring is, so it takes no room from "In progress". */}
+        {d.kind === 'live' ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 14, borderWidth: 1.5, borderColor: tint }} /> : null}
         <View style={{ flex: 1, justifyContent: 'center', gap: 3, paddingHorizontal: 11, borderRadius: 14,
-          backgroundColor: d.kind === 'next' ? alpha(tint, mode === 'light' ? 0.1 : 0.14) : undefined, borderWidth: d.kind === 'live' ? 1.5 : 0, borderColor: tint }}>
-          <K colors={colors} size={9.5} color={d.kind ? tint : undefined}>{kl(d)}</K>
+          backgroundColor: d.kind === 'next' ? alpha(tint, mode === 'light' ? 0.1 : 0.14) : undefined }}>
+          {/* Text never draws under 11 pt, so the 9.5 pt label is 11 pt here; tighter tracking keeps "In progress" whole in a third of the tile. */}
+          <K colors={colors} size={9.5} track={0.04} color={d.kind ? tint : undefined}>{kl(d)}</K>
           <T w={600} s={13.5} lh={1.2} c={colors.text}>{d.name}</T>
           {L ? <>
             <S colors={colors} size={11.5}>{tr('trainingDaySummary', { n: d.exercises.length, sets: d.sets })}</S>

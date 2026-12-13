@@ -3,7 +3,7 @@ import { AI_FEATURES_ENABLED } from '../features/ai-launch';
 import { TelemetryRuntime } from '../telemetry/runtime';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { router, Stack, ThemeProvider as NavigationThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
+import { router, Stack, ThemeProvider as NavigationThemeProvider, DarkTheme, DefaultTheme, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Lexend_300Light } from '@expo-google-fonts/lexend/300Light';
@@ -11,9 +11,11 @@ import { Lexend_500Medium } from '@expo-google-fonts/lexend/500Medium';
 import { PlusJakartaSans_500Medium } from '@expo-google-fonts/plus-jakarta-sans/500Medium';
 import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
 import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
+import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureTileToast } from '@/features/tiles/store';
+import { onTilesNeeded } from '@/features/tiles/registry';
 import { ROOT_ROUTES, routeOptions } from '@/features/navigation/presentation';
 import { sheetScreenLayout } from '@/features/navigation/sheet-frame';
 // Every page's tiles register at startup, so each page and Home's tray can draw any of them on first open.
@@ -35,6 +37,7 @@ import { PrivacyCover } from '@/features/privacy-lock/cover';
 import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
 import { ReminderSync } from '@/features/reminders/sync';
 import { LaunchOverlay } from '@/features/onboarding/launch';
+import { CrashScreen } from '@/features/shell/crash-screen';
 
 import { LegacyImportPrompt, SharedImportEntry } from '../features/importer/screen';
 void SplashScreen.preventAutoHideAsync();
@@ -43,8 +46,11 @@ setAndroidCopy(Platform.OS === 'android');
 // The tile grid's removes and resets use the shell's toast, with Undo.
 configureTileToast((message, action) => showToast(message, { color: 'accent', action }));
 registerHomeTiles();
+// Routines' tiles load with their tab (they draw with Skia); a Routines tile placed on another tab builds them first.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+onTilesNeeded('routines', () => { require('@/features/routines/tiles'); });
 /** Names VoiceOver reads for screens whose own bar is hidden. */
-const TITLES: Record<string, () => { title: string }> = { 'food/log': () => ({ title: t('foodLog') }), score: () => ({ title: t('scoreTitle') }) };
+const TITLES: Record<string, () => { title: string }> = { 'food/log': () => ({ title: t('foodLog') }), score: () => ({ title: t('scoreTitle') }), sleep: () => ({ title: t('sleepTitle') }) };
 export function NavigationShell({ access = false, signedIn = false }: {access?: boolean;signedIn?:boolean}) {
   const { colors, mode, reduceMotion, motion } = useTheme();
   const base = mode === 'dark' ? DarkTheme : DefaultTheme;
@@ -109,8 +115,11 @@ function Application() {
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
   </ThemeProvider>;
 }
+/** Anything that throws while the app draws lands here instead of a white screen: a calm message, Try again, and a restart
+ * where the build can. Each tile also catches its own failures (features/tiles/tile-frame.tsx). */
+export function ErrorBoundary(props: ErrorBoundaryProps) { return <CrashScreen {...props} />; }
 export default function RootLayout() {
-  const [loaded, error] = useFonts({ Lexend_300Light, Lexend_500Medium, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold });
+  const [loaded, error] = useFonts({ Lexend_300Light, Lexend_500Medium, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold });
   useEffect(() => { if (loaded || error) void SplashScreen.hideAsync(); }, [loaded, error]);
   if (!loaded && !error) return null;
   return <GestureHandlerRootView style={{ flex: 1 }}><OnboardingDraftProvider><AuthProvider>{error && <ThemeProvider><ThemedText accessibilityRole="alert">{t('fontError')}</ThemedText></ThemeProvider>}<Application /></AuthProvider></OnboardingDraftProvider><LaunchOverlay /></GestureHandlerRootView>;

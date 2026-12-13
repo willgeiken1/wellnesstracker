@@ -21,6 +21,14 @@ describe('example sleep for sample data', () => {
     expect(h.steps).toEqual([1, 2]);
     expect(h.sleepHours).toHaveLength(7);
   });
+  it('gives each night a wake time on its own morning, this morning last', () => {
+    const now = new Date(2026, 11, 10, 9);
+    const h = withDemoSleep(null, 'demo', 30, now)!;
+    expect(h.sleepWakeAt).toHaveLength(30);
+    expect(h.sleepWakeAt![29]).toBe(new Date(2026, 11, 10, 6, 21).getTime());
+    expect(h.sleepWakeAt![23]).toBe(new Date(2026, 11, 4, 6, 10).getTime());
+    expect(h.sleepWakeAt![22]).toBeNull();
+  });
   it('reaches the hero as last night', () => {
     const h = withDemoSleep(null, 'demo', 7)!;
     const input = heroInput({ calories: { series: [], goal: 2200 }, sleep: { series: h.sleepHours, need: 8 } } as never, null, 'kcal', new Date(2026, 10, 22, 15));

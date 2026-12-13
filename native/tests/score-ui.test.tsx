@@ -178,14 +178,14 @@ test('the detail screen shows the sums with the person\'s numbers, the weights, 
   expect(screen.queryByTestId('score-reset')).toBeNull();
   const before = within(screen.getByTestId('score-summary')).getByLabelText(/Insight Score, \d+ out of 100/).props.accessibilityLabel;
 
-  await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Recovery' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Sleep' }));
   expect(within(screen.getByTestId('score-detail-recovery')).getByText('Weight: 30')).toBeTruthy();
   // Only the three weights are kept: no score, no steps, no sleep.
   expect(local.mock.calls).toEqual([[SCORE_WEIGHTS_KEY, { training: 40, food: 35, recovery: 30 }]]);
   expect(save).not.toHaveBeenCalled();
-  for (let i = 0; i < 14; i++) await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Recovery' }));
+  for (let i = 0; i < 14; i++) await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Sleep' }));
   expect(within(screen.getByTestId('score-detail-recovery')).getByText('Weight: 100')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Raise the weight of Recovery' }).props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Raise the weight of Sleep' }).props.accessibilityState.disabled).toBe(true);
   expect(within(screen.getByTestId('score-summary')).getByLabelText(/Insight Score, \d+ out of 100/).props.accessibilityLabel).not.toBe(before);
   expect(JSON.stringify(local.mock.calls)).not.toMatch(/6000|6,000|5\.5|330/);
 
@@ -279,10 +279,10 @@ test('a weight change that could not be saved stays on screen and says it was no
   await render(<ScoreDetail />, { wrapper });
   await settle();
   expect(screen.queryByTestId('score-unsaved')).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Recovery' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Sleep' }));
   expect(within(screen.getByTestId('score-detail-recovery')).getByText('Weight: 30')).toBeTruthy();
   expect(screen.getByRole('alert')).toHaveTextContent("This change couldn't be saved on this phone. It shows until you leave this screen.");
-  await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Recovery' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Raise the weight of Sleep' }));
   expect(local).toHaveBeenCalledTimes(2);
   expect(screen.queryByTestId('score-unsaved')).toBeNull();
 });

@@ -326,9 +326,18 @@ function migrate(d) {
     purges: Array.isArray(d.purges) ? d.purges : [],
     checkins: d.checkins || null,
     checkinDeleted: Array.isArray(d.checkinDeleted) ? d.checkinDeleted : [],
-    dailyRoutines: normalizeDailyRoutines(d.dailyRoutines) };
+    dailyRoutines: normalizeDailyRoutines(d.dailyRoutines),
+    restoreId: typeof d.restoreId === "string" ? d.restoreId : null, restoreSent: typeof d.restoreSent === "string" ? d.restoreSent : null,
+    cloudRev: +d.cloudRev || 0 };
 }
 app.migrate = migrate;
+
+/* A restored backup replaces meals and cardio everywhere, deletions included, until its first
+   backup to the cloud lands. Until then a pull or a joined copy doesn't merge them back in. */
+function restorePending(st = app.state) {
+  return !!st && typeof st.restoreId === "string" && !!st.restoreId && st.restoreId !== st.restoreSent;
+}
+app.restorePending = restorePending;
 
 function load() {
   try {
@@ -355,8 +364,56 @@ function bumpCorrelationRev() {
 function replaceState(next) {
   app.state = next;
   bumpCorrelationRev();
+  noteEntries();
 }
 app.replaceState = replaceState;
+
+/* Meal and cardio entries carry when they were last changed (mod), so a merge keeps the newer
+   edit of the same entry instead of whichever copy it starts from. A change is found at save by
+   comparing each entry with how it was last saved, loaded or merged in, so no edit path has to
+   remember to stamp it. */
+let seenEntries = new Map();
+function eachEntry(st, fn) {
+  const f = st && st.food, c = st && st.cardio;
+  if (f && f.days && typeof f.days === "object") {
+    Object.values(f.days).forEach((list) => { if (Array.isArray(list)) list.forEach((e) => e && e.id && fn(`fd:${e.id}`, e)); });
+  }
+  if (f && Array.isArray(f.saved)) f.saved.forEach((e) => e && e.id && fn(`fs:${e.id}`, e));
+  if (c && Array.isArray(c.sessions)) c.sessions.forEach((e) => e && e.id && fn(`cs:${e.id}`, e));
+  if (c && Array.isArray(c.saved)) c.saved.forEach((e) => e && e.id && fn(`cv:${e.id}`, e));
+}
+function entrySig(e) {
+  const { mod, ...rest } = e;
+  return JSON.stringify(rest);
+}
+function noteEntries() {
+  const seen = new Map();
+  eachEntry(app.state, (k, e) => seen.set(k, entrySig(e)));
+  seenEntries = seen;
+}
+/* When an entry was last changed: the latest of its edit time (mod) and the times entries
+   already carry, a food edit's updatedAt and a cardio session's loggedAt. An app version from
+   before edit times still sets updatedAt on a food edit and keeps the old mod, so neither time
+   alone is enough. */
+function entryEditTime(e) {
+  if (!e) return 0;
+  const n = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const iso = typeof e.updatedAt === "string" ? Date.parse(e.updatedAt) : NaN;
+  return Math.max(n(e.mod), n(e.updatedAt), Number.isFinite(iso) && iso > 0 ? iso : 0, n(e.loggedAt));
+}
+/* An edit is always newer than the copy it was made from, even when another device's clock ran
+   ahead when that copy was stamped. all: stamp every entry, as when a backup replaces them. */
+function stampEntryEdits(all) {
+  const now = Date.now(), seen = new Map();
+  eachEntry(app.state, (k, e) => {
+    const sig = entrySig(e);
+    if (all || seenEntries.get(k) !== sig) e.mod = Math.max(now, entryEditTime(e) + 1);
+    seen.set(k, sig);
+  });
+  seenEntries = seen;
+}
+app.noteEntries = noteEntries;
+app.entryEditTime = entryEditTime;
 
 /* In-place wipes keep the same object, so the identity check would serve the
    old rows. apply mutates app.state. Callers that delete logs go through here. */
@@ -366,19 +423,66 @@ function wipeLogs(apply) {
 }
 app.wipeLogs = wipeLogs;
 
+/* Where this page's data is saved. When another tab has put a different account's data in the main
+   copy, this page's account saves to its own kept copy, so neither overwrites the other. */
+function mainKey() {
+  try {
+    const owner = localStorage.getItem(`${app.KEY}:owner`);
+    const mine = app.state && app.state.ownerId;
+    if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
+    if (owner && !mine) return `${app.KEY}:guest`;   // a guest page left open after another tab signed in
+  } catch (e) { /* the main copy */ }
+  return app.KEY;
+}
+app.mainKey = mainKey;
+
 /* Bumps correlationRev before writing. Replacing app.state or wiping logs without
    replaceState or wipeLogs serves the previous rows. */
-function save() {
+function save(opts) {
   if (app.state && Array.isArray(app.state.deleted)) app.state.deleted = pruneDeleted(app.state.deleted);
+  stampEntryEdits(!!(opts && opts.replace === true));   // a restored backup is the newest copy of every entry
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  try { localStorage.setItem(app.KEY, JSON.stringify(app.state)); }
-  catch (e) { app.toast("Couldn't save on this phone. Export a backup from Settings now."); }
+  if (!writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
 }
+
+/* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
+   so it's joined, not replaced, unless { replace: true } (a restored backup replaces the account's
+   data on purpose). False when the write failed. */
+const WRITE_MARK = () => `${app.KEY}:written`;
+let lastMark = null;   // the mark this page left with its last write of the main copy
+function writeLocal(opts) {
+  const key = mainKey();
+  const replace = !!(opts && opts.replace === true);
+  let join = !replace && key !== app.KEY;
+  if (!replace && key === app.KEY) {
+    // Another tab of this account saved the main copy since this page last did: join its saves too.
+    try { const mark = localStorage.getItem(WRITE_MARK()); join = !!mark && mark !== lastMark; } catch (e) { join = false; }
+  }
+  if (join && app.joinInto) {
+    try {
+      const other = JSON.parse(localStorage.getItem(key) || "null");
+      if (other && (other.ownerId || null) === (app.state.ownerId || null)) { app.joinInto(other); bumpCorrelationRev(); }
+    } catch (e) { /* write ours */ }
+  }
+  try {
+    localStorage.setItem(key, JSON.stringify(app.state));
+    if (key === app.KEY) markMainWrite();
+    return true;
+  } catch (e) { return false; }
+}
+/* Called after any write of the main copy, so other tabs of the account join it on their next save. */
+function markMainWrite() {
+  lastMark = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  try { localStorage.setItem(WRITE_MARK(), lastMark); } catch (e) { lastMark = null; }
+}
+app.markMainWrite = markMainWrite;
+app.writeLocal = writeLocal;
 app.save = save;
 
 let state = app.load();
+try { lastMark = localStorage.getItem(WRITE_MARK()); } catch (e) { lastMark = null; }   // what this page just loaded
 app.replaceState(state);
 
 function freestyleSetCount(s) {

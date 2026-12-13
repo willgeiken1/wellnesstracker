@@ -12,7 +12,7 @@ import {
   type ConvertUnit, type ItemKind, type ItemType, type RoutineColor, type Vitamin,
 } from './model';
 import { closeRoutines, routinesRoutes } from './nav';
-import { Blk, ClearPill, Cta, DoseCard, Gauge, GhostBtn, Help, Lbx, Nudges, Readout, RtSheet, SheetTitle, UnitSeg, useRt } from './route-parts';
+import { Blk, ClearPill, Cta, DoseCard, Gauge, Help, Lbx, Nudges, Readout, RtSheet, SheetTitle, UnitSeg, useRt } from './route-parts';
 import { useRoutines, type NewItem, type RoutinesStore } from './store';
 
 /* The four Routines sheets: Add item, Unit converter, Pause routine and New routine. */
@@ -109,7 +109,10 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
               alignItems: 'center', justifyContent: 'center', boxShadow: on ? 'inset 0 -3px 0 rgba(20,20,20,0.12)' : undefined }}>
               <Icon name={TYPE_ICON[ty]} size={20} color={on ? rt.ink : c['text-muted']} />
             </View>
-            <KitText weight={600} size={11} lineHeight={1.2} color={on ? 'text' : 'text-muted'} numberOfLines={1} style={{ textAlign: 'center', width: 80, alignSelf: 'center' }}>{TYPE_NAME[ty]}</KitText>
+            {/* As `.rt-type`, a label may run wider than its column ("Supplement"): it sits centred in a box wider than the column. */}
+            <View style={{ width: 80, alignSelf: 'center', alignItems: 'center' }}>
+              <KitText weight={600} size={11} lineHeight={1.2} color={on ? 'text' : 'text-muted'} numberOfLines={1} style={{ textAlign: 'center', width: 80 }}>{TYPE_NAME[ty]}</KitText>
+            </View>
           </Tappable>;
         })}
         <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={t('routinesNewType')} onPress={() => showToast(t('routinesNewTypeToast'), { color: 'sleep' })}
@@ -312,7 +315,6 @@ export function Converter({ from, amt, unit }: { from?: string; amt?: string; un
       <Cta label={t('routinesSaveNote')} onPress={saveNote} />
       <Help style={{ marginTop: -8 }}>{t('routinesSaveNoteHelp')}</Help>
     </> : <Cta label={t('routinesCopyResult')} onPress={() => { void copy(); }} />}
-    <GhostBtn label={t('routinesClose')} onPress={closeRoutines} />
   </RtSheet>;
 }
 

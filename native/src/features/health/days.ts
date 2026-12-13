@@ -11,6 +11,9 @@ export type HealthDays = {
   waterMl: DaySeries | null; mindfulMinutes: DaySeries | null;
   /** Where each day's sleep came from, beside `sleepHours`, once Apple Health and Oura are merged a day at a time. */
   sleepFrom?: ('oura' | 'apple' | null)[];
+  /** When each night's sleep started and ended (ms since 1970), beside `sleepHours`: the start of the first stretch asleep and the end
+   * of the last one, from Apple Health's sleep records. Null for a night with nothing asleep recorded. Oura doesn't send these. */
+  sleepBedAt?: (number | null)[]; sleepWakeAt?: (number | null)[];
   /** Where each day's steps came from, beside `steps`, when Oura's are among them. */
   stepsFrom?: ('oura' | 'apple' | null)[];
   /** Body-fat readings from the last 90 days, oldest first, as percentages to one decimal. Null when unread. */
@@ -64,6 +67,21 @@ export function hoursAsleep(spans: readonly SleepSpan[], from: Date, to: Date): 
   return (length(asleep) - overlap(asleep, awake)) / HOUR;
 }
 
+/** When a night's sleep started and ended: the start of the first stretch asleep and the end of the last one inside the window,
+ * leaving out time any device marked awake at either end. Null when nothing asleep was recorded. */
+export function nightBounds(spans: readonly SleepSpan[], from: Date, to: Date): { bed: number; wake: number } | null {
+  const awake = union(spans.filter(span => span.awake), from.getTime(), to.getTime());
+  const asleep = union(spans.filter(span => !span.awake), from.getTime(), to.getTime())
+    .flatMap(([start, end]) => {
+      // Cut each asleep stretch around the awake ones, so a broad "in bed, asleep" block that a watch marked awake at the end doesn't
+      // push the wake time later than the person was actually asleep.
+      let pieces: [number, number][] = [[start, end]];
+      for (const [as, ae] of awake) pieces = pieces.flatMap(([s, e]) => ae <= s || as >= e ? [[s, e]] as [number, number][] : [[s, as], [ae, e]].filter(([x, y]) => y > x) as [number, number][]);
+      return pieces;
+    }).filter(([start, end]) => end - start >= 60_000);
+  return asleep.length ? { bed: asleep[0][0], wake: asleep[asleep.length - 1][1] } : null;
+}
+
 /** Reads the given days if the person has already been asked. Never prompts. Nothing past `now` is counted. */
 export async function readHealthDays(source: HealthSource | null, days: readonly string[], now = new Date()): Promise<HealthDays | null> {
   if (!source || !days.length || await source.access() !== 'asked') return null;
@@ -95,11 +113,13 @@ export async function readHealthDays(source: HealthSource | null, days: readonly
     bodyFat = readings.map(r => Math.round(r.percent * 10) / 10);
     bodyFatAt = readings.length ? readings[readings.length - 1].at : null;
   } catch { bodyFat = null; }
-  let sleepHours: DaySeries | null;
+  let sleepHours: DaySeries | null, bounds: ({ bed: number; wake: number } | null)[] | null = null;
   try {
     const spans = await source.sleep(nightOf(days[0]).from, cap(nightOf(days[last]).to));
     // A night with nothing asleep recorded is no reading, not a night of zero hours.
     sleepHours = days.map(day => { const night = nightOf(day), to = cap(night.to), hours = to > night.from ? hoursAsleep(spans, night.from, to) : 0; return hours > 0 ? hours : null; });
+    bounds = days.map((day, i) => { if (sleepHours?.[i] == null) return null; const night = nightOf(day), to = cap(night.to); return nightBounds(spans, night.from, to); });
   } catch { sleepHours = null; }
-  return { steps, sleepHours, sleepFrom: sleepHours?.map(h => h == null ? null : 'apple'), activeKcal, exerciseMinutes, waterMl, mindfulMinutes, bodyFat, bodyFatAt };
+  return { steps, sleepHours, sleepFrom: sleepHours?.map(h => h == null ? null : 'apple'), ...(bounds ? { sleepBedAt: bounds.map(b => b?.bed ?? null), sleepWakeAt: bounds.map(b => b?.wake ?? null) } : {}),
+    activeKcal, exerciseMinutes, waterMl, mindfulMinutes, bodyFat, bodyFatAt };
 }

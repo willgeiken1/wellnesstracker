@@ -62,7 +62,7 @@ function SummaryBody({ res, perWeek, weekDone, planName, onDone }: { res: Sessio
     <SectionHeader title={tr('trainingGoalTitle')} />
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
-        <Gauge frac={Math.min(1, res.after / g)} from={Math.min(1, res.before / g)} size={112} sw={9} color={k.c.training} colors={colors} fs={30} us={12.5}
+        <Gauge frac={Math.min(1, res.after / g)} from={Math.min(1, res.before / g)} size={112} sw={9} color={k.c.training} colors={colors} fs={30} us={11.5}
           value={String(res.after)} unit={tr('trainingOfGoalMin', { goal: g })} label={tr('trainingGoalMoved', { a: res.before, b: res.after, goal: g })} />
         <View style={{ flex: 1, gap: 10, alignItems: 'flex-start' }}>
           <Badge label={res.after >= g ? tr('trainingGoalMet') : tr('trainingMinToGo', { n: g - res.after })} color={res.after >= g ? 'success' : 'training'} />

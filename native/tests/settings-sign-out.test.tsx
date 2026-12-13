@@ -44,3 +44,25 @@ test('the sign-out question says nothing is deleted, Routines and unsynced chang
   expect(sheet).toHaveBeenCalledTimes(1);
   sheet.mockRestore();
 });
+
+test('leaving the example data when its sign-out does not finish says so and stays put', async () => {
+  const { router } = jest.requireMock('expo-router') as { router: { replace: jest.Mock } };
+  router.replace.mockClear();
+  const a = { ...auth(), session: null, demo: true, signOut: jest.fn(async () => { throw new Error('Sign-out recovery required.'); }) } as AuthState;
+  await render(<AuthContext.Provider value={a}><ThemeProvider><Section /></ThemeProvider></AuthContext.Provider>);
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Leave the example data' })); for (let i = 0; i < 6; i++) await Promise.resolve(); });
+  expect(a.signOut).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert')).toHaveTextContent('Sign-out did not finish. Try again now to finish signing out.');
+  expect(router.replace).not.toHaveBeenCalled();
+});
+
+test('leaving the example data signs the demo out and goes back to the start', async () => {
+  const { router } = jest.requireMock('expo-router') as { router: { replace: jest.Mock } };
+  router.replace.mockClear();
+  const a = { ...auth(), session: null, demo: true } as AuthState;
+  await render(<AuthContext.Provider value={a}><ThemeProvider><Section /></ThemeProvider></AuthContext.Provider>);
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Leave the example data' })); for (let i = 0; i < 6; i++) await Promise.resolve(); });
+  expect(a.signOut).toHaveBeenCalledTimes(1);
+  expect(router.replace).toHaveBeenCalledWith('/');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
