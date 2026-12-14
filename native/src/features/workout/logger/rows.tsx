@@ -139,7 +139,7 @@ export function SetRow({ e, s, ei, target, pad, open, flash, plates, rest, col, 
       </View>
     </View>;
   };
-  return <View testID={`set-${ei}-${s.index}`} style={e.unilateral && s.index > 0 ? { marginTop: 8 } : undefined}>
+  return <View testID={`set-${ei}-${s.index}`} style={e.unilateral && s.index > 0 ? { marginTop: 12 } : undefined}>
     {target && rest?.mode === 'inline' && <InlineRest rest={rest} col={col} />}
     <View style={{ borderRadius: 18 }}>
       {flash && <Flash col={col} radius={18} />}
