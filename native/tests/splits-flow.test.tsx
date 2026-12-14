@@ -24,7 +24,7 @@ import { SplitAddSheet, SplitSwapSheet } from '../src/features/splits/pickers';
 import { chooseNote, splitNotes } from '../src/features/splits/notes';
 import { SplitStrip } from '../src/features/splits/strip';
 import { SplitEditExtra } from '../src/features/splits/edit-extra';
-import { splitMenu, startSplitDay, swapSheet } from '../src/features/splits/menu';
+import { startSplitDay, swapSheet, todayActions } from '../src/features/splits/menu';
 import { actionSheet } from '../src/features/workout/action-sheet';
 import { showToast } from '../src/features/shell/toast';
 import { tilePage } from '../src/features/tiles/registry';
@@ -51,6 +51,9 @@ const sheet = actionSheet as jest.Mock, toast = showToast as jest.Mock, push = r
 /** The labels and actions of the last action sheet. */
 const lastSheet = () => sheet.mock.calls.at(-1)![0] as { title: string; message?: string; actions: { label: string; run: () => void }[] };
 const run = (label: string) => { const a = lastSheet().actions.find(x => x.label === label); if (!a) throw Error(`No ${label} in ${lastSheet().actions.map(x => x.label)}`); a.run(); };
+/** Change today's actions, as the Today card's tray offers them (mockup v35, inline). */
+const today = () => todayActions(mockRepository as never, true);
+const doToday = (label: string) => { const a = today().find(x => x.label === label); if (!a) throw Error(`No ${label} in ${today().map(x => x.label)}`); a.run(); };
 
 function Tile({ size, preview = false }: { size: TileSize; preview?: boolean }) {
   const { colors, mode } = useTheme(), f = FRAMES[size];
@@ -303,29 +306,27 @@ describe('the tracker', () => {
   });
 });
 
-describe('the Change menu', () => {
-  test('a planned day: swap, skip, freestyle, edit and change split', async () => {
+describe('Change today', () => {
+  test('a planned day: swap, skip and freestyle, each a tile with a short title', async () => {
     const store = await chooseUpperLower();
-    splitMenu(mockRepository as never, true);
-    expect(lastSheet()).toMatchObject({ title: 'Upper Lower', message: 'Upper A today · 6 exercises' });
-    expect(lastSheet().actions.map(a => a.label)).toEqual(['Swap for another day', 'Skip Upper A, do it next time', 'Freestyle instead', 'Edit Upper Lower', 'Change split']);
+    expect(today().map(a => a.label)).toEqual(['Swap for another day', 'Skip Upper A, do it next time', 'Freestyle instead']);
+    expect(today().map(a => a.short)).toEqual(['Swap day', 'Skip', 'Freestyle']);
     // Skip: the day waits and is the next session.
-    run('Skip Upper A, do it next time');
+    doToday('Skip Upper A, do it next time');
     expect(toast).toHaveBeenLastCalledWith('Upper A waits for tomorrow', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
     let v = store.view()!;
     expect(v.now).toMatchObject({ kind: 'skipped', focus: 0 });
     // Skipped: Train today puts it back on, Change next day and Freestyle today stay offered.
-    splitMenu(mockRepository as never, true);
-    expect(lastSheet().actions.map(a => a.label)).toEqual(['Train today: Upper A', 'Change next day', 'Freestyle today', 'Edit Upper Lower', 'Change split']);
-    run('Train today: Upper A');
+    expect(today().map(a => a.label)).toEqual(['Train today: Upper A', 'Change next day', 'Freestyle today']);
+    expect(today().map(a => a.short)).toEqual(['Train today', 'Change next', 'Freestyle']);
+    doToday('Train today: Upper A');
     expect(toast).toHaveBeenLastCalledWith('Upper A is on for today', expect.anything());
     v = store.view()!;
     expect(v.now).toMatchObject({ kind: 'planned', focus: 0 });
   });
   test('Undo puts a skip back', async () => {
     const store = await chooseUpperLower();
-    splitMenu(mockRepository as never, true);
-    run('Skip Upper A, do it next time');
+    doToday('Skip Upper A, do it next time');
     const undo = toast.mock.calls.at(-1)![1].action.onAction as () => void;
     undo();
     expect(store.view()!.now).toMatchObject({ kind: 'planned', focus: 0 });
@@ -361,8 +362,7 @@ describe('the Change menu', () => {
   });
   test('Freestyle starts an empty workout that never moves the split', async () => {
     const store = await chooseUpperLower();
-    splitMenu(mockRepository as never, true);
-    run('Freestyle instead');
+    doToday('Freestyle instead');
     const w = new WorkoutStore(mockRepository as never), live = w.active()!;
     expect(live.data.routine_id ?? null).toBeNull();
     expect(w.entries(live.id)).toHaveLength(0);
@@ -376,8 +376,8 @@ describe('the Change menu', () => {
     const session = startSplitDay(mockRepository as never, day.routineId)!;
     const w = new WorkoutStore(mockRepository as never);
     expect(w.entries(session.id).map(e => String(e.data.exercise))).toEqual(day.exercises.map(e => e.name));
-    splitMenu(mockRepository as never, true);
-    expect(lastSheet().actions.map(a => a.label)).toEqual(['Resume Upper A', 'Change next day (Lower A)', 'Edit Upper Lower', 'Change split']);
+    expect(today().map(a => a.label)).toEqual(['Resume Upper A', 'Change next day (Lower A)']);
+    expect(today().map(a => a.short)).toEqual(['Resume', 'Change next']);
     mockRepository.save('sessions', { ...w.active()!.data, finished_at: Date.now() }, session.id);
     const after = store.view()!;
     expect(after.now).toMatchObject({ kind: 'done' });
@@ -886,15 +886,42 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     expect(store.def()!.week).toEqual(week);
     await view.unmount();
   });
-  test('Change today lives on the editor now, and opens the same menu', async () => {
-    await chooseUpperLower();
+  test('Change today opens inside the Today card: tiles, then Change split; Done or an action closes it', async () => {
+    jest.useFakeTimers();
+    const store = await chooseUpperLower();
     const view = await render(<SplitScreen />, { wrapper });
-    await fireEvent.press(screen.getByTestId('split-change'));
-    expect(lastSheet().title).toBe('Upper Lower');
-    expect(lastSheet().actions.map(a => a.label)).toContain('Skip Upper A, do it next time');
+    const btn = () => screen.getByTestId('split-change');
+    const tray = () => screen.getByTestId('split-today-tray', { includeHiddenElements: true });
+    expect(btn().props.accessibilityState).toMatchObject({ expanded: false });
+    expect(screen.queryByTestId('split-today-skip')).toBeNull();
+    await fireEvent.press(btn());
+    expect(sheet).not.toHaveBeenCalled();
+    expect(btn().props.accessibilityState).toMatchObject({ expanded: true });
+    expect(tray().props.accessibilityElementsHidden).toBe(false);
+    expect(screen.getByRole('button', { name: 'Skip Upper A, do it next time' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Swap for another day' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change split' })).toBeTruthy();
+    // Editing the split is this screen: the tray does not offer it again.
+    expect(screen.queryByRole('button', { name: 'Edit Upper Lower' })).toBeNull();
+    // A second tap closes it, and the closed tray is hidden from VoiceOver.
+    await fireEvent.press(btn());
+    expect(btn().props.accessibilityState).toMatchObject({ expanded: false });
+    expect(tray().props.accessibilityElementsHidden).toBe(true);
+    // An action closes the tray first, then runs.
+    await fireEvent.press(btn());
+    await fireEvent.press(screen.getByTestId('split-today-skip'));
+    expect(btn().props.accessibilityState).toMatchObject({ expanded: false });
+    expect(store.view()!.now).toMatchObject({ kind: 'planned' });
+    await act(() => { jest.advanceTimersByTime(300); });
+    expect(store.view()!.now).toMatchObject({ kind: 'skipped' });
+    await fireEvent.press(btn());
+    await fireEvent.press(screen.getByTestId('split-today-split'));
+    await act(() => { jest.advanceTimersByTime(300); });
+    expect(push).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: '/training/split-sheet' }));
     await view.unmount();
+    jest.useRealTimers();
   });
-  test('Set weekdays with no day on today: the row reads Today, Rest day, and Change today still opens the rest-day menu', async () => {
+  test('Set weekdays with no day on today: the row reads Today, Rest day, and Change today still offers the rest-day actions', async () => {
     const store = await chooseUpperLower();
     store.setMode('weekdays');
     const v0 = store.view()!, wd = (new Date(`${v0.today}T12:00:00`).getDay() + 6) % 7;
@@ -905,7 +932,8 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     const view = await render(<SplitScreen />, { wrapper });
     await fireEvent.press(screen.getByTestId('split-change'));
     const next = v.days[v.now.focus].name;
-    expect(lastSheet().actions.map(a => a.label)).toEqual(expect.arrayContaining([`Train today: ${next}`, 'Change next day']));
+    expect(screen.getByRole('button', { name: `Train today: ${next}` })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change next day' })).toBeTruthy();
     expect(screen.getByTestId('split-today-name')).toHaveTextContent('Rest day');
     await view.unmount();
   });

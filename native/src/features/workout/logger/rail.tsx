@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
+import { InlineTray } from '@/components/inline-actions';
 import { alpha } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import { useTheme } from '@/design/theme-provider';
@@ -10,7 +11,7 @@ import { setMark, sideName, type ExerciseView, type SetField, type SetView } fro
 import { Glyph } from './glyph';
 import { LT, NoteField, Pill, PrBadge, wr, type LoggerColors } from './parts';
 import { RestInline, RestMini, useRestControls } from './rest';
-import { Box, Flash, TagMenu, setLabel } from './rows';
+import { Box, Flash, MoreButton, TagMenu, setLabel } from './rows';
 import type { NavProps, RailCtx } from './navs';
 
 /** What a set shows as weight × reps: its own numbers, else today's suggestion. */
@@ -49,7 +50,9 @@ export function RailNav({ view, focus, col, onFocus, onBackground, footer, botto
         <View>
           <View pointerEvents="none" style={{ position: 'absolute', left: 13, top: 14, bottom: 30, width: 2, borderRadius: 1, backgroundColor: c['hair-2'] }} />
           {view.exercises.map((e, ei) => <View key={e.entry.id} onLayout={ev => { ys.current[e.entry.id] = ev.nativeEvent.layout.y; }} style={{ paddingBottom: 18 }}>
-            <RailHead e={e} ei={ei} act={ei === focus} target={ei === focus ? rail.target : -1} col={col} onPress={() => onFocus(ei)} onMore={() => rail.acts.more(e)} />
+            <RailHead e={e} ei={ei} act={ei === focus} target={ei === focus ? rail.target : -1} col={col} open={ei === focus && rail.acts.trayOpen(e)} onPress={() => onFocus(ei)} onMore={() => rail.acts.more(e)} />
+            {/* The exercise's actions open as a tray under its name (mockup v35, inline). */}
+            {ei === focus && <InlineTray open={rail.acts.trayOpen(e)} gap={8} style={{ marginLeft: 40, marginTop: 8 }} testID={`tray-${ei}`}>{rail.acts.tray(e)}</InlineTray>}
             {ei === focus && <RailSets e={e} ei={ei} col={col} ctx={rail} />}
           </View>)}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -69,7 +72,7 @@ export function RailNav({ view, focus, col, onFocus, onBackground, footer, botto
 }
 
 /** An exercise's node and name on the line (`.rx .eh`). */
-function RailHead({ e, ei, act, target, col, onPress, onMore }: { e: ExerciseView; ei: number; act: boolean; target: number; col: LoggerColors; onPress: () => void; onMore: () => void }) {
+function RailHead({ e, ei, act, target, col, open, onPress, onMore }: { e: ExerciseView; ei: number; act: boolean; target: number; col: LoggerColors; open: boolean; onPress: () => void; onMore: () => void }) {
   const { c, go } = col, sets = trCount('trainingSetCount', e.total), first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const sub = e.all ? tr('wkSetsDone', { sets })
     : act && target >= 0 ? tr('wkRailSet', { n: target + 1, total: e.sets.length, time: clock(e.rest * 1000) })
@@ -88,10 +91,7 @@ function RailHead({ e, ei, act, target, col, onPress, onMore }: { e: ExerciseVie
         <LT w={600} s={13} num lines={2} color={c['text-muted']}>{sub}</LT>
       </View>
     </Tappable>
-    {act && <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('trainingExOptions', { name: e.label })} onPress={onMore} hitSlop={4}
-      style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c['surface-2'] }}>
-      <Glyph name="more" size={20} weight={2.6} color={c['text-muted']} />
-    </Tappable>}
+    {act && <MoreButton name={e.label} open={open} col={col} onPress={onMore} testID={`more-${ei}`} />}
   </View>;
 }
 

@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
+import { DoneButton, InlineLinks, InlineTiles, InlineTray, useInlineTray } from '@/components/inline-actions';
 import { NavBar, NavButton } from '@/components/nav-bar';
 import { Tappable } from '@/components/tappable';
 import { KitText } from '@/components/themed-text';
@@ -19,7 +20,7 @@ import type { SplitStore, SplitView } from './store';
 import { useSplit } from './tile';
 import { safely, undoToast, weekdayNames, weekdayOfToday } from './ui';
 import { dayLine, restName, runLine, upIndex } from './a-lines';
-import { splitMenu } from './menu';
+import { todayActions } from './menu';
 
 /*
  * Edit split (split-editor-final, direction A `edA`): the split's name edited in place, its days in an inset list that
@@ -54,7 +55,7 @@ export { upIndex };
 type Open = { t: 'wday'; wd: number } | { t: 'new' } | null;
 
 function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: React.ReactNode }) {
-  const a = useA(), rotate = v.def.mode === 'rotate', up = upIndex(v);
+  const a = useA(), rotate = v.def.mode === 'rotate', up = upIndex(v), tray = useInlineTray<'today'>();
   const sh = useSheetState<NonNullable<Open>>(), open = sh.cur, close = sh.close, setOpen = sh.show, reveal = useRevealer();
   const wday = useWeekdaySheet(open?.t === 'wday' ? open.wd : null, store, v, close);
   const newSplit = useNewSplitSheet(open?.t === 'new', store, close);
@@ -105,10 +106,10 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
     opener={open?.t === 'wday' ? `wd:${open.wd}` : open?.t === 'new' ? 'new' : undefined}>
     <NameField value={v.def.name} sub={runLine(v.def)} label={tr('saSplitName')} testID="split-name"
       onCommit={name => safely(() => store.rename(name))} />
-    {/* Today's day, and the Change menu (swap, skip or freestyle today), which the tile no longer carries as a button of its own. */}
-    {/* Always there once the split has days (`.tdr`): a weekday with no day on it reads Today, Rest day, and Change today
-        still opens the rest-day menu (train today, change the next day). */}
-    {v.days.length ? <Grp style={{ marginTop: 12 }}>
+    {/* Today's day, and Change today (mockup v35, Will Dec 13: inline). Its actions open inside this card: what today can
+        become as tiles, then Change split; the button reads Done while they are open. Always there once the split has days
+        (`.tdr`): a weekday with no day on it reads Today, Rest day, and Change today still offers the rest-day actions. */}
+    {v.days.length ? <Grp style={{ marginTop: 12 }} testID="split-today">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 8, paddingLeft: 16, paddingRight: 10 }}>
         <View accessible style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <KitText weight={700} size={12} lineHeight={1.3} color="text-muted">
@@ -116,13 +117,16 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
           <KitText weight={700} size={16} lineHeight={1.3} testID="split-today-name">{v.now.kind === 'live' ? v.live?.name || v.days[v.now.focus]?.name || ''
             : up < 0 ? tr('sxRestDay') : v.days[up].rest ? restName(v.days[up].name) : v.days[up].name}</KitText>
         </View>
-        {/* `.chg`: a quiet pill, its icon in the accent. */}
-        <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('splitChangeLabel')} onPress={() => { close(); splitMenu(store.repo, a.k.reduceMotion); }}
-          testID="split-change" style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, borderRadius: 999, backgroundColor: a.fill }}>
-          <Icon name="swap" size={16} color={a.accent} />
-          <KitText weight={700} size={14} lineHeight={1.2}>{tr('saChangeToday')}</KitText>
-        </Tappable>
+        <DoneButton open={tray.isOpen('today')} icon="swap" label={tr('saChangeToday')} doneLabel={tr('sxDone')} a11y={tr('splitChangeLabel')} testID="split-change"
+          onPress={() => { close(); tray.toggle('today'); }} />
       </View>
+      <InlineTray open={tray.isOpen('today')} gap={6} style={{ marginHorizontal: 12 }} testID="split-today-tray">
+        <View style={{ paddingTop: 2 }}>
+          <InlineTiles upright items={todayActions(store.repo, a.k.reduceMotion).map(x => ({ key: x.key, icon: x.icon, title: x.label, short: x.short,
+            testID: `split-today-${x.key}`, onPress: () => tray.run(x.run) }))} />
+        </View>
+        <InlineLinks items={[{ key: 'split', icon: 'sp-split', title: tr('splitChangeSplit'), testID: 'split-today-split', onPress: () => tray.run(() => trainingNav.splitSheet()) }]} />
+      </InlineTray>
     </Grp> : null}
 
     <Sec title={tr('sxDays')} hint={v.days.length > 1 && v.def.mode === 'rotate' ? tr('saRunsTopToBottom') : undefined} />

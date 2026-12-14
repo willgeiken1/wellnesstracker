@@ -1127,8 +1127,8 @@ export const en = {
   trainingHideRpe: 'Hide RPE and set type', trainingEditRpe: 'Edit RPE and set type', trainingPlates: 'Plates', trainingPlatesEmpty: 'Just the bar',
   trainingAddSet: 'Add set', trainingNote: 'Note', trainingAddNote: 'Add a note', trainingNoteFor: 'Note for {name}',
   trainingAddExercise: 'Add exercise', trainingDiscardWorkout: 'Discard workout',
-  trainingReorderTitle: 'Reorder exercises', trainingReorderFoot: 'Move an exercise up or down to change the order.', trainingDone: 'Done',
-  trainingMoveUp: 'Move {name} up', trainingMoveDown: 'Move {name} down',
+  trainingDone: 'Done',
+ 
   trainingRestTimer: 'Rest timer', trainingExpandRest: 'Expand rest timer', trainingRestLabel: 'Rest · {name}', trainingRestDone: 'Rest complete · next set ready',
   trainingLess15: '15 seconds less', trainingMore15: '15 seconds more', trainingSkip: 'Skip',
   trainingKeepLogging: 'Keep logging', trainingNoneChecked: 'No sets are checked off yet', trainingNoneCheckedBody: 'Check off a set to save this workout, or discard it.',
@@ -1281,8 +1281,7 @@ export const en = {
   splitWeekLabel: '{done} of {target} this week', splitChange: 'Change', splitChangeLabel: 'Change today or your split',
   splitResume: 'Resume {name}', splitChangeNextName: 'Change next day ({name})', splitChangeNext: 'Change next day', splitSwapAnother: 'Swap for another day',
   splitSkipName: 'Skip {name}, do it next time', splitFreestyleInstead: 'Freestyle instead', splitTrainToday: 'Train today: {name}', splitFreestyleToday: 'Freestyle today',
-  splitEditName: 'Edit {name}', splitChangeSplit: 'Change split',
-  splitMenuLive: '{name} is going now', splitMenuToday: '{name} today · {n} exercises', splitMenuNext: 'Next: {name}, {when}',
+  splitChangeSplit: 'Change split', splitSwapDay: 'Swap day', splitChangeNextShort: 'Change next',
   splitSwapTitleNext: 'Next session', splitSwapBody: 'Do this today instead of {name}. {name} waits and comes after it.',
   splitSwapBodyNext: 'Do this next instead of {name}. {name} waits and comes after it.',
   splitToastSwap: '{to} today. {name} waits.', splitToastSwapNext: '{to} is next. {name} waits.', splitToastSkip: '{name} waits for tomorrow',
@@ -1989,6 +1988,7 @@ export const en = {
   wkExOf: 'Exercise {n} of {total}', wkExOfMuscle: 'Exercise {n} of {total} · {muscle}', wkUpNext: 'Up next', wkNextColon: 'Next: ', wkLastExercise: 'Last exercise', wkNofM: '{n} of {total}',
   wkRailSet: 'Set {n} of {total} · rest {time}', wkSetsDone: '{sets} done', wkRailTotals: '{done}/{total} sets · {vol} {unit}', wkLogWR: 'Log {set}',
   wkWarm: 'Warm', wkFail: 'Fail', wkSetN: 'Set {n}', wkWarmUp: 'Warm-up', wkFailSet: 'Failure set', wkUndoSet: 'Undo {label}', wkSwipeHint: 'Exercises',
+  wkTrayHistory: 'History', wkTrayRest: 'Rest', wkTrayBar: 'Bar and steps', wkTrayUni: 'Unilateral', wkTrayUniHint: 'Log left and right separately', wkTraySuperset: 'Superset', wkTrayRemove: 'Remove',
   wkAllExercises: 'All exercises', wkExercisesTitle: 'Exercises', wkSwipeNext: 'Pull up past the end for the next exercise', wkPrevEx: 'Previous exercise',
 } as const;
 export type MessageKey = keyof typeof en;

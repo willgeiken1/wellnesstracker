@@ -1,3 +1,4 @@
+import type { IconName } from '@/components/icon';
 import type { Repository } from '@/data/repository';
 import { showToast } from '@/features/shell/toast';
 import { actionSheet, type SheetAction } from '../workout/action-sheet';
@@ -7,7 +8,7 @@ import { tr } from '../workout/tr';
 import { SplitStore, type SplitView, type Undo } from './store';
 
 /*
- * The Split tile's Change menu and the actions it shares with the Split screen (Insight Mockup v21, splits.js `menu`,
+ * Change today's actions on the Split screen's Today card, and the actions they share with the Split screen (Insight Mockup v21, splits.js `menu`,
  * `swapSheet`, `skip`). Each change says what happened in a toast, with Undo where it can be taken back.
  */
 
@@ -73,29 +74,30 @@ export function trainNow(repo: Repository) {
   if (name) toastUndo(tr('splitToastTrain', { name }), undo);
 }
 
-/** The Change menu: what today can become, then Edit and Change split. */
-export function splitMenu(repo: Repository, reduceMotion: boolean) {
+/** One thing today can become, as the Today card's tray shows it: a short title on its tile, the whole action spoken. */
+export interface TodayAction { key: 'resume' | 'next' | 'swap' | 'skip' | 'free' | 'train'; icon: IconName; short: string; label: string; run: () => void }
+
+/**
+ * Change today (mockup v35, Will Dec 13: inline): what today can become, shown as tiles in the Today card's tray. While a
+ * workout is going: Resume it, or change the next day. On a planned day: swap it, skip it, or freestyle. On a rest, done or
+ * skipped day: train the next day today, change the next day, or freestyle. Change split follows on the screen itself.
+ */
+export function todayActions(repo: Repository, reduceMotion: boolean): TodayAction[] {
   const store = new SplitStore(repo), v = store.view();
-  if (!v) { trainingNav.splitSheet({ view: 'new' }); return; }
+  if (!v) return [];
   const t = v.now, name = (i: number) => v.days[i]?.name ?? '';
-  const next = nextIndex(v), actions: SheetAction[] = [];
+  const next = nextIndex(v), out: TodayAction[] = [];
   if (t.kind === 'live') {
-    const live = v.live!;
-    actions.push({ label: tr('splitResume', { name: live.name || name(t.focus) }), run: () => trainingNav.logger() });
-    if (next >= 0) actions.push({ label: tr('splitChangeNextName', { name: name(next) }), run: () => swapSheet(repo, true, reduceMotion) });
+    out.push({ key: 'resume', icon: 'play', short: tr('splitResumeShort'), label: tr('splitResume', { name: v.live?.name || name(t.focus) }), run: () => trainingNav.logger() });
+    if (next >= 0) out.push({ key: 'next', icon: 'swap', short: tr('splitChangeNextShort'), label: tr('splitChangeNextName', { name: name(next) }), run: () => swapSheet(repo, true, reduceMotion) });
   } else if (t.kind === 'planned') {
-    actions.push({ label: tr('splitSwapAnother'), run: () => swapSheet(repo, false, reduceMotion) });
-    actions.push({ label: tr('splitSkipName', { name: name(t.focus) }), run: () => skipToday(repo) });
-    actions.push({ label: tr('splitFreestyleInstead'), run: () => freestyle(repo) });
+    out.push({ key: 'swap', icon: 'swap', short: tr('splitSwapDay'), label: tr('splitSwapAnother'), run: () => swapSheet(repo, false, reduceMotion) });
+    out.push({ key: 'skip', icon: 'mo-skip', short: tr('splitSkip'), label: tr('splitSkipName', { name: name(t.focus) }), run: () => skipToday(repo) });
+    out.push({ key: 'free', icon: 'bolt', short: tr('splitFreestyle'), label: tr('splitFreestyleInstead'), run: () => freestyle(repo) });
   } else {
-    if (t.focus >= 0) actions.push({ label: tr('splitTrainToday', { name: name(t.focus) }), run: () => trainNow(repo) });
-    if (t.focus >= 0) actions.push({ label: tr('splitChangeNext'), run: () => swapSheet(repo, true, reduceMotion) });
-    actions.push({ label: tr('splitFreestyleToday'), run: () => freestyle(repo) });
+    if (t.focus >= 0) out.push({ key: 'train', icon: 'workouts', short: tr('splitTrainTodayShort'), label: tr('splitTrainToday', { name: name(t.focus) }), run: () => trainNow(repo) });
+    if (t.focus >= 0) out.push({ key: 'next', icon: 'swap', short: tr('splitChangeNextShort'), label: tr('splitChangeNext'), run: () => swapSheet(repo, true, reduceMotion) });
+    out.push({ key: 'free', icon: 'bolt', short: tr('splitFreestyle'), label: tr('splitFreestyleToday'), run: () => freestyle(repo) });
   }
-  actions.push({ label: tr('splitEditName', { name: v.def.name }), run: () => trainingNav.plan() });
-  actions.push({ label: tr('splitChangeSplit'), run: () => trainingNav.splitSheet() });
-  const message = t.kind === 'live' ? tr('splitMenuLive', { name: v.live?.name || name(t.focus) })
-    : t.kind === 'planned' ? tr('splitMenuToday', { name: name(t.focus), n: v.days[t.focus]?.exercises.length ?? 0 })
-      : tr('splitMenuNext', { name: name(t.focus), when: nextWhen(v).toLowerCase() });
-  actionSheet({ title: v.def.name, message, actions });
+  return out;
 }
