@@ -485,6 +485,14 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     expect(names()[0]).toBe(third);
     expect(names()).not.toContain(second);
   });
+  test('a day that is not today reads its number in the order, as the day page in v35 does', async () => {
+    const store = await chooseUpperLower();
+    const v = store.view()!, at = v.days.findIndex((d, i) => i > 0 && !d.rest);
+    const n = v.days.slice(0, at + 1).filter(d => !d.rest).length;
+    await render(<SplitDayScreen routineId={v.days[at].routineId} />, { wrapper });
+    expect(screen.getByText(new RegExp(`^Day ${n} · \\d+ exercises · about \\d+ min$`))).toBeTruthy();
+    expect(screen.queryByText(/Tomorrow|In \d+ days/)).toBeNull();
+  });
   test('a day: rename it, last results not sets, one side, remove with Undo, and delete the day', async () => {
     const store = await chooseUpperLower();
     const routine = store.view()!.days[0].routineId, rows = () => store.workout.templateExercises(routine);

@@ -53,7 +53,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
   const names = rows.map(r => r.exercise), last = lastLogs(store.workout, names);
   const live = v.now.kind === 'live', name = day.rest ? restName(day.name) : day.name;
   const own = !routineId.startsWith('rest:');
-  const sub = day.rest ? tr('saDayRestSub', { when: whenLine(v, index) })
+  const sub = day.rest ? tr('saDayRestSub')
     : tr('saDaySub', { when: whenLine(v, index), ex: trCount('sxEx', names.length), min: day.min });
 
   const items: AItem[] = rows.map((r, i) => {

@@ -42,13 +42,14 @@ export function dayLine(store: SplitStore, v: SplitView, d: SplitView['days'][nu
   return v.def.mode === 'rotate' ? what : `${wdLine(v, d.index)} · ${what}`;
 }
 
-/** When a day comes next (`whenTxt`): Today, Tomorrow, In 3 days, or its weekdays. */
+/** When a day comes (the v35 day page's line): Today, its number in the order (Day 4), or its weekdays (Monday, Thursday). */
 export function whenLine(v: SplitView, index: number): string {
   if (v.def.mode === 'rotate') {
-    const L = v.days.length, up = upIndex(v), u = up >= 0 ? up : v.state.ptr % (L || 1), k = ((index - u) % L + L) % L;
-    return k === 0 ? tr('saToday') : k === 1 ? tr('saTomorrow') : tr('saInDays', { n: k });
+    const L = v.days.length, up = upIndex(v), u = up >= 0 ? up : v.state.ptr % (L || 1);
+    if (index === u) return tr('saToday');
+    return tr('saDayN', { n: v.days.slice(0, index + 1).filter(d => !d.rest).length });
   }
   const o = v.def.week.map((w, k) => w === index ? k : -1).filter(k => k >= 0);
   if (!o.length) return tr('saNoWeekday');
-  return o.includes(weekdayOfToday(v.today)) ? tr('saToday') : o.map(k => weekdayNames()[k]).join(tr('saAnd'));
+  return o.includes(weekdayOfToday(v.today)) ? tr('saToday') : o.map(k => weekdayNames()[k]).join(', ');
 }
