@@ -251,9 +251,9 @@ function NewOption({ icon, title, sub, onPress, testID }: { icon: 'grid' | 'edit
     </View>
   </Tappable>;
 }
-/** The chooser's note (`.spx-foot`). */
+/** The chooser's note (`.spx-foot`): 10 pt under the block above it, so 2 pt back out of the sheet's 12 pt gap. */
 const NewNote = ({ children }: { children: string }) =>
-  <KitText weight={500} size={13} lineHeight={1.45} color="text-muted" style={{ marginTop: 10, marginHorizontal: 16 }}>{children}</KitText>;
+  <KitText weight={500} size={13} lineHeight={1.45} color="text-muted" style={{ marginTop: -2, marginHorizontal: 16 }}>{children}</KitText>;
 
 /* ---------- build your own from blank ---------- */
 interface NewDay { name: string; focus: MuscleGroup[] }
@@ -269,7 +269,7 @@ export function SplitNewSheet({ fromLibrary = false }: { fromLibrary?: boolean }
   const [days, setDays] = useState<NewDay[]>(() => [1, 2, 3].map(n => ({ name: tr('splitNewDay', { n }), focus: [] })));
   const [week, setWeek] = useState<number[]>([0, -1, 1, -1, 2, -1, -1]);
   if (step === 'choose') return <Sheet testID="split-new-choose" header={<SheetHeader title={tr('splitNewTitle')} left={tr('splitNewCancel')} testID="split-new-choose-head" />}>
-    <View style={{ gap: 10, marginTop: 4 }}>
+    <View style={{ gap: 10 }}>
       <NewOption icon="grid" title={tr('splitNewFromTemplate')} sub={tr('splitNewFromTemplateSub')} onPress={() => setStep('tpl')} testID="split-new-template" />
       <NewOption icon="edit" title={tr('splitNewFromScratch')} sub={tr('splitNewFromScratchSub')} onPress={() => setStep('build')} testID="split-new-scratch" />
     </View>
