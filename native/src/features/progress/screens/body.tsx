@@ -123,8 +123,11 @@ export function BodyScreen() {
       {finite(v[at]) ? <Big v={fmt(v[at] as number, 1)} unit={u} /> : <Big v={t('progressNoData')} color={k.c['text-muted']} />}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}><Src text={mv.src} /><Cap style={{ flex: 1 }}>{weighIn}</Cap></View>
     </View>
-    <SegmentedControl label={t('progressTimeRange')} value={range} onChange={r => { setRange(r); setSel(null); }}
-      options={[{ value: 'week', label: t('progressWeek') }, { value: 'month', label: t('progressMonth') }, { value: 'year', label: t('progressYear') }]} />
+    {/* `.pg-range`: 16 pt down to the chart card, the page's 12 pt gap and 4 more. */}
+    <View style={{ marginBottom: 4 }}>
+      <SegmentedControl label={t('progressTimeRange')} value={range} onChange={r => { setRange(r); setSel(null); }}
+        options={[{ value: 'week', label: t('progressWeek') }, { value: 'month', label: t('progressMonth') }, { value: 'year', label: t('progressYear') }]} />
+    </View>
     <Card style={{ paddingTop: 12, paddingHorizontal: 12, paddingBottom: 10 }}>
       <Chart key={range} values={v} kind="line" color="recovery" H={210} axis ticks={se.ticks} labels={se.labels} sl={range === 'month' ? se.sl : null} fmt={fv}
         goal={mv.goal} goalL={w.goalKg != null ? fill(t('progressGoalIs'), { v: wGoal(w.goalKg, u) }) : undefined} sel={li} tick={mv.tick}
