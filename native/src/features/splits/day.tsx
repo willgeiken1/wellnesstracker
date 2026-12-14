@@ -6,7 +6,7 @@ import { NavBar, NavButton } from '@/components/nav-bar';
 import { Tappable } from '@/components/tappable';
 import { KitText } from '@/components/themed-text';
 import { alpha, capitals, mix } from '@/components/kit-style';
-import { exLabel, limbFor, sideName } from '../workout/logger/model';
+import { exLabel } from '../workout/logger/model';
 import { Page } from '../workout/screens/page';
 import { tr, trCount } from '../workout/tr';
 import { APage, useRevealer, useSheetState } from './a-page';
@@ -84,7 +84,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
       </View>,
       below: open ? <View style={{ paddingTop: 4, paddingHorizontal: 12, paddingBottom: 14, gap: 10 }}>
         <View style={{ paddingHorizontal: 2 }}>
-          <Toggle title={tr('saOneSide')} sub={tr('saOneSideSub', { left: sideName('left', limbFor(store.workout, r.exercise)).toLowerCase(), right: sideName('right', limbFor(store.workout, r.exercise)).toLowerCase() })} value={one} testID={`split-one-${i}`}
+          <Toggle title={tr('saOneSide')} sub={tr('saOneSideSub')} value={one} testID={`split-one-${i}`}
             onChange={x => { if (r.id) store.repo.localSave(`routineUnilateral:${r.id}`, x); }} />
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>

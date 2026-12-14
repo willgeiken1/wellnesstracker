@@ -1243,7 +1243,7 @@ export const en = {
   saIsRest: '{name} is a rest day', saIsTraining: '{name} is a training day', saAddedDay: 'Added a day', saAddedRest: 'Added a rest day', saSwitchedTo: 'Switched to {name}',
   saStartedTpl: 'Started {name}', saMadeSplit: 'Made {name}', saReorder: 'Reorder {name}. Drag it, or use the Move up and Move down actions',
   saDaySub: '{when} · {ex} · about {min} min', saDayRestSub: 'A rest day', saLast: '{w} {unit} × {r}', saLastBW: 'BW × {r}', saNew: 'New',
-  saOneSideTag: 'Unilateral', saOneSide: 'Unilateral', saOneSideSub: 'Log {left} and {right} on their own',
+  saOneSideTag: 'Unilateral', saOneSide: 'Unilateral', saOneSideSub: 'Log each side on its own',
   saFootDay: 'Tap an exercise to make it unilateral, swap or remove. Swipe left for the same. Sets and reps fill in from what you log.',
   saNoExBody: 'Add a few and Insight fills in your numbers from what you log.', saThisDay: 'This day', saRestDaySub: 'Keeps its exercises for when you train it again',
   saRestTitle: 'Rest and recover', saRestRotate: 'It keeps its place in the loop, so the order stays the same each round.',
