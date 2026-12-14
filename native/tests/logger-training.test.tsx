@@ -6,6 +6,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
 import { TrainingLogger } from '../src/features/workout/logger/screen';
+import { barLine } from '../src/features/workout/logger/details';
 import { addWarmups, barFor, checkSet, deleteSet, discardSession, exerciseDetails, exLabel, exMuscles, loggerView, plateText, removeExercise, rpeKey, stepWeight } from '../src/features/workout/logger/model';
 import { DEFAULT_PREFS, SETTINGS_PREFS_KEY, withPref } from '../src/features/settings/prefs';
 import { memoryRepository } from './workout-repository';
@@ -52,6 +53,21 @@ describe('logger model', () => {
     const d = exerciseDetails(store, session, e);
     const today = d.trend.find(t => t.today)!, before = d.trend.filter(t => !t.today).at(-1)!;
     expect(today.v).toBeLessThan(before.v);
+  });
+  test("the details bar shows today's best set once it beats the best before today, as in the design", () => {
+    const { store, session, squat } = sample();
+    const line = () => {
+      const e = loggerView(store, session).exercises.find(x => x.entry.id === squat.id)!;
+      return barLine(exerciseDetails(store, session, e), e);
+    };
+    // Nothing logged today: the best before.
+    expect(line()).toBe('Best 225 × 5 · est. 1-rep max 263');
+    // A lighter set today leaves the best before in place.
+    store.editDraft(squat.id, 0, { weight: '185', reps: '5' }); store.toggleDone(squat.id, 0);
+    expect(line()).toBe('Best 225 × 5 · est. 1-rep max 263');
+    // A set that beats it is today's line.
+    store.editDraft(squat.id, 1, { weight: '235', reps: '5' }); store.toggleDone(squat.id, 1);
+    expect(line()).toBe('Today 235 × 5 · est. 1-rep max 274');
   });
   test('library names read in sentence case and muscles name the main groups', () => {
     expect(exLabel('Romanian Deadlift')).toBe('Romanian deadlift');

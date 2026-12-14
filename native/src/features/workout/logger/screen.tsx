@@ -422,6 +422,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
 
 const awake = (prefs: ReturnType<typeof useSettingsPrefs>[0]) => prefs.work.awake;
 
+/** Each side of the header holds at least the back button: chevron 22, gap 1, "Training" at 17 pt (about 62) and its padding. */
+const SIDE_MIN = 96;
 /** The header (`.nav`): back to Training, the workout's name and clock (or the rest countdown), and Finish. */
 function Header({ name, store, session, past, restInHeader, col, top, onFinish, onLeave }: {
   name: string; store: WorkoutStore; session: Row; past: boolean; restInHeader: boolean; col: LoggerColors; top: number; onFinish: () => void; onLeave: () => void;
@@ -429,20 +431,21 @@ function Header({ name, store, session, past, restInHeader, col, top, onFinish, 
   const { c } = col;
   return <View testID="logger-header" style={{ paddingTop: top }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4, paddingHorizontal: 12, paddingBottom: 10 }}>
-      <View style={{ flex: 1, alignItems: 'flex-start' }}>
+      {/* The back button as the kit's (.nb .back, 17 pt): both sides keep room for it whole, and a long name wraps instead. */}
+      <View style={{ flex: 1, minWidth: SIDE_MIN, alignItems: 'flex-start' }}>
         <Tappable dim="text" testID="logger-back" accessibilityRole="button" accessibilityLabel={tr('trainingMinimize')} onPress={onLeave}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 2, height: 44, paddingRight: 6 }}>
-          <Glyph name="down" size={20} color={c.accent} />
-          <LT w={600} s={15} color={c.accent}>{tr('trainingTitle')}</LT>
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 1, height: 44, paddingRight: 8 }}>
+          <Glyph name="down" size={22} color={c.accent} />
+          <LT w={500} s={17} tr={-0.01} color={c.accent}>{tr('trainingTitle')}</LT>
         </Tappable>
       </View>
-      <View style={{ maxWidth: 180, alignItems: 'center' }} accessibilityRole="header">
+      <View style={{ maxWidth: 180, flexShrink: 1, alignItems: 'center' }} accessibilityRole="header">
         <LT w={700} s={16} lh={1.15} lines={2} color={c.text} style={{ textAlign: 'center' }}>{name}</LT>
         {past ? <LT w={600} s={13} num color={c['text-muted']}>{String(session.data.day)}</LT>
           : restInHeader ? <HeaderClock store={store} sessionId={session.id} col={col} />
             : <View accessible accessibilityLabel={tr('trainingElapsedTime')}><ElapsedClock startedAt={Number(session.data.started_at)} color={c['text-muted']} /></View>}
       </View>
-      <View style={{ flex: 1, alignItems: 'flex-end' }}>
+      <View style={{ flex: 1, minWidth: SIDE_MIN, alignItems: 'flex-end' }}>
         <Tappable dim="fill" testID="finish-button" accessibilityRole="button" accessibilityLabel={tr('trainingFinish')} onPress={onFinish} hitSlop={{ top: 5, bottom: 5 }}
           style={{ height: 34, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', backgroundColor: c.text }}>
           <LT w={700} s={14} color={c.bg}>{tr('trainingFinish')}</LT>

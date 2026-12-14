@@ -16,10 +16,13 @@ import { Glyph } from './glyph';
 import { LT, num, wr, type LoggerColors } from './parts';
 
 const day = (at: number) => Number.isFinite(at) ? new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
-/** The bar's line: the best set before today and its estimated one rep max, else today's, else a first-time line. */
+/** The bar's line (the design's v34 logger): today's best set and its estimated one rep max once it beats the best before
+ * today, else that best before, else a first-time line. Before a set is logged today it is the best before. */
 export function barLine(d: ExerciseDetails, e: ExerciseView) {
-  if (d.best) return tr('wkBarBest', { set: wr(d.best.w, d.best.r), n: Math.round(epley(d.best.w, d.best.r)) });
-  return e.best ? tr('wkBarToday', { set: wr(e.best.w, e.best.r), n: Math.round(epley(e.best.w, e.best.r)) }) : tr('wkBarNew');
+  if (e.best && (!d.best || epley(e.best.w, e.best.r) > epley(d.best.w, d.best.r))) {
+    return tr('wkBarToday', { set: wr(e.best.w, e.best.r), n: Math.round(epley(e.best.w, e.best.r)) });
+  }
+  return d.best ? tr('wkBarBest', { set: wr(d.best.w, d.best.r), n: Math.round(epley(d.best.w, d.best.r)) }) : tr('wkBarNew');
 }
 
 /** An exercise's details (`.dt`): best set, estimated one rep max and today's volume, the weight that would set a record,
