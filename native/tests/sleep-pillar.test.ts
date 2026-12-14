@@ -228,4 +228,16 @@ describe('the sleep track\'s goal label', () => {
     expect(goalLabelBelow(x(460), x(480), W)).toBe(true);
     expect(goalLabelBelow(null, x(480), W)).toBe(false);
   });
+  test('near the right end, where both labels are held inside the track, drops below though the marks are apart', () => {
+    // 8h 55m against an 8h goal: the marks are 45 pt apart, but both labels are pushed in from the right edge to 7.5 pt apart.
+    expect(goalLabelBelow(x(535), x(480), W)).toBe(true);
+    expect(goalLabelBelow(x(540), x(540), W)).toBe(true); // a 9h goal and a 9h night, both at the edge
+  });
+  test('near the left end the labels are held inside the track the same way', () => {
+    // Marks 49.5 pt apart at 3h and 4h; both labels are pushed in from the left edge to 7.5 pt apart.
+    expect(goalLabelBelow(x(240), x(180), W)).toBe(true);
+    expect(goalLabelBelow(x(180), x(240), W)).toBe(true);
+    // A short night far from a 6h 30m goal keeps both labels above the bar.
+    expect(goalLabelBelow(x(180), x(390), W)).toBe(false);
+  });
 });
