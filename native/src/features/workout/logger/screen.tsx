@@ -12,7 +12,7 @@ import { Tappable } from '@/components/tappable';
 import { useLayoutMotion } from '@/components/layout-motion';
 import { keypad as typeKey } from '@/core/workout/rules';
 import type { Row } from '@/data/rows';
-import type { WorkoutStore } from '@/data/workout/store';
+import { sideDone, type WorkoutStore } from '@/data/workout/store';
 import { useTheme } from '@/design/theme-provider';
 import { useSettingsPrefs } from '@/features/settings/prefs';
 import { ShellToast, showToast } from '@/features/shell/toast';
@@ -137,9 +137,10 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     if (!p || !p.edited) return;
     const value = p.buf.replace(/\.$/, '');
     if (value !== '') { run(() => store.editDraft(p.entryId, p.index, { [p.field]: value })); return; }
-    // Cleared on the pad: the box goes back to its suggestion (a right side follows the left again). A logged set keeps a value.
+    // Cleared on the pad: the box goes back to its suggestion (a right side follows the left again). A logged set, or a
+    // logged side of a unilateral set, keeps a value.
     const d = store.drafts(p.entryId)[p.index];
-    if (d && !d.setId && (d[p.field] ?? '') !== '') run(() => store.editDraft(p.entryId, p.index, { [p.field]: '' }));
+    if (d && !sideDone(d, p.field === 'rightWeight' || p.field === 'rightReps' ? 'right' : 'left') && (d[p.field] ?? '') !== '') run(() => store.editDraft(p.entryId, p.index, { [p.field]: '' }));
   };
   // The pad and its commit as of the last draw, for what runs outside a draw: an Undo on a toast, or leaving the screen.
   const padRef = useRef<PadState | null>(null), commitRef = useRef(commit);

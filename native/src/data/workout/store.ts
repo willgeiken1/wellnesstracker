@@ -528,6 +528,9 @@ export class WorkoutStore {
           values.entered_value = values[`${side}_entered_value`]; values.entered_unit = values[`${side}_entered_unit`];
         }
         this.repo.save('sets', {...previous.data, ...values}, d.setId);
+      } else if (halfOnly(drafts[index])) {
+        // A logged side keeps numbers that read, as a logged set's row does: it is written from them when the workout ends.
+        this.setData(entryId, index, drafts[index]);
       }
       this.repo.localSave(`draft:${entryId}`, drafts);
     });
@@ -789,13 +792,14 @@ export class WorkoutStore {
       // Freeze the unit used by local drafts before this session becomes history.
       if (s.data.finished_at === null) for (const entry of this.entries(id)) this.repo.localSave(`entryUnit:${entry.id}`, this.unit(entry.id));
       // One side logged of a unilateral set is kept as a row with only that side, so finishing never drops a logged side.
+      // A side whose numbers no longer read stops the finish with an error, as any invalid set does, so nothing is lost quietly.
       for (const entry of this.entries(id)) {
         if (this.skipped(entry.id)) continue;
         const drafts = this.drafts(entry.id);
         let changed = false;
         drafts.forEach((d, i) => {
-          if (!d.half || d.setId) return;
-          try { d.setId = this.writeSet(entry.id, i, d).id; changed = true; } catch { /* a side whose numbers no longer read stays unlogged */ d.half = undefined; changed = true; }
+          if (!halfOnly(d)) return;
+          d.setId = this.writeSet(entry.id, i, d).id; changed = true;
         });
         if (changed) this.repo.localSave(`draft:${entry.id}`, drafts);
       }

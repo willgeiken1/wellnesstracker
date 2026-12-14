@@ -223,6 +223,28 @@ describe('logger screen', () => {
     expect(set.right_reps).toBe(8);
     expect(Number(set.right_weight_kg)).toBeLessThan(Number(set.left_weight_kg));
   });
+  test('a logged side keeps its values when its box is cleared on the pad, as a logged set does; the other side can still clear', async () => {
+    const { store, squat } = sample();
+    store.setUnilateral(squat.id, true);
+    store.editDraft(squat.id, 0, { weight: '50', reps: '10', rightWeight: '45' });
+    await render(<TrainingLogger />, { wrapper });
+    await act(async () => {});
+    await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    expect(store.drafts(squat.id)[0]).toMatchObject({ half: 'left', weight: '50', reps: '10' });
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, Left leg, weight in pounds'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-reps'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, Right leg, weight in pounds'));
+    expect(store.drafts(squat.id)[0]).toMatchObject({ half: 'left', weight: '50', reps: '10' });
+    // The side still to log goes back to its suggestion, as an unlogged set does.
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(padKey('Delete'));
+    await fireEvent.press(screen.getByTestId('pad-rightReps'));
+    expect(store.drafts(squat.id)[0].rightWeight).toBe('');
+  });
   test('the number pad logs a unilateral exercise a side at a time, each with its own numbers', async () => {
     const { store, squat } = sample();
     store.setUnilateral(squat.id, true);

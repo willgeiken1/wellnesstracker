@@ -159,6 +159,23 @@ describe('finishing and history', () => {
     expect(store.summary(session.id)).toMatchObject({ count: 2, volume: 35 * 10 + 35 * 10 * 2 });
     expect(entryVolume(store, curl)).toBeCloseTo(toKg(35, 'lb') * 30);
   });
+  test("a logged side's numbers can't be cleared, as a logged set's can't, and finishing never drops a side quietly", () => {
+    const { repo, store, curl, session, curlView } = workout();
+    store.editDraft(curl.id, 0, { weight: '35', reps: '10' });
+    checkSide(store, curlView(), curlView().sets[0], 'left', NOW);
+    expect(() => store.editDraft(curl.id, 0, { weight: '' })).toThrow();
+    expect(() => store.editDraft(curl.id, 0, { reps: '' })).toThrow();
+    expect(store.drafts(curl.id)[0]).toMatchObject({ half: 'left', weight: '35', reps: '10' });
+    // The side not yet logged is free to edit.
+    store.editDraft(curl.id, 0, { rightWeight: '30' });
+    store.editDraft(curl.id, 0, { rightWeight: '' });
+    expect(store.drafts(curl.id)[0]).toMatchObject({ half: 'left', rightWeight: '' });
+    // A half whose numbers no longer read (saved by an older build) stops the finish with an error, keeping the side.
+    repo.localSave(`draft:${curl.id}`, store.drafts(curl.id).map((d, i) => i === 0 ? { ...d, weight: '' } : d));
+    expect(() => store.finish(session.id, { startedAt: NOW - 600_000, finishedAt: NOW, notes: '' }, NOW + 1000)).toThrow();
+    expect(store.drafts(curl.id)[0]).toMatchObject({ half: 'left', reps: '10' });
+    expect(repo.get('sessions', session.id)!.data.finished_at).toBeNull();
+  });
   test('history lists each side by its name, and the volume, records and lifetime totals count both', () => {
     const { repo, store, curl, session, curlView } = workout();
     store.editDraft(curl.id, 0, { weight: '35', reps: '10', rightWeight: '40', rightReps: '8' });
