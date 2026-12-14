@@ -5,7 +5,7 @@ import { Icon } from '@/components/icon';
 import { NavBar, NavButton } from '@/components/nav-bar';
 import { Tappable } from '@/components/tappable';
 import { KitText } from '@/components/themed-text';
-import { alpha, mix } from '@/components/kit-style';
+import { alpha, capitals, mix } from '@/components/kit-style';
 import { exLabel, limbFor, sideName } from '../workout/logger/model';
 import { Page } from '../workout/screens/page';
 import { tr, trCount } from '../workout/tr';
@@ -60,26 +60,26 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
     const key = r.id ?? `${i}:${r.exercise}`, label = exLabel(r.exercise);
     const one = !!r.id && store.repo.localGet<boolean>(`routineUnilateral:${r.id}`) === true;
     const open = expanded === key, sel = swapping && sheet?.t === 'swap' && sheet.index === i;
-    const line = lastLine(last.get(r.exercise), one);
+    const line = lastLine(last.get(r.exercise));
     const doSwap = () => setSheet({ t: 'swap', index: i });
     const doRemove = () => { if (open) setExpanded(null); undoToast(tr('saRemovedName', { name: label }), safely(() => store.removeExercise(routineId, store.exerciseIndex(routineId, r)))); };
     return {
-      key, testID: `split-ex-${i}`, name: label, selected: sel,
+      key, testID: `split-ex-${i}`, name: label, selected: sel, expanded: open,
       label: tr('saExpand', { name: label, sub: one ? `${line}, ${tr('saOneSideTag')}` : line }),
       // With Swap open, another exercise becomes what it swaps; otherwise a tap opens the exercise's settings.
       onPress: () => { if (swapping) setSheet({ t: 'swap', index: i }); else setExpanded(open ? null : key); },
       content: <View ref={reveal.ref(`ex:${i}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 66, paddingVertical: 9, paddingLeft: 4, paddingRight: 10 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <KitText weight={700} size={15.5} lineHeight={1.25}>{label}</KitText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 }}>
-            <KitText weight={600} size={12.5} lineHeight={1.3} numeric style={{ color: sel ? a.pickedSub : a.muted }}>{line}</KitText>
-            {one ? <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 6, justifyContent: 'center', backgroundColor: alpha(a.accent, 0.15) }}>
-              <KitText weight={700} size={11} lineHeight={1} tracking={0.03} style={{ color: a.accent }}>{tr('saOneSideTag')}</KitText>
+            <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01}>{label}</KitText>
+            {one ? <View testID={`split-ex-${i}-uni`} style={{ height: 22, paddingHorizontal: 8, borderRadius: 999, justifyContent: 'center', backgroundColor: alpha(a.go, 0.16) }}>
+              <KitText weight={700} size={11} lineHeight={1} tracking={0.05} style={[capitals, { color: a.go }]}>{tr('saOneSideTag')}</KitText>
             </View> : null}
           </View>
+          <KitText weight={500} size={13} lineHeight={1.35} numeric style={{ color: sel ? a.pickedSub : a.muted }}>{line}</KitText>
         </View>
-        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }], opacity: open ? 1 : 0.7 }}>
-          <Icon name="down" size={18} color={open ? a.accent : a.muted} />
+        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }], opacity: 0.7 }}>
+          <Icon name="down" size={18} color={a.muted} />
         </View>
       </View>,
       below: open ? <View style={{ paddingTop: 4, paddingHorizontal: 12, paddingBottom: 14, gap: 10 }}>

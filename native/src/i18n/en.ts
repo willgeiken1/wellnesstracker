@@ -1242,7 +1242,7 @@ export const en = {
   saSplitRow: '{how} · {days}', saFootSwitch: 'Switching keeps every split and all its history.', saDeleteName: 'Delete {name}', saDeleted: 'Deleted {name}',
   saIsRest: '{name} is a rest day', saIsTraining: '{name} is a training day', saAddedDay: 'Added a day', saAddedRest: 'Added a rest day', saSwitchedTo: 'Switched to {name}',
   saStartedTpl: 'Started {name}', saMadeSplit: 'Made {name}', saReorder: 'Reorder {name}. Drag it, or use the Move up and Move down actions',
-  saDaySub: '{when} · {ex} · about {min} min', saDayRestSub: 'A rest day', saLast: 'Last {w} × {r}', saLastBW: 'Last BW × {r}', saASide: ' a side', saNew: 'New',
+  saDaySub: '{when} · {ex} · about {min} min', saDayRestSub: 'A rest day', saLast: '{w} {unit} × {r}', saLastBW: 'BW × {r}', saNew: 'New',
   saOneSideTag: 'Unilateral', saOneSide: 'Unilateral', saOneSideSub: 'Log {left} and {right} on their own',
   saFootDay: 'Tap an exercise to make it unilateral, swap or remove. Swipe left for the same. Sets and reps fill in from what you log.',
   saNoExBody: 'Add a few and Insight fills in your numbers from what you log.', saThisDay: 'This day', saRestDaySub: 'Keeps its exercises for when you train it again',

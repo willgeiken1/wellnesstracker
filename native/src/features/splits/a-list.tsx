@@ -31,6 +31,8 @@ export interface AItem {
   below?: ReactNode;
   /** The row a sheet is working on: tinted, with a bar on its left edge. */
   selected?: boolean;
+  /** Open under itself (an exercise's settings): a Training tint over the row and what it shows, a bar down its left edge. */
+  expanded?: boolean;
   /** What the handle says to VoiceOver (it reads Reorder {name}). */
   name: string;
   /** Given the row's VoiceOver element, so a sheet can keep it in view and give focus back to it. */
@@ -66,7 +68,7 @@ function Row({ item, info, inset, open, anyOpen, onOpen, onClose, onCloseAll, on
   const n = item.actions.length, { first, last, dragging, anyDragging } = info;
   // A row lifted to drag closes any open swipe first.
   useEffect(() => { if (dragging && anyOpen) onCloseAll(); }, [dragging]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fill = item.selected ? mix(a.accent, a.card, 0.13) : a.card;
+  const fill = item.selected ? mix(a.accent, a.card, 0.13) : item.expanded ? mix(a.go, a.card, 0.06) : a.card;
   const actColor = (k: ARowAction['kind']) => k === 'del' ? [a.danger, a.onDanger] : k === 'swp' ? [a.accent, a.onAccent] : [mix(a.text, a.bg, 0.62), a.bg];
   // The swipe is the shared one (components/swipe-row), so it moves as every list's does: a Delete slides the row off,
   // closes the gap, and only then removes it.
@@ -101,6 +103,8 @@ function Row({ item, info, inset, open, anyOpen, onOpen, onClose, onCloseAll, on
       <View style={{ flex: 1, minWidth: 0 }}>{typeof item.content === 'function' ? item.content(info) : item.content}</View>
     </SwipeRow>
     {item.below ? <Animated.View entering={rm ? undefined : FadeIn.duration(260)} style={{ backgroundColor: fill }}>{item.below}</Animated.View> : null}
+    {item.expanded && !item.selected ? <View pointerEvents="none" testID={item.testID ? `${item.testID}-open` : undefined}
+      style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: a.go, zIndex: 4 }} /> : null}
   </View>;
 }
 

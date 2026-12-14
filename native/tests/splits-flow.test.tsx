@@ -18,6 +18,7 @@ import { resetTileStores, type TileStorage } from '../src/features/tiles';
 import { currentJump, SplitLibrarySheet, SplitNewSheet, SplitSetupSheet } from '../src/features/splits/sheets';
 import { SplitScreen } from '../src/features/splits/screen';
 import { SplitDayScreen } from '../src/features/splits/day';
+import { lastLine } from '../src/features/splits/a-ui';
 import { SplitPickSheet, SplitSheet } from '../src/features/splits/split-sheets';
 import { SplitAddSheet, SplitSwapSheet } from '../src/features/splits/pickers';
 import { chooseNote, splitNotes } from '../src/features/splits/notes';
@@ -492,6 +493,21 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     await render(<SplitDayScreen routineId={v.days[at].routineId} />, { wrapper });
     expect(screen.getByText(new RegExp(`^Day ${n} · \\d+ exercises · about \\d+ min$`))).toBeTruthy();
     expect(screen.queryByText(/Tomorrow|In \d+ days/)).toBeNull();
+  });
+  test('an exercise row in v35: last result as weight, unit and reps, the Unilateral tag by the name, a Training bar while open', async () => {
+    expect(lastLine({ weight: 70, reps: 10, unit: 'lb' })).toBe('70 lb × 10');
+    expect(lastLine({ weight: 0, reps: 12, unit: 'kg' })).toBe('BW × 12');
+    expect(lastLine(undefined)).toBe('New');
+    const store = await chooseUpperLower();
+    const routine = store.view()!.days[0].routineId, rows = store.workout.templateExercises(routine);
+    store.workout.repo.localSave(`routineUnilateral:${rows[1].id}`, true);
+    await render(<SplitDayScreen routineId={routine} />, { wrapper });
+    expect(screen.getByTestId('split-ex-1-uni')).toBeTruthy();
+    expect(screen.queryByTestId('split-ex-0-uni')).toBeNull();
+    expect(screen.queryByTestId('split-ex-0-open')).toBeNull();
+    await act11y(new RegExp(`^${exLabel(rows[0].data.exercise as string)}, `), 'activate');
+    expect(screen.getByTestId('split-ex-0-open')).toBeTruthy();
+    expect(screen.getAllByText('Unilateral')).toHaveLength(2); // the tag, and the open row's switch
   });
   test('a day: rename it, last results not sets, one side, remove with Undo, and delete the day', async () => {
     const store = await chooseUpperLower();

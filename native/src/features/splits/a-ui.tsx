@@ -181,17 +181,17 @@ export function Stp({ value, min, max, label, less, more, onChange, testID }: {
   </View>;
 }
 
-/** A setting that turns on and off (`.tgl`): its title and line, and a switch in the accent. */
+/** A setting that turns on and off (the mockup's `ui.toggle`): its title and line, and the kit's switch. */
 export function Toggle({ title, sub, value, onChange, testID }: { title: string; sub: string; value: boolean; onChange: (v: boolean) => void; testID?: string }) {
   const a = useA();
   return <Tappable dim="none" accessibilityRole="switch" accessibilityLabel={`${title}. ${sub}`} accessibilityState={{ checked: value }} onPress={() => onChange(!value)}
     testID={testID} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-      <KitText weight={700} size={15}>{title}</KitText>
-      <KitText weight={500} size={12.5} lineHeight={1.35} style={{ color: value ? a.pickedSub : a.muted }}>{sub}</KitText>
+      <KitText weight={700} size={15.5} lineHeight={1.25}>{title}</KitText>
+      <KitText weight={500} size={13} lineHeight={1.35} style={{ color: a.muted }}>{sub}</KitText>
     </View>
     <View accessible={false} importantForAccessibility="no-hide-descendants">
-      <Switch value={value} onValueChange={onChange} label={title} color={a.accent} />
+      <Switch value={value} onValueChange={onChange} label={title} />
     </View>
   </Tappable>;
 }
@@ -215,8 +215,8 @@ export function ABtn({ label, icon, kind, onPress, testID, accessibilityLabel, s
   </Tappable>;
 }
 
-/** An exercise's last result for a list (`lastTxt`): "Last 185 × 8", or New when it was never logged. */
-export function lastLine(l: { weight: number; reps: number } | undefined, oneSide = false): string {
+/** An exercise's last result for a list (the mockup's `lastOf`): "185 lb × 8", "BW × 12", or New when it was never logged. */
+export function lastLine(l: { weight: number; reps: number; unit: string } | undefined): string {
   if (!l) return tr('saNew');
-  return (l.weight ? tr('saLast', { w: l.weight, r: l.reps }) : tr('saLastBW', { r: l.reps })) + (oneSide ? tr('saASide') : '');
+  return l.weight ? tr('saLast', { w: l.weight, unit: l.unit, r: l.reps }) : tr('saLastBW', { r: l.reps });
 }

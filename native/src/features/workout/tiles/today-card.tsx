@@ -92,7 +92,7 @@ export function TodayCard(p: TileRenderProps) {
       {names.slice(0, SHOWN).map((n, i) => <View key={rows[i].id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
         paddingVertical: 10, paddingHorizontal: 2, borderTopWidth: 1, borderTopColor: c.hair }}>
         <T w={600} s={14.5} lh={1.3} c={c.text} lines={2} style={{ flex: 1, minWidth: 0 }}>{exLabel(n)}</T>
-        <T w={700} s={14.5} lh={1.3} c={c['text-muted']} num>{lastLine(last.get(n), one(rows[i].id))}</T>
+        <T w={700} s={14.5} lh={1.3} c={c['text-muted']} num>{lastLine(last.get(n))}</T>
       </View>)}
       {more > 0 ? <T w={600} s={13} lh={1.35} c={c['text-muted']} style={{ paddingTop: 2, paddingHorizontal: 2 }}>{tr('trainingAndMore', { n: more })}</T> : null}
     </View> : null}
