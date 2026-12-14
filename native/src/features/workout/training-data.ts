@@ -2,7 +2,7 @@ import { displayWeight, fromKg, localDay, toKg, weekOf, type Unit } from '../../
 import type { Repository } from '../../data/repository';
 import type { Row } from '../../data/rows';
 import { WorkoutOptions } from '../../data/workout/options';
-import { WorkoutStore, type Draft } from '../../data/workout/store';
+import { WorkoutStore, setComplete, sideDone, type Draft } from '../../data/workout/store';
 import { PlanStore } from '../plans/store';
 import { SplitStore, weeklyTarget } from '../splits/store';
 import { entryVolume, entryVolumeKg } from './volume';
@@ -116,14 +116,14 @@ export class TrainingData {
         const w = workingDrafts(this.workout.drafts(e.id)), from = this.workout.unit(e.id), one = this.workout.isUnilateral(e.id);
         if (!w.length) continue;
         const inUnit = (v: number) => from === this.unit ? v : fromKg(toKg(v, from), this.unit);
-        const done = w.filter(d => d.setId).length;
+        const done = w.filter(setComplete).length;
         exercises.push({ entryId: e.id, name: String(e.data.exercise), done, total: w.length });
         groups.push(w.length);
         for (const d of w) {
-          matrix.push(d.setId ? 1 : 0);
-          // A draft is in its exercise's unit; the volume is in the profile's. A one-side set counts both sides.
-          if (d.setId) volume += inUnit(Number(d.weight) || 0) * (Number(d.reps) || 0)
-            + (one ? inUnit(Number(d.rightWeight || d.weight) || 0) * (Number(d.rightReps || d.reps) || 0) : 0);
+          matrix.push(setComplete(d) ? 1 : 0);
+          // A draft is in its exercise's unit; the volume is in the profile's. A unilateral set counts each logged side.
+          if (sideDone(d, 'left')) volume += inUnit(Number(d.weight) || 0) * (Number(d.reps) || 0);
+          if (one && sideDone(d, 'right')) volume += inUnit(Number(d.rightWeight || d.weight) || 0) * (Number(d.rightReps || d.reps) || 0);
         }
       }
       const at = matrix.indexOf(0);

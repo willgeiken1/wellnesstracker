@@ -1,4 +1,3 @@
-import { t } from '@/i18n/en';
 import { useEffect } from 'react';
 import { Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -6,12 +5,13 @@ import { Icon } from '@/components/icon';
 import { alpha, font, tabular } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import type { WorkoutStore } from '@/data/workout/store';
+import type { Side } from '@/core/workout/sides';
 import { useTheme } from '@/design/theme-provider';
 import { clock, fmt } from '../training-data';
 import { tr, trCount } from '../tr';
 import { boxValue, type PadState } from './keypad';
 import type { WkRest } from './look';
-import { setMark, type ExerciseView, type LoggerView, type SetField, type SetView } from './model';
+import { setMark, sideName, type ExerciseView, type LoggerView, type SetField, type SetView } from './model';
 import { Glyph } from './glyph';
 import { FIT_SCALE, LT, NoteField, Pill, PrBadge, RpeRow, wr, type LoggerColors } from './parts';
 import { RestInline, RestMini, useRestControls, type RestNow } from './rest';
@@ -20,7 +20,8 @@ import { RestInline, RestMini, useRestControls, type RestNow } from './rest';
 export interface RowActs {
   box: (e: ExerciseView, s: SetView, f: SetField, pageY: number) => void;
   num: (e: ExerciseView, s: SetView) => void;
-  log: (e: ExerciseView, s: SetView) => void;
+  /** Log or unlog a set, or with a side, that side of a unilateral set. */
+  log: (e: ExerciseView, s: SetView, side?: Side) => void;
   tag: (e: ExerciseView, s: SetView, tag: 'warmup' | 'failure') => void;
   remove: (e: ExerciseView, s: SetView) => void;
   rpe: (e: ExerciseView, s: SetView, v: number) => void;
@@ -50,15 +51,17 @@ export function Box({ e, s, f, pad, target, col, onPress, testID, label, big }: 
 }) {
   const { c, go } = col, on = !!pad && pad.entryId === e.entry.id && pad.index === s.index && pad.field === f;
   const v = boxValue(s, f, on ? pad : null), weight = f === 'weight' || f === 'rightWeight';
-  const ring = on ? `inset 0px 0px 0px 2px ${go}` : target && !s.done ? `inset 0px 0px 0px 1.5px ${alpha(go, 0.55)}` : undefined;
+  // A unilateral set's box reads as logged once its own side is.
+  const done = !e.unilateral ? s.done : weight ? (f === 'weight' ? s.left : s.right) : f === 'reps' ? s.left : s.right;
+  const ring = on ? `inset 0px 0px 0px 2px ${go}` : target && !done ? `inset 0px 0px 0px 1.5px ${alpha(go, 0.55)}` : undefined;
   return <Tappable dim="fill" testID={testID} accessibilityRole="button" accessibilityLabel={label}
     accessibilityValue={{ text: v.text ? `${v.text}${v.ghost ? `, ${tr(v.state === 'last' ? 'wkLastTime' : 'wkSuggested').toLowerCase()}` : ''}` : '' }} accessibilityState={{ selected: on }}
     onPress={(ev: GestureResponderEvent) => onPress(ev.nativeEvent.pageY)}
     style={{ flex: 1, minWidth: 0, height: big ? 58 : 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3,
-      backgroundColor: s.done && !on ? 'transparent' : col.field, boxShadow: ring }}>
+      backgroundColor: done && !on ? 'transparent' : col.field, boxShadow: ring }}>
     {/* A long number (101.25 kg) shrinks to fit the box on a narrow phone, never cut off. */}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={FIT_SCALE} style={{ flexShrink: 1 }}>
-      <Text style={[font(v.ghost ? 600 : 700, big ? 24 : 19), tabular, { color: v.ghost ? col.sug : s.done ? c['text-muted'] : c.text }]}>{v.text}</Text>
+      <Text style={[font(v.ghost ? 600 : 700, big ? 24 : 19), tabular, { color: v.ghost ? col.sug : done ? c['text-muted'] : c.text }]}>{v.text}</Text>
       <Text style={[font(600, 12), { color: c['text-muted'] }]}>{` ${weight ? e.unit : tr('trainingRepsUnit')}`}</Text>
     </Text>
   </Tappable>;
@@ -86,53 +89,61 @@ function CountingLogPill(p: Omit<Parameters<typeof LogPill>[0], 'now'> & { rest:
   return <LogPill {...p} now={now} />;
 }
 
-/** One set row (`.sr`): its number (tap to tag it), weight × reps, and its check or Log. */
+/** One set row (`.sr`): its number (tap to tag it), weight × reps, and its check or Log. A unilateral set is two rows,
+ * one per side ("Left arm", "Right arm"), each with its own boxes and its own check, logged like a set of its own. */
 export function SetRow({ e, s, ei, target, pad, open, flash, plates, rest, col, acts }: {
   e: ExerciseView; s: SetView; ei: number; target: boolean; pad: PadState | null; open: boolean; flash: boolean; plates: string | null;
   rest: RowRest; col: LoggerColors; acts: RowActs;
 }) {
   const { c, go } = col, label = setLabel(e, s);
   const unitName = e.unit === 'kg' ? tr('trainingKilograms') : tr('trainingPounds');
-  const left = e.unilateral ? `${label}, ${t('leftSide')}` : label, rightL = `${label}, ${t('rightSide')}`;
   const tone = s.warm ? c.warning : s.failure ? c.danger : null;
-  const box = (f: SetField, l: string, id: string) => <Box e={e} s={s} f={f} pad={pad} target={target} col={col} testID={id} label={l} onPress={y => acts.box(e, s, f, y)} />;
   const x = <LT w={500} s={14} color={c['text-muted']} style={{ width: 12, textAlign: 'center' }}>×</LT>;
-  const check = `set-${ei}-${s.index}-check`, checkLabel = tr(s.done ? 'trainingUncheck' : 'trainingCheckOff', { label });
-  const action = s.done
-    ? <Tappable dim="fill" testID={check} accessibilityRole="button" accessibilityState={{ checked: true }} accessibilityLabel={checkLabel} onPress={() => acts.log(e, s)}
-      style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: go }}>
-      <Glyph name="check" size={18} weight={2.6} color={c['on-accent']} />
-      {s.pr && <View style={{ position: 'absolute', top: -6, right: -8 }}><PrBadge col={col} edge={col.card} /></View>}
-    </Tappable>
-    : target ? (rest?.mode === 'log' ? <CountingLogPill e={e} col={col} rest={rest} testID={check} label={checkLabel} onPress={() => acts.log(e, s)} />
-      : <LogPill e={e} col={col} now={null} testID={check} label={checkLabel} onPress={() => acts.log(e, s)} />)
-      : <Tappable dim="fill" testID={check} accessibilityRole="button" accessibilityState={{ checked: false }} accessibilityLabel={checkLabel} onPress={() => acts.log(e, s)}
-        style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: col.field }}>
-        <Glyph name="check" size={18} weight={2.2} color={c['text-muted']} />
-      </Tappable>;
-  return <View testID={`set-${ei}-${s.index}`}>
+  /** The check, or Log on the set (or side) up next. */
+  const action = (done: boolean, up: boolean, l: string, id: string, side?: Side) => {
+    const checkLabel = tr(done ? 'trainingUncheck' : 'trainingCheckOff', { label: l }), press = () => acts.log(e, s, side);
+    return done
+      ? <Tappable dim="fill" testID={id} accessibilityRole="button" accessibilityState={{ checked: true }} accessibilityLabel={checkLabel} onPress={press}
+        style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: go }}>
+        <Glyph name="check" size={18} weight={2.6} color={c['on-accent']} />
+        {s.pr && side !== 'left' && <View style={{ position: 'absolute', top: -6, right: -8 }}><PrBadge col={col} edge={col.card} /></View>}
+      </Tappable>
+      : up ? (rest?.mode === 'log' ? <CountingLogPill e={e} col={col} rest={rest} testID={id} label={checkLabel} onPress={press} />
+        : <LogPill e={e} col={col} now={null} testID={id} label={checkLabel} onPress={press} />)
+        : <Tappable dim="fill" testID={id} accessibilityRole="button" accessibilityState={{ checked: false }} accessibilityLabel={checkLabel} onPress={press}
+          style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: col.field }}>
+          <Glyph name="check" size={18} weight={2.2} color={c['text-muted']} />
+        </Tappable>;
+  };
+  const numButton = <Tappable dim="text" accessibilityRole="button" accessibilityLabel={tr(s.warm ? 'wkWarmTagged' : s.failure ? 'wkFailTagged' : 'wkTagIt', { label: tr('wkSetN', { n: setMark(s) }) })}
+    accessibilityState={{ expanded: open }} accessibilityHint={label} onPress={() => acts.num(e, s)} hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
+    style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
+      boxShadow: target ? `inset 0px 0px 0px 2px ${tone ?? c.text}` : undefined }}>
+    <LT w={700} s={14} lh={1} num color={tone ?? (target ? c.text : c['text-muted'])}>{setMark(s)}</LT>
+  </Tappable>;
+  /** One line of boxes: the set's, or one side's. */
+  const line = (side: Side | null) => {
+    const r = side === 'right', wf: SetField = r ? 'rightWeight' : 'weight', rf: SetField = r ? 'rightReps' : 'reps';
+    const name = side ? sideName(side, e.limb) : null, l = name ? `${label}, ${name}` : label;
+    const done = side ? (r ? s.right : s.left) : s.done, up = target && (!side || s.side === side);
+    const id = side === 'right' ? `set-${ei}-${s.index}-right` : `set-${ei}-${s.index}`;
+    const box = (f: SetField, a11y: string, tid: string) => <Box e={e} s={s} f={f} pad={pad} target={up} col={col} testID={tid} label={a11y} onPress={y => acts.box(e, s, f, y)} />;
+    return <View key={side ?? 'set'} testID={side === 'right' ? id : undefined}>
+      {name && <LT w={600} s={12} lh={1.35} color={up ? c.text : c['text-muted']} style={{ paddingLeft: 40, paddingTop: side === 'left' ? 2 : 6, paddingBottom: 1 }}>{name}</LT>}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 3, paddingHorizontal: 4 }}>
+        {side === 'right' ? <View style={{ width: 30 }} /> : numButton}
+        {box(wf, tr('trainingWeightIn', { label: l, unit: unitName }), `${id}-weight`)}
+        {x}
+        {box(rf, tr('trainingRepsField', { label: l }), `${id}-reps`)}
+        {action(done, up, l, `${id}-check`, side ?? undefined)}
+      </View>
+    </View>;
+  };
+  return <View testID={`set-${ei}-${s.index}`} style={e.unilateral && s.index > 0 ? { marginTop: 8 } : undefined}>
     {target && rest?.mode === 'inline' && <InlineRest rest={rest} col={col} />}
     <View style={{ borderRadius: 18 }}>
       {flash && <Flash col={col} radius={18} />}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 3, paddingHorizontal: 4 }}>
-        <Tappable dim="text" accessibilityRole="button" accessibilityLabel={tr(s.warm ? 'wkWarmTagged' : s.failure ? 'wkFailTagged' : 'wkTagIt', { label: tr('wkSetN', { n: setMark(s) }) })}
-          accessibilityState={{ expanded: open }} accessibilityHint={label} onPress={() => acts.num(e, s)} hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
-          style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
-            boxShadow: target ? `inset 0px 0px 0px 2px ${tone ?? c.text}` : undefined }}>
-          <LT w={700} s={14} lh={1} num color={tone ?? (target ? c.text : c['text-muted'])}>{setMark(s)}</LT>
-        </Tappable>
-        {box('weight', tr('trainingWeightIn', { label: left, unit: unitName }), `set-${ei}-${s.index}-weight`)}
-        {x}
-        {box('reps', tr('trainingRepsField', { label: left }), `set-${ei}-${s.index}-reps`)}
-        {action}
-      </View>
-      {e.unilateral && <View testID={`set-${ei}-${s.index}-right`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 3, paddingHorizontal: 4 }}>
-        <View style={{ width: 30, alignItems: 'center' }}><LT w={700} s={12} color={c['text-muted']}>{t('rightSide').charAt(0)}</LT></View>
-        {box('rightWeight', tr('trainingWeightIn', { label: rightL, unit: unitName }), `set-${ei}-${s.index}-right-weight`)}
-        {x}
-        {box('rightReps', tr('trainingRepsField', { label: rightL }), `set-${ei}-${s.index}-right-reps`)}
-        <View style={{ width: 48 }} />
-      </View>}
+      {e.unilateral ? <>{line('left')}{line('right')}</> : line(null)}
     </View>
     {open && <TagMenu e={e} s={s} col={col} acts={acts} />}
     {plates && <Text style={[font(500, 12.5, 1.35), tabular, { color: c['text-muted'], marginTop: 4, marginBottom: 2, marginLeft: 40, marginRight: 6 }]}>

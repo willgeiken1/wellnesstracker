@@ -155,16 +155,16 @@ describe('what it shows', () => {
     expect(Array.from(state.set!.short).length).toBeLessThanOrEqual(20);
     expect(utf8Bytes('aé中🌀')).toBe(1 + 2 + 3 + 4);
   });
-  test('a one-side-at-a-time set carries its right side, so the widget counts both', () => {
+  test('a unilateral set is sent as one set per side, each counted on its own', () => {
     const { store, session, lunge } = workout();
     const row = () => store.repo.get('sessions', session.id)!;
-    const lungeSet = () => workoutActivityState(store, row(), 'orchidEvening', NOW).plan.find(s => s.entryId === lunge.id)!;
+    const lungeSets = () => { const st = workoutActivityState(store, row(), 'orchidEvening', NOW); return [st.set!, ...st.plan].filter(s => s.entryId.startsWith(lunge.id)); };
     expect(workoutActivityState(store, row(), 'orchidEvening', NOW).set).not.toHaveProperty('uni');
     store.setUnilateral(lunge.id, true);
-    expect(lungeSet()).toMatchObject({ uni: true });
-    expect(lungeSet()).not.toHaveProperty('rightWeight');
+    expect(lungeSets().map(s => s.entryId)).toEqual([`${lunge.id}|left`, `${lunge.id}|right`]);
+    expect(lungeSets().every(s => !('uni' in s) && !('rightWeight' in s))).toBe(true);
     store.editDraft(lunge.id, 0, { weight: '40', reps: '10', rightWeight: '45', rightReps: '8' });
-    expect(lungeSet()).toMatchObject({ uni: true, weight: 40, reps: 10, rightWeight: 45, rightReps: 8 });
+    expect(lungeSets()).toMatchObject([{ name: 'Dumbbell walking lunge · Left leg', weight: 40, reps: 10 }, { name: 'Dumbbell walking lunge · Right leg', weight: 45, reps: 8 }]);
   });
   test('every set logged', () => {
     const { store, session, squat, lunge } = workout();

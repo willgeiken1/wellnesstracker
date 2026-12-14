@@ -1,4 +1,5 @@
 import { loggerOrder, rangeSuggestion, repRange } from '../../core/workout/supersets';
+import { otherSide, type Side } from '../../core/workout/sides';
 import { WorkoutOptions, type ExerciseOptions } from './options';
 import { t } from '../../i18n/en';
 import { Repository } from '../repository';
@@ -29,7 +30,16 @@ export interface Draft {
   tag?: 'warmup' | 'failure' | 'drop' | null;
   rightWeight?: string;
   rightReps?: string;
+  /** Unilateral: only this side is logged. While the workout is going the half stays on this phone (setId is set once
+   * both sides are); a finished workout keeps it as a row with only that side's columns. */
+  half?: Side;
 }
+/** Whether one side of a set is logged: both are once the set is, unless only one side was. */
+export const sideDone = (d: Pick<Draft, 'setId' | 'half'>, side: Side) => d.half ? d.half === side : !!d.setId;
+/** A set counts as logged once every side is: a half set is still to finish. */
+export const setComplete = (d: Pick<Draft, 'setId' | 'half'>) => !!d.setId && !d.half;
+/** The rest timer's mark for a rest after one side of a set, before the set has a row of its own. */
+export const halfRestId = (entryId: string, index: number) => `half:${entryId}:${index}`;
 export interface TimerState {
   sessionId: string;
   setId: string;
@@ -107,7 +117,8 @@ export class WorkoutStore {
     });
   }
   isUnilateral(entryId: string) {
-    return this.repo.localGet<boolean>(`unilateral:${entryId}`) === true || this.sets(entryId).some(s => s.data.left_reps != null && s.data.right_reps != null);
+    // A row with either side's own reps was logged one side at a time (older rows always have both).
+    return this.repo.localGet<boolean>(`unilateral:${entryId}`) === true || this.sets(entryId).some(s => s.data.left_reps != null || s.data.right_reps != null);
   }
   /** Owner-local identity avoids guessing after session reordering or a swap.
    * Older/pulled sessions can resolve only an unambiguous original routine row. */
@@ -126,6 +137,8 @@ export class WorkoutStore {
       if (routine && routine.data.exercise === entry!.data.exercise) this.repo.localSave(`routineUnilateral:${routine.id}`, enabled);
     });
   }
+  /** Whether anything of an exercise is logged yet: a set, or one side of one. */
+  hasLogged(entryId: string) { return this.sets(entryId).length > 0 || this.drafts(entryId).some(d => !!d.half); }
   skipped(entryId: string) { return this.repo.localGet<boolean>(`skipped:${entryId}`) === true; }
   /**
    * How many times this exercise was changed in place (a swap with nothing logged, or one whose logged sets were thrown
@@ -256,7 +269,7 @@ export class WorkoutStore {
   loggerOrder(sessionId: string) {
     return loggerOrder(this.entries(sessionId).filter(e => !this.skipped(e.id)).map(e => ({id:e.id,group:this.supersetGroup(e),count:this.drafts(e.id).length})));
   }
-  nextSet(sessionId: string) { return this.loggerOrder(sessionId).find(s => !this.drafts(s.entryId)[s.index]?.setId); }
+  nextSet(sessionId: string) { return this.loggerOrder(sessionId).find(s => { const d = this.drafts(s.entryId)[s.index]; return !d || !setComplete(d); }); }
   templates() {
     return order(this.repo.list('routines'));
   }
@@ -449,19 +462,25 @@ export class WorkoutStore {
         weight: '',
         reps: ''
       });
+      const unit = this.unit(entryId), left = s.data.left_reps != null, right = s.data.right_reps != null;
+      // A unilateral row with only one side's columns is a half set: the other side's fields keep what was typed.
+      const half: Side | undefined = left && !right ? 'left' : right && !left ? 'right' : undefined;
       result[i] = {
         ...result[i],
         setId: s.id,
-        weight: String(displayWeight(Number(s.data.weight_kg), this.unit(entryId))),
-        reps: String(s.data.left_reps ?? s.data.reps),
-        ...(s.data.left_weight_kg != null ? {weight: String(displayWeight(Number(s.data.left_weight_kg), this.unit(entryId)))} : {}),
-        ...(s.data.right_weight_kg != null ? {rightWeight: String(displayWeight(Number(s.data.right_weight_kg), this.unit(entryId))), rightReps: String(s.data.right_reps)} : {}),
+        half,
+        ...(half !== 'right' ? {
+          weight: String(displayWeight(Number(s.data.left_weight_kg ?? s.data.weight_kg), unit)),
+          reps: String(s.data.left_reps ?? s.data.reps),
+        } : {}),
+        ...(right ? {rightWeight: String(displayWeight(Number(s.data.right_weight_kg), unit)), rightReps: String(s.data.right_reps)} : {}),
         ...(this.repo.syncFlags?.syncedV1Columns ? {tag: this.tag(s.data.tag), warmup: s.data.tag === 'warmup'} : {})
       };
     });
     return result.map(d => d.setId && !sets.some(s => s.id === d.setId) ? {
       ...d,
-      setId: undefined
+      setId: undefined,
+      half: undefined
     } : d);
   }
   editDraft(entryId: string, index: number, patch: Partial<Pick<Draft, 'weight' | 'reps' | 'warmup' | 'tag' | 'rightWeight' | 'rightReps'>>) {
@@ -490,7 +509,7 @@ export class WorkoutStore {
               for (const suffix of ['weight_kg','entered_value','entered_unit']) values[`${side}_${suffix}`] = previous.data[`${side}_${suffix}`];
             }
           }
-          const side = Number(values.left_weight_kg) * (1 + Number(values.left_reps) / 30) <= Number(values.right_weight_kg) * (1 + Number(values.right_reps) / 30) ? 'left' : 'right';
+          const side = d.half ?? (Number(values.left_weight_kg) * (1 + Number(values.left_reps) / 30) <= Number(values.right_weight_kg) * (1 + Number(values.right_reps) / 30) ? 'left' : 'right');
           values.weight_kg = values[`${side}_weight_kg`]; values.reps = values[`${side}_reps`];
           values.entered_value = values[`${side}_entered_value`]; values.entered_unit = values[`${side}_entered_unit`];
         }
@@ -543,16 +562,21 @@ export class WorkoutStore {
   }
   private tag(value: unknown): Draft['tag'] { return value === 'warmup' || value === 'failure' || value === 'drop' ? value : null; }
   private setData(entryId: string, index: number, d: Draft): Row['data'] {
-    if (!validateSet(d.weight, d.reps, this.unit(entryId)).valid) throw Error('Invalid set.');
-    const left = {weight: toKg(Number(d.weight), this.unit(entryId)), reps: Number(d.reps)};
-    const unilateral = this.isUnilateral(entryId);
-    if (unilateral && !validateSet(d.rightWeight ?? '', d.rightReps ?? '', this.unit(entryId)).valid) throw Error('Invalid set.');
-    const right = {weight: toKg(Number(d.rightWeight), this.unit(entryId)), reps: Number(d.rightReps)};
-    const weak = unilateral && right.weight * (1 + right.reps / 30) < left.weight * (1 + left.reps / 30) ? right : left;
+    const unit = this.unit(entryId), unilateral = this.isUnilateral(entryId);
+    // A half set (unilateral, one side logged) writes that side's columns and leaves the other side's empty.
+    const has = (side: Side) => !unilateral || !d.half || d.half === side;
+    if (has('left') && !validateSet(d.weight, d.reps, unit).valid) throw Error('Invalid set.');
+    if (unilateral && has('right') && !validateSet(d.rightWeight ?? '', d.rightReps ?? '', unit).valid) throw Error('Invalid set.');
+    const left = {weight: toKg(Number(d.weight), unit), reps: Number(d.reps), entered: Number(d.weight)};
+    const right = {weight: toKg(Number(d.rightWeight), unit), reps: Number(d.rightReps), entered: Number(d.rightWeight)};
+    const weak = !unilateral ? left : d.half ? (d.half === 'left' ? left : right)
+      : right.weight * (1 + right.reps / 30) < left.weight * (1 + left.reps / 30) ? right : left;
+    const side = (name: Side, v: typeof left) => has(name)
+      ? {[`${name}_weight_kg`]: v.weight, [`${name}_reps`]: v.reps, [`${name}_entered_value`]: v.entered, [`${name}_entered_unit`]: unit}
+      : {[`${name}_weight_kg`]: null, [`${name}_reps`]: null, [`${name}_entered_value`]: null, [`${name}_entered_unit`]: null};
     return { entry_id: entryId, position: index, weight_kg: weak.weight, reps: weak.reps,
-      entered_value: unilateral ? fromKg(weak.weight, this.unit(entryId)) : Number(d.weight), entered_unit: this.unit(entryId),
-      ...(unilateral ? {left_weight_kg:left.weight,left_reps:left.reps,left_entered_value:Number(d.weight),left_entered_unit:this.unit(entryId),
-        right_weight_kg:right.weight,right_reps:right.reps,right_entered_value:Number(d.rightWeight),right_entered_unit:this.unit(entryId)} : {}),
+      entered_value: unilateral ? fromKg(weak.weight, unit) : Number(d.weight), entered_unit: unit,
+      ...(unilateral ? {...side('left', left), ...side('right', right)} : {}),
       ...(this.repo.syncFlags?.syncedV1Columns ? {tag: d.tag ?? (d.warmup ? 'warmup' : null)} : {}) };
   }
   private writeSet(entryId: string, index: number, d: Draft, id?: string) {
@@ -564,11 +588,13 @@ export class WorkoutStore {
   }
   /** Starts the rest timer after a finished set or round, unless the person turned automatic rest off. The timer's own
    * controls still work either way. */
-  private startRest(entry: Row, index: number, setId: string, now = Date.now()) {
+  private startRest(entry: Row, index: number, setId: string, now = Date.now(), half = false) {
     if (this.pastMode(String(entry.data.session_id)) || !this.autoRest()) return;
     const group = this.supersetGroup(entry);
+    // One side of a set rests like a set on its own; in a superset the rest waits for the round.
+    if (half && group) { this.repo.localSave('timer', null); return; }
     const members = this.entries(String(entry.data.session_id)).filter(e => !this.skipped(e.id) && (group ? this.supersetGroup(e) === group : e.id === entry.id));
-    const roundDone = members.every(e => index >= this.drafts(e.id).length || !!this.drafts(e.id)[index].setId);
+    const roundDone = half || members.every(e => index >= this.drafts(e.id).length || setComplete(this.drafts(e.id)[index]));
     if (!roundDone) {
       this.repo.localSave('timer', null);
       return;
@@ -585,13 +611,16 @@ export class WorkoutStore {
       const drafts = this.drafts(entryId),
         d = drafts[index];
       if (!d || this.skipped(entryId)) throw Error('Missing set.');
-      if (d.setId) {
+      if (this.timer()?.setId === halfRestId(entryId, index)) this.skipTimer();
+      if (d.setId && !d.half) {
         if (this.timer()?.setId === d.setId) this.skipTimer();
         this.repo.remove('sets', d.setId);
         d.setId = undefined;
       } else {
+        // The whole set: a half set gets its other side too.
+        d.half = undefined;
         if (!validateSet(d.weight, d.reps, this.unit(entryId)).valid) throw Error('Invalid set.');
-        d.setId = this.writeSet(entryId, index, d).id;
+        d.setId = this.writeSet(entryId, index, d, d.setId).id;
         const entry = this.repo.get('entries', entryId)!;
         if (!this.pastMode(String(entry.data.session_id))) {
           this.persistTimerRest();
@@ -605,6 +634,51 @@ export class WorkoutStore {
         this.recompute();
       }
       return !!d.setId;
+    });
+  }
+  /**
+   * Log or unlog one side of a unilateral set, as a set on its own: its weight and reps, and the same rest after it.
+   * The set's row is written once both sides are logged; until then the half is kept on this phone, and a finished
+   * workout keeps it as a row with only that side. Returns whether the side is logged now.
+   */
+  toggleSide(entryId: string, index: number, side: Side, now = Date.now()) {
+    this.beginEditing(String(this.repo.get('entries', entryId)?.data.session_id));
+    return this.repo.atomic(() => {
+      const drafts = this.drafts(entryId), d = drafts[index], entry = this.repo.get('entries', entryId);
+      if (!d || !entry || this.skipped(entryId) || !this.isUnilateral(entryId)) throw Error('Missing set.');
+      const sessionId = String(entry.data.session_id), finished = this.repo.get('sessions', sessionId)?.data.finished_at != null;
+      const halfId = halfRestId(entryId, index), other = otherSide(side);
+      let logged: boolean;
+      if (sideDone(d, side)) {
+        // Unlog this side; the other side stays logged on its own.
+        if (this.timer()?.setId === halfId || (d.setId && this.timer()?.setId === d.setId)) this.skipTimer();
+        if (sideDone(d, other)) {
+          d.half = other;
+          if (finished) this.writeSet(entryId, index, d, d.setId);
+          else if (d.setId) { this.repo.remove('sets', d.setId); d.setId = undefined; }
+        } else {
+          if (d.setId) this.repo.remove('sets', d.setId);
+          d.setId = undefined; d.half = undefined;
+        }
+        logged = false;
+      } else {
+        const [w, r] = side === 'left' ? [d.weight, d.reps] : [d.rightWeight ?? '', d.rightReps ?? ''];
+        if (!validateSet(w, r, this.unit(entryId)).valid) throw Error('Invalid set.');
+        if (this.timer()?.setId === halfId) this.persistTimerRest();
+        if (sideDone(d, other)) {
+          d.half = undefined;
+          d.setId = this.writeSet(entryId, index, d, d.setId).id;
+          if (!finished) { this.persistTimerRest(); this.startRest(entry, index, d.setId, now); }
+        } else {
+          d.half = side;
+          if (finished) d.setId = this.writeSet(entryId, index, d, d.setId).id;
+          else { this.persistTimerRest(); this.startRest(entry, index, halfId, now, true); }
+        }
+        logged = true;
+      }
+      this.repo.localSave(`draft:${entryId}`, drafts);
+      if (finished) { if (this.timer()?.sessionId === sessionId) this.skipTimer(); this.recompute(); }
+      return logged;
     });
   }
   previous(entry: Row) {
@@ -700,6 +774,17 @@ export class WorkoutStore {
     this.repo.atomic(() => {
       // Freeze the unit used by local drafts before this session becomes history.
       if (s.data.finished_at === null) for (const entry of this.entries(id)) this.repo.localSave(`entryUnit:${entry.id}`, this.unit(entry.id));
+      // One side logged of a unilateral set is kept as a row with only that side, so finishing never drops a logged side.
+      for (const entry of this.entries(id)) {
+        if (this.skipped(entry.id)) continue;
+        const drafts = this.drafts(entry.id);
+        let changed = false;
+        drafts.forEach((d, i) => {
+          if (!d.half || d.setId) return;
+          try { d.setId = this.writeSet(entry.id, i, d).id; changed = true; } catch { /* a side whose numbers no longer read stays unlogged */ d.half = undefined; changed = true; }
+        });
+        if (changed) this.repo.localSave(`draft:${entry.id}`, drafts);
+      }
       this.repo.save('sessions', {
         ...s.data,
         name: input.name?.trim() || s.data.name || t('workoutName'),

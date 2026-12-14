@@ -196,38 +196,51 @@ async function typeIn(label: string, digits: string) {
 const padKey = (name: string) => within(screen.getByTestId('number-pad')).getByRole('button', { name });
 
 describe('logger screen', () => {
-  test('a one-side-at-a-time exercise has its own right-side weight and reps, saved as typed', async () => {
+  test('a unilateral exercise has a Left and a Right row per set, each with its own weight, reps and check', async () => {
     const { store, squat } = sample();
     store.setUnilateral(squat.id, true);
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
-    expect(screen.getByLabelText('Squat, set 1, Left, weight in pounds')).toBeTruthy();
-    // The pad stays open as focus moves from box to box; whatever was typed in the last box is kept when the set is logged.
-    await typeIn('Squat, set 1, Left, weight in pounds', '50');
-    await typeIn('Squat, set 1, Left, reps', '10');
-    await typeIn('Squat, set 1, Right, weight in pounds', '45');
-    await typeIn('Squat, set 1, Right, reps', '8');
+    // Squat works the legs, so the rows are named by leg.
+    // Every set has its two rows.
+    expect(screen.getAllByText('Left leg').length).toBe(store.drafts(squat.id).length);
+    expect(screen.getAllByText('Right leg').length).toBe(store.drafts(squat.id).length);
+    expect(screen.getByLabelText('Squat, set 1, Left leg, weight in pounds')).toBeTruthy();
+    // The pad stays open as focus moves from box to box; whatever was typed in the last box is kept when a side is logged.
+    await typeIn('Squat, set 1, Left leg, weight in pounds', '50');
+    await typeIn('Squat, set 1, Left leg, reps', '10');
+    await typeIn('Squat, set 1, Right leg, weight in pounds', '45');
+    await typeIn('Squat, set 1, Right leg, reps', '8');
     expect(screen.getByTestId('number-pad')).toBeTruthy();
+    // Each side is checked off on its own, like a set: the left first, then the right finishes the set.
     await fireEvent.press(screen.getByTestId('set-0-0-check'));
+    expect(store.sets(squat.id)).toHaveLength(0);
+    expect(store.drafts(squat.id)[0]).toMatchObject({ half: 'left', rightWeight: '45', rightReps: '8' });
+    expect(screen.queryByTestId('number-pad')).toBeNull();
+    await fireEvent.press(screen.getByTestId('set-0-0-right-check'));
     const set = store.sets(squat.id)[0].data;
     expect(set.left_reps).toBe(10);
     expect(set.right_reps).toBe(8);
     expect(Number(set.right_weight_kg)).toBeLessThan(Number(set.left_weight_kg));
-    expect(screen.queryByTestId('number-pad')).toBeNull();
   });
-  test('the number pad logs a one-side exercise a side at a time, each with its own numbers', async () => {
+  test('the number pad logs a unilateral exercise a side at a time, each with its own numbers', async () => {
     const { store, squat } = sample();
     store.setUnilateral(squat.id, true);
     await render(<TrainingLogger />, { wrapper });
     await act(async () => {});
-    await fireEvent.press(screen.getByLabelText('Squat, set 1, Left, reps'));
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, Left leg, reps'));
     expect(screen.getByTestId('pad-reps').props.accessibilityState.selected).toBe(true);
+    expect(within(screen.getByTestId('number-pad')).getByText(/, Left leg$/)).toBeTruthy();
     await fireEvent.press(padKey('Add 1'));
-    // From the left side's reps the pad moves on to the right side, not to logging.
-    await fireEvent.press(padKey('Right side'));
-    expect(screen.getByTestId('pad-rightWeight').props.accessibilityState.selected).toBe(true);
-    await fireEvent.press(padKey('Reps'));
-    expect(screen.getByTestId('pad-rightReps').props.accessibilityState.selected).toBe(true);
+    // A side ends at its reps, as a set does: the pad's Log logs the left side.
+    expect(padKey('Done')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('pad-log'));
+    expect(store.sets(squat.id)).toHaveLength(0);
+    expect(store.drafts(squat.id)[0]).toMatchObject({ half: 'left', reps: '6' });
+    expect(screen.queryByTestId('number-pad')).toBeNull();
+    // The right side starts from the left side's numbers.
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, Right leg, reps'));
+    expect(within(screen.getByTestId('number-pad')).getByText(/, Right leg$/)).toBeTruthy();
     await fireEvent.press(padKey('Take off 1'));
     await fireEvent.press(padKey('Take off 1'));
     await fireEvent.press(screen.getByTestId('pad-log'));
@@ -236,25 +249,26 @@ describe('logger screen', () => {
     expect(set.right_reps).toBe(4);
     expect(screen.queryByTestId('number-pad')).toBeNull();
   });
-  test('an exercise can be set to log each side on its own before any set is saved, and back', async () => {
+  test('an exercise can be made unilateral before anything is logged, and back', async () => {
     const { store, squat } = sample();
     const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions');
     const pick = (label: string) => sheet.mockImplementationOnce((o, cb) => cb(o.options.indexOf(label)));
     try {
       await render(<TrainingLogger />, { wrapper });
       await act(async () => {});
-      pick('Log left and right separately');
+      pick('Make unilateral');
       await fireEvent.press(screen.getByRole('button', { name: 'Exercise options for Squat' }));
       expect(store.isUnilateral(squat.id)).toBe(true);
-      expect(screen.getByLabelText('Squat, set 1, Right, weight in pounds')).toBeTruthy();
-      pick('Log both sides together');
+      expect(screen.getByLabelText('Squat, set 1, Right leg, weight in pounds')).toBeTruthy();
+      pick('Make bilateral');
       await fireEvent.press(screen.getByRole('button', { name: 'Exercise options for Squat' }));
       expect(store.isUnilateral(squat.id)).toBe(false);
-      // Once a set is saved the choice is fixed, so the sheet no longer offers it.
-      store.editDraft(squat.id, 0, { weight: '200', reps: '5' }); store.toggleDone(squat.id, 0);
+      // Once a side is logged the choice is fixed, so the sheet no longer offers it.
+      store.setUnilateral(squat.id, true);
+      store.editDraft(squat.id, 0, { weight: '200', reps: '5' }); store.toggleSide(squat.id, 0, 'left');
       sheet.mockImplementationOnce(() => {});
       await fireEvent.press(screen.getByRole('button', { name: 'Exercise options for Squat' }));
-      expect(sheet.mock.calls.at(-1)![0].options).not.toContain('Log left and right separately');
+      expect(sheet.mock.calls.at(-1)![0].options).not.toContain('Make bilateral');
     } finally { sheet.mockRestore(); }
   });
   test('an exercise’s own bar and step setup opens from its options and is saved for later workouts', async () => {

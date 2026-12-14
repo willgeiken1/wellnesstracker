@@ -499,9 +499,10 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     // Each exercise shows its last result (none yet: New), never planned sets or reps.
     expect(screen.getAllByText('New').length).toBe(6);
     expect(screen.queryByText(/\d+\s*sets?\b|\d+\s*×\s*\d+\s*[–-]/i)).toBeNull();
-    expect(screen.getByText('One side')).toBeTruthy();
-    // A tap opens the row: one side at a time, swap, remove.
+    expect(screen.getByText('Unilateral')).toBeTruthy();
+    // A tap opens the row: the Unilateral switch (its sides named by limb), swap, remove.
     await act11y(/^Bench press, /, 'activate');
+    expect(screen.getByText('Log left arm and right arm on their own')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('split-one-0'));
     const bench = rows().find(r => r.data.exercise === 'Bench Press')!;
     expect(store.workout.repo.localGet(`routineUnilateral:${bench.id}`)).toBe(true);

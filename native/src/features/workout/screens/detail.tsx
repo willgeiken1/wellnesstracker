@@ -18,7 +18,7 @@ import { setText, weightText } from '../set-text';
 import { dayLabel } from '../training-data';
 import { tr, trCount } from '../tr';
 import { PrBadge, useTrainingData } from '../training-viz';
-import { discardSession, exLabel } from '../logger/model';
+import { discardSession, exLabel, sideName } from '../logger/model';
 import { trainingNav, trainingRoutes } from '../nav';
 import { repeatSession } from '../start-workout';
 import { sessionResult, type ResultExercise } from './model';
@@ -92,14 +92,25 @@ function ExerciseCard({ e, unit }: { e: ResultExercise; unit: Unit }) {
       <KitText weight={700} size={16} color="training" numberOfLines={1} style={{ flexShrink: 1 }}>{name}</KitText>
       <Icon name="chevron-right" size={16} color={k.c.text} />
     </Tappable>
-    {e.sets.map((s, j) => <View key={j} accessible accessibilityLabel={tr(s.pr ? 'trainingSetLinePr' : 'trainingSetLine', { n: j + 1, set: setText(s.w, s.r, unit) })}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 }}>
-      <KitText weight={700} size={13} color="text-muted" numeric style={{ width: 28, textAlign: 'center' }}>{j + 1}</KitText>
-      <KitText weight={700} size={15} numeric style={{ flex: 1 }}>
-        {s.w > 0 ? `${weightText(s.w)} × ${s.r}` : `× ${s.r}`}
-        {s.w > 0 ? <KitText weight={500} size={13} color="text-muted">{` ${unit}`}</KitText> : null}
-      </KitText>
-      {s.pr ? <PrBadge colors={colors} /> : null}
-    </View>)}
+    {e.sets.map((s, j) => {
+      const amount = (w: number, r: number) => <>
+        {w > 0 ? `${weightText(w)} × ${r}` : `× ${r}`}
+        {w > 0 ? <KitText weight={500} size={13} color="text-muted">{` ${unit}`}</KitText> : null}
+      </>;
+      // A unilateral set lists each side on its own line ("Left arm 35 × 10 lb").
+      const sides = s.sides?.map(x => ({ ...x, name: sideName(x.side, e.limb) }));
+      const said = sides ? sides.map(x => `${x.name} ${setText(x.w, x.r, unit)}`).join(', ') : setText(s.w, s.r, unit);
+      return <View key={j} accessible accessibilityLabel={tr(s.pr ? 'trainingSetLinePr' : 'trainingSetLine', { n: j + 1, set: said })}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36, paddingVertical: sides ? 4 : 0 }}>
+        <KitText weight={700} size={13} color="text-muted" numeric style={{ width: 28, textAlign: 'center' }}>{j + 1}</KitText>
+        {sides ? <View style={{ flex: 1, gap: 4 }}>
+          {sides.map(x => <View key={x.side} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+            <KitText weight={600} size={13} color="text-muted" style={{ minWidth: 80 }}>{x.name}</KitText>
+            <KitText weight={700} size={15} numeric style={{ flex: 1 }}>{amount(x.w, x.r)}</KitText>
+          </View>)}
+        </View> : <KitText weight={700} size={15} numeric style={{ flex: 1 }}>{amount(s.w, s.r)}</KitText>}
+        {s.pr ? <PrBadge colors={colors} /> : null}
+      </View>;
+    })}
   </Card>;
 }

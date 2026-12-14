@@ -60,7 +60,8 @@ describe('session result', () => {
     repo.save('sets', { entry_id: e.id, position: 0, weight_kg: 20, reps: 10, left_weight_kg: 20, left_reps: 10, right_weight_kg: 20, right_reps: 10 });
     const data = new TrainingData(mockRepository), res = sessionResult(data, s.id)!;
     const side = data.kg(20) * 10;
-    expect(res.exercises[0].sets).toEqual([{ w: data.kg(20), r: 10, pr: false }]);
+    // Each side is listed too, for the past workout's Left and Right lines.
+    expect(res.exercises[0].sets).toEqual([{ w: data.kg(20), r: 10, pr: false, sides: [{ side: 'left', w: data.kg(20), r: 10 }, { side: 'right', w: data.kg(20), r: 10 }] }]);
     expect(res.exercises[0].volume).toBe(side * 2);
     expect(res.volume).toBe(side * 2);
     expect(exerciseHistory(data, 'Bulgarian Split Squat').at(-1)!.volume).toBe(side * 2);

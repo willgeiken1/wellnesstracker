@@ -1,8 +1,9 @@
 import { exerciseFor, exerciseLibrary } from '@/core/workout/library';
 import { displayWeight, fromKg, plates, step, toKg, validateSet, type Unit } from '@/core/workout/rules';
+import { limbOf, sideKey, type Limb, type Side } from '@/core/workout/sides';
 import type { Row } from '@/data/rows';
 import { WorkoutOptions } from '@/data/workout/options';
-import { workoutRpeKey as rpeKey, type Draft, type WorkoutStore } from '@/data/workout/store';
+import { setComplete, sideDone, workoutRpeKey as rpeKey, type Draft, type WorkoutStore } from '@/data/workout/store';
 import { loadSettingsPrefs } from '@/features/settings/prefs-model';
 import { muscleLabel } from '@/i18n/en';
 import { clock, epley, muscleGroup } from '../training-data';
@@ -22,6 +23,12 @@ export function exLabel(name: string) {
   if (!LIBRARY.has(name.trim().toLowerCase())) return name;
   return name.split(' ').map((w, i) => i === 0 || /^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase()).join(' ');
 }
+/** The limb a unilateral exercise works, from its main muscle (a custom exercise's own, else the library's). */
+export function limbFor(store: Pick<WorkoutStore, 'preferences'>, name: string): Limb {
+  return limbOf(store.preferences().exercise(name).main);
+}
+/** A side's name: "Left arm", "Right leg", or plain "Left" / "Right" when the limb is unclear. */
+export const sideName = (side: Side, limb: Limb) => tr(sideKey(side, limb));
 /** "Quads, glutes": the exercise's main muscle group and the first helper group, in a sentence. */
 export function exMuscles(name: string) {
   const ex = exerciseFor(name);
@@ -53,7 +60,7 @@ export function plateText(weight: number, unit: Unit, bar?: number, available?: 
   return `${groups.join(' + ')} ${tr('trainingEachSide')}, ${barText}`;
 }
 
-/** The fields of a set the logger edits: weight and reps, and for a one-side-at-a-time exercise the right side's too. */
+/** The fields of a set the logger edits: weight and reps, and for a unilateral exercise the right side's too. */
 export type SetField = 'weight' | 'reps' | 'rightWeight' | 'rightReps';
 export const SET_FIELDS: readonly SetField[] = ['weight', 'reps', 'rightWeight', 'rightReps'];
 export interface SetView {
@@ -62,15 +69,20 @@ export interface SetView {
   weightHint: string; repsHint: string; rpe: number | null; lastRpe: number | null; pr: boolean;
   /** What this set was last time (kind by kind, as the hints line up), in this exercise's unit; null when it is new. */
   lastW: number | null; lastR: number | null;
+  /** Unilateral: whether each side is logged (both follow `done` otherwise), the side to log next, and the right side's
+   * hints and last time (last time's own right side, else what the left side holds). */
+  left: boolean; right: boolean; side: Side | null;
+  rightWeightHint: string; rightRepsHint: string; lastRW: number | null; lastRR: number | null;
 }
 export interface ExerciseView {
   entry: Row; name: string; label: string; unit: Unit; sets: SetView[];
-  /** Logged one side at a time: each set has its own right-side weight and reps. */ unilateral: boolean;
+  /** Unilateral: each set is logged per side, with the right side's own weight and reps. */ unilateral: boolean;
+  /** The limb its sides are named by ("Left arm", "Left leg"), or null for plain Left and Right. */ limb: Limb;
   /** Working sets, and how many of them are checked off. */ total: number; done: number;
   all: boolean; best: { w: number; r: number; rpe: number | null } | null; prev: { w: number; r: number } | null;
   rest: number; note: string | null; barbell: boolean;
   /** The other exercises in its superset, by label; empty when it is in none. */ superset: string[];
-  /** Today's working volume of this exercise, in its own unit (both sides of a one-side set). */ volume: number;
+  /** Today's working volume of this exercise, in its own unit (each logged side of a unilateral set). */ volume: number;
 }
 export interface LoggerView {
   exercises: ExerciseView[]; current: { entryId: string; index: number } | null;
@@ -109,18 +121,27 @@ export function loggerView(store: WorkoutStore, session: Row): LoggerView {
     const ordinal = drafts.map((d, i) => drafts.slice(0, i).filter(x => warmOf(x) === warmOf(d)).length);
     const prevAt = (i: number) => (warmOf(drafts[i]) ? prevKinds.warm : prevKinds.work)[ordinal[i]];
     let n = 0;
+    const one = store.isUnilateral(entry.id);
     const sets = drafts.map((draft, index): SetView => {
       const warm = warmOf(draft), p = prevAt(index);
       const preceding = drafts.slice(0, index).reverse().find(d => d.weight !== '' && warmOf(d) === warm);
+      // A unilateral set's left side starts from last time's left side, the right from its right.
+      const pLeft = p && one && p.data.left_reps != null ? { w: Number(p.data.left_weight_kg), r: Number(p.data.left_reps) } : p ? { w: Number(p.data.weight_kg), r: Number(p.data.reps) } : null;
+      const pRight = p && one && p.data.right_reps != null ? { w: Number(p.data.right_weight_kg), r: Number(p.data.right_reps) } : null;
       const weightHint = suggestion.jump && suggestion.weight !== null ? String(suggestion.weight)
-        : p ? String(displayWeight(Number(p.data.weight_kg), unit))
+        : pLeft ? String(displayWeight(pLeft.w, unit))
           : preceding?.weight ?? (suggestion.weight === null ? '' : String(suggestion.weight));
-      const target = range ? suggestion.target : store.repo.localGet<number>(`target:${entry.id}`) ?? (p ? Number(p.data.reps) : null);
+      const target = range ? suggestion.target : store.repo.localGet<number>(`target:${entry.id}`) ?? (pLeft ? pLeft.r : null);
       const repsHint = target == null ? '' : String(target);
       const lastRpe = p ? store.repo.localGet<number>(rpeKey(String(p.data.entry_id), Number(p.data.position))) ?? null : null;
-      return { index, draft, done: !!draft.setId, warm, failure: draft.tag === 'failure', num: warm ? 0 : ++n,
+      const lastRW = pRight ? displayWeight(pRight.w, unit) : null, lastRR = pRight ? pRight.r : null;
+      const left = one ? sideDone(draft, 'left') : !!draft.setId, right = one ? sideDone(draft, 'right') : !!draft.setId;
+      return { index, draft, done: one ? setComplete(draft) : !!draft.setId, warm, failure: draft.tag === 'failure', num: warm ? 0 : ++n,
         weightHint, repsHint, rpe: store.repo.localGet<number>(rpeKey(entry.id, index)) ?? null, lastRpe, pr: false,
-        lastW: p ? displayWeight(Number(p.data.weight_kg), unit) : null, lastR: p ? Number(p.data.reps) : null };
+        lastW: pLeft ? displayWeight(pLeft.w, unit) : null, lastR: pLeft ? pLeft.r : null,
+        left, right, side: !one || (left && right) ? null : left ? 'right' : 'left',
+        rightWeightHint: lastRW != null && !(suggestion.jump && suggestion.weight !== null) ? String(lastRW) : draft.weight || weightHint,
+        rightRepsHint: lastRR != null && !range ? String(lastRR) : draft.reps || repsHint, lastRW, lastRR };
     });
     // Warm-ups ramp toward the first working set's weight (Settings › Workout › Warm-up sets), as on the mockup.
     const warmSets = sets.filter(s => s.warm), top = Number(sets.find(s => !s.warm)?.weightHint);
@@ -128,7 +149,7 @@ export function loggerView(store: WorkoutStore, session: Row): LoggerView {
       const ramp = warmRamp(warmSets.length, top, unit, store.preferences().exercise(name).equipment === 'barbell' ? barFor(store, name, unit) : undefined);
       warmSets.forEach((s, i) => { const r = ramp[Math.min(i, ramp.length - 1)]; s.weightHint = String(r.weight); s.repsHint = String(r.reps); });
     }
-    const work = sets.filter(s => !s.warm), checked = work.filter(s => s.done), one = store.isUnilateral(entry.id);
+    const work = sets.filter(s => !s.warm), checked = work.filter(s => s.done);
     // A one-side set is judged by its weaker side, as it is saved and as earlier sessions' records were, so an unchanged set is never a record.
     const result = (s: SetView) => {
       const l = { w: +s.draft.weight, r: +s.draft.reps };
@@ -148,13 +169,14 @@ export function loggerView(store: WorkoutStore, session: Row): LoggerView {
     done += checked.length; total += work.length;
     // Drafts are in this exercise's unit; the total is in the workout's, so convert before adding.
     const toTotal = (w: number) => unit === totalUnit ? w : fromKg(toKg(w, unit), totalUnit);
-    // A one-side set counts both sides, as Progress and the workout summary do.
-    const own = checked.reduce((v, s) => v + (+s.draft.weight || 0) * (+s.draft.reps || 0)
-      + (one ? (+(s.draft.rightWeight || s.draft.weight) || 0) * (+(s.draft.rightReps || s.draft.reps) || 0) : 0), 0);
-    volume += checked.reduce((v, s) => v + toTotal(+s.draft.weight || 0) * (+s.draft.reps || 0)
-      + (one ? toTotal(+(s.draft.rightWeight || s.draft.weight) || 0) * (+(s.draft.rightReps || s.draft.reps) || 0) : 0), 0);
+    // A unilateral set counts each side that is logged, as Progress and the workout summary do; a lone side counts too.
+    const sideVol = (s: SetView, conv: (w: number) => number) => (s.left ? conv(+s.draft.weight || 0) * (+s.draft.reps || 0) : 0)
+      + (one && s.right ? conv(+(s.draft.rightWeight || s.draft.weight) || 0) * (+(s.draft.rightReps || s.draft.reps) || 0) : 0);
+    const logged = work.filter(s => s.left || s.right);
+    const own = logged.reduce((v, s) => v + sideVol(s, w => w), 0);
+    volume += logged.reduce((v, s) => v + sideVol(s, toTotal), 0);
     const opened = store.repo.localGet<boolean>(noteOpenKey(entry.id)) === true;
-    return { entry, name, label: exLabel(name), unit, sets, unilateral: one, total: work.length, done: checked.length,
+    return { entry, name, label: exLabel(name), unit, sets, unilateral: one, limb: limbFor(store, name), total: work.length, done: checked.length,
       all: sets.length > 0 && sets.every(s => s.done),
       best: best ? { ...result(best), rpe: best.rpe } : null, prev,
       rest: store.rest(name).seconds, note: entry.data.notes != null ? String(entry.data.notes) : opened ? '' : null,
@@ -187,10 +209,28 @@ export function checkSet(store: WorkoutStore, e: ExerciseView, s: SetView, now =
   const patch: Partial<Draft> = {};
   if (weight !== s.draft.weight) patch.weight = weight;
   if (reps !== s.draft.reps) patch.reps = reps;
-  if (store.isUnilateral(entryId)) { patch.rightWeight = s.draft.rightWeight || weight; patch.rightReps = s.draft.rightReps || reps; }
+  if (store.isUnilateral(entryId)) {
+    patch.rightWeight = s.draft.rightWeight || (s.lastRW != null ? s.rightWeightHint : weight);
+    patch.rightReps = s.draft.rightReps || (s.lastRR != null ? s.rightRepsHint : reps);
+  }
   if (Object.keys(patch).length) store.editDraft(entryId, s.index, patch);
   if (s.rpe == null && s.lastRpe != null) store.repo.localSave(rpeKey(entryId, s.index), s.lastRpe);
   return store.toggleDone(entryId, s.index, now) ? 'done' : 'undone';
+}
+
+/** Log or unlog one side of a unilateral set, filling that side's blank fields from its hints first, as a set is. */
+export function checkSide(store: WorkoutStore, e: ExerciseView, s: SetView, side: Side, now = Date.now()): CheckResult {
+  const entryId = e.entry.id;
+  if (side === 'left' ? s.left : s.right) { store.toggleSide(entryId, s.index, side, now); return 'undone'; }
+  const [wf, rf, wh, rh] = side === 'left' ? ['weight', 'reps', s.weightHint, s.repsHint] as const : ['rightWeight', 'rightReps', s.rightWeightHint, s.rightRepsHint] as const;
+  const weight = s.draft[wf] || wh, reps = s.draft[rf] || rh;
+  if (!validateSet(weight ?? '', reps ?? '', e.unit).valid) return 'invalid';
+  const patch: Partial<Draft> = {};
+  if (weight !== s.draft[wf]) patch[wf] = weight;
+  if (reps !== s.draft[rf]) patch[rf] = reps;
+  if (Object.keys(patch).length) store.editDraft(entryId, s.index, patch);
+  if (s.rpe == null && s.lastRpe != null) store.repo.localSave(rpeKey(entryId, s.index), s.lastRpe);
+  return store.toggleSide(entryId, s.index, side, now) ? 'done' : 'undone';
 }
 
 /** Put warm-ups ahead of the working sets, moving each set's RPE along with it so a rating stays on its own set. */
@@ -274,6 +314,8 @@ export function stepWeight(value: number, unit: Unit, dir: 1 | -1) {
 export const setMark = (s: SetView) => s.warm ? 'W' : s.failure ? 'F' : String(s.num);
 /** The set to log next in an exercise, or -1 when every set is logged. */
 export const nextIn = (e: ExerciseView) => e.sets.findIndex(s => !s.done);
+/** The side of a unilateral set that is up next, or null for a bilateral one or a finished set. */
+export const sideUp = (e: ExerciseView, s: SetView): Side | null => e.unilateral ? s.side : null;
 /** The exercise after `index` that still has a set to log, going round to the start; -1 when every one is done. */
 export function nextUnfinished(view: LoggerView, index: number) {
   const n = view.exercises.length;

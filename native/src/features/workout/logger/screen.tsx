@@ -31,10 +31,11 @@ import { SplitStrip } from '../../splits/strip';
 import { ElapsedClock } from './chrome';
 import { DetailsSheet, StretchView } from './details';
 import { Glyph } from './glyph';
-import { Keypad, nextField, padValue, type PadKey, type PadState } from './keypad';
+import { Keypad, nextField, padLastOf, padValue, type PadKey, type PadState } from './keypad';
 import { readWorkoutLook, type WkRest } from './look';
-import { addWarmups, barFor, checkSet, deleteSet, discardSession, exerciseDetails, focusAfterLog, loggerView, nextIn, nextUnfinished, noteOpenKey, plateText, removeExercise,
+import { addWarmups, barFor, checkSet, checkSide, deleteSet, discardSession, exerciseDetails, focusAfterLog, loggerView, nextIn, nextUnfinished, noteOpenKey, plateText, removeExercise,
   rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
+import type { Side } from '@/core/workout/sides';
 import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type NavProps } from './navs';
 import { RailNav } from './rail';
 import { LT, type LoggerColors, useLoggerColors } from './parts';
@@ -184,9 +185,9 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   })();
   const padLast = () => {
     if (!pad || !padAt) return;
-    const { e, s } = padAt, right = pad.field === 'rightWeight' || pad.field === 'rightReps';
-    if (s.lastW == null || s.lastR == null) return;
-    run(() => store.editDraft(e.entry.id, s.index, right ? { rightWeight: String(s.lastW), rightReps: String(s.lastR) } : { weight: String(s.lastW), reps: String(s.lastR) }));
+    const { e, s } = padAt, right = pad.field === 'rightWeight' || pad.field === 'rightReps', last = padLastOf(s, pad.field);
+    if (!last) return;
+    run(() => store.editDraft(e.entry.id, s.index, right ? { rightWeight: String(last.w), rightReps: String(last.r) } : { weight: String(last.w), reps: String(last.r) }));
     setPad({ ...pad, buf: '', edited: false });
   };
   const padNext = () => {
@@ -201,24 +202,26 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     const p = pad;
     setPad(null);
     const now = fresh(p.entryId, p.index);
-    if (now) check(now.e, now.s);
+    // A unilateral set's pad logs the side it types into, as a set of its own.
+    if (now) check(now.e, now.s, now.e.unilateral ? (p.field === 'rightWeight' || p.field === 'rightReps' ? 'right' : 'left') : undefined);
   };
   /** Any other action first tucks the pad away, keeping what was typed. */
   const tuck = () => { if (pad) closePad(); };
 
   /* ---------- logging ---------- */
-  const check = (e0: ExerciseView, s0: SetView) => {
+  const check = (e0: ExerciseView, s0: SetView, side?: Side) => {
     tuck();
     // Read the set again: what the pad just saved must be logged, never a stale copy.
     const now = fresh(e0.entry.id, s0.index) ?? { e: e0, s: s0 };
     let result: ReturnType<typeof checkSet> = 'invalid';
-    run(() => { result = checkSet(store, now.e, now.s); });
+    run(() => { result = side && now.e.unilateral ? checkSide(store, now.e, now.s, side) : checkSet(store, now.e, now.s); });
     if (result === 'invalid') { showToast(tr('trainingSetInvalid'), { color: 'warning' }); return; }
     setTagOpen(null);
     if (result !== 'done') return;
     tick(store.repo);
     const after = loggerView(store, session), ex = after.exercises.find(x => x.entry.id === e0.entry.id), set = ex?.sets[s0.index];
-    if (ex && set?.pr) showToast(tr('trainingNewPr', { name: ex.label, set: `${set.draft.weight} ${ex.unit} × ${set.draft.reps}` }), { color: 'warning' });
+    // A record is told once the set is whole: for a unilateral set, by its weaker side once both are in.
+    if (ex && set?.pr && set.done && ex.best) showToast(tr('trainingNewPr', { name: ex.label, set: `${ex.best.w} ${ex.unit} × ${ex.best.r}` }), { color: 'warning' });
     setFlash({ id: e0.entry.id, index: s0.index });
     later(() => setFlash(f => f && f.id === e0.entry.id && f.index === s0.index ? null : f), 900);
     const to = focusAfterLog(after, e0.entry.id);
@@ -247,8 +250,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     { label: tr('sxSwapExercise'), run: () => trainingNav.picker({ mode: 'replace', entry: e.entry.id }) },
     // Its own bar, plate step, unit and notes, kept for every workout with this exercise.
     { label: setupLabel(store.preferences().exercise(e.name).equipment), run: () => setSetup({ name: e.name, title: setupLabel(store.preferences().exercise(e.name).equipment) }) },
-    // Each side on its own row is set before any set is saved, as before, so a saved set never changes shape.
-    ...(store.sets(e.entry.id).length ? [] : [{ label: tr(e.unilateral ? 'bilateral' : 'unilateral'), run: () => run(() => store.setUnilateral(e.entry.id, !e.unilateral)) }]),
+    // Unilateral is set before any set or side is logged, as before, so a logged set never changes shape.
+    ...(store.hasLogged(e.entry.id) ? [] : [{ label: tr(e.unilateral ? 'bilateral' : 'unilateral'), run: () => run(() => store.setUnilateral(e.entry.id, !e.unilateral)) }]),
     ...(store.supersetGroup(e.entry) ? [{ label: tr('trainingSupersetUnlink'), run: () => run(() => store.unlinkSuperset(e.entry.id)) }] : []),
     ...(view.exercises.length > e.superset.length + 1 ? [{ label: tr('trainingSupersetLink'), run: () => supersetWith(e) }] : []),
     { label: tr('trainingReorderTitle'), run: () => setReorder(true) },
@@ -303,7 +306,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const acts: CardActs = {
     box: openBox,
     num: (e, s) => { tuck(); glide(); setTagOpen(o => o === `${e.entry.id}:${s.index}` ? null : `${e.entry.id}:${s.index}`); },
-    log: (e, s) => check(e, s),
+    log: (e, s, side) => check(e, s, side),
     tag: (e, s, t) => { tuck(); tag(e, s, t); },
     remove: (e, s) => { tuck(); askRemoveSet(e, s); },
     rpe: (e, s, v) => store.repo.localSave(rpeKey(e.entry.id, s.index), s.rpe === v ? null : v),
