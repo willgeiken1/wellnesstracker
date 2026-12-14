@@ -401,6 +401,17 @@ export class WorkoutStore {
       return e;
     });
   }
+  /** Move an exercise to place `to` in its workout (a drag in the logger's list). Same stored `position`s as moveEntry. */
+  moveEntryTo(id: string, to: number) {
+    const entry = this.repo.get('entries', id);
+    if (!entry) return;
+    const sessionId = String(entry.data.session_id), rows = this.entries(sessionId), from = rows.findIndex(r => r.id === id);
+    if (from < 0 || to < 0 || to >= rows.length || from === to) return;
+    this.beginEditing(sessionId);
+    const [row] = rows.splice(from, 1);
+    rows.splice(to, 0, row);
+    this.repo.atomic(() => rows.forEach((r, position) => this.repo.save('entries', { ...r.data, position }, r.id)));
+  }
   moveEntry(id: string, direction: number) {
     const entry = this.repo.get('entries', id);
     if (entry) this.beginEditing(String(entry.data.session_id));

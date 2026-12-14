@@ -12,7 +12,6 @@ import { trainingNav } from '../workout/nav';
 import { Page } from '../workout/screens/page';
 import { tr, trCount } from '../workout/tr';
 import { APage, useRevealer, useSheetState } from './a-page';
-import { useState } from 'react';
 import { useNewSplitSheet, useWeekdaySheet, Tick } from './a-sheets';
 import { SortList, type AItem } from './a-list';
 import { ABtn, Bdg, Foot, Grp, Hair, NameField, Sec, Seg, Stp, Tag, useA } from './a-ui';
@@ -60,9 +59,9 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
   const wday = useWeekdaySheet(open?.t === 'wday' ? open.wd : null, store, v, close);
   const newSplit = useNewSplitSheet(open?.t === 'new', store, close);
   const sheet = wday ?? newSplit;
-  // Manage: Move earlier, Move later and Remove on every day as buttons (drag and swipe stay as shortcuts).
-  const [managing, setManaging] = useState(false);
-
+  // A day's number counts the training days above it in the order as shown, so it follows a drag live.
+  const rest = new Map(v.days.map(d => [d.routineId, d.rest]));
+  const numberAt = (order: readonly string[], id: string) => order.slice(0, order.indexOf(id) + 1).filter(k => !rest.get(k)).length;
   let n = 0;
   const items: AItem[] = v.days.map((d, i) => {
     if (!d.rest) n++;
@@ -71,14 +70,9 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       key: d.routineId, testID: `split-day-${i}`, name,
       label: [name, today ? tr('saToday') : '', sub].filter(Boolean).join(', '),
       onPress: () => { close(); trainingNav.splitDay(d.routineId); },
-      removeId: 'del',
-      // `.mgx`: in Manage the badge is plain (no Today mark) and every name reads alike.
-      manage: <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8, paddingRight: 4 }}>
-        <Bdg n={n} on={false} rest={d.rest} />
-        <KitText weight={700} size={15.5} lineHeight={1.25} style={{ flex: 1, minWidth: 0 }}>{name}</KitText>
-      </View>,
-      content: <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 4, paddingRight: 12 }}>
-        <Bdg n={n} on={today} rest={d.rest} />
+      // Today follows its day through a move (the split's pointer is the day, not the place), so its mark moves with the row.
+      content: ({ order }) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 4, paddingRight: 12 }}>
+        <Bdg n={numberAt(order, d.routineId)} on={today} rest={d.rest} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <KitText weight={700} size={16} lineHeight={1.25} style={{ color: d.rest ? a.muted : a.text }}>{name}</KitText>
           <KitText weight={600} size={13} lineHeight={1.35} color="text-muted">{sub}</KitText>
@@ -128,10 +122,9 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       </View>
     </Grp> : null}
 
-    <Sec title={tr('sxDays')} hint={v.days.length > 1 ? tr(v.def.mode === 'rotate' ? 'saRunsTopToBottom' : 'saHoldToReorder') : undefined} action={v.days.length ? { label: tr(managing ? 'saManageDone' : 'saManage'), a11y: tr(managing ? 'saManageDoneLabel' : 'saManageDays'),
-      onPress: () => { close(); setManaging(m => !m); }, testID: 'split-manage', on: managing } : undefined} />
-    {v.days.length ? <Grp><SortList items={items} inset={62} testID="split-days" managing={managing && v.days.length > 0}
-      onMove={(from, to) => safely(() => store.moveDay(from, to))} /></Grp>
+    <Sec title={tr('sxDays')} hint={v.days.length > 1 && v.def.mode === 'rotate' ? tr('saRunsTopToBottom') : undefined} />
+    {v.days.length ? <Grp><SortList items={items} inset={62} testID="split-days"
+      onMove={(from, to) => { close(); safely(() => store.moveDay(from, to)); }} /></Grp>
       : <Grp><View style={{ paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', gap: 4 }}>
         <KitText weight={700} size={15}>{tr('saNoDays')}</KitText>
         <KitText weight={500} size={13} color="text-muted" style={{ textAlign: 'center' }}>{tr('saNoDaysBody')}</KitText>
@@ -140,7 +133,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       <ABtn kind="card" icon="plus" label={tr('sxAddDay')} onPress={() => add(false)} testID="split-add-day" style={{ flex: 1 }} />
       <ABtn kind="card" quiet icon="moon" label={tr('sxAddRestDay')} onPress={() => add(true)} testID="split-add-rest" style={{ flex: 1 }} />
     </View>
-    <Foot>{tr(managing ? 'saFootManage' : 'saFootDays')}</Foot>
+    <Foot>{tr('saFootDays')}</Foot>
 
     <Sec title={tr('sxHowItRuns')} />
     <Grp style={{ padding: 8 }}>

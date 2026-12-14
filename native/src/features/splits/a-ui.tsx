@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -54,7 +54,7 @@ export type APalette = ReturnType<typeof useA>;
 
 /** A section's heading (`.sec`): small capitals, with a hint on the right. */
 export function Sec({ title, hint, first, action }: { title: string; hint?: string; first?: boolean;
-  /** A quiet text button at the heading's right (Manage). The hint sits before it, and goes while managing (`secA`). */
+  /** A quiet text button at the heading's right. The hint sits before it, and goes while the button is on (`secA`). */
   action?: { label: string; a11y: string; onPress: () => void; testID?: string; on?: boolean } }) {
   const a = useA();
   const quiet = hint && !action?.on ? <KitText weight={600} size={12.5} color="text-muted" testID={action ? 'split-sec-hint' : undefined}
@@ -99,25 +99,32 @@ export function Bdg({ n, on, rest, size = 34 }: { n: number; on?: boolean; rest?
   </View>;
 }
 
-/** The split's or a day's name, edited in place (`.nmf`): a 31 pt title with a pencil, and a line under it. */
+/**
+ * The split's or a day's name, edited in place (`.nmf`): a 31 pt title with a pencil, and a line under it. A tap anywhere
+ * on the name's row, the pencil included, starts editing it there (Will, Dec 13: the pencil did nothing).
+ */
 export function NameField({ value, sub, label, onCommit, testID, editable = true }: {
   value: string; sub?: string; label: string; onCommit: (name: string) => void; testID?: string; /** A rest day of its own has no name to change. */ editable?: boolean;
 }) {
-  const a = useA();
+  const a = useA(), input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focus, setFocus] = useState(false), [text, setText] = useState(value), [seen, setSeen] = useState(value);
   // A rename elsewhere (Undo, another phone) shows here unless the name is being typed.
   if (value !== seen && !focus) { setSeen(value); setText(value); }
   const commit = () => { const t = text.trim(); if (t && t !== value) onCommit(t); else setText(value); };
-  return <View style={{ paddingTop: 2, paddingHorizontal: 4 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {!editable ? <KitText weight={700} size={31} lineHeight={1.1} tracking={-0.02} accessibilityRole="header" testID={testID}
-        style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput value={text} onChangeText={setText} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); commit(); }} onSubmitEditing={commit}
-        accessibilityLabel={label} maxLength={40} returnKeyType="done" autoCorrect={false} autoComplete="off" spellCheck={false} testID={testID}
-        style={[font(700, 31, 1.1, -0.02), { flex: 1, minWidth: 0, height: 50, padding: 0, color: a.text, borderBottomWidth: 2, borderBottomColor: focus ? a.accent : 'transparent' }]} />}
-      {editable ? <View pointerEvents="none" style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: focus ? a.accent : a.fill }}>
+  const row = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 50 }}>
+    {!editable ? <KitText weight={700} size={31} lineHeight={1.1} tracking={-0.02} accessibilityRole="header" testID={testID}
+      style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); commit(); }} onSubmitEditing={commit}
+      accessibilityLabel={label} maxLength={40} returnKeyType="done" autoCorrect={false} autoComplete="off" spellCheck={false} testID={testID}
+      style={[font(700, 31, 1.1, -0.02), { flex: 1, minWidth: 0, height: 50, padding: 0, color: a.text, borderBottomWidth: 2, borderBottomColor: focus ? a.accent : 'transparent' }]} />}
+    {editable ? <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: focus ? a.accent : a.fill }}>
         <Icon name="edit" size={16} color={focus ? a.onAccent : a.muted} />
-      </View> : null}
-    </View>
+      </View>
+    </View> : null}
+  </View>;
+  return <View style={{ paddingTop: 2, paddingHorizontal: 4 }}>
+    {/* The TextInput takes a tap on itself; a tap anywhere else on the row (the pencil, the space beside the name) focuses it. */}
+    {editable ? <Tappable dim="text" accessible={false} onPress={() => input.current?.focus()} testID={testID ? `${testID}-row` : undefined}>{row}</Tappable> : row}
     {sub ? <KitText weight={600} size={14} lineHeight={1.4} color="text-muted" style={{ paddingTop: 2 }}>{sub}</KitText> : null}
   </View>;
 }

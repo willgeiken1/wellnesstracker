@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AccessibilityInfo, ScrollView, View, findNodeHandle, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, View, findNodeHandle, useWindowDimensions } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UnderBar } from '@/components/blur-bar';
+import { DragScrollProvider, useDragScrollHost } from '@/components/drag-list';
 import { ShellToast } from '@/features/shell/toast';
 import { ASheet, type Detent, type SheetSpec } from './a-sheet';
 import { useA } from './a-ui';
@@ -32,7 +34,8 @@ export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reve
 }) {
   const a = useA(), insets = useSafeAreaInsets(), { height: winH } = useWindowDimensions();
   const [room, setRoom] = useState(0);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null), y = useRef(0);
+  // The page's scroller, which a row held near its top or bottom edge scrolls (components/drag-list).
+  const host = useDragScrollHost(insets.top + 52);
   // With a half sheet up, the row it is about scrolls up just clear of it (or down from under the bar).
   useEffect(() => {
     const node = focus && room ? reveal?.get(focus) : undefined;
@@ -40,10 +43,10 @@ export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reve
     const id = setTimeout(() => node.measureInWindow((_x, top, _w, h) => {
       const low = winH - room - 16, high = insets.top + 64;
       const by = top + h > low ? top + h - low : top < high ? top - high : 0;
-      if (by) scroll.current?.scrollTo({ y: Math.max(0, y.current + by), animated: !a.k.reduceMotion });
+      if (by) host.ref.current?.scrollTo({ y: Math.max(0, host.value.offset.get() + by), animated: !a.k.reduceMotion });
     }), 60);
     return () => clearTimeout(id);
-  }, [focus, room, winH, insets.top, a.k.reduceMotion, reveal]);
+  }, [focus, room, winH, insets.top, a.k.reduceMotion, reveal, host.ref, host.value.offset]);
   // When the sheet closes, VoiceOver goes back to what opened it (the row it was last about, after a retarget).
   const from = useRef<string | undefined>(undefined);
   useEffect(() => { if (open && opener) from.current = opener; }, [open, opener]);
@@ -60,11 +63,11 @@ export function APage({ nav, children, sheet, open, onCloseSheet, onClosed, reve
   }, [open, reveal, a.k.reduceMotion]);
   return <View style={{ flex: 1, backgroundColor: a.bg }}>
     <UnderBar bar={nav}>{top =>
-      <ScrollView ref={scroll} testID={testID} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets scrollIndicatorInsets={{ top }}
-        onScroll={e => { y.current = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
+      <Animated.ScrollView ref={host.ref} testID={testID} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets scrollIndicatorInsets={{ top }}
+        scrollEventThrottle={16} onContentSizeChange={host.onContentSizeChange}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: top + 8, paddingBottom: Math.max(insets.bottom + 34, room ? room + 20 : 0) }}>
-        {children}
-      </ScrollView>}
+        <DragScrollProvider value={host.value}>{children}</DragScrollProvider>
+      </Animated.ScrollView>}
     </UnderBar>
     <ASheet spec={sheet} open={open} onClose={onCloseSheet} onClosed={onClosed} testID={sheet ? `split-sheet-${sheet.kind}` : undefined}
       onDetent={(d: Detent | null, shown: number) => setRoom(d === 'half' ? shown : 0)} />

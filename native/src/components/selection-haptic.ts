@@ -16,6 +16,18 @@ export function selectionTick(repository: Repository | null) {
   void Haptics.selectionAsync().catch(() => {});
 }
 
+/** A light bump when something is picked up to be moved, like a row lifted to reorder. Same rules as `selectionTick`. */
+export function liftTick(repository: Repository | null) {
+  if (!repository || repository.localGet<boolean>('haptics') === false || AppState.currentState !== 'active') return;
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+}
+
+/** A light bump when a row is lifted to be dragged. */
+export function useLiftHaptic() {
+  const repository = useOptionalRepository();
+  return useCallback(() => liftTick(repository), [repository]);
+}
+
 /** A light tick when a choice changes, like a tab or a segment. */
 export function useSelectionHaptic() {
   const repository = useOptionalRepository();

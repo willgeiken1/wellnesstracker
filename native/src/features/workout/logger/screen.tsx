@@ -342,8 +342,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   };
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
   // A folded exercise keeps its split note too, so a second swap's line is never hidden behind the focused one.
-  const fold = (ei: number, next: boolean) => {
-    const line = <FoldLine e={view.exercises[ei]} ei={ei} next={next} col={col} onSwap={() => acts.swap(view.exercises[ei])}
+  const fold = (ei: number, next: boolean, at = ei) => {
+    const line = <FoldLine e={view.exercises[ei]} ei={ei} at={at} next={next} col={col} onSwap={() => acts.swap(view.exercises[ei])}
       onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
     const note = strip(ei, 8);
     return note ? <View>{line}{note}</View> : line;
@@ -380,6 +380,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   // and Log must never log a set that can't be seen.
   const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => { tuck(); focusOn(view.exercises[i].entry.id); }, onBackground: tuck,
     footer, bottom: listBottom, scroll, onScrollY, reveal, onList: () => { tuck(); setList(true); },
+    // A drag in the list moves the exercise in place; focus stays on the exercise it was on.
+    onMove: (from, to) => { const e = view.exercises[from]; if (e) run(() => store.moveEntryTo(e.entry.id, to)); },
     rail: { acts, pad, tagOpen, flash, target, rest: inRow, info: look.info, plates: fe ? plates(fe) : null, strip, onFinish: finish } };
   const Nav = { list: ListNav, swipe: SwipeNav, jump: JumpNav, pages: PagesNav, rail: RailNav }[look.nav];
 

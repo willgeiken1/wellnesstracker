@@ -3,6 +3,7 @@
 // Made-up sample data only.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
+import { TextInput } from 'react-native';
 import { router } from 'expo-router';
 import { ThemeProvider, useTheme } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
@@ -792,19 +793,26 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
 });
 
 describe('the review: actions without gestures, how it runs, and the batch line', () => {
-  test('Manage: every day has Move earlier, Move later and a named Remove as buttons, with Undo', async () => {
+  test('Days move in place: no Manage button or mode, no reorder hints, a handle on every day, and Move earlier or later as actions', async () => {
     const store = await chooseUpperLower();
     const view = await render(<SplitScreen />, { wrapper });
-    expect(screen.queryByTestId('split-day-0-remove')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Manage days' }));
-    expect(screen.getByRole('button', { name: 'Done managing days' })).toBeTruthy();
-    for (const n of ['Upper A', 'Lower A', 'Upper B', 'Lower B']) expect(screen.getByRole('button', { name: `Remove ${n}` })).toBeTruthy();
-    // The first can't go earlier and the last can't go later.
-    expect(screen.getByRole('button', { name: 'Move Upper A earlier' }).props.accessibilityState).toMatchObject({ disabled: true });
-    expect(screen.getByRole('button', { name: 'Move Lower B later' }).props.accessibilityState).toMatchObject({ disabled: true });
-    await fireEvent.press(screen.getByRole('button', { name: 'Move Upper A later' }));
+    // Will, Dec 13: reorder by dragging the handles right there; no separate Manage screen, button or mode.
+    expect(screen.queryByText('Manage')).toBeNull();
+    expect(screen.queryByTestId('split-manage')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Manage days' })).toBeNull();
+    expect(screen.queryByText('Hold to reorder')).toBeNull();
+    expect(screen.queryByText(/Tap Manage/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Move .* (earlier|later)$/ })).toBeNull();
+    for (const i of [0, 1, 2, 3]) expect(screen.getByTestId(`split-day-${i}-grip`, { includeHiddenElements: true })).toBeTruthy();
+    // VoiceOver: the first can't go earlier and the last can't go later; the others move by their row's own actions.
+    const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name},`) });
+    const names = (name: string) => (row(name).props.accessibilityActions as { name: string }[]).map(x => x.name);
+    expect(names('Upper A')).not.toContain('moveUp');
+    expect(names('Lower B')).not.toContain('moveDown');
+    await fireEvent(row('Upper A'), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
     expect(store.view()!.days.map(d => d.name)).toEqual(['Lower A', 'Upper A', 'Upper B', 'Lower B']);
-    await fireEvent.press(screen.getByRole('button', { name: 'Remove Lower B' }));
+    // Removing stays on the row: its swipe action (also a VoiceOver action), with Undo.
+    await fireEvent(row('Lower B'), 'accessibilityAction', { nativeEvent: { actionName: 'del' } });
     expect(store.view()!.days.map(d => d.name)).toEqual(['Lower A', 'Upper A', 'Upper B']);
     expect(toast).toHaveBeenLastCalledWith('Removed Lower B', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
     toast.mock.calls.at(-1)![1].action.onAction();
@@ -812,6 +820,20 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     // Sessions a week is a pace: removing days never changes it.
     expect(store.view()!.def.perWeek).toBe(4);
     await view.unmount();
+  });
+  test('renaming: a tap anywhere on the name row, the pencil included, starts editing the name in place', async () => {
+    const store = await chooseUpperLower();
+    const routine = store.view()!.days[0].routineId;
+    for (const [ui, id] of [[<SplitScreen key="s" />, 'split-name'], [<SplitDayScreen key="d" routineId={routine} />, 'split-day-name']] as const) {
+      const view = await render(ui, { wrapper });
+      const focus = jest.spyOn(TextInput.prototype as unknown as { focus: () => void }, 'focus');
+      focus.mockClear();
+      // The whole row (the pencil and the space beside the name) takes the tap and focuses the field.
+      expect(within(screen.getByTestId(`${id}-row`)).getByTestId(id)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId(`${id}-row`));
+      expect(focus).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    }
   });
   test('a refused Undo says so and keeps the newer change', async () => {
     const store = await chooseUpperLower();
@@ -859,15 +881,23 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     expect(screen.getByTestId('split-today-name')).toHaveTextContent('Rest day');
     await view.unmount();
   });
-  test('a day: Manage exercises, Remove the day from the split apart from Make it a rest day', async () => {
+  test('a day: exercises move in place with no Manage, remove from the open row, and Remove the day apart from Make it a rest day', async () => {
     const store = await chooseUpperLower();
-    const routine = store.view()!.days[0].routineId, first = exLabel(store.rowsOf(routine)[0].exercise);
+    const routine = store.view()!.days[0].routineId, labels = () => store.rowsOf(routine).map(r => exLabel(r.exercise)), [first, second] = labels();
     const view = await render(<SplitDayScreen routineId={routine} />, { wrapper });
     expect(screen.getByRole('button', { name: 'Remove Upper A from the split' })).toBeTruthy();
     expect(screen.getByText('Make it a rest day')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('split-ex-manage'));
-    await fireEvent.press(screen.getByRole('button', { name: `Remove ${first}` }));
-    expect(store.rowsOf(routine).map(r => exLabel(r.exercise))).not.toContain(first);
+    expect(screen.queryByTestId('split-ex-manage')).toBeNull();
+    expect(screen.queryByText('Manage')).toBeNull();
+    expect(screen.queryByText('Hold to reorder')).toBeNull();
+    expect(screen.getByTestId('split-ex-0-grip', { includeHiddenElements: true })).toBeTruthy();
+    const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}\\b`) });
+    await fireEvent(row(first), 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    expect(labels().slice(0, 2)).toEqual([second, first]);
+    // Tapping a row still opens it, and its Remove takes it out with Undo.
+    await fireEvent(row(first), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+    await fireEvent.press(screen.getByTestId('split-ex-1-xdel'));
+    expect(labels()).not.toContain(first);
     expect(toast).toHaveBeenLastCalledWith(`Removed ${first}`, expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
     await view.unmount();
   });

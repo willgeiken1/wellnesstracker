@@ -218,7 +218,7 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
 }
 
 /** An exercise folded to one line (`.fl`): its number or a check, sets and best, and a way in. */
-export function FoldLine({ e, ei, next, col, onPress, onSwap }: { e: ExerciseView; ei: number; next?: boolean; col: LoggerColors; onPress: () => void; onSwap: () => void }) {
+export function FoldLine({ e, ei, at = ei, next, col, onPress, onSwap }: { e: ExerciseView; ei: number; /** Its place as shown (follows a drag live). */ at?: number; next?: boolean; col: LoggerColors; onPress: () => void; onSwap: () => void }) {
   const { c, go } = col, sets = trCount('trainingSetCount', e.total);
   const first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const plan = first ? (first.lastW != null && first.lastR != null ? wr(first.lastW, first.lastR)
@@ -232,7 +232,7 @@ export function FoldLine({ e, ei, next, col, onPress, onSwap }: { e: ExerciseVie
     <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityLabel={`${e.label}, ${line}`} accessibilityHint={tr('wkGoTo', { name: e.label })} onPress={onPress}
       style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: 14, paddingRight: 4, borderRadius: 20 }}>
       <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: e.all ? alpha(go, 0.18) : c['surface-2'] }}>
-        {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{ei + 1}</LT>}
+        {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{at + 1}</LT>}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <LT w={700} s={15} lines={2} color={e.all ? c['text-muted'] : c.text}>{e.label}</LT>
