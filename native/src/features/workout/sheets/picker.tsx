@@ -109,10 +109,11 @@ export function ExercisePickerSheet({ mode = 'add', entry, routine, session }: {
         accessibilityLabel={tr('trainingFilterMuscle')}>
         {(['All', ...MUSCLE_GROUPS] as const).map(m => <Chip key={m} label={m === 'All' ? tr('trainingAll') : m} selected={muscle === m} color="training" onPress={() => setMuscle(m)} />)}
       </ScrollView>
-      {/* The bank's equipment (Insight Mockup v21): any, or one kind. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 8 }}
+      {/* The bank's equipment (Insight Mockup v21): any, or one kind, chosen in the training colour like the muscle chips. The mockup
+          sets these pills in a 36 pt row (its chip min-height), so each 30 pt pill keeps 3 pt above and below: the rows sit 44.5 pt apart. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 3 }}
         accessibilityLabel={tr('splitFilterEquipment')} testID="exercise-picker-equipment">
-        {[null, ...EQUIPMENT_KINDS].map(m => <Chip key={m ?? 'any'} label={m ?? tr('splitAllEquipment')} selected={equip === m} small onPress={() => setEquip(m)} />)}
+        {[null, ...EQUIPMENT_KINDS].map(m => <Chip key={m ?? 'any'} label={m ?? tr('splitAllEquipment')} selected={equip === m} small color="training" onPress={() => setEquip(m)} />)}
       </ScrollView>
       <View style={{ paddingHorizontal: 16 }}>
         {!filtered && recent.length > 0 && <>{group(tr('trainingRecent'))}{list(recent, 'r')}</>}

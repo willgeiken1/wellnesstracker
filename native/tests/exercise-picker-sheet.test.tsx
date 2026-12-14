@@ -133,3 +133,12 @@ test('the equipment chips are the smaller 12.5 pt, 30 pt pills under the 13.5 pt
   expect(StyleSheet.flatten(screen.getByText('Barbell').props.style).fontSize).toBe(12.5);
   expect(StyleSheet.flatten(screen.getByRole('button', { name: 'Chest' }).props.style).minHeight).toBe(36);
 });
+
+test('the chosen equipment chip fills with the training colour, like the chosen muscle chip (mockup v34)', async () => {
+  sample();
+  await render(<ExercisePickerSheet mode="add" />, { wrapper });
+  const { StyleSheet } = require('react-native');
+  const fillOf = (name: string) => StyleSheet.flatten(screen.getByRole('button', { name }).props.style).backgroundColor;
+  expect(fillOf('Any equipment')).toBe(fillOf('All'));
+  expect(StyleSheet.flatten(screen.getByTestId('exercise-picker-equipment').props.contentContainerStyle)).toMatchObject({ paddingTop: 11, paddingBottom: 3 });
+});
