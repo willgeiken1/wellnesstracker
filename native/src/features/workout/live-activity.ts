@@ -85,6 +85,8 @@ export interface ActivityColors {
 export interface ActivityState {
   title: string; startedAt: number; phase: 'lift' | 'rest' | 'all' | 'fin';
   set: ActivitySet | null; plan: ActivitySet[]; more: boolean; restEnd: number | null; restLength: number;
+  /** Working sets logged and planned, counted as the widget counts them: each side of a unilateral set is one, since the
+   * widget adds one for every item with a set number it logs (ContentState.apply in WorkoutActivityAttributes.swift). */
   sets: number; total: number; volume: number; unit: string; finishedAt: number | null;
   colors: ActivityColors; alert: { id: string; title: string; body: string } | null;
   /** The look picked in Settings, Appearance, Live Activity for the Home map as set. */
@@ -196,6 +198,18 @@ function activitySet(store: WorkoutStore, e: ExerciseView, s: SetView, rest: num
   };
 }
 
+/** Working sets logged and planned, with each side of a unilateral set counted on its own, as the widget's items are, so
+ * a count the widget raised itself (both sides logged on the Lock Screen) still matches once the app catches up. */
+function activityCounts(view: LoggerView) {
+  let sets = 0, total = 0;
+  for (const e of view.exercises) for (const s of e.sets) {
+    if (s.warm) continue;
+    total += e.unilateral ? 2 : 1;
+    sets += e.unilateral ? +s.left + +s.right : +s.done;
+  }
+  return { sets, total };
+}
+
 /** What the activity shows for this session now: the workout under way, or the finished one's summary. */
 export function workoutActivityState(store: WorkoutStore, session: Row, palette: Palette, now = Date.now()): ActivityState {
   const view = loggerView(store, session), finished = session.data.finished_at != null;
@@ -212,7 +226,7 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
     more: pending.length > 1 + PLAN_LENGTH,
     restEnd: resting ? timer!.endAt : null,
     restLength: resting ? timer!.duration : 0,
-    sets: view.done, total: view.total, volume: Math.round(view.volume), unit: view.unit,
+    ...activityCounts(view), volume: Math.round(view.volume), unit: view.unit,
     finishedAt: finished ? Number(session.data.finished_at) : null,
     colors: activityColors(palette),
     alert: rem.rest ? { id: REST_ALERT_ID, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,

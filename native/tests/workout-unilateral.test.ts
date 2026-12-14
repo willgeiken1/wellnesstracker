@@ -321,8 +321,30 @@ describe('Live Activity', () => {
     expect(store.drafts(curl.id)[0]).toMatchObject({ weight: '35', reps: '10', rightWeight: '30', rightReps: '9' });
     applyActivityEvents(store, [{ type: 'log', entryId: `${curl.id}|right`, index: 0, weight: 30, reps: 9, sessionId, at: NOW + 90_000 }]);
     expect(store.sets(curl.id)[0].data).toMatchObject({ left_reps: 10, right_reps: 9 });
-    expect(state()).toMatchObject({ sets: 1 });
+    // The Lock Screen counts each side, as the widget does when it logs them itself.
+    expect(state()).toMatchObject({ sets: 2 });
     expect(state().set).toMatchObject({ entryId: `${curl.id}|left`, index: 1 });
+  });
+  test("the set count counts sides as the widget does, so both sides logged on the Lock Screen never drop the count", () => {
+    const { store, curl, squat, row } = workout();
+    store.editDraft(curl.id, 0, { weight: '35', reps: '10' });
+    const state = () => workoutActivityState(store, row(), 'orchidEvening', NOW);
+    const before = state();
+    // The widget logs each side item with a set number on its own, adding one to its count for each (ContentState.apply).
+    const items = [before.set!, ...before.plan].filter(s => s.entryId.startsWith(curl.id) && s.index === 0);
+    expect(items.every(s => s.num > 0)).toBe(true);
+    const widget = before.sets + items.length;
+    const sessionId = String(row().id);
+    applyActivityEvents(store, items.map((s, k) => ({ type: 'log' as const, entryId: s.entryId, index: 0, weight: s.weight, reps: s.reps, sessionId, at: NOW + k })));
+    expect(store.sets(curl.id)).toHaveLength(1);
+    expect(state().sets).toBe(widget);
+    // One side alone counts one, a bilateral set one, and the total counts in the same units.
+    store.editDraft(curl.id, 1, { weight: '35', reps: '10' });
+    applyActivityEvents(store, [{ type: 'log', entryId: `${curl.id}|left`, index: 1, weight: 35, reps: 10, sessionId, at: NOW + 10 }]);
+    expect(state().sets).toBe(widget + 1);
+    store.editDraft(squat.id, 0, { weight: '225', reps: '5' });
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 0, weight: 225, reps: 5, sessionId, at: NOW + 20 }]);
+    expect(state()).toMatchObject({ sets: widget + 2, total: 2 * 2 + 1 });
   });
   test('a press from a build without sides logs the whole set', () => {
     const { store, curl, row } = workout();
