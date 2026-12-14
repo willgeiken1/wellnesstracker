@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { G, Line, Rect } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { Eyebrow, List, ListRow, SectionHeader, font, mix, useKit, Tappable } from '@/components/kit';
 import { t } from '@/i18n/en';
 import { addDays, avg, finite, weekday, type Night, type Stage } from '../model';

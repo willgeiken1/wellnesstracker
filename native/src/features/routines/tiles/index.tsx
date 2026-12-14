@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { View } from 'react-native';
-import Svg, { Circle, TSpan, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
+import { SvgText, SvgTSpan } from '@/components/svg-text';
 import { Icon, KitText, Tappable, alpha, useKit, type IconName } from '@/components/kit';
 import { tokens } from '@/design/tokens';
 import { useClockUnit } from '@/features/settings/prefs';
@@ -189,7 +190,7 @@ const Overview: Body = ({ p, c }) => {
           f > 0 ? <Circle key={`${r.id}f`} cx={sz / 2} cy={sz / 2} r={rad} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" rotation={-90} origin={`${sz / 2}, ${sz / 2}`} strokeDasharray={`${(C * f).toFixed(1)} ${C.toFixed(1)}`} /> : null];
       })}
       <SvgText x={sz / 2} y={sz / 2 + 6} textAnchor="middle" fill={k.c.text} fontFamily={tokens.font.heading} fontSize={sz > 108 ? 19 : 17}>
-        {String(done)}<TSpan fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={10.5}>{` /${today.length}`}</TSpan>
+        {String(done)}<SvgTSpan fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{` /${today.length}`}</SvgTSpan>
       </SvgText>
     </Svg>
   </View>;
@@ -402,7 +403,7 @@ const PeptidesTile: Body = ({ p, c }) => {
   const week = (x: (typeof ps)[number]) => <View style={{ flexDirection: 'row', gap: 2 }}>{[1, 2, 3, 4, 5, 6, 0].map(w => {
     const on = !x.i.days || x.i.days.includes(w), today = w === n.wd;
     return <View key={w} style={{ width: 13, height: 18, borderRadius: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? color : alpha(k.c['text-muted'], 0.12), borderWidth: today ? 1.4 : 0, borderColor: k.c.text }}>
-      <Caption w={13} h={18} size={9} color={on ? k.c['on-accent'] : k.c['text-muted']} text={weekLetter(w)} />
+      <Caption w={13} h={18} size={11} color={on ? k.c['on-accent'] : k.c['text-muted']} text={weekLetter(w)} />
     </View>;
   })}</View>;
   const pepRow = (x: (typeof ps)[number]) => <View key={x.i.id} style={{ height: 54, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -484,7 +485,7 @@ const Week: Body = ({ p, c }) => {
   return <View style={col} accessible accessibilityRole="image" accessibilityLabel={aria}>
     <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}><View style={{ flex: 1 }}>{head}</View><Sub>{ahead ? t('routinesScheduled') : t('routinesDoneLast7')}</Sub></View>
     <View style={[auto, { gap: 5 }]}>
-      <View style={{ flexDirection: 'row', gap: 5 }}><View style={{ width: 62 }} />{w.map(d => <Caption key={d.day} w={cw} h={13} size={9.5} color={d.today ? k.c.text : k.c['text-muted']} text={`${weekLetter(d.wd)} ${dateOf(d.day).getDate()}`} />)}</View>
+      <View style={{ flexDirection: 'row', gap: 5 }}><View style={{ width: 62 }} />{w.map(d => <Caption key={d.day} w={cw} h={13} size={11} color={d.today ? k.c.text : k.c['text-muted']} text={`${weekLetter(d.wd)} ${dateOf(d.day).getDate()}`} />)}</View>
       {rs.map((r, ri) => <View key={r.id} style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
         <View style={{ width: 62, flexDirection: 'row', alignItems: 'center', gap: 6 }}><Dot color={cOf(k, r)} size={7} /><KitText weight={600} size={12} numberOfLines={1} style={{ flexShrink: 1 }}>{r.name}</KitText></View>
         {w.map(d => { const x = d.cells[ri]; return <View key={d.day} style={[{ width: cw, height: ch, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }, PCLS(k, x.st, cOf(k, r))]}>

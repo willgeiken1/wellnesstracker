@@ -1,5 +1,6 @@
 import { View } from 'react-native';
-import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { useKit } from '@/components/kit';
 import { tokens } from '@/design/tokens';
 import { hax, rItems, todayItems, type Now, type RoutinesState, isDone, isPaused } from './model';
@@ -38,7 +39,7 @@ export function SunPath({ s, n, width, only, big, caps, small, label, c24 }: {
   for (let h = 5; h <= 23; h++) {
     const x = spX(h), mj = (h - 5) % 3 === 0;
     ticks.push(<Line key={`t${h}`} x1={x} y1={125} x2={x} y2={mj ? 132 : 128} stroke={c['hair-2']} strokeWidth={1.6} strokeLinecap="round" opacity={h < now ? 0.4 : 1} />);
-    if (mj) ticks.push(<SvgText key={`l${h}`} x={x} y={144} fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={10} letterSpacing={0.2} textAnchor="middle">{hax(h, c24)}</SvgText>);
+    if (mj) ticks.push(<SvgText key={`l${h}`} x={x} y={144} fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} letterSpacing={0.22} textAnchor="middle">{hax(h, c24)}</SvgText>);
   }
   return <View accessible accessibilityRole="image" accessibilityLabel={label} style={{ width, height }}>
     <Svg width={width} height={height} viewBox={`0 0 ${VB_W} ${VB_H}`} style={{ overflow: 'visible' }}>
@@ -60,7 +61,7 @@ export function SunPath({ s, n, width, only, big, caps, small, label, c24 }: {
           </> : <>
             <Circle cx={x} cy={y} r={8.6} fill={c.surface} />
             <Circle cx={x} cy={y} r={6.9} fill={done === cnt ? col : c.surface} stroke={done === cnt ? undefined : col} strokeWidth={1.6} />
-            <SvgText x={x} y={y + 2.9} fill={done === cnt ? c.surface : col} fontFamily={tokens.font.heading} fontSize={8} textAnchor="middle">{cnt}</SvgText>
+            <SvgText x={x} y={y + 2.9} fill={done === cnt ? c.surface : col} fontFamily={tokens.font.heading} fontSize={11} textAnchor="middle">{cnt}</SvgText>
           </>}
         </G>;
       })}
@@ -74,7 +75,7 @@ export function SunPath({ s, n, width, only, big, caps, small, label, c24 }: {
       <Circle cx={sun[0]} cy={sun[1]} r={8.5} fill={c.warning} stroke={c.surface} strokeWidth={3} />
       <Path d="M281 104.5a6 6 0 1 1-7.4-7.4 4.8 4.8 0 0 0 7.4 7.4z" fill={c['text-muted']} />
       <SvgText x={146} y={only ? 92 : 86} fill={c.text} fontFamily={tokens.font.heading} fontSize={small ? 19 : 36} letterSpacing={small ? -0.3 : -1.44} textAnchor="middle">{big}</SvgText>
-      {caps ? <SvgText x={146} y={106} fill={c['text-muted']} fontFamily={tokens.font.heading} fontSize={10.5} letterSpacing={1.68} textAnchor="middle">{capsUp}</SvgText> : null}
+      {caps ? <SvgText x={146} y={106} fill={c['text-muted']} fontFamily={tokens.font.heading} fontSize={11} letterSpacing={1.76} textAnchor="middle">{capsUp}</SvgText> : null}
     </Svg>
   </View>;
 }

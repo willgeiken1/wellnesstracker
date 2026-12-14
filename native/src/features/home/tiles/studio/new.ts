@@ -434,7 +434,7 @@ export function install(window) {
   function monthGrid(k, M, W, H, opt) {
     let T = k.T, c = T.training, gap = opt.gap, cw = (W - gap * 6) / 7, letters = opt.letters ? 16 : 0, ch = Math.min(opt.maxH || 999, (H - letters - gap * (M.rows - 1)) / M.rows), r = Math.min(cw, ch) * 0.32;
     let h = '<div style="width:' + fx(W) + 'px">';
-    if (opt.letters) h += '<div style="display:flex;flex-direction:row;gap:' + gap + 'px;height:16px">' + LETTERS.map(function (l) { return '<div style="width:' + fx(cw) + 'px;flex:none;text-align:center;font:600 10.5px/12px ' + k.fb + ';color:' + T.muted + '">' + l + '</div>'; }).join('') + '</div>';
+    if (opt.letters) h += '<div style="display:flex;flex-direction:row;gap:' + gap + 'px;height:16px">' + LETTERS.map(function (l) { return '<div style="width:' + fx(cw) + 'px;flex:none;text-align:center;font:600 11px/12px ' + k.fb + ';color:' + T.muted + '">' + l + '</div>'; }).join('') + '</div>';
     let cells = [];
     for (let i = 0; i < M.lead; i++) cells.push('<div style="width:' + fx(cw) + 'px;height:' + fx(ch) + 'px;flex:none"></div>');
     M.cells.forEach(function (x) {

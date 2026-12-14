@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
-import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { router } from 'expo-router';
 import { Badge, Card, Icon, KitText, List, ListFooter, ListRow, SectionHeader, SegmentedControl, Stat, Tappable, alpha, mix, useKit, proportional } from '@/components/kit';
 import type { Repository } from '@/data/repository';
@@ -186,10 +187,10 @@ function DevChart({ vals, days, today, hi, onPick, goal, unit, word, goalText, l
     <Svg width={W} height={H} accessibilityLabel={label}>
       <Rect x={0} y={Y(goal + band)} width={W} height={Y(goal - band) - Y(goal + band)} rx={6} fill={alpha(c, 0.09)} />
       <Line x1={0} x2={W} y1={mid} y2={mid} stroke={k.c['hair-2']} strokeWidth={1} />
-      <SvgText x={2} y={Y(goal + band) - 5} fontSize={10} fontWeight="600" fill={k.c['text-muted']}>{goalText}</SvgText>
+      <SvgText x={2} y={Y(goal + band) - 5} fontSize={11} fontWeight="600" fill={k.c['text-muted']}>{goalText}</SvgText>
       {vals.map((v, i) => {
         const x = X(i), sel = i === hi, part = days[i] === today, lab = weekdayName(days[i]).slice(0, 1);
-        const labEl = <SvgText key={`l${i}`} x={x} y={H - 4} textAnchor="middle" fontSize={10.5} fontWeight="600" fill={sel ? k.c.text : k.c['text-muted']}>{lab}</SvgText>;
+        const labEl = <SvgText key={`l${i}`} x={x} y={H - 4} textAnchor="middle" fontSize={11} fontWeight="600" fill={sel ? k.c.text : k.c['text-muted']}>{lab}</SvgText>;
         if (v == null) return labEl;
         const y = Y(v), off = Math.abs(v - goal) > band, d = Math.round(v - goal), rt = i < 5;
         return [<Line key={`s${i}`} x1={x} x2={x} y1={mid} y2={y} stroke={sel ? c : mix(c, k.c['surface-2'], 0.5)} strokeWidth={sel ? 2.5 : 2} strokeLinecap="round" strokeDasharray={part ? '2 4' : undefined} />,

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image, TextInput, View } from 'react-native';
-import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { Button, Icon, KitText, PressScale, SegmentedControl, alpha, font, mix, tabular, useKit, type IconName } from '@/components/kit';
 import { capitals } from '@/components/kit-style';
 import { palettes, tokens, type Palette } from '@/design/tokens';
@@ -309,7 +310,7 @@ function SunPath({ am, pm, clock24 }: { am: { from: number; to: number }; pm: { 
         <Circle cx={p[0]} cy={p[1]} r={5} fill={k.c.surface} stroke={c} strokeWidth={2.5} />
       </G>; })}
       <Line x1={16} y1={112} x2={244} y2={112} stroke={k.c['hair-2']} strokeWidth={1.2} />
-      {[5, 8, 11, 14, 17, 20, 23].map(h => <SvgText key={h} x={P(h)[0]} y={128} fontSize={10.5} fontFamily={tokens.font.bodyStrong} fill={k.c['text-muted']} textAnchor="middle">{hax(h)}</SvgText>)}
+      {[5, 8, 11, 14, 17, 20, 23].map(h => <SvgText key={h} x={P(h)[0]} y={128} fontSize={11} fontFamily={tokens.font.bodyStrong} fill={k.c['text-muted']} textAnchor="middle">{hax(h)}</SvgText>)}
     </Svg> : <View style={{ height: 140 }} />}
   </View>;
 }

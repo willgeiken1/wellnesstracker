@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { MIN_TEXT, mix, useKit, useSelectionHaptic } from '@/components/kit';
 import { tokens } from '@/design/tokens';
 import { finite } from './model';

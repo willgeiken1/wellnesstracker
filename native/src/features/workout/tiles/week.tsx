@@ -1,5 +1,6 @@
 import { Pressable, View } from 'react-native';
-import Svg, { Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { useAuth } from '@/auth/provider';
 import { alpha, mix } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
@@ -188,7 +189,7 @@ export function PlanTile(p: TileRenderProps) {
             stroke={d.kind === 'live' ? tint : doneWeek ? mix(tint, colors.surface, 0.55) : mix(tint, colors['surface-2'], 0.14)} strokeWidth={d.kind ? 10 : 8} strokeLinecap="round" strokeDasharray={d.kind === 'next' ? '3 3' : undefined} />;
         })}
         <SvgText x={70} y={45} textAnchor="middle" fill={colors.text} fontFamily={tokens.font.heading} fontSize={14}>{center}</SvgText>
-        <SvgText x={70} y={60} textAnchor="middle" fill={colors['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={10.5}>{live ? t('trainingInProgressLower') : t('trainingUpNextLower')}</SvgText>
+        <SvgText x={70} y={60} textAnchor="middle" fill={colors['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{live ? t('trainingInProgressLower') : t('trainingUpNextLower')}</SvgText>
       </Svg>
       <S colors={colors} style={{ marginTop: 'auto' }}>{t('trainingNextColon')}<B colors={colors}>{plan.next?.name ?? ''}</B></S>
     </View>;

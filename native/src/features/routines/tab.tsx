@@ -2,7 +2,8 @@ import { useEffect, useRef, useSyncExternalStore, type ComponentRef } from 'reac
 import { ScrollView, View } from 'react-native';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { useIsFocused } from 'expo-router';
 import { Button, Card, EmptyState, Icon, IconButton, KitText, List, ListFooter, ListRow, PageHeader, StackGapContext, Tappable, mix, useKit, useSelectionHaptic, type IconName } from '@/components/kit';
 import { capitals } from '@/components/kit-style';
@@ -178,7 +179,7 @@ function VialCard({ p, s, n }: { p: ReturnType<typeof peptides>[number]; s: Rout
       <Circle cx={32} cy={32} r={24} strokeWidth={6} stroke={k.c['surface-2']} fill="none" />
       <Circle cx={32} cy={32} r={24} strokeWidth={6} strokeLinecap="round" stroke={k.c.sleep} fill="none" rotation={-90} origin="32, 32" strokeDasharray={`${(C * frac).toFixed(1)} ${C.toFixed(1)}`} />
       <SvgText x={32} y={34} fill={k.c.text} fontFamily={tokens.font.heading} fontSize={18} textAnchor="middle">{left}</SvgText>
-      <SvgText x={32} y={46} fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={9} textAnchor="middle">{`of ${vial}`}</SvgText>
+      <SvgText x={32} y={46} fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} textAnchor="middle">{`of ${vial}`}</SvgText>
     </Svg>
     <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
       <KitText weight={700} size={10.5} tracking={0.12} color="sleep" numberOfLines={1} style={capitals}>{`${r?.name ?? t('routinesNoRoutine')} · ${i.days ? daysWord(i.days) : t('routinesDaily')} · ${h12(i.h)}`}</KitText>

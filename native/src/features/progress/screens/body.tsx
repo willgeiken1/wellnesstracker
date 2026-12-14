@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { EXTRA_BOLD, Eyebrow, IconButton, List, ListRow, NavButton, SectionHeader, SegmentedControl, font, mix, useKit, Tappable } from '@/components/kit';
 import { useAuth } from '@/auth/provider';
 import { clockMs } from '@/features/settings/clock';
