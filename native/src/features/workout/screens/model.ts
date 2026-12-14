@@ -1,12 +1,15 @@
 import type { Unit, WorkingSet } from '@/core/workout/rules';
 import type { Row } from '@/data/rows';
-import { exLabel } from '../logger/model';
+import type { Limb, Side } from '@/core/workout/sides';
+import { exLabel, limbFor } from '../logger/model';
 import { epley, liftNames, muscleGroup, type MuscleGroup, type TrainingData } from '../training-data';
 import { entryVolume, setVolume } from '../volume';
 
-export interface ResultSet { w: number; r: number; pr: boolean }
-/** `volume` counts both sides of a one-sided lift, as the logger and Training history do; `sets` keep the weaker side for best-set comparisons. */
-export interface ResultExercise { name: string; sets: ResultSet[]; warm: number; top: { w: number; r: number }; volume: number }
+/** A unilateral set also has each logged side, left then right, in the display unit. */
+export interface ResultSet { w: number; r: number; pr: boolean; sides?: { side: Side; w: number; r: number }[] }
+/** `volume` counts both sides of a one-sided lift, as the logger and Training history do; `sets` keep the weaker side for best-set comparisons.
+ * `limb` names a unilateral exercise's sides ("Left arm"). */
+export interface ResultExercise { name: string; sets: ResultSet[]; warm: number; top: { w: number; r: number }; volume: number; limb: Limb }
 export interface ResultPr { name: string; w: number; r: number; was: { w: number; r: number } }
 /** One finished workout as the summary and the past workout screens show it. Weights are in the display unit. */
 export interface SessionResult {
@@ -48,14 +51,21 @@ export function sessionResult(data: TrainingData, id: string): SessionResult | n
   const w = data.workout, prefs = w.preferences();
   const exercises: ResultExercise[] = [], prs: ResultPr[] = [], mus = new Map<MuscleGroup, number>(), also = new Set<MuscleGroup>();
   for (const e of w.entries(id)) {
-    const name = String(e.data.exercise), all = w.working(e);
-    const sets: ResultSet[] = doneWorking(all).map(x => ({ w: data.kg(x.weight), r: x.reps, pr: false }));
+    const name = String(e.data.exercise), all = w.working(e), rows = w.sets(e.id);
+    // Each side of a unilateral set, from its row (working() follows the rows' order).
+    const sidesOf = (row: Row | undefined) => {
+      if (!row || (row.data.left_reps == null && row.data.right_reps == null)) return undefined;
+      return (['left', 'right'] as const).filter(side => row.data[`${side}_reps`] != null)
+        .map(side => ({ side, w: data.kg(Number(row.data[`${side}_weight_kg`])), r: Number(row.data[`${side}_reps`]) }));
+    };
+    const sets: ResultSet[] = all.map((x, i) => ({ x, row: rows[i] })).filter(({ x }) => !x.warmup && x.reps > 0)
+      .map(({ x, row }) => { const sides = sidesOf(row); return { w: data.kg(x.weight), r: x.reps, pr: false, ...(sides ? { sides } : {}) }; });
     if (!sets.length) continue;
     const top = best(sets)!, heavy = heaviest(sets)!, before = priorBests(data, name, s), was = before.best;
     // A record is a better estimated 1RM or a heavier weight than any working set before, as the logger's record check counts it.
     if (was && epley(was.w, was.r) > 0 && epley(top.w, top.r) > epley(was.w, was.r) + 0.5) { top.pr = true; prs.push({ name: exLabel(name), w: top.w, r: top.r, was }); }
     else if (before.heavy && heavy.w > before.heavy.w + 1e-7) { heavy.pr = true; prs.push({ name: exLabel(name), w: heavy.w, r: heavy.r, was: before.heavy }); }
-    exercises.push({ name, sets, warm: all.filter(x => x.warmup).length, top: { w: top.w, r: top.r }, volume: entryVolume(w, e, kg => data.kg(kg)) });
+    exercises.push({ name, sets, warm: all.filter(x => x.warmup).length, top: { w: top.w, r: top.r }, volume: entryVolume(w, e, kg => data.kg(kg)), limb: limbFor(w, name) });
     const ex = prefs.exercise(name), main = muscleGroup(ex.main);
     if (main) mus.set(main, (mus.get(main) ?? 0) + sets.length);
     for (const h of ex.helpers) { const g = muscleGroup(h); if (g) also.add(g); }

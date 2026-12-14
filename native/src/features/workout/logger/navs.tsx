@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import { GestureDetector } from 'react-native-gesture-handler';
+import { DragList, DragScrollProvider, useDragRow, useDragScrollHost } from '@/components/drag-list';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { alpha } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
@@ -27,7 +29,8 @@ export interface RailCtx {
 export interface NavProps {
   view: LoggerView; focus: number; col: LoggerColors;
   card: (ei: number, opts?: { eyebrow?: string; solo?: boolean }) => React.ReactNode;
-  fold: (ei: number, next: boolean) => React.ReactNode;
+  /** `at`: its place as shown right now, which follows a drag live (defaults to `ei`). */
+  fold: (ei: number, next: boolean, at?: number) => React.ReactNode;
   /** The exercise after the focused one that still has sets to do, or -1. */ next: number;
   onFocus: (ei: number) => void;
   /** A tap on nothing in particular: tucks the number pad away. */ onBackground: () => void;
@@ -35,6 +38,7 @@ export interface NavProps {
   scroll: React.RefObject<Scroller | null>; onScrollY: (y: number) => void;
   /** Bumped whenever focus should be brought into view (after a log moves on, or a tap on another exercise). */ reveal: number;
   /** Opens the list of every exercise (jump). */ onList: () => void;
+  /** An exercise dragged from place `from` to `to` in the list. */ onMove: (from: number, to: number) => void;
   rail: RailCtx;
 }
 
@@ -48,28 +52,52 @@ function Back({ onPress, children }: { onPress: () => void; children: React.Reac
 }
 
 /** One long list (`.body` of `nav-list`): the summary strip, the focused exercise as a card and every other one folded to a
- * line, the next one ringed. */
+ * line, the next one ringed. Hold any exercise to drag it to another place, right in the list (components/drag-list). */
 export function ListNav(p: NavProps) {
-  const { view, focus, col, card, fold, next, onBackground, footer, bottom, scroll, reveal } = p;
-  const ys = useRef<Record<string, number>>({}), { reduceMotion } = useTheme();
+  const { view, focus, col, card, fold, next, onBackground, footer, bottom, scroll, reveal, onMove } = p;
+  const { reduceMotion } = useTheme(), host = useDragScrollHost();
+  // Where each exercise sits: the list's own top plus the heights above it, as the rows are drawn in slots.
+  const listY = useRef(0), hs = useRef<Record<string, number>>({});
   const id = view.exercises[focus]?.entry.id;
+  const yOf = (key: string) => { let y = listY.current; for (const e of view.exercises) { if (e.entry.id === key) return y; y += hs.current[e.entry.id] ?? 0; } return y; };
   useEffect(() => {
     if (!reveal || !id) return;
-    const t = setTimeout(() => {
-      const y = ys.current[id];
-      if (y != null) scroll.current?.scrollTo({ y: Math.max(0, y - 8), animated: !reduceMotion });
-    }, 80);
+    const t = setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, yOf(id) - 8), animated: !reduceMotion }), 80);
     return () => clearTimeout(t);
-  }, [reveal, id, scroll, reduceMotion]);
-  return <ScrollView ref={scroll} testID="logger-exercises" {...scrollProps(p)} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: bottom }}>
-    <Back onPress={onBackground}>
-      {view.exercises.length > 0 && <SummaryBar view={view} col={col} />}
-      {view.exercises.map((e, ei) => <View key={e.entry.id} onLayout={ev => { ys.current[e.entry.id] = ev.nativeEvent.layout.y; }}>
-        {ei === focus ? card(ei) : fold(ei, ei === next)}
-      </View>)}
-      {footer}
-    </Back>
-  </ScrollView>;
+  }, [reveal, id, scroll, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Animated.ScrollView ref={useMergedRef(scroll, host.ref)} testID="logger-exercises" {...scrollProps(p)} onContentSizeChange={host.onContentSizeChange}
+    contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: bottom }}>
+    <DragScrollProvider value={host.value}>
+      <Back onPress={onBackground}>
+        {view.exercises.length > 0 && <SummaryBar view={view} col={col} />}
+        <View onLayout={ev => { listY.current = ev.nativeEvent.layout.y; }}>
+          <DragList data={view.exercises} keyOf={entryKey} onReorder={onMove} holdMs={420}
+            renderItem={(e, info) => {
+              const ei = view.exercises.indexOf(e);
+              return <Held id={e.entry.id} lifted={info.dragging} onHeight={h => { hs.current[e.entry.id] = h; }}>
+                {ei === focus ? card(ei) : fold(ei, ei === next, info.index)}
+              </Held>;
+            }} />
+        </View>
+        {footer}
+      </Back>
+    </DragScrollProvider>
+  </Animated.ScrollView>;
+}
+const entryKey = (e: ExerciseView) => e.entry.id;
+/** One ref callback that fills both the screen's scroller ref and the drag host's animated ref. */
+function useMergedRef(a: React.RefObject<Scroller | null>, b: unknown) {
+  return useCallback((node: Scroller | null) => {
+    Object.assign(a, { current: node });
+    if (typeof b === 'function') b(node); else if (b && typeof b === 'object') Object.assign(b, { current: node });
+  }, [a, b]);
+}
+/** One exercise in the list: holding it lifts it to drag (the hold races the taps inside it, which still work). */
+function Held({ id, lifted, onHeight, children }: { id: string; lifted: boolean; onHeight: (h: number) => void; children: React.ReactNode }) {
+  const g = useDragRow();
+  const body = <View testID={`logger-held-${id}`} onLayout={e => onHeight(e.nativeEvent.layout.height)}
+    style={lifted ? { borderRadius: 20, boxShadow: '0px 18px 36px -12px rgba(0, 0, 0, 0.55)' } : undefined}>{children}</View>;
+  return g ? <GestureDetector gesture={g.hold}>{body}</GestureDetector> : body;
 }
 
 /** Swipe sideways (`.deck`): one card per exercise, the next one's edge showing; dots on top say where you are. */

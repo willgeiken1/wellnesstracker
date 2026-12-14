@@ -12,7 +12,8 @@ import {
   configureTileRoutes, configureTileToast, implementTile, implementTileFeed, loadTileLayout, onTilesNeeded, placedTile, resetTileStores,
   tileEdit, tilePage, tileStoreFor, type TilePageId, type TileRenderProps, type TileStorage,
 } from '../src/features/tiles';
-import { FIT, SUGGEST, libraryShelves, librarySearch, librarySuggested, offeredTiles } from '../src/features/tiles/library';
+import { FIT, SUGGEST, libraryShelves, librarySearch, libraryStart, librarySuggested, offeredTiles } from '../src/features/tiles/library';
+import { firstSize, sizesOf } from '../src/features/tiles/model';
 import { allPlacedTiles, type PlacedTile } from '../src/features/tiles/registry';
 import { TileEditorSheet } from '../src/features/tiles/editor/editor-sheet';
 import { TileGrid } from '../src/features/tiles/tile-grid';
@@ -127,6 +128,22 @@ describe('what Add a tile offers on each tab', () => {
     const home = librarySuggested('home', shelvesOf('home'), []);
     expect(home.length).toBeGreaterThan(0);
     expect(home.length).toBeLessThanOrEqual(6);
+  });
+
+  it('on Home a suggested tile starts at the size Home suggests, small (S) where its style has it, as the mockup does', () => {
+    const home = librarySuggested('home', shelvesOf('home'), []);
+    const pinned = home.find(x => x.tile.key === 'pinned')!;
+    expect(pinned).toBeTruthy();
+    // Pinned numbers: its Grid style at S, the four-row list, not the M grid.
+    expect(libraryStart([], pinned.tile, 'home')).toEqual({ style: 'A', size: 'S', options: {} });
+    for (const x of home) {
+      const pick = libraryStart([], x.tile, 'home');
+      expect(pick.size === 'S' || !sizesOf(x.tile.def, pick.style).includes('S')).toBe(true);
+    }
+    // Other tabs keep the tile's own size, and a tile already placed keeps its entry.
+    const week = allPlacedTiles('training').find(x => x.key === 'week')!;
+    expect(libraryStart([], week, 'training').size).toBe(firstSize(week.def, libraryStart([], week, 'training').style));
+    expect(libraryStart([{ id: 'pinned', size: 'M', style: 'B', options: {} }], pinned.tile, 'home')).toMatchObject({ size: 'M', style: 'B' });
   });
 
   it('search finds a tile from another tab by its tab', () => {

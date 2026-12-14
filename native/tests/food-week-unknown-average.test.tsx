@@ -69,3 +69,21 @@ describe('the Eating window tile with nothing logged earlier in the week', () =>
     expect(screen.queryByText('0h')).toBeNull();
   });
 });
+
+describe('the Eating window tile today', () => {
+  test.each(['S', 'M'] as const)('measures first meal to last meal, as in the design, not first meal to now (%s)', async size => {
+    const repo = memoryRepository();
+    jest.setSystemTime(new Date(2026, 9, 28, 7, 40));
+    saveFood(repo, '2026-10-28', LUNCH, quickFood('Synthetic quick breakfast', 400, null, null, null));
+    jest.setSystemTime(new Date(2026, 9, 28, 15, 20));
+    saveFood(repo, '2026-10-28', LUNCH, quickFood('Synthetic quick snack', 200, null, null, null));
+    jest.setSystemTime(new Date(2026, 9, 28, 16, 12));
+    const Timing = FOOD_TILES.window;
+    const p = { page: 'food', id: 'window', size, style: 'A', options: {}, editing: false, preview: true,
+      frame: { w: size === 'S' ? 170 : 340, h: 170 }, body: { w: size === 'S' ? 150 : 320, h: 130 } } as unknown as TileRenderProps;
+    function Host() { return <Timing p={p} repo={repo} d={useDayData(repo)} />; }
+    await render(<Host />, { wrapper });
+    expect(screen.getByText(/7h 40m/)).toBeTruthy();
+    expect(screen.queryByText(/8h 32m/)).toBeNull();
+  });
+});

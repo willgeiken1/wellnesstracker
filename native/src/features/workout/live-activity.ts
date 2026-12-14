@@ -5,13 +5,14 @@ import Constants from 'expo-constants';
 import { useAuth } from '@/auth/provider';
 import type { Repository } from '@/data/repository';
 import type { Row } from '@/data/rows';
-import { WorkoutStore } from '@/data/workout/store';
+import { WorkoutStore, halfRestId, setComplete, sideDone } from '@/data/workout/store';
+import type { Side } from '@/core/workout/sides';
 import { createTheme, type Palette } from '@/design/tokens';
 import { useTheme } from '@/design/theme-provider';
 import { t } from '@/i18n/en';
 import { loadSettingsPrefs } from '@/features/settings/prefs-model';
 import { activityLook, lookColors, type LookCase } from './live-looks';
-import { checkSet, loggerView, type ExerciseView, type LoggerView, type SetView } from './logger/model';
+import { checkSet, checkSide, loggerView, sideName, type ExerciseView, type LoggerView, type SetView } from './logger/model';
 
 /*
  * The workout on the Lock Screen and in the Dynamic Island (modules/insight-live-activity). One Live Activity follows
@@ -71,7 +72,8 @@ export function liveActivitiesSupported(os: string = Platform.OS, version: strin
 export interface ActivitySet {
   entryId: string; index: number; name: string; short: string; num: number; of: number;
   weight: number; reps: number; unit: string; rest: number;
-  /** One side at a time; the right side's own weight and reps when the app has them (else the widget uses the left's). */
+  /** Both sides in one set, from builds that sent a unilateral set whole (the widget counts the right side's own weight
+   * and reps, else the left's). A unilateral set is now sent as one set per side, named by its side, without it. */
   uni?: true; rightWeight?: number; rightReps?: number;
 }
 export interface ActivityColors {
@@ -83,6 +85,8 @@ export interface ActivityColors {
 export interface ActivityState {
   title: string; startedAt: number; phase: 'lift' | 'rest' | 'all' | 'fin';
   set: ActivitySet | null; plan: ActivitySet[]; more: boolean; restEnd: number | null; restLength: number;
+  /** Working sets logged and planned, counted as the widget counts them: each side of a unilateral set is one, since the
+   * widget adds one for every item with a set number it logs (ContentState.apply in WorkoutActivityAttributes.swift). */
   sets: number; total: number; volume: number; unit: string; finishedAt: number | null;
   colors: ActivityColors; alert: { id: string; title: string; body: string } | null;
   /** The look picked in Settings, Appearance, Live Activity for the Home map as set. */
@@ -132,7 +136,7 @@ const num = (value: string) => { const n = Number(value); return Number.isFinite
  */
 function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): ActivitySet[] {
   const byEntry = new Map(view.exercises.map(e => [e.entry.id, e]));
-  const order = store.loggerOrder(session.id).filter(slot => !store.drafts(slot.entryId)[slot.index]?.setId);
+  const order = store.loggerOrder(session.id).filter(slot => { const d = store.drafts(slot.entryId)[slot.index]; return !!d && !setComplete(d); });
   const rests = autoRest(store.repo);
   const out: ActivitySet[] = [];
   order.forEach((slot, k) => {
@@ -147,6 +151,13 @@ function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): Activ
         || before.has(`${m.entry.id}:${slot.index}`));
       rest = roundDone ? Math.max(...members.map(m => m.rest)) : 0;
     }
+    // A unilateral set is a set per side, each with its own Log: the first side rests like a set of its own (in a
+    // superset the rest waits for the round), the side that finishes the set rests as the set does.
+    if (e.unilateral) {
+      const sides = (['left', 'right'] as const).filter(side => !sideDone(s.draft, side));
+      sides.forEach((side, i) => out.push(activitySet(store, e, s, i < sides.length - 1 ? (rests && !group ? e.rest : 0) : rest, side)));
+      return;
+    }
     out.push(activitySet(store, e, s, rest));
   });
   return out;
@@ -160,25 +171,43 @@ export function activityEntryKey(store: WorkoutStore, entryId: string) {
   const turn = store.exerciseTurn(entryId);
   return turn === 0 ? entryId : `${entryId}~${turn}`;
 }
-/** The exercise a press names, or null when it named an earlier turn of it (the exercise was swapped since). */
-function pressedEntry(store: WorkoutStore, key: string) {
-  const [, entryId, turn] = /^(.+?)(?:~([1-9]\d*))?$/.exec(key) ?? [];
-  return entryId && Number(turn ?? 0) === store.exerciseTurn(entryId) ? entryId : null;
+/** The name the widget echoes for one side of a unilateral set: the exercise's key and the side. */
+export const activitySideKey = (store: WorkoutStore, entryId: string, side: Side) => `${activityEntryKey(store, entryId)}|${side}`;
+/** The exercise a press names, and the side for a unilateral set's side, or null when it named an earlier turn of it
+ * (the exercise was swapped since). A press without a side is for the whole set, as builds before sides sent it. */
+function pressedEntry(store: WorkoutStore, key: string): { entryId: string; side: Side | null } | null {
+  const [, entryId, turn, side] = /^(.+?)(?:~([1-9]\d*))?(?:\|(left|right))?$/.exec(key) ?? [];
+  return entryId && Number(turn ?? 0) === store.exerciseTurn(entryId) ? { entryId, side: side === 'left' || side === 'right' ? side : null } : null;
 }
 
-function activitySet(store: WorkoutStore, e: ExerciseView, s: SetView, rest: number): ActivitySet {
-  const set: ActivitySet = {
-    entryId: activityEntryKey(store, e.entry.id), index: s.index, name: clip(e.label, NAME_MAX), short: clip(e.label.split(/\s+/)[0] || e.label, SHORT_MAX),
+function activitySet(store: WorkoutStore, e: ExerciseView, s: SetView, rest: number, side?: Side): ActivitySet {
+  const short = clip(e.label.split(/\s+/)[0] || e.label, SHORT_MAX);
+  if (side) {
+    // "Walking lunge · Right leg": the side's name is kept whole, the exercise's shortened if it must be.
+    const named = sideName(side, e.limb), right = side === 'right';
+    return { entryId: activitySideKey(store, e.entry.id, side), index: s.index,
+      name: `${clip(e.label, Math.max(8, NAME_MAX - Array.from(named).length - 3))} · ${named}`, short,
+      num: s.num, of: e.total, unit: e.unit, rest,
+      weight: num((right ? s.draft.rightWeight : s.draft.weight) || (right ? s.rightWeightHint : s.weightHint)),
+      reps: Math.round(num((right ? s.draft.rightReps : s.draft.reps) || (right ? s.rightRepsHint : s.repsHint))) };
+  }
+  return {
+    entryId: activityEntryKey(store, e.entry.id), index: s.index, name: clip(e.label, NAME_MAX), short,
     num: s.num, of: e.total, weight: num(s.draft.weight || s.weightHint), reps: Math.round(num(s.draft.reps || s.repsHint)),
     unit: e.unit, rest,
   };
-  // So the widget's lifted total counts both sides, as the logger does (checkSet keeps a typed right side).
-  if (e.unilateral) {
-    set.uni = true;
-    if (s.draft.rightWeight) set.rightWeight = num(s.draft.rightWeight);
-    if (s.draft.rightReps) set.rightReps = Math.round(num(s.draft.rightReps));
+}
+
+/** Working sets logged and planned, with each side of a unilateral set counted on its own, as the widget's items are, so
+ * a count the widget raised itself (both sides logged on the Lock Screen) still matches once the app catches up. */
+function activityCounts(view: LoggerView) {
+  let sets = 0, total = 0;
+  for (const e of view.exercises) for (const s of e.sets) {
+    if (s.warm) continue;
+    total += e.unilateral ? 2 : 1;
+    sets += e.unilateral ? +s.left + +s.right : +s.done;
   }
-  return set;
+  return { sets, total };
 }
 
 /** What the activity shows for this session now: the workout under way, or the finished one's summary. */
@@ -197,7 +226,7 @@ export function workoutActivityState(store: WorkoutStore, session: Row, palette:
     more: pending.length > 1 + PLAN_LENGTH,
     restEnd: resting ? timer!.endAt : null,
     restLength: resting ? timer!.duration : 0,
-    sets: view.done, total: view.total, volume: Math.round(view.volume), unit: view.unit,
+    ...activityCounts(view), volume: Math.round(view.volume), unit: view.unit,
     finishedAt: finished ? Number(session.data.finished_at) : null,
     colors: activityColors(palette),
     alert: rem.rest ? { id: REST_ALERT_ID, title: t('reminderRestTitle'), body: t('reminderRestBody') } : null,
@@ -219,24 +248,29 @@ export function applyActivityEvents(store: WorkoutStore, events: ActivityEvent[]
     if (event.type === 'draft' || event.type === 'log') {
       if (!event.entryId || event.index == null) continue;
       // A press for an exercise that was since swapped in place is dropped, so it can't log into the new one.
-      const entryId = pressedEntry(store, event.entryId);
-      if (!entryId) continue;
+      const pressed = pressedEntry(store, event.entryId);
+      if (!pressed) continue;
+      const { entryId } = pressed;
       const entry = store.repo.get('entries', entryId);
       const draft = store.drafts(entryId)[event.index];
-      if (!entry || entry.deleted_at !== null || !draft || draft.setId || store.skipped(entryId)) continue;
+      if (!entry || entry.deleted_at !== null || !draft || setComplete(draft) || store.skipped(entryId)) continue;
+      // A side's press goes to that side of a set that is still unilateral, and only while that side is still to log.
+      const side = pressed.side && store.isUnilateral(entryId) ? pressed.side : null;
+      if (pressed.side && (!side || sideDone(draft, side))) continue;
       const session = store.repo.get('sessions', String(entry.data.session_id));
       if (!session || session.id !== event.sessionId || session.data.finished_at != null) continue;
       if (event.weight != null && event.reps != null) {
-        store.editDraft(entryId, event.index, { weight: String(event.weight), reps: String(event.reps) });
+        store.editDraft(entryId, event.index, side === 'right' ? { rightWeight: String(event.weight), rightReps: String(event.reps) } : { weight: String(event.weight), reps: String(event.reps) });
       }
       if (event.type === 'log') {
         const e = loggerView(store, session).exercises.find(x => x.entry.id === entryId);
         const s = e?.sets[event.index];
-        if (!e || !s || s.done || checkSet(store, e, s, event.at) !== 'done') continue;
+        if (!e || !s || s.done || (side ? checkSide(store, e, s, side, event.at) : checkSet(store, e, s, event.at)) !== 'done') continue;
         // The rest the widget started, so the app matches the countdown the person saw: a +15s on the rest before may
         // since have become this exercise's rest, and after the last set it carried the widget started none. No length (its
         // carried sets ran out with more waiting in the app): the app's own rest stands.
-        const setId = store.drafts(entryId)[event.index]?.setId, timer = store.timer();
+        const now = store.drafts(entryId)[event.index], timer = store.timer();
+        const setId = now && setComplete(now) ? now.setId : now?.half ? halfRestId(entryId, event.index) : undefined;
         if (event.length == null || !setId || !timer || timer.setId !== setId || timer.ended) continue;
         if (event.length <= 0) store.skipTimer();
         else if (timer.duration !== event.length) store.updateTimer({ endAt: event.at + event.length * 1000, duration: event.length });

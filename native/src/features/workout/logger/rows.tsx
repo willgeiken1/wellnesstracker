@@ -1,17 +1,20 @@
-import { t } from '@/i18n/en';
 import { useEffect } from 'react';
 import { Text, View, type GestureResponderEvent } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { DragGrip } from '@/components/drag-grip';
+import { useDragRow } from '@/components/drag-list';
 import { Icon } from '@/components/icon';
-import { alpha, font, tabular } from '@/components/kit-style';
+import { InlineTray } from '@/components/inline-actions';
+import { alpha, font, mix, tabular } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import type { WorkoutStore } from '@/data/workout/store';
+import type { Side } from '@/core/workout/sides';
 import { useTheme } from '@/design/theme-provider';
 import { clock, fmt } from '../training-data';
 import { tr, trCount } from '../tr';
 import { boxValue, type PadState } from './keypad';
 import type { WkRest } from './look';
-import { setMark, type ExerciseView, type LoggerView, type SetField, type SetView } from './model';
+import { setMark, sideName, type ExerciseView, type LoggerView, type SetField, type SetView } from './model';
 import { Glyph } from './glyph';
 import { FIT_SCALE, LT, NoteField, Pill, PrBadge, RpeRow, wr, type LoggerColors } from './parts';
 import { RestInline, RestMini, useRestControls, type RestNow } from './rest';
@@ -20,15 +23,16 @@ import { RestInline, RestMini, useRestControls, type RestNow } from './rest';
 export interface RowActs {
   box: (e: ExerciseView, s: SetView, f: SetField, pageY: number) => void;
   num: (e: ExerciseView, s: SetView) => void;
-  log: (e: ExerciseView, s: SetView) => void;
+  /** Log or unlog a set, or with a side, that side of a unilateral set. */
+  log: (e: ExerciseView, s: SetView, side?: Side) => void;
   tag: (e: ExerciseView, s: SetView, tag: 'warmup' | 'failure') => void;
   remove: (e: ExerciseView, s: SetView) => void;
   rpe: (e: ExerciseView, s: SetView, v: number) => void;
 }
 export interface CardActs extends RowActs {
   more: (e: ExerciseView) => void; addSet: (e: ExerciseView) => void; warm: (e: ExerciseView) => void;
-  /** Swap the exercise for another (the picker), the same as the menu's Swap exercise. */
-  swap: (e: ExerciseView) => void;
+  /** The exercise's actions, as the tray its ⋯ opens under its title (mockup v35, inline), and whether it is open. */
+  tray: (e: ExerciseView) => React.ReactNode; trayOpen: (e: ExerciseView) => boolean;
   note: (e: ExerciseView, text: string) => void; info: (e: ExerciseView) => void;
 }
 /** Where the rest countdown sits in this card, if anywhere: on the Log button, or between sets. */
@@ -50,15 +54,17 @@ export function Box({ e, s, f, pad, target, col, onPress, testID, label, big }: 
 }) {
   const { c, go } = col, on = !!pad && pad.entryId === e.entry.id && pad.index === s.index && pad.field === f;
   const v = boxValue(s, f, on ? pad : null), weight = f === 'weight' || f === 'rightWeight';
-  const ring = on ? `inset 0px 0px 0px 2px ${go}` : target && !s.done ? `inset 0px 0px 0px 1.5px ${alpha(go, 0.55)}` : undefined;
+  // A unilateral set's box reads as logged once its own side is.
+  const done = !e.unilateral ? s.done : weight ? (f === 'weight' ? s.left : s.right) : f === 'reps' ? s.left : s.right;
+  const ring = on ? `inset 0px 0px 0px 2px ${go}` : target && !done ? `inset 0px 0px 0px 1.5px ${alpha(go, 0.55)}` : undefined;
   return <Tappable dim="fill" testID={testID} accessibilityRole="button" accessibilityLabel={label}
     accessibilityValue={{ text: v.text ? `${v.text}${v.ghost ? `, ${tr(v.state === 'last' ? 'wkLastTime' : 'wkSuggested').toLowerCase()}` : ''}` : '' }} accessibilityState={{ selected: on }}
     onPress={(ev: GestureResponderEvent) => onPress(ev.nativeEvent.pageY)}
     style={{ flex: 1, minWidth: 0, height: big ? 58 : 48, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3,
-      backgroundColor: s.done && !on ? 'transparent' : col.field, boxShadow: ring }}>
+      backgroundColor: done && !on ? 'transparent' : col.field, boxShadow: ring }}>
     {/* A long number (101.25 kg) shrinks to fit the box on a narrow phone, never cut off. */}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={FIT_SCALE} style={{ flexShrink: 1 }}>
-      <Text style={[font(v.ghost ? 600 : 700, big ? 24 : 19), tabular, { color: v.ghost ? col.sug : s.done ? c['text-muted'] : c.text }]}>{v.text}</Text>
+      <Text style={[font(v.ghost ? 600 : 700, big ? 24 : 19), tabular, { color: v.ghost ? col.sug : done ? c['text-muted'] : c.text }]}>{v.text}</Text>
       <Text style={[font(600, 12), { color: c['text-muted'] }]}>{` ${weight ? e.unit : tr('trainingRepsUnit')}`}</Text>
     </Text>
   </Tappable>;
@@ -86,53 +92,61 @@ function CountingLogPill(p: Omit<Parameters<typeof LogPill>[0], 'now'> & { rest:
   return <LogPill {...p} now={now} />;
 }
 
-/** One set row (`.sr`): its number (tap to tag it), weight × reps, and its check or Log. */
+/** One set row (`.sr`): its number (tap to tag it), weight × reps, and its check or Log. A unilateral set is two rows,
+ * one per side ("Left arm", "Right arm"), each with its own boxes and its own check, logged like a set of its own. */
 export function SetRow({ e, s, ei, target, pad, open, flash, plates, rest, col, acts }: {
   e: ExerciseView; s: SetView; ei: number; target: boolean; pad: PadState | null; open: boolean; flash: boolean; plates: string | null;
   rest: RowRest; col: LoggerColors; acts: RowActs;
 }) {
   const { c, go } = col, label = setLabel(e, s);
   const unitName = e.unit === 'kg' ? tr('trainingKilograms') : tr('trainingPounds');
-  const left = e.unilateral ? `${label}, ${t('leftSide')}` : label, rightL = `${label}, ${t('rightSide')}`;
   const tone = s.warm ? c.warning : s.failure ? c.danger : null;
-  const box = (f: SetField, l: string, id: string) => <Box e={e} s={s} f={f} pad={pad} target={target} col={col} testID={id} label={l} onPress={y => acts.box(e, s, f, y)} />;
   const x = <LT w={500} s={14} color={c['text-muted']} style={{ width: 12, textAlign: 'center' }}>×</LT>;
-  const check = `set-${ei}-${s.index}-check`, checkLabel = tr(s.done ? 'trainingUncheck' : 'trainingCheckOff', { label });
-  const action = s.done
-    ? <Tappable dim="fill" testID={check} accessibilityRole="button" accessibilityState={{ checked: true }} accessibilityLabel={checkLabel} onPress={() => acts.log(e, s)}
-      style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: go }}>
-      <Glyph name="check" size={18} weight={2.6} color={c['on-accent']} />
-      {s.pr && <View style={{ position: 'absolute', top: -6, right: -8 }}><PrBadge col={col} edge={col.card} /></View>}
-    </Tappable>
-    : target ? (rest?.mode === 'log' ? <CountingLogPill e={e} col={col} rest={rest} testID={check} label={checkLabel} onPress={() => acts.log(e, s)} />
-      : <LogPill e={e} col={col} now={null} testID={check} label={checkLabel} onPress={() => acts.log(e, s)} />)
-      : <Tappable dim="fill" testID={check} accessibilityRole="button" accessibilityState={{ checked: false }} accessibilityLabel={checkLabel} onPress={() => acts.log(e, s)}
-        style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: col.field }}>
-        <Glyph name="check" size={18} weight={2.2} color={c['text-muted']} />
-      </Tappable>;
-  return <View testID={`set-${ei}-${s.index}`}>
+  /** The check, or Log on the set (or side) up next. */
+  const action = (done: boolean, up: boolean, l: string, id: string, side?: Side) => {
+    const checkLabel = tr(done ? 'trainingUncheck' : 'trainingCheckOff', { label: l }), press = () => acts.log(e, s, side);
+    return done
+      ? <Tappable dim="fill" testID={id} accessibilityRole="button" accessibilityState={{ checked: true }} accessibilityLabel={checkLabel} onPress={press}
+        style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: go }}>
+        <Glyph name="check" size={18} weight={2.6} color={c['on-accent']} />
+        {s.pr && side !== 'left' && <View style={{ position: 'absolute', top: -6, right: -8 }}><PrBadge col={col} edge={col.card} /></View>}
+      </Tappable>
+      : up ? (rest?.mode === 'log' ? <CountingLogPill e={e} col={col} rest={rest} testID={id} label={checkLabel} onPress={press} />
+        : <LogPill e={e} col={col} now={null} testID={id} label={checkLabel} onPress={press} />)
+        : <Tappable dim="fill" testID={id} accessibilityRole="button" accessibilityState={{ checked: false }} accessibilityLabel={checkLabel} onPress={press}
+          style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: col.field }}>
+          <Glyph name="check" size={18} weight={2.2} color={c['text-muted']} />
+        </Tappable>;
+  };
+  const numButton = <Tappable dim="text" accessibilityRole="button" accessibilityLabel={tr(s.warm ? 'wkWarmTagged' : s.failure ? 'wkFailTagged' : 'wkTagIt', { label: tr('wkSetN', { n: setMark(s) }) })}
+    accessibilityState={{ expanded: open }} accessibilityHint={label} onPress={() => acts.num(e, s)} hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
+    style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
+      boxShadow: target ? `inset 0px 0px 0px 2px ${tone ?? c.text}` : undefined }}>
+    <LT w={700} s={14} lh={1} num color={tone ?? (target ? c.text : c['text-muted'])}>{setMark(s)}</LT>
+  </Tappable>;
+  /** One line of boxes: the set's, or one side's. */
+  const line = (side: Side | null) => {
+    const r = side === 'right', wf: SetField = r ? 'rightWeight' : 'weight', rf: SetField = r ? 'rightReps' : 'reps';
+    const name = side ? sideName(side, e.limb) : null, l = name ? `${label}, ${name}` : label;
+    const done = side ? (r ? s.right : s.left) : s.done, up = target && (!side || s.side === side);
+    const id = side === 'right' ? `set-${ei}-${s.index}-right` : `set-${ei}-${s.index}`;
+    const box = (f: SetField, a11y: string, tid: string) => <Box e={e} s={s} f={f} pad={pad} target={up} col={col} testID={tid} label={a11y} onPress={y => acts.box(e, s, f, y)} />;
+    return <View key={side ?? 'set'} testID={side === 'right' ? id : undefined}>
+      {name && <LT w={600} s={12} lh={1.35} color={up ? c.text : c['text-muted']} style={{ paddingLeft: 40, paddingTop: side === 'left' ? 2 : 6, paddingBottom: 1 }}>{name}</LT>}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 3, paddingHorizontal: 4 }}>
+        {side === 'right' ? <View style={{ width: 30 }} /> : numButton}
+        {box(wf, tr('trainingWeightIn', { label: l, unit: unitName }), `${id}-weight`)}
+        {x}
+        {box(rf, tr('trainingRepsField', { label: l }), `${id}-reps`)}
+        {action(done, up, l, `${id}-check`, side ?? undefined)}
+      </View>
+    </View>;
+  };
+  return <View testID={`set-${ei}-${s.index}`} style={e.unilateral && s.index > 0 ? { marginTop: 12 } : undefined}>
     {target && rest?.mode === 'inline' && <InlineRest rest={rest} col={col} />}
     <View style={{ borderRadius: 18 }}>
       {flash && <Flash col={col} radius={18} />}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 3, paddingHorizontal: 4 }}>
-        <Tappable dim="text" accessibilityRole="button" accessibilityLabel={tr(s.warm ? 'wkWarmTagged' : s.failure ? 'wkFailTagged' : 'wkTagIt', { label: tr('wkSetN', { n: setMark(s) }) })}
-          accessibilityState={{ expanded: open }} accessibilityHint={label} onPress={() => acts.num(e, s)} hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
-          style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
-            boxShadow: target ? `inset 0px 0px 0px 2px ${tone ?? c.text}` : undefined }}>
-          <LT w={700} s={14} lh={1} num color={tone ?? (target ? c.text : c['text-muted'])}>{setMark(s)}</LT>
-        </Tappable>
-        {box('weight', tr('trainingWeightIn', { label: left, unit: unitName }), `set-${ei}-${s.index}-weight`)}
-        {x}
-        {box('reps', tr('trainingRepsField', { label: left }), `set-${ei}-${s.index}-reps`)}
-        {action}
-      </View>
-      {e.unilateral && <View testID={`set-${ei}-${s.index}-right`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 3, paddingHorizontal: 4 }}>
-        <View style={{ width: 30, alignItems: 'center' }}><LT w={700} s={12} color={c['text-muted']}>{t('rightSide').charAt(0)}</LT></View>
-        {box('rightWeight', tr('trainingWeightIn', { label: rightL, unit: unitName }), `set-${ei}-${s.index}-right-weight`)}
-        {x}
-        {box('rightReps', tr('trainingRepsField', { label: rightL }), `set-${ei}-${s.index}-right-reps`)}
-        <View style={{ width: 48 }} />
-      </View>}
+      {e.unilateral ? <>{line('left')}{line('right')}</> : line(null)}
     </View>
     {open && <TagMenu e={e} s={s} col={col} acts={acts} />}
     {plates && <Text style={[font(500, 12.5, 1.35), tabular, { color: c['text-muted'], marginTop: 4, marginBottom: 2, marginLeft: 40, marginRight: 6 }]}>
@@ -180,7 +194,7 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
   e: ExerciseView; ei: number; target: number; pad: PadState | null; tagOpen: number | null; flash: number | null; plates: string | null;
   rest: RowRest; info: 'sheet' | 'stretch' | null; eyebrow?: string; strip?: React.ReactNode; col: LoggerColors; acts: CardActs; solo?: boolean;
 }) {
-  const { c, go } = col;
+  const { c, go } = col, open = acts.trayOpen(e);
   const canWarm = !e.sets.some(s => s.warm || s.done);
   return <View testID={`logger-card-${ei}`} accessibilityLabel={e.label}
     style={{ backgroundColor: col.card, boxShadow: col.k.cardEdge, borderRadius: 24, paddingTop: info === 'stretch' ? 6 : 16, paddingHorizontal: 14, paddingBottom: 10,
@@ -191,17 +205,17 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
     </Tappable>}
     {strip}
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingLeft: 4, paddingRight: 2, paddingBottom: 12, paddingTop: info === 'stretch' ? 8 : 0 }}>
+      {/* In the one long list the card in focus drags by its handle too (`.wl-xc .hd .wl-grip`), lined up with the folded rows'. */}
+      <DragGrip testID={`logger-grip-${e.entry.id}`} color={c['text-muted']} width={40} height={40} style={{ marginLeft: -16, marginRight: -4, marginTop: -8 }} />
       <View style={{ flex: 1, minWidth: 0 }}>
         {eyebrow ? <LT w={700} s={12} color={go} style={{ marginBottom: 3 }}>{eyebrow}</LT> : null}
         <LT w={700} s={20} lh={1.2} tr={-0.01} lines={3} color={c.text}>{e.label}</LT>
         <LT w={600} s={13} num lines={2} color={c['text-muted']} style={{ marginTop: 3 }}>{cardLine(e)}</LT>
       </View>
-      <SwapAction name={e.label} col={col} onPress={() => acts.swap(e)} testID={`swap-${ei}`} />
-      <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('trainingExOptions', { name: e.label })} onPress={() => acts.more(e)}
-        style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c['surface-2'] }} hitSlop={4}>
-        <Glyph name="more" size={20} weight={2.6} color={c['text-muted']} />
-      </Tappable>
+      {/* No Swap pill here (mockup v35, inline): Swap exercise is in the tray. */}
+      <MoreButton name={e.label} open={open} col={col} onPress={() => acts.more(e)} testID={`more-${ei}`} />
     </View>
+    <InlineTray open={open} tone="card" gap={12} testID={`tray-${ei}`}>{acts.tray(e)}</InlineTray>
     {e.note != null && <NoteField value={e.note} name={e.label} col={col} onSave={text => acts.note(e, text)} />}
     <View style={{ gap: 6 }}>
       {e.sets.map(s => <SetRow key={s.index} e={e} s={s} ei={ei} target={s.index === target} pad={pad} open={tagOpen === s.index} flash={flash === s.index}
@@ -218,40 +232,50 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
 }
 
 /** An exercise folded to one line (`.fl`): its number or a check, sets and best, and a way in. */
-export function FoldLine({ e, ei, next, col, onPress, onSwap }: { e: ExerciseView; ei: number; next?: boolean; col: LoggerColors; onPress: () => void; onSwap: () => void }) {
+export function FoldLine({ e, ei, at = ei, next, col, onPress, onStep }: {
+  e: ExerciseView; ei: number; /** Its place as shown (follows a drag live). */ at?: number; next?: boolean; col: LoggerColors; onPress: () => void;
+  /** Move it one place earlier (-1) or later (1): VoiceOver's Move earlier and Move later, in a list that drags. */ onStep?: (d: -1 | 1) => void;
+}) {
   const { c, go } = col, sets = trCount('trainingSetCount', e.total);
+  // In the one long list each exercise drags by its handle, right in the list (mockup v35, Will Dec 13): no Reorder mode.
+  const inList = !!useDragRow() && !!onStep;
   const first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const plan = first ? (first.lastW != null && first.lastR != null ? wr(first.lastW, first.lastR)
     : first.weightHint && first.repsHint ? wr(Number(first.weightHint), Number(first.repsHint)) : '') : '';
   const line = e.all && e.best ? tr('wkSetsBest', { sets, set: wr(e.best.w, e.best.r) })
     : e.done ? (plan ? tr('wkSetsPart', { done: e.done, sets, set: plan }) : tr('wkSetsPartOnly', { done: e.done, sets }))
       : plan ? tr('wkSetsLine', { sets, set: plan }) : sets;
-  // The row opens the exercise; its labeled Swap beside it is a button of its own (`.fl`: `.flm` and `.wsw.q`).
-  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 20, marginBottom: 8,
+  // The row opens the exercise, a chevron at its end (`.wl-fl`: `.wl-flm`, `.cv`; Swap is in the exercise's tray). In the
+  // list its handle sits first (`.wl-grip`).
+  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 20, marginBottom: 8, paddingLeft: inList ? 2 : 0,
     backgroundColor: col.card, boxShadow: next ? [col.k.cardEdge, `inset 0px 0px 0px 1.5px ${c['hair-2']}`].filter(Boolean).join(', ') : col.k.cardEdge }}>
+    {inList && <DragGrip testID={`logger-grip-${e.entry.id}`} color={c['text-muted']} width={40} />}
     <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityLabel={`${e.label}, ${line}`} accessibilityHint={tr('wkGoTo', { name: e.label })} onPress={onPress}
-      style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: 14, paddingRight: 4, borderRadius: 20 }}>
+      accessibilityActions={inList ? [...(at > 0 ? [{ name: 'moveUp', label: tr('saMoveEarlier') }] : []), { name: 'moveDown', label: tr('saMoveLater') }] : undefined}
+      onAccessibilityAction={inList ? ev => { if (ev.nativeEvent.actionName === 'moveUp') onStep?.(-1); else if (ev.nativeEvent.actionName === 'moveDown') onStep?.(1); } : undefined}
+      style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: inList ? 0 : 14, paddingRight: 14, borderRadius: 20 }}>
       <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: e.all ? alpha(go, 0.18) : c['surface-2'] }}>
-        {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{ei + 1}</LT>}
+        {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{at + 1}</LT>}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <LT w={700} s={15} lines={2} color={e.all ? c['text-muted'] : c.text}>{e.label}</LT>
         <LT w={600} s={13} num lines={2} color={c['text-muted']}>{line}</LT>
       </View>
       {e.all && e.sets.some(s => s.pr) && <PrBadge col={col} />}
+      <Icon name="mo-chev" size={18} color={c['text-muted']} />
     </Tappable>
-    <SwapAction quiet name={e.label} col={col} onPress={onSwap} testID={`swap-row-${ei}`} />
   </View>;
 }
 
-/** The labeled Swap (`.wsw`): an icon and the word, on a soft pill on the open card and bare on a folded row (`.q`). */
-function SwapAction({ name, col, onPress, quiet, testID }: { name: string; col: LoggerColors; onPress: () => void; quiet?: boolean; testID?: string }) {
-  const { c } = col;
-  return <Tappable dim={quiet ? 'text' : 'fill'} accessibilityRole="button" accessibilityLabel={tr('sxSwapTitle', { name })} onPress={onPress} testID={testID}
-    style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999,
-      paddingLeft: quiet ? 8 : 13, paddingRight: quiet ? 14 : 13, backgroundColor: quiet ? undefined : c['surface-2'] }}>
-    <Icon name="swap" size={16} color={c.accent} />
-    <LT w={700} s={quiet ? 15 : 14} color={quiet ? c.accent : c.text}>{tr('sxSwap')}</LT>
+/** The exercise's ⋯ (`.wl-xc .mb`): it opens and closes the exercise's tray, tinted in the accent and turned upright while
+ * the tray is open. */
+export function MoreButton({ name, open, col, onPress, testID }: { name: string; open: boolean; col: LoggerColors; onPress: () => void; testID?: string }) {
+  const { c } = col, { reduceMotion } = useTheme(), turn = useSharedValue(open ? 1 : 0);
+  useEffect(() => { turn.value = reduceMotion ? (open ? 1 : 0) : withTiming(open ? 1 : 0, { duration: 350, easing: Easing.bezier(0.2, 0.8, 0.2, 1) }); }, [open, reduceMotion, turn]);
+  const glyph = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 90}deg` }] }));
+  return <Tappable dim="fill" testID={testID} accessibilityRole="button" accessibilityLabel={tr('trainingExOptions', { name })} accessibilityState={{ expanded: open }} onPress={onPress}
+    style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: open ? mix(c.accent, c['surface-2'], 0.2) : col.dark ? c['surface-2'] : alpha(c.text, 0.07) }} hitSlop={4}>
+    <Animated.View style={glyph}><Glyph name="more" size={20} weight={2.6} color={open ? c.accent : c['text-muted']} /></Animated.View>
   </Tappable>;
 }
 

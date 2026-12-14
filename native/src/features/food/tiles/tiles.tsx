@@ -124,7 +124,7 @@ const Macros: TileBody = ({ p, d }) => {
   // Shares of calories are worked out only when protein, carbs and fat are all known; otherwise they read as unknown, never 0%.
   const whole = macrosComplete(v.items);
   const sp = macroPercents(known(v.p), known(v.c), known(v.f)), pct = (i: number) => whole ? `${sp.pc[i]}%` : '–';
-  const split = (h: number) => <View accessible accessibilityRole="image" accessibilityLabel={whole ? tx('foodSplitA11y', { p: sp.pc[0], c: sp.pc[1], f: sp.pc[2] }) : t('foodSplitUnavailable')}>
+  const split = (h: number) => <View accessible accessibilityRole="image" accessibilityLabel={whole ? tx('foodSplitA11y', { p: sp.pc[0], c: sp.pc[1], f: sp.pc[2] }) : t(v.items.length ? 'foodSplitUnavailable' : 'foodNothingYet')}>
     <SplitBar h={h} track={whole ? undefined : k.c['surface-2']} parts={whole ? [{ v: sp.kcal[0], color: c('p') }, { v: sp.kcal[1], color: c('c') }, { v: sp.kcal[2], color: c('f') }] : []} /></View>;
   if (p.size === 'M') return <View accessible accessibilityLabel={aria} style={col}>
     <View style={{ flexDirection: 'row', gap: 14 }}>{MAC.map(([key, name]) => <View key={key} style={{ flex: 1, minWidth: 0 }}>
@@ -456,7 +456,8 @@ function Timeline({ d, w, h, mh, mw = 6, target, ticks }: { d: Data; w: number; 
   </View>;
 }
 const Timing: TileBody = ({ p, repo, d }) => {
-  const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : (W.live ? Math.max(W.last!, W.now) : W.last!) - W.first;
+  // The window is first meal to last meal, today too (the design's 7h 40m); the band on the line still runs on to now.
+  const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : W.last! - W.first;
   const close = tg && W.first != null ? W.first + tg : null;
   const note = W.first == null ? t('foodNothingLoggedYet') : tg ? W.live ? <>{t('foodWindowCloses')} <B>{hm(close!, d.ck)}</B></> : span <= tg ? tx('foodInsideWindow', { n: tg }) : tx('foodPastWindow', { d: dur(span - tg), n: tg })
     : <>{t('foodLastMeal')} <B>{hm(W.last!, d.ck)}</B></>;

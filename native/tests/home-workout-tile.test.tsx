@@ -14,7 +14,8 @@ import { TileTraySheet } from '../src/features/tiles/tray-sheet';
 import { memoryRepository } from './workout-repository';
 
 // Regression: cancelling a workout took the workout off Home and the tray had no way to add it back (TestFlight, Nov 27).
-// The Workout tile is a Home tile of its own now, whatever the workout's state. Made-up workouts only.
+// The Workout tile is a Home tile of its own now, whatever the workout's state. Since v34 it is not in Home's starting
+// layout: it is offered in Add a tile, and a Home that has it keeps it. Made-up workouts only.
 let mockRepository: ReturnType<typeof memoryRepository>;
 jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ pending: 0, syncStatus: 'idle', demo: false, repository: mockRepository }) }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true }, useIsFocused: () => true, useLocalSearchParams: () => ({}) }));
@@ -24,6 +25,8 @@ registerHomeTiles();
 const wrap = (ui: ReactNode) => render(<ThemeProvider>{ui}</ThemeProvider>);
 const ids = () => homeLayout(mockRepository as never).map(e => e.id);
 const routes = { tray: jest.fn(), customize: jest.fn(), section: jest.fn(), close: jest.fn() };
+/** A Home the person has put the Workout tile on (from Add a tile, or from a build that started with it). */
+const withWorkoutTile = () => tileStoreFor(mockRepository as never, 'home').add('workout');
 
 function startWorkout() {
   const store = new WorkoutStore(mockRepository);
@@ -43,20 +46,23 @@ beforeEach(() => {
 });
 afterEach(() => { jest.useRealTimers(); });
 
-test('Home starts with the Workout tile, drawn by its own renderer rather than a stub', () => {
-  expect(ids()).toContain('workout');
+test('the Workout tile is offered in Add a tile, drawn by its own renderer rather than a stub', () => {
+  expect(ids()).not.toContain('workout');
+  expect(trayDefs(tilePage('home'), homeLayout(mockRepository as never)).map(d => d.id)).toContain('workout');
   const def = tilePage('home').tiles.find(d => d.id === 'workout')!;
   expect(def.group).toBe('Training');
   expect(def.open).toBeDefined();
 });
 
 test('with no workout the tile offers to start one, as in the design', async () => {
+  withWorkoutTile();
   await wrap(<TileGrid page="home" storage={mockRepository as never} />);
   expect(screen.getByText('Nothing in progress')).toBeTruthy();
   expect(screen.getByLabelText('Start Empty workout')).toBeTruthy();
 });
 
 test('cancelling a workout keeps the tile on Home, and it offers a new start', async () => {
+  withWorkoutTile();
   const { store, session } = startWorkout();
   await wrap(<TileGrid page="home" storage={mockRepository as never} />);
   expect(screen.getAllByText('Resume').length).toBeGreaterThan(0);
@@ -69,6 +75,7 @@ test('cancelling a workout keeps the tile on Home, and it offers a new start', a
 });
 
 test('finishing a workout keeps the tile on Home', async () => {
+  withWorkoutTile();
   const { store, session } = startWorkout();
   await wrap(<TileGrid page="home" storage={mockRepository as never} />);
   await act(async () => { store.finish(session.id, { startedAt: Date.now() - 1_800_000, finishedAt: Date.now(), notes: '' }); });
@@ -77,6 +84,7 @@ test('finishing a workout keeps the tile on Home', async () => {
 });
 
 test('a restart reloads the saved layout with the tile still there', () => {
+  withWorkoutTile();
   const store = tileStoreFor(mockRepository as never, 'home');
   store.setSize('workout', 'L');
   const { store: workouts, session } = startWorkout();
@@ -98,6 +106,7 @@ test('a Home saved by an earlier build without the tile gets it back after Next,
 });
 
 test('a tile the person removes stays removed after a restart, and the tray offers it back', async () => {
+  withWorkoutTile();
   tileStoreFor(mockRepository as never, 'home').remove('workout');
   resetTileStores();
   expect(ids()).not.toContain('workout');

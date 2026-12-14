@@ -30,13 +30,25 @@ export function checkedWhen(at: Date, ck: ClockUnit, now = new Date()): { day: s
   return { day: ago <= 0 ? null : ago === 1 ? t('sleepYesterday') : weekday(day), at: time };
 }
 
+/** Where a track label's 84 pt box starts: centred on its mark, but kept inside the track. */
+export const trackLabelLeft = (x: number, width: number) => Math.max(0, Math.min(width - 84, x - 42));
+
+/**
+ * Whether the track's goal label drops below the bar: only when the two labels, where they are drawn, would be within 14% of the
+ * track of each other and run into each other. Near either end both are held inside the track, so they can meet though the marks
+ * are apart; the check goes by the labels, not the marks. Otherwise the goal's sits above the bar beside the night's, as in the mockup.
+ */
+export function goalLabelBelow(nightX: number | null, goalX: number, width: number) {
+  return nightX != null && Math.abs(trackLabelLeft(nightX, width) - trackLabelLeft(goalX, width)) < 0.14 * width;
+}
+
 /** How the score works, on a track from 3h to 9h: 0 up to 4h, rising to full at 7h, the goal marked on its own. */
 function Track({ f }: { f: SleepFacts }) {
   const k = useKit(), [w, setW] = useState(0), lo = 180, hi = 540;
   const at = (m: number) => (Math.max(lo, Math.min(hi, m)) - lo) / (hi - lo) * w;
-  const g = at(f.goalMin), kn = f.minutes == null ? null : at(f.minutes), near = kn != null && Math.abs(kn - g) < 90;
-  // A label is 84 pt wide, centred on its mark but kept inside the track. The goal's drops below the bar when the two would touch.
-  const lbl = (x: number) => Math.max(0, Math.min(w - 84, x - 42));
+  const g = at(f.goalMin), kn = f.minutes == null ? null : at(f.minutes), near = goalLabelBelow(kn, g, w);
+  // The goal's label drops below the bar when the two labels would touch.
+  const lbl = (x: number) => trackLabelLeft(x, w);
   const goal = goalHm(f.goalMin), aria = f.minutes == null ? fill(t('sleepTrackAriaNone'), { goal })
     : fill(t('sleepTrackAria'), { asleep: asleepHm(f.minutes), score: f.score ?? 0, goal });
   return <View accessible accessibilityRole="image" accessibilityLabel={aria} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>

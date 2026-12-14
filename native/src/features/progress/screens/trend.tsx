@@ -52,8 +52,11 @@ export function TrendScreen({ metric, range: start }: { metric?: string; range?:
       <HeroValue d={d} mkey={key} v={v[at]} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}><Src text={mv.src} /><Cap style={{ flex: 1 }}>{t(range === 'year' ? 'progressTapMonth' : 'progressTapDayChart')}</Cap></View>
     </View>
-    <SegmentedControl label={t('progressTimeRange')} value={range} onChange={r => { setRange(r); setSel(null); }}
-      options={[{ value: 'week', label: t('progressWeek') }, { value: 'month', label: t('progressMonth') }, { value: 'year', label: t('progressYear') }]} />
+    {/* `.pg-range`: 16 pt down to the chart card, the page's 12 pt gap and 4 more. */}
+    <View style={{ marginBottom: 4 }}>
+      <SegmentedControl label={t('progressTimeRange')} value={range} onChange={r => { setRange(r); setSel(null); }}
+        options={[{ value: 'week', label: t('progressWeek') }, { value: 'month', label: t('progressMonth') }, { value: 'year', label: t('progressYear') }]} />
+    </View>
     <Card style={{ paddingTop: 12, paddingHorizontal: 12, paddingBottom: 10 }}>
       <Chart key={`${key}${range}`} values={v} kind={m.kind} color={m.color} H={236} axis ticks={se.ticks} labels={se.labels} sl={range === 'month' ? se.sl : null} fmt={fv}
         goal={mv.goal} goalL={mv.goalL} band={mv.band} partial={se.partial} sel={li} tick={mv.tick}

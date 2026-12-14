@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
-import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { router } from 'expo-router';
 import { Badge, Card, Icon, KitText, List, ListFooter, ListRow, SectionHeader, SegmentedControl, Stat, Tappable, alpha, mix, useKit, proportional } from '@/components/kit';
 import type { Repository } from '@/data/repository';
@@ -47,6 +48,8 @@ function DayPart({ repo }: { repo: Repository }) {
   const v = fresh(() => dayView(repo, day, { today, burned }), useFoodRevision(repo));
   // A share of the calories needs all three macros: with any unknown, the split is unknown, never drawn or spoken as 0%.
   const whole = macrosComplete(v.items);
+  // With nothing logged there is no split to explain: say so, rather than blame food that isn't there.
+  const splitNote = v.items.length ? t('foodSplitUnavailable') : isToday ? t('foodNothingYet') : fill(t('foodNothingOnDay'), { day: weekdayName(day) });
   const cells = whole ? waffleCells(v.p!, v.c!, v.f!) : waffleCells(0, 0, 0), N = nutrients(v), pcs = macroPercents(known(v.p), known(v.c), known(v.f)).pc;
   const round = (x: number | null) => x == null ? null : Math.round(x);
   const macros: Nu[] = [{ key: t('foodMacroProtein'), v: round(v.p), goal: Math.round(v.goals.p), u: 'g', color: MACRO_COLOR.p },
@@ -59,8 +62,9 @@ function DayPart({ repo }: { repo: Repository }) {
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
         <View>
           <KitText weight={700} size={10.5} lineHeight={1} tracking={0.14} color="text-muted" style={capitals}>{isToday ? t('foodEatenToday') : fill(t('foodEatenOn'), { day: weekdayName(day) })}</KitText>
+          {/* The unit keeps the number's 1.1 line height at its own size (`.fd-cv small`), so the line stays 26.4 pt and the card 240 pt. */}
           <KitText weight={700} size={24} lineHeight={1.1} tracking={-0.02} numeric style={{ marginTop: 6 }}>{enNum(v.eaten, u)}
-            <KitText weight={600} tracking={0} size={13} color="text-muted" style={proportional}>{` ${fill(enText(t('foodOfGoalKcal'), u), { goal: enNum(v.goal, u) })}`}</KitText></KitText>
+            <KitText weight={600} tracking={0} size={13} lineHeight={1.1} color="text-muted" style={proportional}>{` ${fill(enText(t('foodOfGoalKcal'), u), { goal: enNum(v.goal, u) })}`}</KitText></KitText>
         </View>
         {v.burned != null ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 8, borderRadius: 999, backgroundColor: k.tint(k.c['text-muted'], 0.16) }}>
           <Icon name="apple" size={12} color={k.c['text-muted']} /><KitText weight={600} size={12} color="text-muted">{fill(t('foodNBurned'), { v: enNum(v.burned, u) })}</KitText>
@@ -68,8 +72,8 @@ function DayPart({ repo }: { repo: Repository }) {
       </View>
       <View accessible accessibilityLabel={fill(enText(t('foodOfGoalA11y'), u), { v: enNum(v.eaten, u), goal: enNum(v.goal, u) })}><Cells states={meter(known(v.eaten) / v.goal, 22)} color={k.c.food} h={14} gap={3} r={3} /></View>
       <SectionLabel inset title={t('foodWhereFrom')} aside={t('foodEachSquare')} />
-      <Waffle cells={cells} label={whole ? fill(t('foodSplitA11y'), { p: pcs[0], c: pcs[1], f: pcs[2] }) : t('foodSplitUnavailable')} />
-      {!whole && <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: 8 }}>{t('foodSplitUnavailable')}</KitText>}
+      <Waffle cells={cells} label={whole ? fill(t('foodSplitA11y'), { p: pcs[0], c: pcs[1], f: pcs[2] }) : splitNote} />
+      {!whole && <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: 8 }}>{splitNote}</KitText>}
       <EnergyLegend p={v.p} c={v.c} f={v.f} complete={whole} />
     </Card>
     <SectionHeader title={t('foodMacrosTitle')} />
@@ -93,7 +97,8 @@ function Waffle({ cells, label }: { cells: ('p' | 'c' | 'f' | null)[]; label: st
 function NuRow({ x, first }: { x: Nu; first: boolean }) {
   const k = useKit(), known = x.v != null;
   const [w, setW] = useState(0), mx = x.goal * 1.2;
-  return <View style={{ paddingVertical: 12, paddingHorizontal: 16 }} accessible
+  // 74 pt a row with a meter, as in the mockup: 10 pt above and below, and the note 2 pt under the meter.
+  return <View style={{ paddingVertical: 10, paddingHorizontal: 16 }} accessible testID={`nutrient-${x.key}`}
     accessibilityLabel={`${x.key}, ${known ? `${num(x.v!)} ${t('foodOf')} ${num(x.goal)} ${x.u}` : t('foodUnknownLower')}, ${nuNote(x)}`}>
     {!first && <RowLine />}
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: known ? 8 : 0 }}>
@@ -107,7 +112,7 @@ function NuRow({ x, first }: { x: Nu; first: boolean }) {
           {w ? <View style={{ position: 'absolute', top: -4, bottom: -4, width: 2, marginLeft: -1, left: x.goal / mx * w, borderRadius: 1, backgroundColor: k.c.text, boxShadow: `0px 0px 0px 1.5px ${k.cardBg}` }} /> : null}
         </View>
       : <View><Cells states={meter(x.v! / x.goal, 20)} color={k.tok(x.color ?? 'food')} h={7} gap={2} r={2} /></View> : null}
-    <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: 6 }}>{nuNote(x)}</KitText>
+    <KitText weight={500} size={13} lineHeight={1.35} color="text-muted" style={{ marginTop: known ? 2 : 6 }}>{nuNote(x)}</KitText>
   </View>;
 }
 
@@ -185,10 +190,10 @@ function DevChart({ vals, days, today, hi, onPick, goal, unit, word, goalText, l
     <Svg width={W} height={H} accessibilityLabel={label}>
       <Rect x={0} y={Y(goal + band)} width={W} height={Y(goal - band) - Y(goal + band)} rx={6} fill={alpha(c, 0.09)} />
       <Line x1={0} x2={W} y1={mid} y2={mid} stroke={k.c['hair-2']} strokeWidth={1} />
-      <SvgText x={2} y={Y(goal + band) - 5} fontSize={10} fontWeight="600" fill={k.c['text-muted']}>{goalText}</SvgText>
+      <SvgText x={2} y={Y(goal + band) - 5} fontSize={11} fontWeight="600" fill={k.c['text-muted']}>{goalText}</SvgText>
       {vals.map((v, i) => {
         const x = X(i), sel = i === hi, part = days[i] === today, lab = weekdayName(days[i]).slice(0, 1);
-        const labEl = <SvgText key={`l${i}`} x={x} y={H - 4} textAnchor="middle" fontSize={10.5} fontWeight="600" fill={sel ? k.c.text : k.c['text-muted']}>{lab}</SvgText>;
+        const labEl = <SvgText key={`l${i}`} x={x} y={H - 4} textAnchor="middle" fontSize={11} fontWeight="600" fill={sel ? k.c.text : k.c['text-muted']}>{lab}</SvgText>;
         if (v == null) return labEl;
         const y = Y(v), off = Math.abs(v - goal) > band, d = Math.round(v - goal), rt = i < 5;
         return [<Line key={`s${i}`} x1={x} x2={x} y1={mid} y2={y} stroke={sel ? c : mix(c, k.c['surface-2'], 0.5)} strokeWidth={sel ? 2.5 : 2} strokeLinecap="round" strokeDasharray={part ? '2 4' : undefined} />,

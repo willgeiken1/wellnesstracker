@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -54,7 +54,7 @@ export type APalette = ReturnType<typeof useA>;
 
 /** A section's heading (`.sec`): small capitals, with a hint on the right. */
 export function Sec({ title, hint, first, action }: { title: string; hint?: string; first?: boolean;
-  /** A quiet text button at the heading's right (Manage). The hint sits before it, and goes while managing (`secA`). */
+  /** A quiet text button at the heading's right. The hint sits before it, and goes while the button is on (`secA`). */
   action?: { label: string; a11y: string; onPress: () => void; testID?: string; on?: boolean } }) {
   const a = useA();
   const quiet = hint && !action?.on ? <KitText weight={600} size={12.5} color="text-muted" testID={action ? 'split-sec-hint' : undefined}
@@ -86,8 +86,8 @@ export function Hair({ left }: { left: number }) {
 /** A small capital tag (`.tag`), in Training's colour for Today. */
 export function Tag({ text, go, picked }: { text: string; go?: boolean; picked?: boolean }) {
   const a = useA();
-  return <View style={{ height: 22, paddingHorizontal: 8, borderRadius: 999, justifyContent: 'center', backgroundColor: go ? alpha(a.go, 0.17) : a.fill }}>
-    <KitText weight={700} size={10.5} lineHeight={1} tracking={0.05} style={[capitals, { color: go ? a.go : picked ? a.pickedSub : a.muted }]}>{text}</KitText>
+  return <View style={{ height: 22, paddingHorizontal: 8, borderRadius: 999, justifyContent: 'center', backgroundColor: go ? alpha(a.go, 0.16) : a.fill }}>
+    <KitText weight={700} size={11} lineHeight={1} tracking={0.05} style={[capitals, { color: go ? a.go : picked ? a.pickedSub : a.muted }]}>{text}</KitText>
   </View>;
 }
 /** A day's number in the order (`.bdg`): filled in Training's colour for today, a ring with a moon for a rest day. */
@@ -99,25 +99,32 @@ export function Bdg({ n, on, rest, size = 34 }: { n: number; on?: boolean; rest?
   </View>;
 }
 
-/** The split's or a day's name, edited in place (`.nmf`): a 31 pt title with a pencil, and a line under it. */
+/**
+ * The split's or a day's name, edited in place (`.nmf`): a 31 pt title with a pencil, and a line under it. A tap anywhere
+ * on the name's row, the pencil included, starts editing it there (Will, Dec 13: the pencil did nothing).
+ */
 export function NameField({ value, sub, label, onCommit, testID, editable = true }: {
   value: string; sub?: string; label: string; onCommit: (name: string) => void; testID?: string; /** A rest day of its own has no name to change. */ editable?: boolean;
 }) {
-  const a = useA();
+  const a = useA(), input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focus, setFocus] = useState(false), [text, setText] = useState(value), [seen, setSeen] = useState(value);
   // A rename elsewhere (Undo, another phone) shows here unless the name is being typed.
   if (value !== seen && !focus) { setSeen(value); setText(value); }
   const commit = () => { const t = text.trim(); if (t && t !== value) onCommit(t); else setText(value); };
-  return <View style={{ paddingTop: 2, paddingHorizontal: 4 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {!editable ? <KitText weight={700} size={31} lineHeight={1.1} tracking={-0.02} accessibilityRole="header" testID={testID}
-        style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput value={text} onChangeText={setText} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); commit(); }} onSubmitEditing={commit}
-        accessibilityLabel={label} maxLength={40} returnKeyType="done" autoCorrect={false} autoComplete="off" spellCheck={false} testID={testID}
-        style={[font(700, 31, 1.1, -0.02), { flex: 1, minWidth: 0, height: 50, padding: 0, color: a.text, borderBottomWidth: 2, borderBottomColor: focus ? a.accent : 'transparent' }]} />}
-      {editable ? <View pointerEvents="none" style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: focus ? a.accent : a.fill }}>
+  const row = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 50 }}>
+    {!editable ? <KitText weight={700} size={31} lineHeight={1.1} tracking={-0.02} accessibilityRole="header" testID={testID}
+      style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); commit(); }} onSubmitEditing={commit}
+      accessibilityLabel={label} maxLength={40} returnKeyType="done" autoCorrect={false} autoComplete="off" spellCheck={false} testID={testID}
+      style={[font(700, 31, 1.1, -0.02), { flex: 1, minWidth: 0, height: 50, padding: 0, color: a.text, borderBottomWidth: 2, borderBottomColor: focus ? a.accent : 'transparent' }]} />}
+    {editable ? <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: focus ? a.accent : a.fill }}>
         <Icon name="edit" size={16} color={focus ? a.onAccent : a.muted} />
-      </View> : null}
-    </View>
+      </View>
+    </View> : null}
+  </View>;
+  return <View style={{ paddingTop: 2, paddingHorizontal: 4 }}>
+    {/* The TextInput takes a tap on itself; a tap anywhere else on the row (the pencil, the space beside the name) focuses it. */}
+    {editable ? <Tappable dim="text" accessible={false} onPress={() => input.current?.focus()} testID={testID ? `${testID}-row` : undefined}>{row}</Tappable> : row}
     {sub ? <KitText weight={600} size={14} lineHeight={1.4} color="text-muted" style={{ paddingTop: 2 }}>{sub}</KitText> : null}
   </View>;
 }
@@ -174,42 +181,43 @@ export function Stp({ value, min, max, label, less, more, onChange, testID }: {
   </View>;
 }
 
-/** A setting that turns on and off (`.tgl`): its title and line, and a switch in the accent. */
+/** A setting that turns on and off (the mockup's `ui.toggle`): its title and line, and the kit's switch. */
 export function Toggle({ title, sub, value, onChange, testID }: { title: string; sub: string; value: boolean; onChange: (v: boolean) => void; testID?: string }) {
   const a = useA();
   return <Tappable dim="none" accessibilityRole="switch" accessibilityLabel={`${title}. ${sub}`} accessibilityState={{ checked: value }} onPress={() => onChange(!value)}
     testID={testID} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-      <KitText weight={700} size={15}>{title}</KitText>
-      <KitText weight={500} size={12.5} lineHeight={1.35} style={{ color: value ? a.pickedSub : a.muted }}>{sub}</KitText>
+      <KitText weight={700} size={15.5} lineHeight={1.25}>{title}</KitText>
+      <KitText weight={500} size={13} lineHeight={1.35} style={{ color: a.muted }}>{sub}</KitText>
     </View>
     <View accessible={false} importantForAccessibility="no-hide-descendants">
-      <Switch value={value} onValueChange={onChange} label={title} color={a.accent} />
+      <Switch value={value} onValueChange={onChange} label={title} />
     </View>
   </Tappable>;
 }
 
-/** The design's buttons: `go` (Training's colour), `sec` (a fill), `card` (an add button on the page) and `addx` (an accent tint). */
+/** The design's buttons: `go` (Training's colour), `sec` (a fill), `card` (Add day on the page) and `addx` (Add exercise, a Training tint). */
 export function ABtn({ label, icon, kind, onPress, testID, accessibilityLabel, style, quiet, disabled }: {
   label: string; icon?: IconName; kind: 'go' | 'sec' | 'card' | 'addx'; onPress: () => void; testID?: string; accessibilityLabel?: string;
-  style?: StyleProp<ViewStyle>; /** A card button whose text is plain (Add rest day), its icon muted. */ quiet?: boolean; disabled?: boolean;
+  style?: StyleProp<ViewStyle>; /** A card button whose text is plain (Add rest day). */ quiet?: boolean; disabled?: boolean;
 }) {
-  const a = useA();
-  const ink = kind === 'go' ? a.onGo : kind === 'sec' || quiet ? a.text : a.accent;
+  const a = useA(), add = kind === 'card' || kind === 'addx';
+  const ink = kind === 'go' ? a.onGo : kind === 'sec' || quiet ? a.text : a.go;
+  // Mockup v35 `.spa-add` and `.spa-addx`: pills in Training's colour.
   const box: ViewStyle = kind === 'go' ? { height: 52, borderRadius: 16, backgroundColor: a.go, boxShadow: `0px 10px 22px -12px ${alpha(a.go, 0.8)}` }
     : kind === 'sec' ? { height: 52, borderRadius: 16, backgroundColor: a.fill }
-      : kind === 'card' ? { minHeight: 50, borderRadius: 16, paddingHorizontal: 14, backgroundColor: a.card, boxShadow: a.depthSm }
-        : { minHeight: 48, borderRadius: 15, backgroundColor: alpha(a.accent, 0.12) };
+      : kind === 'card' ? { minHeight: 48, borderRadius: 999, paddingHorizontal: 14, backgroundColor: a.card, boxShadow: a.depthSm }
+        : { minHeight: 50, borderRadius: 999, backgroundColor: mix(a.go, a.card, 0.16) };
   return <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={disabled ? { disabled } : undefined}
     disabled={disabled} onPress={onPress} testID={testID}
     style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, box, disabled ? { opacity: 0.45, boxShadow: undefined } : null, style]}>
-    {icon ? <Icon name={icon} size={18} color={quiet ? a.muted : ink} /> : null}
-    <KitText weight={700} size={kind === 'go' || kind === 'sec' ? 16 : 15} lineHeight={1.2} style={{ color: ink, flexShrink: 1, textAlign: 'center' }}>{label}</KitText>
+    {icon ? <Icon name={icon} size={add ? 17 : 18} color={ink} /> : null}
+    <KitText weight={add ? 600 : 700} size={add || kind === 'go' || kind === 'sec' ? 16 : 15} lineHeight={1.2} style={{ color: ink, flexShrink: 1, textAlign: 'center' }}>{label}</KitText>
   </Tappable>;
 }
 
-/** An exercise's last result for a list (`lastTxt`): "Last 185 × 8", or New when it was never logged. */
-export function lastLine(l: { weight: number; reps: number } | undefined, oneSide = false): string {
+/** An exercise's last result for a list (the mockup's `lastOf`): "185 lb × 8", "BW × 12", or New when it was never logged. */
+export function lastLine(l: { weight: number; reps: number; unit: string } | undefined): string {
   if (!l) return tr('saNew');
-  return (l.weight ? tr('saLast', { w: l.weight, r: l.reps }) : tr('saLastBW', { r: l.reps })) + (oneSide ? tr('saASide') : '');
+  return l.weight ? tr('saLast', { w: l.weight, unit: l.unit, r: l.reps }) : tr('saLastBW', { r: l.reps });
 }

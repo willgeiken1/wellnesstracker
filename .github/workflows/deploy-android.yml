@@ -8,8 +8,9 @@ name: Build Android
 # - The AAB is not uploaded to Play. Download it from the build page on expo.dev and upload it to the closed test in
 #   Play Console (native/docs/google-play.md). Automatic uploads need a Google service account key first.
 # Runs in the expo-release environment (main only), like Deploy iOS's ship job, and its EXPO_PUBLISH_TOKEN secret is
-# the only Expo token that can build. Only Will starts it. Without the token, or with the environment open to other
-# branches, the run fails and builds nothing.
+# the only Expo token that can build. Only Will starts it: a run or re-run started by anyone else, a missing token, or
+# an expo-release whose Deployment branches aren't exactly main or can't be read fails the run and builds nothing
+# (scripts/check-release-env.sh).
 
 on:
   workflow_dispatch:
@@ -40,31 +41,24 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EAS_CLI: eas-cli@27.11.0
     steps:
-      - name: Check that expo-release is limited to main
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HAS_TOKEN: ${{ secrets.EXPO_PUBLISH_TOKEN != '' }}
-        run: |
-          if [ "$HAS_TOKEN" != "true" ]; then
-            echo "::error title=No Expo token::Add EXPO_PUBLISH_TOKEN to the expo-release environment (native/docs/testflight.md). Nothing was built."
-            exit 1
-          fi
-          # The token is only safe while other branches can't reach it, so refuse an environment open to them.
-          if branches=$(gh api "repos/${GITHUB_REPOSITORY}/environments/expo-release" \
-            --jq '.deployment_branch_policy != null'); then
-            if [ "$branches" != "true" ]; then
-              echo "::error title=expo-release isn't limited to main::Set its Deployment branches to main only (native/docs/testflight.md). Nothing was built."
-              exit 1
-            fi
-          else
-            echo "::warning title=Couldn't read expo-release's settings::Going on, since this job only runs once the environment lets it."
-          fi
-
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Before anything else uses the token: only Will releases, and only main can reach expo-release. Anything the
+      # check can't confirm stops the run in red (scripts/check-release-env.sh).
+      - name: Check that only Will releases and expo-release is limited to main
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_TOKEN: ${{ secrets.EXPO_PUBLISH_TOKEN != '' }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          NOTHING: Nothing was built.
+        run: bash scripts/check-release-env.sh
 
       - name: Install Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, PanResponder, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import Svg, { Defs, Line, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Defs, Line, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { Button, Icon, List, ListRow, SegmentedControl, font, useKit, useSelectionHaptic, Tappable } from '@/components/kit';
 import { CardSheet } from '@/components/card-sheet';
 import { FlowHeader } from '@/components/sheet';
@@ -34,7 +35,7 @@ function Ruler({ v, unit, onChange }: { v: number; unit: 'kg' | 'lb'; onChange: 
   for (let i = -40; i <= 40; i++) {
     const val = Math.round(v * 10) + i, x = i * PX, major = val % 10 === 0, mid = val % 5 === 0;
     ticks.push(<Line key={`l${val}`} x1={x} x2={x} y1={major ? 10 : mid ? 16 : 20} y2={major ? 34 : 30} stroke={major ? k.c.text : k.c.ghost} strokeWidth={major ? 1.6 : 1} strokeLinecap="round" />);
-    if (major) ticks.push(<SvgText key={`t${val}`} x={x} y={48} textAnchor="middle" fontFamily={font(700, 10).fontFamily} fontSize={10} fill={k.c['text-muted']}>{val / 10}</SvgText>);
+    if (major) ticks.push(<SvgText key={`t${val}`} x={x} y={48} textAnchor="middle" fontFamily={font(700, 11).fontFamily} fontSize={11} fill={k.c['text-muted']}>{val / 10}</SvgText>);
   }
   const off = (v * 10 - Math.round(v * 10)) * PX, edge = k.sheetBg;
   return <View onLayout={e => setW(e.nativeEvent.layout.width)} {...pan.panHandlers} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden

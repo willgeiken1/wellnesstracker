@@ -128,11 +128,13 @@ test('a new account gets the starting tiles, each saying what fills it, and no h
   open();
   await render(<Home />, { wrapper });
   await settle();
-  for (const title of ['Next', 'Protein', 'Water', 'Steps', 'Weight']) expect(screen.getByText(title)).toBeTruthy();
+  for (const title of ['Next', 'Sleep score', 'Oura Readiness', 'Protein', 'Water', 'Steps', 'Weight']) expect(screen.getByText(title)).toBeTruthy();
   expect(screen.getByText('Set your food targets in Food, or start a workout.')).toBeTruthy();
   expect(screen.getByText('Set your food targets in Food to see this.')).toBeTruthy();
-  // Steps waits for a health source; Water is logged in the app, so it draws today's total against the goal.
-  expect(screen.getAllByText('Connect a health source in Settings to see this here.')).toHaveLength(1);
+  // Sleep score and Steps wait for a health source, and Readiness for an Oura ring; Water is logged in the app, so it draws
+  // today's total against the goal.
+  expect(screen.getAllByText('Connect a health source in Settings to see this here.')).toHaveLength(2);
+  expect(screen.getByText('Oura’s Readiness shows here when an Oura ring is connected.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Add Glass, 8 fluid ounces' })).toBeTruthy();
   expect(screen.getByText('Weigh in to see your trend.')).toBeTruthy();
   // The only 0 is Water's total: nothing drunk yet is a real amount the person logs here.

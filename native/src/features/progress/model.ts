@@ -1,4 +1,5 @@
 import type { Unit } from '@/features/onboarding/model';
+import { dayScore, sameMix } from '@/features/score/day';
 
 /**
  * What the Progress tab, its tiles and its screens read: one plain object, worked out on the phone from what is logged here
@@ -50,8 +51,9 @@ export interface ProgressData {
   /** For each of the last 7 days, the usual from the 28 days before it that counted the same pillars, or null. */
   weekUsual: (number | null)[];
   weekPillars: Pillars[];
-  /** The usual from the 28 days before today. */
-  baseline: { score: number | null; training: number | null; food: number | null; sleep: number | null };
+  /** Each pillar's usual from the 28 days before today. The day score's usual is `usualScore`, which only counts days
+   * like today: an average over days that counted other pillars would show a missing reading as a better or worse day. */
+  baseline: { training: number | null; food: number | null; sleep: number | null };
   /** A plain line for each of the last 7 days (what was logged). */
   dayNotes: string[];
   night: Night | null;
@@ -213,6 +215,9 @@ export interface WeekReport {
   avgScore: number | null; workouts: number; volPct: number | null; sleepAvg: number | null; kcalAvg: number | null;
   onTarget: number; logged: number; wDeltaKg: number | null; shortNights: string[]; lowSteps: number; stepsAvg: number | null;
   prs: LiftBest[]; minutes: number; from: string; to: string;
+  /** The usual the week's average is held to: today's usual (`usualScore`), and only while every day this week with a
+   * score counted the same pillars as today, so the average and the usual are of like days. Null otherwise. */
+  usual: number | null;
 }
 /** This week's numbers: the last 7 days, today last. */
 export function weekReport(d: ProgressData): WeekReport {
@@ -232,6 +237,7 @@ export function weekReport(d: ProgressData): WeekReport {
     shortNights: sleep.map((h, i) => finite(h) && h < 7 ? weekday(days[i]) : null).filter((x): x is string => !!x),
     lowSteps: steps.filter(s => finite(s) && s < d.stepGoal).length, stepsAvg: avg(d.days.steps.slice(-7)),
     prs: t.records.filter(r => r.day >= days[0]), minutes: sum(d.days.training.slice(-7)), from: days[0], to: days[6],
+    usual: d.usualScore != null && d.weekPillars.every(p => dayScore(p) == null || sameMix(p, d.weekPillars[6])) ? d.usualScore : null,
   };
 }
 
@@ -242,7 +248,7 @@ export function emptyProgress(today: string, unit: Unit, now = Date.now()): Prog
     today, now, demo: false, unit,
     days: { weight: blank(), sleep: blank(), hrv: blank(), rhr: blank(), steps: blank(), active: blank(), kcal: blank(), training: blank(), score: blank() },
     pillars: { training: null, food: null, sleep: null }, yesterdayScore: null, usualScore: null, scoreOther: { yesterday: false, usual: false }, weekUsual: Array(7).fill(null), weekPillars: Array.from({ length: 7 }, () => ({ training: null, food: null, sleep: null })),
-    baseline: { score: null, training: null, food: null, sleep: null }, dayNotes: Array(7).fill(''),
+    baseline: { training: null, food: null, sleep: null }, dayNotes: Array(7).fill(''),
     night: null, wake: Array(7).fill(null), hrvBand: null, rhrBand: null, sleepGoalMin: 480, stepGoal: 8000,
     sources: { oura: false, apple: false, ouraSynced: null, heart: null },
     weight: { kg: null, day: null, at: null, startKg: null, startDay: null, goalKg: null },

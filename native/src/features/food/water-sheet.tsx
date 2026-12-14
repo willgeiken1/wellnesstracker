@@ -75,7 +75,7 @@ export function WaterSheet({ repo }: { repo: Repository }) {
           <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} numberOfLines={1}>{d.name}</KitText>
           <KitText weight={500} size={13} lineHeight={1.35} tracking={-0.02} color="text-muted" style={{ marginTop: 2 }}>{sizeText(d.oz, u)}</KitText>
         </View>
-        <KitText weight={500} size={13.5} tracking={-0.01} color="text-muted">{clock(d.at)}</KitText>
+        <KitText weight={700} size={15} tracking={-0.01} color="text-muted" testID={`water-time-${d.id}`}>{clock(d.at)}</KitText>
         <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodRemoveDrink'), { name: d.name, time: clock(d.at) })} onPress={() => dropWater(repo, day, d.id)}
           style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={16} color={k.c['text-muted']} /></Tappable>
       </View>)}

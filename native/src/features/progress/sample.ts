@@ -15,6 +15,9 @@ function gen(seed: number, n: number, base: number, amp: number, dec = 0) {
   return out;
 }
 const kg = (lb: number) => lb / LB;
+/** Calories eaten on the 23 days before the sample week, oldest first (29 days back to 7 days back): the month the
+ * Calories trend draws. The sample logs its meals at these totals on the days it has food logged (fixtures/demo.ts). */
+export const SAMPLE_MONTH_KCAL: readonly number[] = gen(61, 23, 2170, 240);
 /** A 365-day list: the last `recent` values as given, and each older day its month's value from `year` (12 months, this month last). */
 function history(today: string, recent: readonly (number | null)[], year: readonly (number | null)[] | null): Daily {
   const out: Daily = Array(HISTORY).fill(null), t0 = parseDay(today);
@@ -27,7 +30,8 @@ function history(today: string, recent: readonly (number | null)[], year: readon
   }
   return out;
 }
-const HYP: (readonly [Stage, number])[] = [['awake', 6], ['core', 28], ['deep', 34], ['core', 30], ['rem', 18], ['awake', 3], ['core', 36], ['deep', 26], ['core', 34], ['rem', 24], ['awake', 4], ['core', 40], ['deep', 12], ['core', 28], ['rem', 30], ['awake', 5], ['core', 25], ['rem', 22], ['awake', 8]];
+/** Last night in order: 439 minutes in bed (11:02 PM to 6:21 AM), 413 of them asleep (the 6 h 53 m Home shows) and 26 awake. */
+const HYP: (readonly [Stage, number])[] = [['awake', 6], ['core', 32], ['deep', 34], ['core', 34], ['rem', 18], ['awake', 3], ['core', 40], ['deep', 26], ['core', 38], ['rem', 24], ['awake', 4], ['core', 44], ['deep', 12], ['core', 31], ['rem', 30], ['awake', 5], ['core', 28], ['rem', 22], ['awake', 8]];
 
 /** The sample's progress photos: days back, weight in lb and silhouette width. */
 const SAMPLE_PHOTOS = [[49, 186.4, 16.6], [35, 185.2, 16.2], [28, 184.6, 16.0], [21, 183.9, 15.7], [14, 182.9, 15.4], [7, 182.6, 15.2]] as const;
@@ -54,7 +58,7 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
     steps: history(today, [...gen(51, 23, 8300, 2600).map(x => Math.round(x / 10) * 10), ...steps], [7200, 6900, 7400, 7900, 8600, 9100, 9400, 9000, 8500, 8200, 8400, 8500]),
     // The example has no Apple Health active energy, as Home's example has none: its trend says No data.
     active: Array(HISTORY).fill(null),
-    kcal: history(today, [...gen(61, 23, 2170, 240), ...kcalWeek], [...N10, 2230, 2190]),
+    kcal: history(today, [...SAMPLE_MONTH_KCAL, ...kcalWeek], [...N10, 2230, 2190]),
     // Training adds up each month, so older days carry a month's minutes spread over its sessions.
     training: history(today, [...train, ...minWeek], [...N10, 640 / 13, 760 / 15]),
     score: history(today, [...gen(71, 23, 78, 11), ...scoreWeek], [...N10, 75, 80]),
@@ -72,9 +76,8 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
   d.yesterdayScore = 71;
   d.usualScore = 76;
   d.weekUsual = Array(7).fill(76);
-  d.baseline = { score: 76, training: 70, food: 74, sleep: 84 };
   d.dayNotes = [0, 1, 2, 3, 4, 5, 6].map(i => fill(t(`progressSampleNote${i}` as 'progressSampleNote0'), { squat: wtS(kg(245), unit, 0) }));
-  d.night = { min: 413, bed: -32, wake: 381, deep: 72, rem: 94, core: 221, awake: 26, source: 'Oura', segments: HYP };
+  d.night = { min: 439, bed: -58, wake: 381, deep: 72, rem: 94, core: 247, awake: 26, source: 'Oura', segments: HYP };
   d.wake = [...SAMPLE_WAKES];
   d.hrvBand = [46, 62]; d.rhrBand = [54, 60];
   d.sources = { oura: true, apple: true, ouraSynced: '6:40 AM', heart: 'Oura' };
@@ -100,6 +103,6 @@ export function sampleProgress(today: string, unit: Unit, now = Date.now()): Pro
     ],
     streak: 12,
   };
-  d.food = { goalKcal: 2200, eatenKcal: 1364, proteinG: 92, proteinGoal: 165 };
+  // Today's food and targets are read from the sample's own meals (source.ts), so Progress and Food add up the same day.
   return d;
 }

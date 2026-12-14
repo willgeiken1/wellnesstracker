@@ -1,13 +1,14 @@
 import { UnderBar } from '@/components/blur-bar';
 import { useMemo, useState } from 'react';
 import { ScrollView, View, type LayoutChangeEvent } from 'react-native';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import * as Haptics from 'expo-haptics';
 import Constants from 'expo-constants';
 import { BarChart, EmptyState, Card, Icon, KitText, List, ListRow, NavBar, NavButton, SectionHeader, SegmentedControl, Tappable, alpha, useKit } from '@/components/kit';
 import { capitals } from '@/components/kit-style';
+import { DragGrip } from '@/components/drag-grip';
+import { DragList } from '@/components/drag-list';
 import { showToast } from '@/features/shell/toast';
 import { askForReminders, notificationsInBuild } from '@/features/reminders/notifier';
 import { t } from '@/i18n/en';
@@ -107,11 +108,11 @@ export function PauseCard({ text, style, sheet }: { text: React.ReactNode; style
 
 /* ---------- Edit routines ---------- */
 
-const ROW_H = 71, ROW_GAP = 8; // a row is its three text lines (55) and 8 pt above and below
-/** Edit routines: drag the grip to reorder, Edit opens a routine, + New routine, and hidden routines to restore. */
+const ROW_GAP = 8; // between rows, kept under each row so it moves with it
+/** Edit routines: the routines drag by their handles, right in the list (components/drag-list, the one every list uses),
+ * Edit opens a routine, + New routine, and hidden routines to restore. */
 export function RoutinesReorder({ store }: { store: RoutinesStore }) {
   const k = useKit(), { s, n } = useRoutines(store);
-  const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
   const order = s.routines.map(r => r.id);
   const moveTo = (id: string, to: number) => {
     const from = order.indexOf(id), next = order.slice(); next.splice(from, 1); next.splice(Math.max(0, Math.min(order.length - 1, to)), 0, id);
@@ -121,41 +122,35 @@ export function RoutinesReorder({ store }: { store: RoutinesStore }) {
   const say = (ids: string[]) => showToast(fill(t('routinesOrderSaved'), { names: ids.map(id => rById(store.read(), id)?.name ?? '').join(', ') }), { color: 'sleep' });
   return <GestureHandlerRootView style={{ flex: 1 }}>
     <Page testID="routines-reorder" bar={<NavBar back={t('routinesTitle')} right={<NavButton label={t('routinesDoneBtn')} onPress={() => router.back()} />} />}>
+      {/* One line at 14 pt in Plus Jakarta Sans (359 of 361 pt), as the mockup draws it; it wraps only where it has to. */}
       <BigTitle title={t('routinesEditRoutines')} sub={t('routinesDragSub')} />
-      <View style={{ gap: ROW_GAP }}>
-        {s.routines.map((r, idx) => {
-          const cnt = rItems(s, r.id, n, true).length, dragging = drag?.id === r.id;
-          // While one row is dragged, the rows it passes shift a place to make room.
-          const at = drag ? order.indexOf(drag.id) : -1, over = drag ? Math.max(0, Math.min(order.length - 1, at + Math.round(drag.dy / (ROW_H + ROW_GAP)))) : -1;
-          const shift = !drag || dragging ? 0 : at < idx && idx <= over ? -(ROW_H + ROW_GAP) : over <= idx && idx < at ? ROW_H + ROW_GAP : 0;
-          const pan = Gesture.Pan().runOnJS(true).activateAfterLongPress(0).minDistance(2)
-            .onStart(() => { setDrag({ id: r.id, dy: 0 }); Haptics.selectionAsync().catch(() => {}); })
-            .onUpdate(e => setDrag({ id: r.id, dy: e.translationY }))
-            .onEnd(e => { const ids = moveTo(r.id, idx + Math.round(e.translationY / (ROW_H + ROW_GAP))); setDrag(null); say(ids); })
-            .onFinalize(() => setDrag(null));
-          const paused = !!currentPause(r, n.day);
-          return <View key={r.id} style={{ height: ROW_H, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: k.c.surface, borderRadius: 18, paddingVertical: 8, paddingRight: 12, paddingLeft: 4,
-            boxShadow: dragging ? k.lift : k.cardEdge, zIndex: dragging ? 3 : 0, transform: [{ translateY: dragging ? drag!.dy : shift }, { scale: dragging ? 1.02 : 1 }] }}>
-            <GestureDetector gesture={pan}>
-              <View accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('routinesReorderLabel'), { name: r.name })}
+      <DragList testID="routines-order" data={s.routines} keyOf={r => r.id} onReorder={(from, to) => { const id = order[from]; if (id) say(moveTo(id, to)); }}
+        renderItem={(r, info) => {
+          const cnt = rItems(s, r.id, n, true).length, paused = !!currentPause(r, n.day);
+          const meta = `${daysLabel(r.days)} · ${cnt} ${cnt === 1 ? t('routinesItem') : t('routinesItems')}${paused ? ` · ${t('routinesPaused')}` : ''}`;
+          const step = (d: -1 | 1) => { const ids = moveTo(r.id, info.index + d); showToast(fill(t('routinesMovedTo'), { name: r.name, n: ids.indexOf(r.id) + 1 }), { color: 'sleep' }); };
+          return <View style={{ paddingBottom: ROW_GAP }}>
+            <View testID={`routine-row-${r.id}`} style={{ minHeight: 71, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: k.c.surface, borderRadius: 18, paddingVertical: 8, paddingRight: 12, paddingLeft: 4,
+              boxShadow: info.dragging ? k.lift : k.cardEdge }}>
+              <DragGrip testID={`routine-grip-${r.id}`} color={k.c['text-muted']} height={52} />
+              {/* The routine itself, for VoiceOver: its name and window, with Move up and Move down. */}
+              <View accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('routinesReorderLabel'), { name: r.name })} accessibilityValue={{ text: `${win12(r)}, ${meta}` }}
                 accessibilityActions={[{ name: 'increment', label: t('routinesMoveDown') }, { name: 'decrement', label: t('routinesMoveUp') }]}
-                onAccessibilityAction={e => { const ids = moveTo(r.id, idx + (e.nativeEvent.actionName === 'increment' ? 1 : -1)); showToast(fill(t('routinesMovedTo'), { name: r.name, n: ids.indexOf(r.id) + 1 }), { color: 'sleep' }); }}
-                style={{ width: 44, height: 52, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="rt-grip" size={20} color={k.c['text-muted']} />
+                onAccessibilityAction={e => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+                style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Thumb from={r.from} to={r.to} color={k.c[r.color]} />
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                  <KitText weight={600} size={16} numberOfLines={1}>{r.name}</KitText>
+                  <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{win12(r)}</KitText>
+                  <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{meta}</KitText>
+                </View>
               </View>
-            </GestureDetector>
-            <Thumb from={r.from} to={r.to} color={k.c[r.color]} />
-            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-              <KitText weight={600} size={16} numberOfLines={1}>{r.name}</KitText>
-              <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{win12(r)}</KitText>
-              <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{`${daysLabel(r.days)} · ${cnt} ${cnt === 1 ? t('routinesItem') : t('routinesItems')}${paused ? ` · ${t('routinesPaused')}` : ''}`}</KitText>
+              <ActPill label={t('routinesEdit')} spoken={fill(t('routinesEditName'), { name: r.name })} onPress={() => routinesRoutes.detail(r.id)} />
             </View>
-            <ActPill label={t('routinesEdit')} spoken={fill(t('routinesEditName'), { name: r.name })} onPress={() => routinesRoutes.detail(r.id)} />
           </View>;
-        })}
-      </View>
+        }} />
       <Tappable dim="row" accessibilityRole="button" accessibilityLabel={t('routinesNewRoutine')} onPress={() => routinesRoutes.newRoutine()}
-        style={{ minHeight: 52, borderWidth: 1.5, borderStyle: 'dashed', borderColor: k.c['hair-2'], borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginTop: 8 }}>
+        style={{ minHeight: 52, borderWidth: 1.5, borderStyle: 'dashed', borderColor: k.c['hair-2'], borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
         <KitText weight={600} size={15} color="text-muted">{t('routinesPlusNewRoutine')}</KitText>
       </Tappable>
       {s.hidden.length ? <>

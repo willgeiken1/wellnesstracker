@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, Line, LinearGradient, Path, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, Line, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { Icon, type IconName } from '@/components/icon';
 import { capitals, font, alpha, tabular } from '@/components/kit-style';
 import type { ThemeColors, ThemeMode } from '@/design/tokens';

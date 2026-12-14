@@ -97,6 +97,9 @@ export function install(window) {
     if (bare && M.bare) return val(k, M.n, '', px);
     return val(k, M.n, bare && M.u !== 'g' && M.u !== 'ms' ? '' : M.u, px);
   }
+  /* A small tile's row has the label and the number side by side: Calories left (the design's label) when the number beside it
+     fits, under 1,000 kcal, else the short Calories, so nothing is cut. Over goal always fits. */
+  function pinShortRow(M) { return !!M.miss || !M.bare || (String(M.n).length > 3 && M.l !== 'Over goal'); }
   function pinLabel(k, M, px, short) { return '<div style="display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0">' + dotc(M.c, 7) + lab(k, esc(short && M.ls ? M.ls : M.l), k.T.muted, px || 12) + '</div>'; }
   function pinAria(list) { return 'Pinned numbers. ' + list.map(function (M) { return M.l + ' ' + (M.miss ? 'no data' : M.hm != null ? dur(M.hm) : M.n + (M.u ? ' ' + M.u : '')); }).join(', ') + '.'; }
   function pinFoot(M) { return M.miss ? M.why : M.sub || ''; }
@@ -108,9 +111,9 @@ export function install(window) {
         let k = kit(o, ctx), T = k.T, N = NT(ctx), ids = picks(o.pick, PIN_CH, PIN_DEF, 2, 4), L = ids.map(function (id) { return pinModel(id, k, N); }), n = L.length, body, gap = 8;
         if (k.size === 'S') {
           if (n === 2) body = '<div style="height:100%;display:flex;flex-direction:column;gap:' + gap + 'px">' + L.map(function (M) {
-            return plate(k, pinLabel(k, M, 12, true) + '<div style="margin-top:2px">' + pinValue(k, M, 22) + '</div>', 'flex:1;padding:8px 12px;display:flex;flex-direction:column;justify-content:center'); }).join('') + '</div>';
+            return plate(k, pinLabel(k, M, 12) + '<div style="margin-top:2px">' + pinValue(k, M, 22) + '</div>', 'flex:1;padding:8px 12px;display:flex;flex-direction:column;justify-content:center'); }).join('') + '</div>';
           else body = '<div style="height:100%;display:flex;flex-direction:column;gap:' + (n === 3 ? 6 : 4) + 'px">' + L.map(function (M) {
-            return plate(k, pinLabel(k, M, 12, true) + pinValue(k, M, 15, true), 'flex:1;padding:0 10px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;border-radius:10px'); }).join('') + '</div>';
+            return plate(k, pinLabel(k, M, 12, pinShortRow(M)) + pinValue(k, M, 15, true), 'flex:1;padding:0 10px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;border-radius:10px'); }).join('') + '</div>';
         } else {
           let big = k.size === 'L', cols = n === 3 ? 3 : 2, rows = n === 4 ? 2 : 1, pw = (k.cw - gap * (cols - 1)) / cols, ph = (k.bh - gap * (rows - 1)) / rows;
           let px = big ? (n === 3 ? 26 : 30) : n === 4 ? 20 : n === 3 ? 22 : 26;
@@ -434,7 +437,7 @@ export function install(window) {
   function monthGrid(k, M, W, H, opt) {
     let T = k.T, c = T.training, gap = opt.gap, cw = (W - gap * 6) / 7, letters = opt.letters ? 16 : 0, ch = Math.min(opt.maxH || 999, (H - letters - gap * (M.rows - 1)) / M.rows), r = Math.min(cw, ch) * 0.32;
     let h = '<div style="width:' + fx(W) + 'px">';
-    if (opt.letters) h += '<div style="display:flex;flex-direction:row;gap:' + gap + 'px;height:16px">' + LETTERS.map(function (l) { return '<div style="width:' + fx(cw) + 'px;flex:none;text-align:center;font:600 10.5px/12px ' + k.fb + ';color:' + T.muted + '">' + l + '</div>'; }).join('') + '</div>';
+    if (opt.letters) h += '<div style="display:flex;flex-direction:row;gap:' + gap + 'px;height:16px">' + LETTERS.map(function (l) { return '<div style="width:' + fx(cw) + 'px;flex:none;text-align:center;font:600 11px/12px ' + k.fb + ';color:' + T.muted + '">' + l + '</div>'; }).join('') + '</div>';
     let cells = [];
     for (let i = 0; i < M.lead; i++) cells.push('<div style="width:' + fx(cw) + 'px;height:' + fx(ch) + 'px;flex:none"></div>');
     M.cells.forEach(function (x) {

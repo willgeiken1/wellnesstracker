@@ -22,8 +22,8 @@ export function textWidth(text: string, size: number, spacing = 0, weight: 'bold
 
 export interface Run { text: string; at: number; kind: 'name' | 'v' | 'u' | 'of' | 'cap' }
 /** The readout's type: the pillar name, the numbers and the units on the line above the limb. */
-export const NAME = { size: 9.5, spacing: 1.235 } as const, NUM = { size: 13, spacing: -0.13 } as const, UNIT = { size: 9.5, spacing: 0 } as const;
-export const OF = { size: 9.5, spacing: 0.19 } as const, CAP = { size: 10, spacing: 0 } as const;
+export const NAME = { size: 11, spacing: 1.43 } as const, NUM = { size: 13, spacing: -0.13 } as const, UNIT = { size: 11, spacing: 0 } as const;
+export const OF = { size: 11, spacing: 0.22 } as const, CAP = { size: 11, spacing: 0 } as const;
 
 /** Keeps a line `width` long that would start at `start` inside [lo, hi] along its path, as far as it fits. */
 const keepIn = (start: number, width: number, lo: number, hi: number) => Math.max(lo, Math.min(start, hi - width));
