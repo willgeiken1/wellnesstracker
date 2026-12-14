@@ -179,11 +179,13 @@ export function useSwapSheet(target: SwapTarget | null, store: SplitStore | null
       const session = repo.get('sessions', sessionId);
       if (!session || session.deleted_at !== null || row.deleted_at !== null) return;
       // While logging, the swap is for this workout only. With sets logged it asks first: keep them on the exercise
-      // they were done on, or throw them away. The answer is pinned to the sets it showed.
+      // they were done on, or throw them away. One side logged of a unilateral set counts as a logged set. The answer is
+      // pinned to the sets it showed.
       const going = session.data.finished_at == null, loggedSetIds = workout.sets(row.id).map(x => x.id);
+      const halfSlots = going ? workout.halfSlots(row.id) : [], logged = loggedSetIds.length + halfSlots.length;
       const swap = (keepLogged: boolean) => {
         let next: ReturnType<typeof swapInWorkout> | undefined;
-        try { next = swapInWorkout(repo, workout, row.id, n, going ? { sourceExercise: cur, loggedSetIds, keepLogged } : undefined); }
+        try { next = swapInWorkout(repo, workout, row.id, n, going ? { sourceExercise: cur, loggedSetIds, halfSlots, keepLogged } : undefined); }
         catch (e) {
           // The workout moved on while the question was up: say so, and close, so the swap is asked again from what is there now.
           if (isSwapChanged(e)) { close(); showToast(tr('sxSwapChanged'), { color: 'warning' }); }
@@ -193,14 +195,14 @@ export function useSwapSheet(target: SwapTarget | null, store: SplitStore | null
         close();
         if (!next.day) showToast(tr('trainingReplacedWith', { name: exLabel(n) }), { color: 'training' });
       };
-      if (!going || loggedSetIds.length === 0) swap(true);
+      if (!going || logged === 0) swap(true);
       else actionSheet({
         title: tr('sxSwapLoggedTitle'),
-        message: trCount('sxSwapLoggedBody', loggedSetIds.length, { from: exLabel(cur), to: exLabel(n) }),
+        message: trCount('sxSwapLoggedBody', logged, { from: exLabel(cur), to: exLabel(n) }),
         cancel: tr('sxCancel'),
         actions: [
           { label: tr('sxSwapKeepLogged'), run: () => swap(true) },
-          { label: trCount('sxSwapDiscardLogged', loggedSetIds.length), destructive: true, run: () => swap(false) },
+          { label: trCount('sxSwapDiscardLogged', logged), destructive: true, run: () => swap(false) },
         ],
       });
       return;

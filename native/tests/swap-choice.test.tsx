@@ -250,3 +250,79 @@ test('Keep in a superset: the group\'s slot moves to the new exercise, and the l
   expect(now.supersetGroup(entries.find(e => e.id === old.id)!)).toBeNull();
   expect(now.sets(old.id)).toHaveLength(1);
 });
+
+describe('one side logged of a unilateral set counts as logged work', () => {
+  function half(store: WorkoutStore, e: string, at: number) {
+    store.setUnilateral(e, true);
+    store.editDraft(e, at, { weight: '70', reps: '6' });
+    store.toggleSide(e, at, 'left');
+  }
+  test('the picker asks, and Keep leaves the half set on Squat, finished later as a row with that side only', async () => {
+    const { store, routine, session, old } = sample();
+    half(store, old.id, 1);
+    mockRepository.localSave(`rpe:${old.id}:1`, 8);
+    await pick();
+    const asked = choice.mock.calls.at(-1)![0];
+    expect(asked.message).toMatch(/^You logged 1 set of Squat\./);
+    expect(asked.actions.map(a => a.label)).toEqual(['Keep logged sets', 'Discard 1 logged set']);
+    await answer('Keep logged sets');
+    const now = new WorkoutStore(mockRepository), [prior, replacement] = now.entries(session.id);
+    expect(prior.id).toBe(old.id);
+    expect(prior.data.exercise).toBe('Squat');
+    expect(now.drafts(old.id)).toEqual([expect.objectContaining({ weight: '70', reps: '6', half: 'left' })]);
+    expect(now.drafts(old.id)[0].setId).toBeUndefined();
+    expect(now.hasLogged(old.id)).toBe(true);
+    expect(now.isUnilateral(old.id)).toBe(true);
+    expect(mockRepository.localGet(`rpe:${old.id}:0`)).toBe(8);
+    expect(replacement.data.exercise).toMatch(/Leg Press/i);
+    expect(now.drafts(replacement.id)).toEqual([{ weight: '', reps: '' }]);
+    expect(now.templateExercises(routine.id)[0].data.exercise).toBe('Squat');
+    const started = Number(session.data.started_at);
+    now.finish(session.id, { startedAt: started, finishedAt: started + 60_000, notes: '' }, started + 120_000);
+    expect(now.sets(old.id)).toEqual([expect.objectContaining({ data: expect.objectContaining({ position: 0, left_reps: 6 }) })]);
+  });
+  test('Discard throws the half set away and starts the exercise blank', async () => {
+    const { store, session, old } = sample();
+    half(store, old.id, 0);
+    await pick();
+    await answer('Discard 1 logged set');
+    const now = new WorkoutStore(mockRepository);
+    expect(now.entries(session.id)).toHaveLength(1);
+    expect(now.entries(session.id)[0].data.exercise).toMatch(/Leg Press/i);
+    expect(now.drafts(old.id)).toEqual([{ weight: '', reps: '' }, { weight: '', reps: '' }]);
+    expect(now.hasLogged(old.id)).toBe(false);
+    expect(now.timer()).toBeNull();
+  });
+  test('a full set and a half set are both counted and both kept', async () => {
+    const { store, session, old } = sample();
+    half(store, old.id, 1);
+    store.editDraft(old.id, 0, { weight: '70', reps: '6', rightWeight: '70', rightReps: '6' });
+    store.toggleSide(old.id, 0, 'left');
+    store.toggleSide(old.id, 0, 'right');
+    await pick();
+    expect(choice.mock.calls.at(-1)![0].actions.map(a => a.label)).toEqual(['Keep logged sets', 'Discard 2 logged sets']);
+    await answer('Keep logged sets');
+    const now = new WorkoutStore(mockRepository);
+    expect(now.entries(session.id)).toHaveLength(2);
+    expect(now.sets(old.id)).toHaveLength(1);
+    expect(now.drafts(old.id).map(d => d.half)).toEqual([undefined, 'left']);
+  });
+  test('a half set logged while the question is up makes the answer stale', async () => {
+    const { store, session, old } = sample();
+    log(store, old.id, 0);
+    await pick();
+    await act(async () => { half(store, old.id, 1); });
+    await answer('Discard 1 logged set');
+    expect(store.entries(session.id)[0].data.exercise).toBe('Squat');
+    expect(store.drafts(old.id)[1].half).toBe('left');
+    toldStale();
+  });
+  test('a swap with no question (the logger\'s own picker) keeps a half set on the old exercise too', () => {
+    const { store, session, old } = sample();
+    half(store, old.id, 0);
+    const r = store.replaceExercise(old.id, 'Leg Press', 'swap');
+    expect(r.id).not.toBe(old.id);
+    expect(store.entries(session.id).map(e => e.data.exercise)).toEqual(['Squat', 'Leg Press']);
+    expect(store.drafts(old.id)).toEqual([expect.objectContaining({ half: 'left', weight: '70', reps: '6' })]);
+  });
+});

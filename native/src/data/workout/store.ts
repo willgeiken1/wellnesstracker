@@ -20,6 +20,8 @@ export const isSwapChanged = (e: unknown) => e instanceof Error && e.name === SW
 export interface ActiveSwapChoice {
   sourceExercise: string;
   loggedSetIds: readonly string[];
+  /** The slots of half sets (one side logged, no row yet) the question counted. Left out, it counted none. */
+  halfSlots?: readonly number[];
   keepLogged: boolean;
 }
 export interface Draft {
@@ -36,6 +38,10 @@ export interface Draft {
 }
 /** Whether one side of a set is logged: both are once the set is, unless only one side was. */
 export const sideDone = (d: Pick<Draft, 'setId' | 'half'>, side: Side) => d.half ? d.half === side : !!d.setId;
+/** A half set still kept only on this phone: one side logged while the workout is going, with no row yet. */
+const halfOnly = (d: Pick<Draft, 'setId' | 'half'>) => !!d.half && !d.setId;
+/** Whether a set holds logged work: its row, or one side of it. */
+const holdsWork = (d: Pick<Draft, 'setId' | 'half'>) => !!d.setId || !!d.half;
 /** A set counts as logged once every side is: a half set is still to finish. */
 export const setComplete = (d: Pick<Draft, 'setId' | 'half'>) => !!d.setId && !d.half;
 /** The rest timer's mark for a rest after one side of a set, before the set has a row of its own. */
@@ -139,6 +145,8 @@ export class WorkoutStore {
   }
   /** Whether anything of an exercise is logged yet: a set, or one side of one. */
   hasLogged(entryId: string) { return this.sets(entryId).length > 0 || this.drafts(entryId).some(d => !!d.half); }
+  /** The slots of an exercise's half sets that have no row yet (one side logged while the workout is going). */
+  halfSlots(entryId: string) { return this.drafts(entryId).flatMap((d, i) => halfOnly(d) ? [i] : []); }
   skipped(entryId: string) { return this.repo.localGet<boolean>(`skipped:${entryId}`) === true; }
   /**
    * How many times this exercise was changed in place (a swap with nothing logged, or one whose logged sets were thrown
@@ -174,11 +182,14 @@ export class WorkoutStore {
     const entry = this.repo.get('entries', entryId);
     if (!entry || entry.deleted_at !== null || !name.trim() || !['swap','replace'].includes(mode)) throw Error('Invalid exercise.');
     if (choice) {
-      // The answer holds only for what the question showed: the same exercise, still going, with the same logged sets.
+      // The answer holds only for what the question showed: the same exercise, still going, with the same logged sets
+      // and half sets.
       const session = this.repo.get('sessions', String(entry.data.session_id)), logged = this.sets(entryId);
+      const halves = this.halfSlots(entryId), shown = choice.halfSlots ?? [];
       if (mode !== 'swap' || !session || session.deleted_at !== null || session.data.finished_at != null ||
           entry.data.exercise !== choice.sourceExercise || logged.length !== choice.loggedSetIds.length ||
-          logged.some((set, i) => set.id !== choice.loggedSetIds[i])) throw swapChanged();
+          logged.some((set, i) => set.id !== choice.loggedSetIds[i]) ||
+          halves.length !== shown.length || halves.some((slot, i) => slot !== shown[i])) throw swapChanged();
     }
     this.beginEditing(String(entry.data.session_id));
     return this.repo.atomic(() => {
@@ -199,16 +210,17 @@ export class WorkoutStore {
         this.recompute();
         return updated;
       }
-      const drafts = this.drafts(entryId), completed = drafts.filter(d => d.setId), pending = drafts.filter(d => !d.setId);
+      // Logged work is a set's row or one side of a unilateral set; a half set has no row until the workout ends.
+      const drafts = this.drafts(entryId), completed = drafts.filter(holdsWork), pending = drafts.filter(d => !holdsWork(d));
       // Effort sits by slot, so read it all before the logged sets are packed to the front.
       const ratings = drafts.map((_, i) => this.repo.localGet<number | null>(workoutRpeKey(entryId, i)) ?? null);
-      const kept = ratings.filter((_, i) => !!drafts[i].setId);
-      if (choice && completed.length !== choice.loggedSetIds.length) throw swapChanged();
+      const kept = ratings.filter((_, i) => holdsWork(drafts[i]));
+      if (choice && completed.length !== choice.loggedSetIds.length + (choice.halfSlots?.length ?? 0)) throw swapChanged();
       const discard = choice?.keepLogged === false && completed.length > 0;
       if (!completed.length || discard) {
         // Nothing logged (or the logged sets thrown away on request): the exercise itself changes, its slots start
         // empty, and no effort typed for the old exercise carries over to the new one.
-        if (discard) for (const d of completed) this.repo.remove('sets', d.setId!);
+        if (discard) for (const d of completed) if (d.setId) this.repo.remove('sets', d.setId);
         this.clearRatings(entryId, 0);
         if (this.timer()?.entryId === entryId) this.skipTimer();
         const updated = this.repo.save('entries', {...entry.data, exercise: name.trim()}, entryId);
@@ -224,9 +236,11 @@ export class WorkoutStore {
       this.repo.localSave(`routineExercise:${entryId}`, null);
       this.repo.localSave(`repRange:${replacement.id}`, null);
       this.repo.localSave(`draft:${replacement.id}`, pending.length ? pending.map(() => ({weight:'',reps:''})) : [{weight:'',reps:''}]);
-      // Compact completed rows without changing their IDs or exercise attribution.
+      // Compact completed rows without changing their IDs or exercise attribution. A half set moves with them and
+      // stays on this phone until the workout ends, which writes it as a row with that side only.
       completed.forEach((draft, position) => {
-        const set = this.repo.get('sets', draft.setId!)!;
+        if (!draft.setId) return;
+        const set = this.repo.get('sets', draft.setId)!;
         this.repo.save('sets', {...set.data, position}, set.id);
       });
       // Each logged set keeps its own effort in its new slot; the slots after them are cleared.
