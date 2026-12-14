@@ -344,9 +344,14 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} names={group.length > 1 ? group.map(x => x.name) : [e.name]} day={splitDay.name} note={note} /></View>;
   };
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
+  /** An exercise moved from place `from` to `to` in the list (a drag, or VoiceOver's Move earlier and Move later). */
+  const moveTo = (from: number, to: number) => {
+    const e = view.exercises[from];
+    if (e && to >= 0 && to < view.exercises.length && to !== from) run(() => store.moveEntryTo(e.entry.id, to));
+  };
   // A folded exercise keeps its split note too, so a second swap's line is never hidden behind the focused one.
   const fold = (ei: number, next: boolean, at = ei) => {
-    const line = <FoldLine e={view.exercises[ei]} ei={ei} at={at} next={next} col={col} onSwap={() => acts.swap(view.exercises[ei])}
+    const line = <FoldLine e={view.exercises[ei]} ei={ei} at={at} next={next} col={col} onSwap={() => acts.swap(view.exercises[ei])} onStep={d => moveTo(ei, ei + d)}
       onPress={() => { tuck(); glide(); setTagOpen(null); setStretch(null); focusOn(view.exercises[ei].entry.id); }} />;
     const note = strip(ei, 8);
     return note ? <View>{line}{note}</View> : line;
@@ -374,17 +379,15 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       <EmptyState icon="workouts" color="training" title={tr('trainingEmptyWorkout')} description={tr('trainingEmptyWorkoutSub')} />
     </View>}
     <Button label={tr('trainingAddExercise')} full variant="secondary" color="training" icon="plus" onPress={addExercise} />
-    {editing ? null : view.exercises.length > 1 ? <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 1 }}><Button label={tr('trainingReorder')} full variant="quiet" icon="reorder" onPress={() => { tuck(); setReorder(true); }} /></View>
-      <View style={{ flex: 1 }}><Button label={tr('trainingDiscard')} full variant="destructive" icon="trash" onPress={() => { tuck(); discard(); }} /></View>
-    </View> : <Button label={tr('trainingDiscardWorkout')} full variant="destructive" icon="trash" onPress={() => { tuck(); discard(); }} />}
+    {/* No Reorder button (mockup v35, Will Dec 13): in the list each exercise drags by its handle, right where it is. */}
+    {editing ? null : <Button label={tr('trainingDiscardWorkout')} full variant="destructive" icon="trash" onPress={() => { tuck(); discard(); }} />}
   </View>;
   // Moving to another exercise tucks the pad away first, keeping what was typed: its set may no longer be on screen,
   // and Log must never log a set that can't be seen.
   const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => { tuck(); focusOn(view.exercises[i].entry.id); }, onBackground: tuck,
     footer, bottom: listBottom, scroll, onScrollY, reveal, onList: () => { tuck(); setList(true); },
     // A drag in the list moves the exercise in place; focus stays on the exercise it was on.
-    onMove: (from, to) => { const e = view.exercises[from]; if (e) run(() => store.moveEntryTo(e.entry.id, to)); },
+    onMove: moveTo,
     rail: { acts, pad, tagOpen, flash, target, rest: inRow, info: look.info, plates: fe ? plates(fe) : null, strip, onFinish: finish } };
   const Nav = { list: ListNav, swipe: SwipeNav, jump: JumpNav, pages: PagesNav, rail: RailNav }[look.nav];
 

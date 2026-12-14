@@ -161,6 +161,17 @@ describe('edit routines', () => {
     expect(showToast).toHaveBeenCalledWith('Morning moved to place 2', expect.anything());
   });
 
+  it('drags each routine by the shared handle, right in the list (no separate reorder mode), hidden from VoiceOver', async () => {
+    const store = demoStore();
+    await render(<RoutinesReorder store={store} />, { wrapper });
+    expect(screen.getByTestId('routines-order')).toBeTruthy();
+    for (const id of ['morning', 'midday', 'night']) {
+      expect(screen.getByTestId(`routine-grip-${id}`, { includeHiddenElements: true }).props.importantForAccessibility).toBe('no-hide-descendants');
+    }
+    // VoiceOver still reads each routine's window and items beside its Move up and Move down.
+    expect(screen.getByLabelText('Reorder Night. Swipe up or down to move it.').props.accessibilityValue.text).toMatch(/9:30 PM/);
+  });
+
   it('sets its subtitle at the full width, as the mockup does, so it reads as one line', async () => {
     await render(<RoutinesReorder store={demoStore()} />, { wrapper });
     const { StyleSheet } = require('react-native');

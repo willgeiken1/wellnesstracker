@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { PanResponder, Switch as RNSwitch, View } from 'react-native';
+import { Switch as RNSwitch, View } from 'react-native';
 import { Button, Chip, Chips, Icon, KitText, List, SegmentedControl, SheetHeader, Tappable, TextField, useKit } from '@/components/kit';
+import { DragGrip } from '@/components/drag-grip';
+import { DragList, type DragInfo } from '@/components/drag-list';
 import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
-import { closeSheet, FoodSheet, LinkRow, RowLine, useLatest } from './sheet';
+import { closeSheet, FoodSheet, LinkRow, RowLine } from './sheet';
 import { Caption, SectionLabel, WaterIcon } from './ui';
 import { showToast } from '../shell/toast';
 import { fresh, useFoodRevision } from './use-food-revision';
@@ -24,8 +26,9 @@ export function moveContainer(cs: Container[], from: number, to: number) {
 }
 
 /**
- * Containers (`water-containers`): units, the order (drag the grip, or swipe up or down on it with VoiceOver), which
- * 2 to 4 are quick add, and a form to add or edit one. Saved on the phone on every change.
+ * Containers (`water-containers`): units, the order (drag a row by its handle, right in the list, the way every list does:
+ * components/drag-list; VoiceOver: Move earlier and Move later on the row), which 2 to 4 are quick add, and a form to add or
+ * edit one. Saved on the phone on every change.
  */
 export function ContainersSheet({ repo }: { repo: Repository }) {
   const revision = useFoodRevision(repo);
@@ -43,38 +46,30 @@ export function ContainersSheet({ repo }: { repo: Repository }) {
     <SegmentedControl height={36} label={t('foodUnits')} value={u} onChange={(v: WaterUnit) => setWaterUnit(repo, v)}
       options={[{ value: 'oz', label: t('foodFluidOunces') }, { value: 'ml', label: t('foodMilliliters') }]} />
     <SectionLabel title={t('foodYourContainers')} aside={fill(t('foodNOnQuick'), { n: nq })} asideNumeric />
-    <List>
-      {cs.map((c, i) => <ContainerRow key={c.id} c={c} u={u} i={i} count={cs.length} onEdit={() => setEdit(c.id)} onToggle={on => toggle(c, on)}
-        onMove={(to, spoken) => { move(i, to); if (spoken) showToast(fill(t('foodMovedTo'), { name: c.name, n: to + 1 }), { color: 'water' }); else showToast(t('foodOrderSaved'), { color: 'water' }); }} />)}
+    {/* Not clipped, so a lifted row's shadow and lift show past the list's edge. Rows draw no fill of their own until lifted. */}
+    <List style={{ overflow: 'visible' }}>
+      <DragList testID="containers-order" data={cs} keyOf={c => c.id} onReorder={(from, to) => { move(from, to); showToast(t('foodOrderSaved'), { color: 'water' }); }}
+        renderItem={(c, info) => { const i = cs.indexOf(c);
+          return <ContainerRow c={c} u={u} i={i} info={info} onEdit={() => setEdit(c.id)} onToggle={on => toggle(c, on)}
+            onStep={d => { const to = i + d; if (to < 0 || to >= cs.length) return; move(i, to); showToast(fill(t('foodMovedTo'), { name: c.name, n: to + 1 }), { color: 'water' }); }} />; }} />
       <View style={{ paddingTop: 1 }}><RowLine inset={0} /><LinkRow first={false} icon="plus" color="water" title={t('foodAddContainerRow')} sub={t('foodAddContainerSub')} onPress={() => setEdit('new')} /></View>
     </List>
     <Caption>{t('foodContainersNote')}</Caption>
   </FoodSheet>;
 }
 
-function ContainerRow({ c, u, i, count, onEdit, onToggle, onMove }: {
-  c: Container; u: WaterUnit; i: number; count: number; onEdit: () => void; onToggle: (on: boolean) => void; onMove: (to: number, spoken: boolean) => void;
+function ContainerRow({ c, u, i, info, onEdit, onToggle, onStep }: {
+  c: Container; u: WaterUnit; i: number; info: DragInfo; onEdit: () => void; onToggle: (on: boolean) => void; onStep: (d: -1 | 1) => void;
 }) {
-  const k = useKit();
-  const [dy, setDy] = useState(0), [drag, setDrag] = useState(false);
-  const live = useLatest({ i, count, onMove });
-  const [pan] = useState(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true, onMoveShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => { setDrag(true); setDy(0); },
-    onPanResponderMove: (_, g) => setDy(g.dy),
-    onPanResponderRelease: (_, g) => { setDrag(false); setDy(0); const { i: at, count: n, onMove: mv } = live(); const to = Math.max(0, Math.min(n - 1, at + Math.round(g.dy / ROW))); if (to !== at) mv(to, false); },
-    onPanResponderTerminate: () => { setDrag(false); setDy(0); },
-  }));
-  return <View testID={`container-row-${c.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: i > 0 ? ROW + 1 : ROW, paddingTop: i > 0 ? 1 : 0, paddingLeft: 2, paddingRight: 8, backgroundColor: drag ? k.cardBg : 'transparent',
-    zIndex: drag ? 2 : 0, transform: [{ translateY: dy }, { scale: drag && !k.reduceMotion ? 1.02 : 1 }], boxShadow: drag ? '0px 10px 24px -10px rgba(0,0,0,0.6)' : undefined }}>
-    {i > 0 && !drag && <RowLine inset={0} />}
-    <View {...pan.panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('foodReorder'), { name: c.name })}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={e => { const to = i + (e.nativeEvent.actionName === 'decrement' ? 1 : -1); if (to >= 0 && to < count) onMove(to, true); }}
-      style={{ width: GRIP_W, height: 44, alignItems: 'center', justifyContent: 'center' }} testID={`container-grip-${c.id}`}>
-      <Icon name="rt-grip" size={20} color={k.c.ghost} />
-    </View>
+  const k = useKit(), drag = info.dragging;
+  // Its height follows its place in the data (the hairline above every row but the first), so it holds still while a row is held.
+  return <View testID={`container-row-${c.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: i > 0 ? ROW + 1 : ROW, paddingTop: i > 0 ? 1 : 0, paddingLeft: 2, paddingRight: 8,
+    backgroundColor: drag ? k.cardBg : 'transparent', borderRadius: drag ? 16 : 0, boxShadow: drag ? k.lift : undefined }}>
+    {!info.first && !info.anyDragging && <RowLine inset={0} />}
+    <DragGrip testID={`container-grip-${c.id}`} color={k.c['text-muted']} width={GRIP_W} />
     <Tappable dim="row" accessibilityRole="button" accessibilityLabel={fill(t('foodEditNamed'), { name: c.name, size: sizeSpoken(c.oz, u) })} onPress={onEdit}
+      accessibilityActions={[...(info.first ? [] : [{ name: 'moveUp', label: t('saMoveEarlier') }]), ...(info.last ? [] : [{ name: 'moveDown', label: t('saMoveLater') }])]}
+      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'moveUp') onStep(-1); else if (e.nativeEvent.actionName === 'moveDown') onStep(1); }}
       style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
       <View style={{ width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: k.tint(k.c.water, 0.15) }}><WaterIcon name={c.icon} size={20} color={k.c.water} /></View>
       <View style={{ flex: 1, minWidth: 0 }}>

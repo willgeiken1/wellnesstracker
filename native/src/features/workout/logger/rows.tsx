@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { DragGrip } from '@/components/drag-grip';
+import { useDragRow } from '@/components/drag-list';
 import { Icon } from '@/components/icon';
 import { alpha, font, tabular } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
@@ -202,6 +204,8 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
     </Tappable>}
     {strip}
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingLeft: 4, paddingRight: 2, paddingBottom: 12, paddingTop: info === 'stretch' ? 8 : 0 }}>
+      {/* In the one long list the card in focus drags by its handle too (`.wl-xc .hd .wl-grip`), lined up with the folded rows'. */}
+      <DragGrip testID={`logger-grip-${e.entry.id}`} color={c['text-muted']} width={40} height={40} style={{ marginLeft: -16, marginRight: -4, marginTop: -8 }} />
       <View style={{ flex: 1, minWidth: 0 }}>
         {eyebrow ? <LT w={700} s={12} color={go} style={{ marginBottom: 3 }}>{eyebrow}</LT> : null}
         <LT w={700} s={20} lh={1.2} tr={-0.01} lines={3} color={c.text}>{e.label}</LT>
@@ -229,19 +233,28 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
 }
 
 /** An exercise folded to one line (`.fl`): its number or a check, sets and best, and a way in. */
-export function FoldLine({ e, ei, at = ei, next, col, onPress, onSwap }: { e: ExerciseView; ei: number; /** Its place as shown (follows a drag live). */ at?: number; next?: boolean; col: LoggerColors; onPress: () => void; onSwap: () => void }) {
+export function FoldLine({ e, ei, at = ei, next, col, onPress, onSwap, onStep }: {
+  e: ExerciseView; ei: number; /** Its place as shown (follows a drag live). */ at?: number; next?: boolean; col: LoggerColors; onPress: () => void; onSwap: () => void;
+  /** Move it one place earlier (-1) or later (1): VoiceOver's Move earlier and Move later, in a list that drags. */ onStep?: (d: -1 | 1) => void;
+}) {
   const { c, go } = col, sets = trCount('trainingSetCount', e.total);
+  // In the one long list each exercise drags by its handle, right in the list (mockup v35, Will Dec 13): no Reorder mode.
+  const inList = !!useDragRow() && !!onStep;
   const first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const plan = first ? (first.lastW != null && first.lastR != null ? wr(first.lastW, first.lastR)
     : first.weightHint && first.repsHint ? wr(Number(first.weightHint), Number(first.repsHint)) : '') : '';
   const line = e.all && e.best ? tr('wkSetsBest', { sets, set: wr(e.best.w, e.best.r) })
     : e.done ? (plan ? tr('wkSetsPart', { done: e.done, sets, set: plan }) : tr('wkSetsPartOnly', { done: e.done, sets }))
       : plan ? tr('wkSetsLine', { sets, set: plan }) : sets;
-  // The row opens the exercise; its labeled Swap beside it is a button of its own (`.fl`: `.flm` and `.wsw.q`).
-  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 20, marginBottom: 8,
+  // The row opens the exercise; its labeled Swap beside it is a button of its own (`.fl`: `.flm` and `.wsw.q`). In the list
+  // its handle sits first (`.wl-grip`).
+  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 20, marginBottom: 8, paddingLeft: inList ? 2 : 0,
     backgroundColor: col.card, boxShadow: next ? [col.k.cardEdge, `inset 0px 0px 0px 1.5px ${c['hair-2']}`].filter(Boolean).join(', ') : col.k.cardEdge }}>
+    {inList && <DragGrip testID={`logger-grip-${e.entry.id}`} color={c['text-muted']} width={40} />}
     <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityLabel={`${e.label}, ${line}`} accessibilityHint={tr('wkGoTo', { name: e.label })} onPress={onPress}
-      style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: 14, paddingRight: 4, borderRadius: 20 }}>
+      accessibilityActions={inList ? [...(at > 0 ? [{ name: 'moveUp', label: tr('saMoveEarlier') }] : []), { name: 'moveDown', label: tr('saMoveLater') }] : undefined}
+      onAccessibilityAction={inList ? ev => { if (ev.nativeEvent.actionName === 'moveUp') onStep?.(-1); else if (ev.nativeEvent.actionName === 'moveDown') onStep?.(1); } : undefined}
+      style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: inList ? 0 : 14, paddingRight: 4, borderRadius: 20 }}>
       <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: e.all ? alpha(go, 0.18) : c['surface-2'] }}>
         {e.all ? <Glyph name="check" size={14} weight={2.6} color={go} /> : <LT w={700} s={13} lh={1} num color={c.text}>{at + 1}</LT>}
       </View>

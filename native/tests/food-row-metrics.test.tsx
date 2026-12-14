@@ -75,7 +75,8 @@ test('water containers: rows are 69 pt apart and the icon sits 16 pt further fro
   await render(<ContainersSheet repo={repo} />, { wrapper });
   expect(flat(screen.getByTestId(`container-row-${cs[0].id}`)).height).toBe(68);
   expect(flat(screen.getByTestId(`container-row-${cs[1].id}`)).height).toBe(69);
-  const row = flat(screen.getByTestId(`container-row-${cs[1].id}`)), grip = flat(screen.getByTestId(`container-grip-${cs[1].id}`));
+  const row = flat(screen.getByTestId(`container-row-${cs[1].id}`)), grip = flat(screen.getByTestId(`container-grip-${cs[1].id}`, { includeHiddenElements: true }));
+  // The handle is the shared drag handle, hidden from VoiceOver (the row has Move earlier and Move later).
   // Row padding, the grip and the gap after it: where the icon starts, 16 pt more than the old 46.
   expect(num(row.paddingLeft) + num(grip.width) + num(row.gap)).toBe(62);
 });
