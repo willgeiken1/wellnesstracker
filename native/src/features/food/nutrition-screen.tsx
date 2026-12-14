@@ -60,8 +60,9 @@ function DayPart({ repo }: { repo: Repository }) {
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
         <View>
           <KitText weight={700} size={10.5} lineHeight={1} tracking={0.14} color="text-muted" style={capitals}>{isToday ? t('foodEatenToday') : fill(t('foodEatenOn'), { day: weekdayName(day) })}</KitText>
+          {/* The unit keeps the number's 1.1 line height at its own size (`.fd-cv small`), so the line stays 26.4 pt and the card 240 pt. */}
           <KitText weight={700} size={24} lineHeight={1.1} tracking={-0.02} numeric style={{ marginTop: 6 }}>{enNum(v.eaten, u)}
-            <KitText weight={600} tracking={0} size={13} color="text-muted" style={proportional}>{` ${fill(enText(t('foodOfGoalKcal'), u), { goal: enNum(v.goal, u) })}`}</KitText></KitText>
+            <KitText weight={600} tracking={0} size={13} lineHeight={1.1} color="text-muted" style={proportional}>{` ${fill(enText(t('foodOfGoalKcal'), u), { goal: enNum(v.goal, u) })}`}</KitText></KitText>
         </View>
         {v.burned != null ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 22, paddingHorizontal: 8, borderRadius: 999, backgroundColor: k.tint(k.c['text-muted'], 0.16) }}>
           <Icon name="apple" size={12} color={k.c['text-muted']} /><KitText weight={600} size={12} color="text-muted">{fill(t('foodNBurned'), { v: enNum(v.burned, u) })}</KitText>
