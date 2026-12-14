@@ -73,11 +73,14 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
       // Today follows its day through a move (the split's pointer is the day, not the place), so its mark moves with the row.
       content: ({ order }) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 4, paddingRight: 12 }}>
         <Bdg n={numberAt(order, d.routineId)} on={today} rest={d.rest} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <KitText weight={700} size={16} lineHeight={1.25} style={{ color: d.rest ? a.muted : a.text }}>{name}</KitText>
-          <KitText weight={600} size={13} lineHeight={1.35} color="text-muted">{sub}</KitText>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          {/* Mockup v35: Today sits right after the day's name. */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 }}>
+            <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} style={{ color: d.rest ? a.muted : a.text }}>{name}</KitText>
+            {today ? <View testID={`split-day-${i}-today`}><Tag text={tr('saToday')} go /></View> : null}
+          </View>
+          <KitText weight={500} size={13} lineHeight={1.35} color="text-muted">{sub}</KitText>
         </View>
-        {today ? <Tag text={tr('saToday')} go /> : null}
         <View style={{ opacity: 0.7 }}><Icon name="chevron-right" size={17} color={a.muted} /></View>
       </View>,
       actions: [
@@ -129,7 +132,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
         <KitText weight={700} size={15}>{tr('saNoDays')}</KitText>
         <KitText weight={500} size={13} color="text-muted" style={{ textAlign: 'center' }}>{tr('saNoDaysBody')}</KitText>
       </View></Grp>}
-    <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
       <ABtn kind="card" icon="plus" label={tr('sxAddDay')} onPress={() => add(false)} testID="split-add-day" style={{ flex: 1 }} />
       <ABtn kind="card" quiet icon="moon" label={tr('sxAddRestDay')} onPress={() => add(true)} testID="split-add-rest" style={{ flex: 1 }} />
     </View>

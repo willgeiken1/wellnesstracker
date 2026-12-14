@@ -398,6 +398,9 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     await fireEvent(screen.getByTestId('split-name'), 'submitEditing');
     expect(store.view()!.def.name).toBe('My Upper Lower');
     expect(screen.getByRole('button', { name: /^Upper A, Today, / })).toBeTruthy();
+    // Today sits by the name (mockup v35); only the day that is up carries it.
+    expect(screen.getByTestId('split-day-0-today')).toBeTruthy();
+    expect(screen.queryByTestId('split-day-1-today')).toBeNull();
     await act11y(/^Lower A, /, 'activate');
     expect(push).toHaveBeenLastCalledWith({ pathname: '/training/split-day', params: { id: store.view()!.days[1].routineId } });
     // Planning shows no sets or reps.

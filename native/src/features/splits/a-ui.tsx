@@ -86,8 +86,8 @@ export function Hair({ left }: { left: number }) {
 /** A small capital tag (`.tag`), in Training's colour for Today. */
 export function Tag({ text, go, picked }: { text: string; go?: boolean; picked?: boolean }) {
   const a = useA();
-  return <View style={{ height: 22, paddingHorizontal: 8, borderRadius: 999, justifyContent: 'center', backgroundColor: go ? alpha(a.go, 0.17) : a.fill }}>
-    <KitText weight={700} size={10.5} lineHeight={1} tracking={0.05} style={[capitals, { color: go ? a.go : picked ? a.pickedSub : a.muted }]}>{text}</KitText>
+  return <View style={{ height: 22, paddingHorizontal: 8, borderRadius: 999, justifyContent: 'center', backgroundColor: go ? alpha(a.go, 0.16) : a.fill }}>
+    <KitText weight={700} size={11} lineHeight={1} tracking={0.05} style={[capitals, { color: go ? a.go : picked ? a.pickedSub : a.muted }]}>{text}</KitText>
   </View>;
 }
 /** A day's number in the order (`.bdg`): filled in Training's colour for today, a ring with a moon for a rest day. */
@@ -196,22 +196,23 @@ export function Toggle({ title, sub, value, onChange, testID }: { title: string;
   </Tappable>;
 }
 
-/** The design's buttons: `go` (Training's colour), `sec` (a fill), `card` (an add button on the page) and `addx` (an accent tint). */
+/** The design's buttons: `go` (Training's colour), `sec` (a fill), `card` (Add day on the page) and `addx` (Add exercise, a Training tint). */
 export function ABtn({ label, icon, kind, onPress, testID, accessibilityLabel, style, quiet, disabled }: {
   label: string; icon?: IconName; kind: 'go' | 'sec' | 'card' | 'addx'; onPress: () => void; testID?: string; accessibilityLabel?: string;
-  style?: StyleProp<ViewStyle>; /** A card button whose text is plain (Add rest day), its icon muted. */ quiet?: boolean; disabled?: boolean;
+  style?: StyleProp<ViewStyle>; /** A card button whose text is plain (Add rest day). */ quiet?: boolean; disabled?: boolean;
 }) {
-  const a = useA();
-  const ink = kind === 'go' ? a.onGo : kind === 'sec' || quiet ? a.text : a.accent;
+  const a = useA(), add = kind === 'card' || kind === 'addx';
+  const ink = kind === 'go' ? a.onGo : kind === 'sec' || quiet ? a.text : a.go;
+  // Mockup v35 `.spa-add` and `.spa-addx`: pills in Training's colour.
   const box: ViewStyle = kind === 'go' ? { height: 52, borderRadius: 16, backgroundColor: a.go, boxShadow: `0px 10px 22px -12px ${alpha(a.go, 0.8)}` }
     : kind === 'sec' ? { height: 52, borderRadius: 16, backgroundColor: a.fill }
-      : kind === 'card' ? { minHeight: 50, borderRadius: 16, paddingHorizontal: 14, backgroundColor: a.card, boxShadow: a.depthSm }
-        : { minHeight: 48, borderRadius: 15, backgroundColor: alpha(a.accent, 0.12) };
+      : kind === 'card' ? { minHeight: 48, borderRadius: 999, paddingHorizontal: 14, backgroundColor: a.card, boxShadow: a.depthSm }
+        : { minHeight: 50, borderRadius: 999, backgroundColor: mix(a.go, a.card, 0.16) };
   return <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={disabled ? { disabled } : undefined}
     disabled={disabled} onPress={onPress} testID={testID}
     style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, box, disabled ? { opacity: 0.45, boxShadow: undefined } : null, style]}>
-    {icon ? <Icon name={icon} size={18} color={quiet ? a.muted : ink} /> : null}
-    <KitText weight={700} size={kind === 'go' || kind === 'sec' ? 16 : 15} lineHeight={1.2} style={{ color: ink, flexShrink: 1, textAlign: 'center' }}>{label}</KitText>
+    {icon ? <Icon name={icon} size={add ? 17 : 18} color={ink} /> : null}
+    <KitText weight={add ? 600 : 700} size={add || kind === 'go' || kind === 'sec' ? 16 : 15} lineHeight={1.2} style={{ color: ink, flexShrink: 1, textAlign: 'center' }}>{label}</KitText>
   </Tappable>;
 }
 
