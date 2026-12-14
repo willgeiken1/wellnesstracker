@@ -400,3 +400,8 @@ export function exerciseDetails(store: WorkoutStore, session: Row, e: ExerciseVi
     main: ex.main ? label(ex.main) : null, more: ex.helpers.filter(m => m !== ex.main).map(label),
   };
 }
+
+/** Whether a workout has anything to save: a checked-off working set, or one side of a unilateral working set (finishing
+ * keeps that side as a one-side row). Warm-ups alone don't count. */
+export const hasWork = (view: Pick<LoggerView, 'done' | 'exercises'>) =>
+  view.done > 0 || view.exercises.some(e => e.unilateral && e.sets.some(s => !s.warm && (s.left || s.right)));

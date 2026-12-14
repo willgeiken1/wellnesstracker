@@ -4,7 +4,7 @@ import { fromWire, pushRow } from '../src/data/rows';
 import type { Row } from '../src/data/rows';
 import { WorkoutStore, halfRestId } from '../src/data/workout/store';
 import { applyActivityEvents, workoutActivityState } from '../src/features/workout/live-activity';
-import { checkSet, checkSide, exerciseDetails, limbFor, loggerView, sideName } from '../src/features/workout/logger/model';
+import { checkSet, checkSide, exerciseDetails, hasWork, limbFor, loggerView, sideName } from '../src/features/workout/logger/model';
 import { nextField } from '../src/features/workout/logger/keypad';
 import { sessionResult } from '../src/features/workout/screens/model';
 import { TrainingData } from '../src/features/workout/training-data';
@@ -65,6 +65,14 @@ describe('logging each side', () => {
     expect(view().current).toEqual({ entryId: curl.id, index: 0 });
     // The half counts in the volume, not in the sets done.
     expect(view()).toMatchObject({ done: 0, volume: 350 });
+  });
+  test('a workout with only one side logged can still be finished: it has work to save', () => {
+    const { store, curl, curlView, view } = workout();
+    expect(hasWork(view())).toBe(false);
+    store.editDraft(curl.id, 0, { weight: '35', reps: '10' });
+    checkSide(store, curlView(), curlView().sets[0], 'left', NOW);
+    expect(view().done).toBe(0);
+    expect(hasWork(view())).toBe(true);
   });
   test('the right side fills from its own hints and finishes the set, saved as both sides', () => {
     const { store, curl, curlView, view } = workout();

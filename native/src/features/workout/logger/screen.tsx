@@ -34,7 +34,7 @@ import { Glyph } from './glyph';
 import { Keypad, nextField, padLastOf, padValue, type PadKey, type PadState } from './keypad';
 import { readWorkoutLook, type WkRest } from './look';
 import { addWarmups, barFor, checkSet, checkSide, deleteSet, discardSession, exerciseDetails, focusAfterLog, loggerView, nextIn, nextUnfinished, noteOpenKey, plateText, removeExercise,
-  rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
+  hasWork, rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
 import type { Side } from '@/core/workout/sides';
 import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type NavProps } from './navs';
 import { RailNav } from './rail';
@@ -286,7 +286,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const finish = () => {
     tuck();
     if (past || editing) { setFinishSheet(true); return; }
-    if (!view.done) {
+    if (!hasWork(view)) {
       actionSheet({ title: tr('trainingNoneChecked'), message: tr('trainingNoneCheckedBody'), cancel: tr('trainingKeepLogging'),
         actions: [{ label: tr('trainingDiscardWorkout'), destructive: true, run: () => run(() => { discardSession(store, session.id); leaveLogger(); showToast(tr('trainingDiscarded')); }) }] });
       return;
