@@ -147,7 +147,12 @@ export function loggerView(store: WorkoutStore, session: Row): LoggerView {
     const warmSets = sets.filter(s => s.warm), top = Number(sets.find(s => !s.warm)?.weightHint);
     if (warmSets.length && top > 0) {
       const ramp = warmRamp(warmSets.length, top, unit, store.preferences().exercise(name).equipment === 'barbell' ? barFor(store, name, unit) : undefined);
-      warmSets.forEach((s, i) => { const r = ramp[Math.min(i, ramp.length - 1)]; s.weightHint = String(r.weight); s.repsHint = String(r.reps); });
+      // A unilateral warm-up ramps both sides alike; the right side still follows what was typed on the left.
+      warmSets.forEach((s, i) => {
+        const r = ramp[Math.min(i, ramp.length - 1)];
+        s.weightHint = String(r.weight); s.repsHint = String(r.reps);
+        if (one) { s.rightWeightHint = s.draft.weight || s.weightHint; s.rightRepsHint = s.draft.reps || s.repsHint; }
+      });
     }
     const work = sets.filter(s => !s.warm), checked = work.filter(s => s.done);
     // A one-side set is judged by its weaker side, as it is saved and as earlier sessions' records were, so an unchanged set is never a record.

@@ -4,7 +4,7 @@ import { fromWire, pushRow } from '../src/data/rows';
 import type { Row } from '../src/data/rows';
 import { WorkoutStore, halfRestId } from '../src/data/workout/store';
 import { applyActivityEvents, workoutActivityState } from '../src/features/workout/live-activity';
-import { checkSet, checkSide, exerciseDetails, hasWork, limbFor, loggerView, sideName } from '../src/features/workout/logger/model';
+import { addWarmups, checkSet, checkSide, exerciseDetails, hasWork, limbFor, loggerView, sideName } from '../src/features/workout/logger/model';
 import { nextField } from '../src/features/workout/logger/keypad';
 import { sessionResult } from '../src/features/workout/screens/model';
 import { TrainingData } from '../src/features/workout/training-data';
@@ -196,6 +196,34 @@ describe('finishing and history', () => {
     expect(e().best).toMatchObject({ w: 40, r: 8 });
     expect(e().sets[0].pr).toBe(true);
     expect(exerciseDetails(store, repo.get('sessions', next.id)!, e()).e1rm).toBeCloseTo(40 * (1 + 8 / 30));
+  });
+});
+
+describe('warm-ups', () => {
+  test('auto warm-ups ramp both sides the same, and logging the right side first saves the ramp', () => {
+    const { repo, store, curl, session, curlView } = workout();
+    store.editDraft(curl.id, 0, { weight: '40', reps: '10' });
+    checkSet(store, curlView(), curlView().sets[0], NOW);
+    store.finish(session.id, { startedAt: NOW - 600_000, finishedAt: NOW - 1000, notes: '' }, NOW);
+    // The next workout adds warm-ups that last time did not have.
+    const next = store.start(undefined, NOW + 86_400_000);
+    const again = store.addExercise(next.id, 'Hammer Curl', 1);
+    store.setUnilateral(again.id, true);
+    addWarmups(store, again.id, 2);
+    const e = () => loggerView(store, repo.get('sessions', next.id)!).exercises[0];
+    const [w1, w2, work] = e().sets;
+    expect(work.warm).toBe(false);
+    expect(work.rightWeightHint).toBe(work.weightHint);
+    for (const w of [w1, w2]) {
+      expect(w.warm).toBe(true);
+      expect(Number(w.weightHint)).toBeLessThan(Number(work.weightHint));
+      expect([w.rightWeightHint, w.rightRepsHint]).toEqual([w.weightHint, w.repsHint]);
+    }
+    expect(checkSide(store, e(), e().sets[0], 'right', NOW + 86_400_000)).toBe('done');
+    expect(store.drafts(again.id)[0]).toMatchObject({ half: 'right', rightWeight: w1.weightHint, rightReps: w1.repsHint });
+    // A value typed on the left side still leads the right side's hint.
+    store.editDraft(again.id, 1, { weight: '25' });
+    expect(e().sets[1]).toMatchObject({ weightHint: w2.weightHint, rightWeightHint: '25', rightRepsHint: w2.repsHint });
   });
 });
 
