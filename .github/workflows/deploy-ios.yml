@@ -202,7 +202,7 @@ jobs:
       # token, upload-only), which is added only once crash reporting is approved (native/docs/testflight.md). The
       # update is already live by now, so a failed upload warns and leaves the deploy green.
       - name: Send the update's source maps to Sentry
-        if: steps.plan.outputs.action == 'update'
+        if: needs.plan.outputs.action == 'update'
         continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
