@@ -1,4 +1,5 @@
 import { app } from "../runtime.js";
+import { routineDayKey } from "./routine-dose.js";
 import { canMutateRoutines, isLive, normalizeDailyRoutines, projectDailyRoutines, putDailyRoutines } from "./daily-routines-store.js";
 
 /* Home tiles for Routines. The flag stays off in source. These ids are not
@@ -173,17 +174,14 @@ function routinesView(state) {
   };
 }
 
-function dayKey() {
-  if (typeof app.today === "function") {
-    try {
-      const day = app.today();
-      if (typeof day === "string" && day) return day;
-    } catch (e) { /* fall through */ }
-  }
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const date = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${date}`;
+/* The routine day, from the same clock and rollover hour the Routines tab logs
+   against. Before the rollover hour it is still yesterday, so an item logged
+   then shows as logged here too. */
+function dayKey(date, state) {
+  const from = state || app.state;
+  const store = from && from.dailyRoutines;
+  const hour = store && store.settings ? store.settings.dayRolloverHour : undefined;
+  return routineDayKey(paintDate(date), hour);
 }
 
 function paintDate(date) {
@@ -287,7 +285,7 @@ export function renderRoutineTileHTML(id, options) {
   const opts = options || {};
   const state = opts.state || app.state;
   const view = routinesView(state);
-  const day = opts.day || dayKey();
+  const day = opts.day || dayKey(opts.date, state);
   const size = opts.size === "small" || opts.size === "medium" ? opts.size : routineDefaultSize(id);
   const layout = opts.layout || {};
   const target = routineTileTarget(id);

@@ -297,3 +297,24 @@ describe("routine day view", { concurrency: false }, () => {
     assert.doesNotMatch(page, /routines-flag/);
   });
 });
+
+test("item timing follows the chosen rollover hour, for doses and for other items", () => {
+  signIn("2026-11-20", 4, 30);
+  const morning = blockId("Morning routine");
+  assert.equal(addRoutineItem(app.state, morning, { name: "Example Compound A", kind: "dose", amount: 250, unit: "mcg" }), true);
+  app.state.dailyRoutines.settings = { ...(app.state.dailyRoutines.settings || {}), dayRolloverHour: 6, updatedAt: 99 };
+  // 4:30 AM with a 6 AM rollover is still the 19th's routine day, and its 5 AM Morning dose is 30 minutes away.
+  const dose = routineNextItem(app.state.dailyRoutines, new Date(2026, 10, 20, 4, 30, 0), "2026-11-19");
+  assert.equal(dose.item.name, "Example Compound A");
+  assert.equal(dose.overdue, false);
+  assert.equal(dose.waitMin, 30);
+
+  signIn("2026-11-20", 2, 0);
+  const morningAgain = blockId("Morning routine");
+  assert.equal(addRoutineItem(app.state, morningAgain, { name: "Example Check", kind: "check" }), true);
+  // 2 AM with the default 4 AM rollover is still the 19th, whose 5 AM Morning start has passed.
+  const check = routineNextItem(app.state.dailyRoutines, new Date(2026, 10, 20, 2, 0, 0), "2026-11-19");
+  assert.equal(check.item.name, "Example Check");
+  assert.equal(check.overdue, true);
+  assert.equal(check.waitMin, 180, "the next start is 5 AM, three hours away");
+});

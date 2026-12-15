@@ -335,11 +335,14 @@ function blockStartsFor(projected, item) {
   return starts;
 }
 
-/* Overdue means every start named on this item has passed today.
+/* Overdue means every start named on this item has passed in this routine day.
    A later block the same day is still upcoming, so the row is not overdue.
-   A renamed block has no start, so it is not overdue and has no countdown. */
+   A renamed block has no start, so it is not overdue and has no countdown.
+   The routine day runs from the rollover hour to the next one, so before that
+   hour it is still yesterday and its starts have all passed. */
 function itemTiming(projected, item, date, day) {
   if (!item || !(date instanceof Date) || Number.isNaN(date.getTime())) return { waitMin: null, overdue: false };
+  const hour = projected && projected.settings && projected.settings.dayRolloverHour;
   if (item.kind === "dose") {
     const result = nextDoseCountdown({
       item,
@@ -348,13 +351,16 @@ function itemTiming(projected, item, date, day) {
       logs: [],
       date,
       day,
+      hour,
     });
     if (!result || typeof result.waitMin !== "number") return { waitMin: null, overdue: false };
     return { waitMin: result.waitMin, overdue: result.tomorrow === true };
   }
-  const starts = blockStartsFor(projected, item);
+  const boundaryMin = routineDayRolloverHour(hour) * 60;
+  const sinceRollover = (min) => (min - boundaryMin + 24 * 60) % (24 * 60);
+  const starts = blockStartsFor(projected, item).map(sinceRollover).sort((a, b) => a - b);
   if (!starts.length) return { waitMin: null, overdue: false };
-  const nowMin = date.getHours() * 60 + date.getMinutes();
+  const nowMin = sinceRollover(date.getHours() * 60 + date.getMinutes());
   let target = null;
   for (const start of starts) {
     if (start >= nowMin) {
