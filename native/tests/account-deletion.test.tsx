@@ -5,7 +5,8 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { AuthContext, AuthProvider, useAuth, type AuthState } from '../src/auth/provider';
 import { Account } from '../src/auth/screens';
 import { ThemeProvider } from '../src/design/theme-provider';
-import { AccountDeletionFailed, AccountDeletionUncertain, DELETION_SETTLES_MS, DepartureFailure } from '../src/auth/sign-out';
+import { AccountDeletionCancelled, AccountDeletionFailed, AccountDeletionUncertain, DELETION_SETTLES_MS, DepartureFailure } from '../src/auth/sign-out';
+import { appleRevokeCode } from '../src/auth/apple-revoke';
 import { clearLocalSession, storedSessionOwner } from '../src/auth/client';
 import { OWNER_A, syntheticRow } from '../fixtures/sync';
 import { openLocalDatabase } from '../src/data/database';
@@ -26,6 +27,7 @@ jest.mock('../src/data/sync/supabase',()=>({SupabaseTransport:class {
   owner:string;constructor(_client:unknown,owner:string){this.owner=owner;}
   async pull(){return [];} async push(){throw new Error('offline fixture');}
 }}));
+jest.mock('../src/auth/apple-revoke',()=>({...jest.requireActual('../src/auth/apple-revoke'),appleRevokeCode:jest.fn(async()=>null)}));
 jest.mock('expo-network',()=>({addNetworkStateListener:jest.fn(()=>({remove:jest.fn()}))}));
 jest.mock('../src/phone-only/export',()=>({exportAccountBackup:jest.fn(async()=>{}),exportPhoneBackup:jest.fn(async()=>{})}));
 
@@ -37,7 +39,8 @@ jest.mock('expo-file-system',()=>{
   return {Directory,File,Paths:{document:{uri:'file:///docs/'},cache:{uri:'file:///caches/'}}};
 });
 const PHOTO='file:///docs/profile-photo/fixture-1.jpg';
-function session(owner:string){return {user:{id:owner,email:'fixture@example.test'}} as Session;}
+let mockApple=false;
+function session(owner:string){return {user:{id:owner,email:'fixture@example.test',...(mockApple?{app_metadata:{provider:'apple',providers:['apple']},identities:[{provider:'apple',id:'apple-fixture'}]}:{})}} as Session;}
 function fixtureRepo(owner:string){
   // One unsynced row: deletion must not be blocked by it.
   let pending=owner===OWNER_A?[{row:syntheticRow(),revision:'100:fixture'}]:[];
@@ -54,7 +57,7 @@ function clientFixture(invoke:jest.Mock,getUser:jest.Mock=jest.fn(async()=>{thro
 }
 let observed:AuthState;
 function Probe(){observed=useAuth();return null;}
-beforeEach(()=>{mockFiles.clear();mockStuck.clear();mockFiles.add(PHOTO);jest.clearAllMocks();jest.spyOn(AppState,'addEventListener').mockImplementation(()=>({remove:jest.fn()}));jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);});
+beforeEach(()=>{mockApple=false;mockFiles.clear();mockStuck.clear();mockFiles.add(PHOTO);jest.clearAllMocks();jest.spyOn(AppState,'addEventListener').mockImplementation(()=>({remove:jest.fn()}));jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);});
 async function mountProvider(invoke:jest.Mock,getUser?:jest.Mock){
   const a=fixtureRepo(OWNER_A),guest=fixtureRepo('guest');
   jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:(owner:string)=>owner===OWNER_A?a:owner==='guest'?guest:fixtureRepo(owner)} as never);
@@ -107,6 +110,40 @@ test.each([
   await view.unmount();
 });
 
+test('an account that signs in with Apple sends a fresh Apple code with the delete, and an email account never asks Apple',async()=>{
+  const invoke=jest.fn(async()=>({data:{ok:true,appleRevoke:'revoked'},error:null})) as jest.Mock;
+  mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce('c.fixture');
+  const {a,guest,view}=await mountProvider(invoke);
+  await act(async()=>{await observed.deleteAccount!();});
+  expect(appleRevokeCode).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',appleAuthorizationCode:'c.fixture'}});
+  await waitFor(()=>expect(observed.repository).toBe(guest));expect(a.wipe).toHaveBeenCalledTimes(1);
+  await view.unmount();
+  mockApple=false;jest.mocked(appleRevokeCode).mockClear();
+  const plain=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
+  const second=await mountProvider(plain);
+  await act(async()=>{await observed.deleteAccount!();});
+  expect(appleRevokeCode).not.toHaveBeenCalled();expect(plain).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  await second.view.unmount();
+});
+test('without an Apple code the account is still deleted',async()=>{
+  const invoke=jest.fn(async()=>({data:{ok:true,appleRevoke:'no_code'},error:null})) as jest.Mock;
+  mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce(null);
+  const {a,guest,view}=await mountProvider(invoke);
+  await act(async()=>{await observed.deleteAccount!();});
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  await waitFor(()=>expect(observed.repository).toBe(guest));expect(a.wipe).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+test('closing Apple\'s sheet stops the delete with nothing sent and nothing erased',async()=>{
+  const invoke=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
+  mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce('cancelled');
+  const {a,fixture,view}=await mountProvider(invoke);
+  await act(async()=>{await expect(observed.deleteAccount!()).rejects.toBeInstanceOf(AccountDeletionCancelled);});
+  expect(invoke).not.toHaveBeenCalled();expect(a.wipe).not.toHaveBeenCalled();expect(fixture.auth.signOut).not.toHaveBeenCalled();
+  expect(observed.session?.user.id).toBe(OWNER_A);expect(observed.repository).toBe(a);expect(mockFiles.has(PHOTO)).toBe(true);
+  await view.unmount();
+});
 const state=():AuthState=>({session:{user:{id:'fixture',email:'fixture@example.test'}} as Session,demo:false,ready:true,configured:true,configError:null,
   repository:{owner:'fixture'} as unknown as Repository,pending:0,conflicts:0,syncStatus:'idle',lookAround:jest.fn(),signIn:jest.fn(async()=>null),
   createAccount:jest.fn(async()=>null),signOut:jest.fn(async()=>{}),syncNow:jest.fn(async()=>{}),deleteAccount:jest.fn(async()=>{})});

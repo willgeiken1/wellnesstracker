@@ -9,7 +9,7 @@ import { iconArt, iconId } from './app-icon';
 import { photoCount } from '@/features/progress/local';
 import { combos } from '@/features/food/model';
 import { st } from './copy';
-import { deletionError } from './auth-errors';
+import { deletionCancelled, deletionError } from './auth-errors';
 import { t } from '@/i18n/en';
 import { useDataActions } from './data-actions';
 import { RANGE_KINDS, canDeleteKind, firstLoggedDay, isoDay, runDateRangeDelete, type RangeKind } from './delete-range';
@@ -99,7 +99,7 @@ export function DeleteAccountPage() {
     if (going.current || !ok || !auth.deleteAccount) return;
     going.current = true; setBusy(true); setFailure(null);
     void auth.deleteAccount().then(() => { router.replace('/'); showToast(st('settingsDeletedAccount')); })
-      .catch((cause: unknown) => { setFailure(deletionError(cause)); })
+      .catch((cause: unknown) => { setFailure(deletionCancelled(cause) ? null : deletionError(cause)); })
       .finally(() => { going.current = false; setBusy(false); });
   };
   const eyebrow = (n: number) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

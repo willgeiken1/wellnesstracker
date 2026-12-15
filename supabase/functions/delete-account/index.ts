@@ -1,5 +1,7 @@
 // delete-account: permanently deletes the signed-in user.
-// Body: { "confirm": "DELETE" }
+// Body: { "confirm": "DELETE", "appleAuthorizationCode"?: string }
+// An account that signs in with Apple sends a fresh authorization code, and Insight's Sign in with Apple access is
+// revoked first (_shared/apple-revoke.js). That step never blocks the deletion; its outcome comes back as appleRevoke.
 // owner_id row-sync tables are removed only by auth.users ON DELETE CASCADE
 // during a hard GoTrue delete; delete_user_rows intentionally skips them.
 // Removes storage files, every public table row with their user_id
@@ -15,6 +17,7 @@
 import { admin, cors, json, requireUser, userStillExists, wipeStoragePrefix } from "../_shared/http.ts";
 
 import { rowSyncNotSetUp, rowSyncTables } from "../_shared/row-sync.ts";
+import { revokeAppleSignIn } from "../_shared/apple-revoke.js";
 
 const KNOWN = [
   "user_data",
@@ -66,7 +69,12 @@ Deno.serve(async (req) => {
     if (!user) return json({ error: "Sign in to delete your account." }, 401);
 
     const body = await req.json().catch(() => ({}));
-    if (body.confirm !== "DELETE") return json({ error: "Type DELETE to confirm." }, 400);
+    if (!body || typeof body !== "object" || body.confirm !== "DELETE") return json({ error: "Type DELETE to confirm." }, 400);
+
+    // While the sign-in still exists and the code is minutes old. Whatever Apple answers, the deletion goes on.
+    const appleRevoke = await revokeAppleSignIn(user, body.appleAuthorizationCode, { env: (name: string) => Deno.env.get(name) });
+    // Only the outcome word: never the code, a token or the user id. A wrong key or a missing secret shows up here.
+    if (appleRevoke === "failed" || appleRevoke === "not_set_up") console.warn("apple_revoke", appleRevoke);
 
     // Storage first so a retry can still find the folder if the auth user lingers.
     await wipeStoragePrefix(user.id);
@@ -105,7 +113,7 @@ Deno.serve(async (req) => {
         if (error || count !== 0) return json({ error: "Account deletion verification failed." }, 500);
       }
     }
-    return json({ ok: true, rowSync, cleanupErrors });
+    return json({ ok: true, rowSync, cleanupErrors, appleRevoke });
   } catch {
     return json({ error: "Couldn't delete the account. Try again." }, 500);
   }

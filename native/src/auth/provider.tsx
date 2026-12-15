@@ -13,7 +13,8 @@ import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { AccountContext, SyncSource } from '@/core/sync-state';
-import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, finishOwedErases, pendingDeletion, noteDeletionPending, clearDeletionPending, settleDeletion, DELETION_SETTLES_MS, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain } from './sign-out';
+import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, finishOwedErases, pendingDeletion, noteDeletionPending, clearDeletionPending, settleDeletion, DELETION_SETTLES_MS, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain, AccountDeletionCancelled } from './sign-out';
+import { APPLE_REVOKE_CANCELLED, appleRevokeCode, usesAppleSignIn } from './apple-revoke';
 import { bootErrorClass } from './boot-diagnostics';
 import { signOutStorage } from './sign-out-storage';
 import { clearSessionMemory, ownerChanged } from '../core/session-memory';
@@ -299,6 +300,15 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       if(!bootReady||!client||!session||!currentRepo||currentRepo.owner!==session.user.id||activeSession.current?.user.id!==session.user.id||departingOwner.current||departurePending||departureLocked.current)throw new AccountDeletionFailed();
       authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
       const owner=session.user.id;
+      // An account that signs in with Apple asks Apple for a fresh code first, so the server can take back Insight's
+      // Sign in with Apple access too. Closing Apple's sheet stops here with nothing deleted; no code never stops it.
+      let appleAuthorizationCode:string|undefined;
+      if(usesAppleSignIn(session.user)){
+        const code=await appleRevokeCode();
+        if(code===APPLE_REVOKE_CANCELLED)throw new AccountDeletionCancelled();
+        if(activeSession.current?.user.id!==owner||departingOwner.current||departureLocked.current)throw new AccountDeletionFailed();
+        if(code)appleAuthorizationCode=code;
+      }
       // Noted before the request goes out, so a kill before the reply is settled on the next launch (see the launch check below).
       let device:Repository;
       try {device=(await openLocalDatabase()).forOwner('device');noteDeletionPending(device,owner);}
@@ -306,7 +316,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       let confirmed=false;
       try {
         // The server deletes stored files, every row and the sign-in, then checks nothing is left.
-        const {data,error}=await client.functions.invoke('delete-account',{body:{confirm:'DELETE'}});
+        const {data,error}=await client.functions.invoke('delete-account',{body:appleAuthorizationCode?{confirm:'DELETE',appleAuthorizationCode}:{confirm:'DELETE'}});
         confirmed=!error&&data?.ok===true;
       } catch {confirmed=false;}
       // The erase is owed from the moment the server confirms, with nothing awaited in between: a kill after this line

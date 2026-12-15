@@ -1,7 +1,7 @@
 import { syncLineKey } from '../data/sync-line';
 import { SyncRecovery } from './sync-recovery';
 import { BootRecovery } from './boot-recovery';
-import { AccountDeletionFailed, AccountDeletionUncertain, DepartureFailure } from './sign-out';
+import { AccountDeletionCancelled, AccountDeletionFailed, AccountDeletionUncertain, DepartureFailure } from './sign-out';
 import { exportAccountBackup } from '../phone-only/export';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ageOn, onboardingProgress } from '../features/onboarding/model';
@@ -127,7 +127,7 @@ function DeleteAccountSheet({onClose}:{onClose:()=>void}) {
     if(submitting.current||typed.trim()!=='DELETE'||!auth.deleteAccount)return;
     submitting.current=true;setBusy(true);setStatus(null);
     try {await auth.deleteAccount();submitting.current=false;onClose();}
-    catch(cause) {setStatus(cause instanceof AccountDeletionUncertain?'deleteAccountUncertain':cause instanceof AccountDeletionFailed?'deleteAccountFailed':cause instanceof DepartureFailure?'deleteAccountUnfinished':'deleteAccountUncertain');}
+    catch(cause) {if(cause instanceof AccountDeletionCancelled)return;setStatus(cause instanceof AccountDeletionUncertain?'deleteAccountUncertain':cause instanceof AccountDeletionFailed?'deleteAccountFailed':cause instanceof DepartureFailure?'deleteAccountUnfinished':'deleteAccountUncertain');}
     finally {submitting.current=false;setBusy(false);}
   };
   const input={color:colors.text,backgroundColor:colors['surface-2'],borderRadius:8,minHeight:touchTarget,padding:12,fontSize:16};
