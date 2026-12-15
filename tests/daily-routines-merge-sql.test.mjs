@@ -1122,7 +1122,7 @@ test("an old purge keeps the previous day and a new purge drops only the early d
   assert.ok(freshBy.day.deletedAt > 0);
 });
 
-test("an undo or an edit of a fresh log's old name lands on the row the server renamed", async () => {
+test("an undo, an edit, a new check-off or a move of a fresh log's old name lands on the row the server renamed", async () => {
   const { app } = await import("../logger/js/runtime.js");
   const { addRoutineItem, dailyRoutinesHTML, editRoutineLog, logRoutineItem, undoRoutineLog } = await import("../logger/js/pages/daily-routines.js");
   const { freshMoveLogId, isLive, mergeDailyRoutines } = await import("../logger/js/shared/daily-routines-store.js");
@@ -1133,7 +1133,7 @@ test("an undo or an edit of a fresh log's old name lands on the row the server r
   app.save = () => {};
   app.today = () => "2026-11-19";
   const now = Date.parse("2026-11-19T16:00:00.000Z");
-  for (const action of ["undo", "edit", "relog"]) {
+  for (const action of ["undo", "edit", "relog", "move"]) {
     app.state = { dailyRoutines: null };
     app.routineNow = () => new Date("2026-11-19T14:30:00.000Z");
     dailyRoutinesHTML();
@@ -1156,6 +1156,7 @@ test("an undo or an edit of a fresh log's old name lands on the row the server r
     // B never took that reply in and sends its undo or edit under the old name.
     app.routineNow = () => new Date("2026-11-19T16:30:00.000Z");
     if (action === "edit") assert.equal(editRoutineLog(app.state, fresh.id, { amount: 500, day: "2026-11-19" }), true);
+    else if (action === "move") assert.equal(editRoutineLog(app.state, fresh.id, { amount: 250, day: "2026-11-17" }), true);
     else assert.equal(undoRoutineLog(app.state, fresh.id), true);
     if (action === "relog") {
       app.routineNow = () => new Date("2026-11-19T16:31:00.000Z");
@@ -1166,8 +1167,10 @@ test("an undo or an edit of a fresh log's old name lands on the row the server r
     const server = mergedRoutines(stored, incoming, now);
     const client = mergeDailyRoutines(stored, incoming, now);
     for (const [name, merged] of [["server", server], ["client", client]]) {
-      if (action === "undo") assert.deepEqual(live19(merged), [], `${name} undo`);
-      else if (action === "relog") {
+      if (action === "undo" || action === "move") {
+        assert.deepEqual(live19(merged), [], `${name} ${action}`);
+        if (action === "move") assert.equal((merged.logs || []).filter((row) => isLive(row) && row.itemId === item.id && row.day === "2026-11-17").length, 1, `${name} keeps B's move`);
+      } else if (action === "relog") {
         assert.deepEqual(live19(merged).map((row) => row.id), [renamed], `${name} relog`);
         assert.equal(live19(merged)[0].at, Date.parse("2026-11-19T16:31:00.000Z"), `${name} relog keeps the new check-off`);
       } else {

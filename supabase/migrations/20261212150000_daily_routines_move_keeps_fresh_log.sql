@@ -102,11 +102,6 @@ as $fn$
     select elem.ordinality as ord,
       case
         when fresh.id is not null
-          and not (
-            coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) > 0
-            and public.daily_routines_day(elem.value -> 'movedDay') is not null
-            and coalesce(public.daily_routines_ms(elem.value, 'movedAt'), 0) > 0
-          )
           and public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'deletedAt') > 0
           and public.daily_routines_day((tombs.map -> (elem.value->>'id')) -> 'movedDay') is not null
           and public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'movedAt') > 0
@@ -115,7 +110,8 @@ as $fn$
           and (
             ((other_ids.map ? fresh.id) and not (source_ids.map ? fresh.id))
             or (
-              coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) = 0
+              not ident.moved
+              and coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) = 0
               and public.daily_routines_ms(elem.value, 'updatedAt') <= public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'deletedAt')
             )
           )
@@ -128,17 +124,26 @@ as $fn$
     cross join source_ids
     cross join lateral jsonb_array_elements(guard.source) with ordinality as elem(value, ordinality)
     -- The dose time the check-off was first logged with: a time edit keeps
-    -- firstAt, so a copy from before the edit is the same check-off.
-    -- Only for a row that shares its id with a move tombstone.
+    -- firstAt, so a copy from before the edit is the same check-off. A move
+    -- tombstone of this side is named by the dose time it moved. Only for a
+    -- row that shares its id with the other side's move tombstone.
     cross join lateral (
-      select case
-        when guard.has_move and (tombs.map ? (elem.value->>'id')) then
-          case
-            when coalesce(public.daily_routines_ms(elem.value, 'firstAt'), 0) > 0
-            then public.daily_routines_ms(elem.value, 'firstAt')
-            else public.daily_routines_ms(elem.value, 'at')
-          end
-      end as first_at
+      select moved.moved,
+        case
+          when guard.has_move and (tombs.map ? (elem.value->>'id')) then
+            case
+              when moved.moved then public.daily_routines_ms(elem.value, 'movedAt')
+              when coalesce(public.daily_routines_ms(elem.value, 'firstAt'), 0) > 0
+              then public.daily_routines_ms(elem.value, 'firstAt')
+              else public.daily_routines_ms(elem.value, 'at')
+            end
+        end as first_at
+      from (
+        select guard.has_move and (tombs.map ? (elem.value->>'id'))
+          and coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) > 0
+          and public.daily_routines_day(elem.value -> 'movedDay') is not null
+          and coalesce(public.daily_routines_ms(elem.value, 'movedAt'), 0) > 0 as moved
+      ) as moved
     ) as ident
     cross join lateral (
       select ident.first_at,

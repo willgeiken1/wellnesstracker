@@ -690,23 +690,27 @@ export function retargetFreshMoveLogs(localLogs, remoteLogs) {
     const left = localBy.get(id);
     const right = remoteBy.get(id);
     if (!right) continue;
+    /* One side already holds this check-off under its new name: the other
+       phone moved the original, and the server renamed this phone's fresh
+       log while its push was out. An undo, an edit or a day move made here
+       meanwhile belongs to that row, or the renamed copy would come back
+       logged beside it. A move tombstone is named by the dose time it moved. */
+    let followed = false;
+    for (const [row, tomb, rowSide, tombSide] of [[left, right, localBy, remoteBy], [right, left, remoteBy, localBy]]) {
+      if (!isMoveTombstone(tomb)) continue;
+      const first = isMoveTombstone(row) ? row.movedAt : logFirstAt(row);
+      if (first == null || !(first > 0) || first === tomb.movedAt) continue;
+      const renamed = freshMoveLogId(id, first);
+      if (!renamed || renamed === id || renamed.length > LOG_ID_LIMIT) continue;
+      if (!tombSide.has(renamed) || rowSide.has(renamed)) continue;
+      row.id = renamed;
+      followed = true;
+      break;
+    }
+    if (followed) continue;
     const tomb = isMoveTombstone(left) ? left : isMoveTombstone(right) ? right : null;
     const live = tomb === left ? right : tomb === right ? left : null;
     if (!tomb || !live || isMoveTombstone(live)) continue;
-    /* The tombstone's side already holds this fresh log under its new name: the
-       server renamed it while this phone's push was out. An undo or an edit made
-       here meanwhile belongs to that row, or the renamed copy would come back
-       logged beside it. */
-    const liveAt = logFirstAt(live);
-    if (liveAt != null && liveAt > 0 && liveAt !== tomb.movedAt) {
-      const renamed = freshMoveLogId(id, liveAt);
-      const tombSide = tomb === right ? remoteBy : localBy;
-      const liveSide = tomb === right ? localBy : remoteBy;
-      if (renamed && renamed !== id && renamed.length <= LOG_ID_LIMIT && tombSide.has(renamed) && !liveSide.has(renamed)) {
-        live.id = renamed;
-        continue;
-      }
-    }
     if (typeof live.deletedAt === "number" && live.deletedAt > 0) continue;
     const at = logFirstAt(live);
     if (at == null || at <= 0 || at === tomb.movedAt || !liveLosesToMove(live, tomb)) continue;

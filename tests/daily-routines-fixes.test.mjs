@@ -379,10 +379,10 @@ test("an old purge keeps the previous afternoon and a new purge drops the early 
   assert.ok(stripped.dailyRoutines.logs.find((row) => row.id === "dawn").deletedAt > 0);
 });
 
-test("an undo or an edit made while the push is out follows the log the server renamed", async () => {
+test("an undo, an edit or a day move made while the push is out follows the log the server renamed", async () => {
   await import("../logger/js/shared/cloud.js");
   const now = Date.parse("2026-11-19T16:00:00.000Z");
-  for (const action of ["undo", "edit"]) {
+  for (const action of ["undo", "edit", "move"]) {
     signIn();
     app.routineNow = () => new Date("2026-11-19T14:30:00.000Z");
     const morning = app.state.dailyRoutines.blocks.find((block) => block.name === "Morning routine");
@@ -414,11 +414,13 @@ test("an undo or an edit made while the push is out follows the log the server r
     // While the reply is out, B undoes or edits the check-off under its old name.
     app.routineNow = () => new Date("2026-11-19T16:30:00.000Z");
     if (action === "undo") assert.equal(undoRoutineLog(app.state, fresh.id), true);
+    else if (action === "move") assert.equal(editRoutineLog(app.state, fresh.id, { amount: 250, day: "2026-11-17" }), true);
     else assert.equal(editRoutineLog(app.state, fresh.id, { amount: 500, day: "2026-11-19" }), true);
     release();
     await out;
-    if (action === "undo") {
-      assert.deepEqual(liveIds(app.state.dailyRoutines, item.id, "2026-11-19"), [], "the undone dose doesn't come back logged");
+    if (action === "undo" || action === "move") {
+      assert.deepEqual(liveIds(app.state.dailyRoutines, item.id, "2026-11-19"), [], `the ${action} dose doesn't come back logged on the 19th`);
+      if (action === "move") assert.deepEqual(liveDays(app.state.dailyRoutines, item.id), ["2026-11-17", "2026-11-18"]);
     } else {
       assert.deepEqual(liveIds(app.state.dailyRoutines, item.id, "2026-11-19"), [renamed], "one live row, not two");
       assert.equal(app.state.dailyRoutines.logs.find((row) => row.id === renamed).amount, 500);
@@ -429,7 +431,8 @@ test("an undo or an edit made while the push is out follows the log the server r
       return { data: { dailyRoutines: structuredClone(server.routines) }, error: null };
     } };
     await app.cloudPush();
-    assert.deepEqual(liveIds(server.routines, item.id, "2026-11-19"), action === "undo" ? [] : [renamed], action);
+    assert.deepEqual(liveIds(server.routines, item.id, "2026-11-19"), action === "edit" ? [renamed] : [], action);
+    if (action === "move") assert.deepEqual(liveDays(server.routines, item.id), ["2026-11-17", "2026-11-18"]);
     assert.deepEqual(liveDays(server.routines, item.id).filter((day) => day === "2026-11-18"), ["2026-11-18"], action);
   }
 });
