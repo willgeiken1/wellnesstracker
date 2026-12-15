@@ -5,6 +5,7 @@ import { app } from "../logger/js/runtime.js";
 import { applyHomeMigration, migrateHomeLayout, pickHomeV2, seedRoutineNextUp } from "../logger/js/shared/home-migrate.js";
 import { commitHomeEditor, getHomeLayout, renderHomeWidgets, setHomeLayout } from "../logger/js/shared/home-widgets.js";
 import { addToDraft, removeFromDraft } from "../logger/js/shared/home-edit.js";
+import { projectDailyRoutines } from "../logger/js/shared/daily-routines-store.js";
 import {
   NEXT_UP_TILE_ID,
   ROUTINE_TILE_STACK_CAP,
@@ -494,6 +495,37 @@ test("a tile jump opens its block on a day where everything is logged", async ()
   openRoutineTile(routineBlockTileId("block-m"));
   assert.deepEqual(state.dailyRoutines.prefs.allDoneOpen, { day: "2026-11-20", ids: ["block-n", "block-m"] });
   assert.match(app.dailyRoutinesHTML(), /class="dr-row[^"]*"[^>]*data-item-id="item-b"/, "the target row paints, so the scroll finds it");
+});
+
+test("in Focus mode a tile jump shows its block until the tab is left", async () => {
+  const routines = await import("../logger/js/pages/daily-routines.js");
+  app.ROUTINES_ENABLED = true;
+  app.session = { user: { id: "synthetic-user" } };
+  app.sb = null;
+  app.cloudPullOk = true;
+  app.ui = { dailyRoutineEdit: false };
+  app.today = () => "2026-11-20";
+  app.routineNow = () => new Date(2026, 10, 20, 18, 0);
+  const state = sampleState();
+  state.dailyRoutines.prefs.focusMode = true;
+  app.state = state;
+  app.save = () => {};
+  app.goTab = () => {};
+  const shownBlocks = () => {
+    const html = routines.routineBlockTilesHTML(projectDailyRoutines(state.dailyRoutines), app.routineNow());
+    return [...new Set([...html.matchAll(/data-block-id="([^"]+)"/g)].map((match) => match[1]))];
+  };
+  assert.deepEqual(shownBlocks(), ["block-n"], "Focus mode shows the evening block");
+  assert.equal(openRoutineTile(routineItemTileId("item-a")), true);
+  assert.deepEqual(shownBlocks(), ["block-m", "block-n"], "the morning item's block shows too");
+  app.ui.routineJump = null;   // what leaving the tab does
+  assert.deepEqual(shownBlocks(), ["block-n"]);
+  assert.equal(openRoutineTile(routineBlockTileId("block-m")), true);
+  assert.deepEqual(shownBlocks(), ["block-m", "block-n"]);
+  app.routineNow = () => new Date(2026, 10, 21, 18, 0);
+  assert.deepEqual(shownBlocks(), ["block-n"], "a jump from yesterday no longer widens Focus mode");
+  const pager = readFileSync(new URL("../logger/js/shell/pager.js", import.meta.url), "utf8");
+  assert.match(pager, /if \(to !== "daily-routines"\) app\.ui\.routineJump = null;/);
 });
 
 test("a tile jump scrolls the routine row, not the Home log button", () => {

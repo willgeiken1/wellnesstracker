@@ -2154,7 +2154,8 @@ export function routineBlockTilesHTML(projected, date) {
   const currentId = moment.nowBlock ? moment.nowBlock.id : "";
   const hiding = focus && !layoutEditing();
   const focusId = hiding ? routineFocusBlockId(projected, clock) : "";
-  const shown = hiding ? (projected.blocks || []).filter((block) => block.id === focusId) : (projected.blocks || []);
+  const jumpId = hiding ? focusJumpBlockId(day) : "";
+  const shown = hiding ? (projected.blocks || []).filter((block) => block.id === focusId || block.id === jumpId) : (projected.blocks || []);
   const tiles = shown.map((block) => routineBlockTileHTML(block, projected, {
     day,
     date: clock,
@@ -2167,6 +2168,14 @@ export function routineBlockTilesHTML(projected, date) {
     ? `<p class="dr-focus-done">Everything is done for now. Turn off Focus mode to see every routine.</p>`
     : "";
   return `<div class="dr-tiles" data-focus="${focus ? "on" : "off"}" data-routine-list="blocks">${tiles}</div>${rest}`;
+}
+
+/* A Home tile opened today's block or item: Focus mode shows that block as
+   well until the tab is left, so the jump has a row to land on. */
+function focusJumpBlockId(day) {
+  const jump = app.ui && app.ui.routineJump;
+  if (!jump || jump.day !== day || typeof jump.blockId !== "string") return "";
+  return jump.blockId;
 }
 
 /* The block Focus mode shows: the current block by time of day, or once

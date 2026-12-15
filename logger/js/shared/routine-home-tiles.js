@@ -576,11 +576,15 @@ export function openRoutineTile(tileId) {
   if (app.ROUTINES_ENABLED !== true || !isRoutineTileId(tileId)) return false;
   const view = routinesView(app.state);
   const target = routineTileTarget(tileId);
+  const day = dayKey();
   let jump = target;
   if (target && target.kind === "next") {
-    const entry = nextEntry(view, dayKey());
+    const entry = nextEntry(view, day);
     jump = entry ? { kind: "item", itemId: entry.item.id, blockId: entry.block && entry.block.id } : { kind: "next" };
   }
+  /* Focus mode shows this block too until the tab is left, so the jump lands on it. */
+  if (jump && !jump.blockId && jump.itemId) jump = { ...jump, blockId: blockIdForItem(view, jump.itemId) };
+  if (jump) jump = { ...jump, day };
   if (!app.ui) app.ui = {};
   app.ui.routineJump = jump;
   if (revealRoutineJump(app.state, jump)) saveLive(app.state);
