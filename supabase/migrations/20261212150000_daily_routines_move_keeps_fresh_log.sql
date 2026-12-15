@@ -84,29 +84,58 @@ as $fn$
       and coalesce(public.daily_routines_ms(value, 'deletedAt'), 0) > 0
       and value ? 'movedDay'
   ),
+  -- Ids on each side. When the tombstone's side already holds the fresh log
+  -- under its new name, an undo or an edit of the old name belongs to it.
+  other_ids as (
+    select coalesce(jsonb_object_agg(value->>'id', true), '{}'::jsonb) as map
+    from guard
+    cross join lateral jsonb_array_elements(guard.other_side) as value
+    where guard.has_move and coalesce(value->>'id', '') <> ''
+  ),
+  source_ids as (
+    select coalesce(jsonb_object_agg(value->>'id', true), '{}'::jsonb) as map
+    from guard
+    cross join lateral jsonb_array_elements(guard.source) as value
+    where guard.has_move and coalesce(value->>'id', '') <> ''
+  ),
   rewritten as (
     select elem.ordinality as ord,
       case
-        when guard.has_move
-          and (tombs.map ? (elem.value->>'id'))
-          and coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) = 0
+        when fresh.id is not null
+          and not (
+            coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) > 0
+            and public.daily_routines_day(elem.value -> 'movedDay') is not null
+            and coalesce(public.daily_routines_ms(elem.value, 'movedAt'), 0) > 0
+          )
           and public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'deletedAt') > 0
           and public.daily_routines_day((tombs.map -> (elem.value->>'id')) -> 'movedDay') is not null
           and public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'movedAt') > 0
-          and public.daily_routines_ms(elem.value, 'at') > 0
           and public.daily_routines_ms(elem.value, 'at') is distinct from public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'movedAt')
-          and public.daily_routines_ms(elem.value, 'updatedAt') <= public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'deletedAt')
-          and char_length(public.daily_routines_fresh_move_id(elem.value->>'id', public.daily_routines_ms(elem.value, 'at'))) <= 80
-        then jsonb_set(
-          elem.value,
-          '{id}',
-          to_jsonb(public.daily_routines_fresh_move_id(elem.value->>'id', public.daily_routines_ms(elem.value, 'at')))
-        )
+          and char_length(fresh.id) <= 80
+          and (
+            ((other_ids.map ? fresh.id) and not (source_ids.map ? fresh.id))
+            or (
+              coalesce(public.daily_routines_ms(elem.value, 'deletedAt'), 0) = 0
+              and public.daily_routines_ms(elem.value, 'updatedAt') <= public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'deletedAt')
+            )
+          )
+        then jsonb_set(elem.value, '{id}', to_jsonb(fresh.id))
         else elem.value
       end as value
     from guard
     cross join tombs
+    cross join other_ids
+    cross join source_ids
     cross join lateral jsonb_array_elements(guard.source) with ordinality as elem(value, ordinality)
+    -- The new name only for a row that shares its id with a move tombstone.
+    cross join lateral (
+      select case
+        when guard.has_move
+          and (tombs.map ? (elem.value->>'id'))
+          and public.daily_routines_ms(elem.value, 'at') > 0
+        then public.daily_routines_fresh_move_id(elem.value->>'id', public.daily_routines_ms(elem.value, 'at'))
+      end as id
+    ) as fresh
   )
   select coalesce((select jsonb_agg(value order by ord) from rewritten), '[]'::jsonb);
 $fn$;

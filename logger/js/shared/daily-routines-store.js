@@ -681,7 +681,22 @@ export function retargetFreshMoveLogs(localLogs, remoteLogs) {
     if (!right) continue;
     const tomb = isMoveTombstone(left) ? left : isMoveTombstone(right) ? right : null;
     const live = tomb === left ? right : tomb === right ? left : null;
-    if (!tomb || !live || (typeof live.deletedAt === "number" && live.deletedAt > 0)) continue;
+    if (!tomb || !live || isMoveTombstone(live)) continue;
+    /* The tombstone's side already holds this fresh log under its new name: the
+       server renamed it while this phone's push was out. An undo or an edit made
+       here meanwhile belongs to that row, or the renamed copy would come back
+       logged beside it. */
+    const liveAt = typeof live.at === "number" && Number.isFinite(live.at) ? live.at : null;
+    if (liveAt != null && liveAt > 0 && liveAt !== tomb.movedAt) {
+      const renamed = freshMoveLogId(id, liveAt);
+      const tombSide = tomb === right ? remoteBy : localBy;
+      const liveSide = tomb === right ? localBy : remoteBy;
+      if (renamed && renamed !== id && renamed.length <= LOG_ID_LIMIT && tombSide.has(renamed) && !liveSide.has(renamed)) {
+        live.id = renamed;
+        continue;
+      }
+    }
+    if (typeof live.deletedAt === "number" && live.deletedAt > 0) continue;
     const at = typeof live.at === "number" && Number.isFinite(live.at) ? live.at : null;
     if (at == null || at <= 0 || at === tomb.movedAt || !liveLosesToMove(live, tomb)) continue;
     const next = freshMoveLogId(id, at);

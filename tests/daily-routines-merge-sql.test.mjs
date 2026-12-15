@@ -1121,3 +1121,53 @@ test("an old purge keeps the previous day and a new purge drops only the early d
   assert.ok(freshBy.dawn.deletedAt > 0);
   assert.ok(freshBy.day.deletedAt > 0);
 });
+
+test("an undo or an edit of a fresh log's old name lands on the row the server renamed", async () => {
+  const { app } = await import("../logger/js/runtime.js");
+  const { addRoutineItem, dailyRoutinesHTML, editRoutineLog, logRoutineItem, undoRoutineLog } = await import("../logger/js/pages/daily-routines.js");
+  const { freshMoveLogId, isLive, mergeDailyRoutines } = await import("../logger/js/shared/daily-routines-store.js");
+  app.ROUTINES_ENABLED = true;
+  app.session = { user: { id: "synthetic-user" } };
+  app.sb = null;
+  app.cloudPullOk = true;
+  app.save = () => {};
+  app.today = () => "2026-11-19";
+  const now = Date.parse("2026-11-19T16:00:00.000Z");
+  for (const action of ["undo", "edit"]) {
+    app.state = { dailyRoutines: null };
+    app.routineNow = () => new Date("2026-11-19T14:30:00.000Z");
+    dailyRoutinesHTML();
+    const morning = app.state.dailyRoutines.blocks.find((block) => block.name === "Morning routine");
+    assert.equal(addRoutineItem(app.state, morning.id, { name: "Example Compound A", kind: "dose", amount: 250, unit: "mcg" }), true);
+    const item = app.state.dailyRoutines.items.find((row) => row.name === "Example Compound A");
+    const bare = structuredClone(app.state.dailyRoutines);
+    assert.equal(logRoutineItem(app.state, item.id), true);
+    const logged = app.state.dailyRoutines.logs.find((row) => isLive(row) && row.itemId === item.id);
+    app.routineNow = () => new Date("2026-11-19T15:00:00.000Z");
+    assert.equal(editRoutineLog(app.state, logged.id, { amount: 250, day: "2026-11-18" }), true);
+    const phoneA = structuredClone(app.state.dailyRoutines);
+    app.state.dailyRoutines = structuredClone(bare);
+    app.routineNow = () => new Date("2026-11-19T14:45:00.000Z");
+    assert.equal(logRoutineItem(app.state, item.id), true);
+    const fresh = structuredClone(app.state.dailyRoutines.logs.find((row) => isLive(row) && row.itemId === item.id));
+    const renamed = freshMoveLogId(fresh.id, fresh.at);
+    const stored = mergedRoutines(mergedRoutines(null, phoneA, now), structuredClone(app.state.dailyRoutines), now);
+    assert.ok(stored.logs.some((row) => row.id === renamed && isLive(row)), "the server holds B's log under its new name");
+    // B never took that reply in and sends its undo or edit under the old name.
+    app.routineNow = () => new Date("2026-11-19T16:30:00.000Z");
+    if (action === "undo") assert.equal(undoRoutineLog(app.state, fresh.id), true);
+    else assert.equal(editRoutineLog(app.state, fresh.id, { amount: 500, day: "2026-11-19" }), true);
+    const incoming = structuredClone(app.state.dailyRoutines);
+    const live19 = (store) => (store.logs || []).filter((row) => isLive(row) && row.itemId === item.id && row.day === "2026-11-19");
+    const server = mergedRoutines(stored, incoming, now);
+    const client = mergeDailyRoutines(stored, incoming, now);
+    for (const [name, merged] of [["server", server], ["client", client]]) {
+      if (action === "undo") assert.deepEqual(live19(merged), [], `${name} undo`);
+      else {
+        assert.deepEqual(live19(merged).map((row) => row.id), [renamed], `${name} edit`);
+        assert.equal(live19(merged)[0].amount, 500, `${name} edit amount`);
+      }
+      assert.deepEqual((merged.logs || []).filter((row) => isLive(row) && row.itemId === item.id && row.day === "2026-11-18").length, 1, `${name} keeps the moved dose`);
+    }
+  }
+});
