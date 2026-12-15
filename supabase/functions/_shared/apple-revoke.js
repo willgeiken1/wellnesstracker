@@ -76,7 +76,7 @@ export async function revokeAppleSignIn(user, code, { env, fetch: send = fetch, 
     const tokens = await exchanged.json();
     // Only this account's own Apple authorization is ever revoked.
     const claims = claimsOf(tokens?.id_token);
-    if (!claims || claims.sub !== subject || claims.aud !== APPLE_CLIENT_ID) return "failed";
+    if (!claims || claims.iss !== "https://appleid.apple.com" || claims.sub !== subject || claims.aud !== APPLE_CLIENT_ID) return "failed";
     const [token, hint] = typeof tokens.refresh_token === "string" && tokens.refresh_token
       ? [tokens.refresh_token, "refresh_token"] : [tokens.access_token, "access_token"];
     if (typeof token !== "string" || !token) return "failed";

@@ -8,11 +8,12 @@ const require = createRequire(import.meta.url);
 const ts = require('../../node_modules/typescript');
 const A = '10000000-0000-4000-8000-000000000001';
 const id = '40000000-0000-4000-8000-000000000001';
+const warned = [];
 const body = {from:'2026-01-01',to:'2026-01-02',deletedAt:1000,purgeRequestId:id,tz:'UTC'};
 function load(path, imports, extra = {}) {
   const source = ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const exports = {};
-  vm.runInNewContext(source, {exports, require: name => {assert.ok(name in imports, `Unexpected import ${name}`); return imports[name];}, Response, Request, Date, console:{error:()=>{throw new Error('Unexpected sensitive logging');}}, ...extra});
+  vm.runInNewContext(source, {exports, require: name => {assert.ok(name in imports, `Unexpected import ${name}`); return imports[name];}, Response, Request, Date, console:{error:()=>{throw new Error('Unexpected sensitive logging');},warn:(...args)=>warned.push(args)}, ...extra});
   return exports;
 }
 function mockAdmin(options={}) {
@@ -243,16 +244,20 @@ test('explicit invalid cutoff is rejected even with row sync disabled',async()=>
 });
 test('delete-account hands the Apple code to the revoke before deleting, and deletes whatever it answers',async()=>{
   for(const appleRevoke of ['revoked','failed','not_set_up','no_code']) {
-    const {admin,calls}=mockAdmin();const appleCalls=[];admin.calls=calls;
+    const {admin,calls}=mockAdmin();const appleCalls=[];admin.calls=calls;warned.length=0;
     const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{}, {appleCalls,appleRevoke});
     const response=await handle({confirm:'DELETE',appleAuthorizationCode:'c.synthetic'});
     assert.equal(response.status,200);
     const reply=await response.json();assert.equal(reply.ok,true);assert.equal(reply.appleRevoke,appleRevoke);
     assert.deepEqual(appleCalls,[[A,'c.synthetic',0]]);
     assert.ok(calls.some(c=>c[0]==='deleteUser'&&c[1]===A));
+    // A revoke that didn't happen is logged as its outcome word only: never the code or the user.
+    assert.deepEqual(warned,appleRevoke==='failed'||appleRevoke==='not_set_up'?[['apple_revoke',appleRevoke]]:[]);
   }
   const {admin}=mockAdmin();const appleCalls=[];
   const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{}, {appleCalls});
   assert.equal((await handle({confirm:'nope',appleAuthorizationCode:'c.synthetic'})).status,400);
+  assert.deepEqual(appleCalls,[]);
+  assert.equal((await handle(null)).status,400);
   assert.deepEqual(appleCalls,[]);
 });

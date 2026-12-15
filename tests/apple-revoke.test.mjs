@@ -12,7 +12,8 @@ const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keys.privateKe
 const PEM = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(der).toString("base64").match(/.{1,64}/g).join("\n")}\n-----END PRIVATE KEY-----\n`;
 const env = (extra = {}) => (name) => ({ APPLE_TEAM_ID: "TEAMSYNTH1", APPLE_SIGN_IN_KEY_ID: "KEYSYNTH01", APPLE_SIGN_IN_PRIVATE_KEY: PEM, ...extra })[name];
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const idToken = (claims) => `${b64url({ alg: "RS256" })}.${b64url(claims)}.sig`;
+const ISS = "https://appleid.apple.com";
+const idToken = (claims) => `${b64url({ alg: "RS256" })}.${b64url({ iss: ISS, ...claims })}.sig`;
 
 /** A fake Apple: records each request, answers the token exchange with `tokens` and the revoke with `revokeStatus`. */
 function fakeApple({ tokens = { refresh_token: "r-synthetic", access_token: "a-synthetic", id_token: idToken({ sub: SUB, aud: APPLE_CLIENT_ID }) }, exchangeStatus = 200, revokeStatus = 200, throws = false } = {}) {
@@ -88,7 +89,7 @@ test("nothing is sent for an account without Apple, without a usable code, or wi
 });
 
 test("another Apple account's code is never revoked", async () => {
-  for (const claims of [{ sub: "other.apple.account", aud: APPLE_CLIENT_ID }, { sub: SUB, aud: "com.example.other" }, null]) {
+  for (const claims of [{ sub: "other.apple.account", aud: APPLE_CLIENT_ID }, { sub: SUB, aud: "com.example.other" }, { iss: "https://example.com", sub: SUB, aud: APPLE_CLIENT_ID }, null]) {
     const apple = fakeApple({ tokens: { refresh_token: "r-synthetic", id_token: claims ? idToken(claims) : "not-a-token" } });
     assert.equal(await revokeAppleSignIn(appleUser, "code", { env: env(), fetch: apple.send }), "failed");
     assert.equal(apple.calls.length, 1, "only the exchange ran");
@@ -123,6 +124,8 @@ test("delete-account revokes before it deletes anything and still deletes when t
   const revoke = source.indexOf("revokeAppleSignIn(user, body.appleAuthorizationCode");
   assert.ok(revoke > source.indexOf('body.confirm !== "DELETE"'));
   assert.ok(revoke < source.indexOf("wipeStoragePrefix(user.id)"));
-  assert.ok(!/appleRevoke\s*!==|appleRevoke\s*===|if\s*\(\s*appleRevoke/.test(source), "the outcome never decides whether the deletion goes on");
+  // The outcome is only ever logged and returned: no line that reads it can stop or change the deletion.
+  const uses = source.split("\n").filter((line) => /\bappleRevoke\b/.test(line) && !/const appleRevoke =/.test(line) && !line.trim().startsWith("//"));
+  for (const line of uses) assert.ok(/console\.warn\("apple_revoke", appleRevoke\);$|json\(\{ ok: true, rowSync, cleanupErrors, appleRevoke \}\)/.test(line.trim()), `the outcome never decides whether the deletion goes on: ${line.trim()}`);
   assert.match(source, /json\(\{ ok: true, rowSync, cleanupErrors, appleRevoke \}\)/);
 });
