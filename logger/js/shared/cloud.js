@@ -271,6 +271,7 @@ async function cloudPush() {
       if (data.dailyRoutines && typeof data.dailyRoutines === "object" && !Array.isArray(data.dailyRoutines)) {
         const beforeRoutines = JSON.stringify(app.state.dailyRoutines || null);
         app.state.dailyRoutines = mergeDailyRoutines(app.state.dailyRoutines, data.dailyRoutines);
+        if (app.applyPurges) app.applyPurges(app.state);   // a range deleted while the push was out stays deleted
         routinesChanged = JSON.stringify(app.state.dailyRoutines || null) !== beforeRoutines;
       }
       rememberCloudPush();

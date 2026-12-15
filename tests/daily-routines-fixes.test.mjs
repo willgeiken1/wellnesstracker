@@ -379,6 +379,57 @@ test("an old purge keeps the previous afternoon and a new purge drops the early 
   assert.ok(stripped.dailyRoutines.logs.find((row) => row.id === "dawn").deletedAt > 0);
 });
 
+test("a date range deleted while the push is out stays deleted when the reply renames a log", async () => {
+  await import("../logger/js/shared/cloud.js");
+  app.applyPurges = applyPurges;
+  const now = Date.parse("2026-11-19T16:00:00.000Z");
+  signIn();
+  app.routineNow = () => new Date("2026-11-19T14:30:00.000Z");
+  const morning = app.state.dailyRoutines.blocks.find((block) => block.name === "Morning routine");
+  assert.equal(addRoutineItem(app.state, morning.id, { name: "Example Compound A", kind: "dose", amount: 250, unit: "mcg" }), true);
+  const item = app.state.dailyRoutines.items.find((row) => row.name === "Example Compound A");
+  const bare = structuredClone(app.state.dailyRoutines);
+  // Phone A logs the 19th and moves that log to the 18th; the cloud has A's copy.
+  assert.equal(logRoutineItem(app.state, item.id), true);
+  const logged = app.state.dailyRoutines.logs.find((row) => row.itemId === item.id && !(row.deletedAt > 0));
+  app.routineNow = () => new Date("2026-11-19T15:00:00.000Z");
+  assert.equal(editRoutineLog(app.state, logged.id, { amount: 250, day: "2026-11-18" }), true);
+  const server = { routines: mergeDailyRoutines(null, structuredClone(app.state.dailyRoutines), now) };
+  // Phone B logs the 19th and pushes; the server renames B's log.
+  app.state.dailyRoutines = structuredClone(bare);
+  app.routineNow = () => new Date("2026-11-19T14:45:00.000Z");
+  assert.equal(logRoutineItem(app.state, item.id), true);
+  const fresh = app.state.dailyRoutines.logs.find((row) => row.itemId === item.id && row.day === "2026-11-19" && !(row.deletedAt > 0));
+  const renamed = freshMoveLogId(fresh.id, fresh.at);
+  let release;
+  app.sb = {
+    rpc: (_name, args) => new Promise((resolve) => {
+      server.routines = mergeDailyRoutines(server.routines, args.p_data.dailyRoutines, now);
+      release = () => resolve({ data: { dailyRoutines: structuredClone(server.routines) }, error: null });
+    }),
+  };
+  const out = app.cloudPush();
+  await Promise.resolve();
+  assert.deepEqual(liveIds(server.routines, item.id, "2026-11-19"), [renamed]);
+  // While the reply is out, B deletes the 19th from Privacy.
+  const deletedAt = Date.parse("2026-11-19T17:00:00.000Z");
+  const early = routineEarlyWindow("2026-11-19", 4);
+  stripRange(app.state, "2026-11-19", "2026-11-19", deletedAt, deletedAt, early.routineEarlyFrom, early.routineEarlyTo);
+  app.state.purges = notePurge(app.state.purges, "2026-11-19", "2026-11-19", false, deletedAt, early);
+  assert.deepEqual(liveIds(app.state.dailyRoutines, item.id, "2026-11-19"), []);
+  release();
+  await out;
+  assert.deepEqual(liveIds(app.state.dailyRoutines, item.id, "2026-11-19"), [], "the renamed log from the reply is deleted too");
+  app.sb = { rpc: async (_name, args) => {
+    server.routines = mergeDailyRoutines(server.routines, args.p_data.dailyRoutines, now);
+    return { data: { dailyRoutines: structuredClone(server.routines) }, error: null };
+  } };
+  await app.cloudPush();
+  assert.deepEqual(liveIds(server.routines, item.id, "2026-11-19"), [], "the next push carries the deletion");
+  assert.deepEqual(liveDays(server.routines, item.id).filter((day) => day === "2026-11-18"), ["2026-11-18"]);
+  app.state.purges = [];
+});
+
 test("an undo, an edit or a day move made while the push is out follows the log the server renamed", async () => {
   await import("../logger/js/shared/cloud.js");
   const now = Date.parse("2026-11-19T16:00:00.000Z");
