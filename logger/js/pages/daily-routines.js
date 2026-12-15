@@ -2,6 +2,7 @@ import { app } from "../runtime.js";
 import {
   canMutateRoutines,
   followParentEdits,
+  freshMoveLogId,
   isLive,
   normalizeDailyRoutines,
   projectDailyRoutines,
@@ -784,6 +785,23 @@ function sameCheckOff(a, b) {
   return !!a.itemId && a.itemId === b.itemId;
 }
 
+/* A sync can rename a fresh log that shared its id with another phone's
+   move (see freshMoveLogId). The Undo toast or an open edit sheet may still
+   hold the old id, which now names the move's tombstone, so follow it to
+   the row it was renamed to. */
+function renamedLogId(store, logId) {
+  const logs = store.logs || [];
+  const row = logs.find((item) => item && item.id === logId);
+  if (!row || isLive(row) || !row.movedDay) return logId;
+  let best = null;
+  for (const item of logs) {
+    if (!isLive(item) || typeof item.at !== "number" || !Number.isFinite(item.at)) continue;
+    if (item.id !== freshMoveLogId(logId, item.at)) continue;
+    if (!best || (item.updatedAt || 0) > (best.updatedAt || 0)) best = item;
+  }
+  return best ? best.id : logId;
+}
+
 /* Removes a check-off, skip, or rest from today. The log keeps its amount,
    unit, and note, and is marked undone, newer than the live copy.
    Every live log for the same item (or rest) and day goes, so an older
@@ -791,6 +809,7 @@ function sameCheckOff(a, b) {
 export function undoRoutineLog(state, logId) {
   if (typeof logId !== "string" || !logId) return false;
   return withStore(state, (store, clock) => {
+    logId = renamedLogId(store, logId);
     const log = (store.logs || []).find((row) => row && row.id === logId);
     if (!log || !isLive(log)) return null;
     const ids = (store.logs || []).filter((row) => isLive(row) && (row.id === logId || sameCheckOff(row, log))).map((row) => row.id);
@@ -1036,6 +1055,7 @@ export function editRoutineLog(state, logId, draft) {
   if (typeof logId !== "string" || !logId) return false;
   return withStore(state, (store, clock) => {
     if (!DAY.test(clock.day)) return null;
+    logId = renamedLogId(store, logId);
     const log = (store.logs || []).find((row) => row && row.id === logId);
     if (!log || !isLive(log) || log.rest === true) return null;
     const day = draft && typeof draft.day === "string" ? draft.day : "";
