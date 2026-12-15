@@ -803,7 +803,7 @@
   },
   {
    "name": "semver",
-   "version": "7.8.5",
+   "version": "7.8.6",
    "license": "ISC",
    "text": 32,
    "url": "https://github.com/npm/node-semver"
