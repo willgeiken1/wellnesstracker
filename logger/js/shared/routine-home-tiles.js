@@ -156,12 +156,16 @@ export function routineGateRefresh(previous, layout, date) {
 }
 
 /* Called from the rest timer while Home is on screen. The first look records
-   the open gates and does not paint. A later look paints only when a window
-   has opened or closed. */
+   the routine day and the open gates and does not paint. A later look paints
+   only when a window has opened or closed, or the routine day has rolled over,
+   so yesterday's "All done" does not stay up into the new day. */
 export function refreshHomeRoutineGates() {
   if (app.ROUTINES_ENABLED !== true || !app.ui || app.ui.tab !== "home" || app.ui.homeEdit || app.ui.sheet) return false;
   const layout = app.state && app.state.layout && app.state.layout.homeV2;
-  const result = routineGateRefresh(app.routineGateShown, layout, paintDate());
+  const date = paintDate();
+  const gates = routineGateRefresh(null, layout, date).signature;
+  const signature = `${dayKey(date)}\n${gates}`;
+  const result = { signature, changed: app.routineGateShown != null && app.routineGateShown !== signature };
   app.routineGateShown = result.signature;
   if (!result.changed) return false;
   if (typeof app.render === "function") app.render();

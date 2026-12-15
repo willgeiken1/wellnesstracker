@@ -575,6 +575,21 @@ test("gated Home tiles recheck a pinned clock while Home stays open", () => {
   app.routineNow = () => at(6, 0);
   assert.equal(refreshHomeRoutineGates(), false);
   assert.equal(renders, 1);
+  // With no clock windows, the routine day rolling over at 4 AM still repaints Home.
+  app.ROUTINES_ENABLED = true;
+  app.state = { layout: { homeV2: { ...layout, routineGates: {} } } };
+  app.routineGateShown = undefined;
+  app.routineNow = () => at(3, 59);
+  assert.equal(refreshHomeRoutineGates(), false);
+  app.routineNow = () => at(3, 59);
+  assert.equal(refreshHomeRoutineGates(), false);
+  assert.equal(renders, 1);
+  app.routineNow = () => at(4, 0);
+  assert.equal(refreshHomeRoutineGates(), true, "the new routine day repaints");
+  assert.equal(renders, 2);
+  app.routineNow = () => at(4, 1);
+  assert.equal(refreshHomeRoutineGates(), false);
+  assert.equal(renders, 2);
   const timer = readFileSync(new URL("../logger/js/shell/timer.js", import.meta.url), "utf8");
   assert.match(timer, /refreshHomeRoutineGates/);
   const sw = readFileSync(new URL("../logger/sw.js", import.meta.url), "utf8");
