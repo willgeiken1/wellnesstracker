@@ -37,7 +37,8 @@ function run({ token, npxFails = false }) {
 
 test('the upload runs only after an update is published, and a failed upload leaves the deploy green', () => {
   assert.ok(start > workflow.indexOf('- name: Publish the update (production channel)'));
-  assert.match(step, /if: steps\.plan\.outputs\.action == 'update'/);
+  // The step is in the ship job, which reads the plan job's decision through needs (steps.* only sees its own job).
+  assert.match(step, /if: needs\.plan\.outputs\.action == 'update'/);
   assert.match(step, /continue-on-error: true/);
   assert.match(step, /SENTRY_AUTH_TOKEN: \$\{\{ secrets\.SENTRY_AUTH_TOKEN \}\}/);
 });
@@ -64,4 +65,17 @@ test('a failed upload warns and says so in the summary', () => {
   assert.equal(r.status, 1);
   assert.match(r.stdout, /::warning::The update is live, but its source maps did not reach Sentry\./);
   assert.match(r.summary, /the upload failed/);
+});
+
+test('every steps.<id> a job reads names a step of that same job', () => {
+  const body = workflow.slice(workflow.indexOf('\njobs:\n') + '\njobs:\n'.length);
+  const jobs = body.split(/\n(?=  [A-Za-z0-9_-]+:\n)/);
+  assert.ok(jobs.length >= 2);
+  for (const job of jobs) {
+    const name = job.trim().split(':')[0];
+    const ids = new Set([...job.matchAll(/^\s+id: ([A-Za-z0-9_-]+)$/gm)].map((m) => m[1]));
+    for (const [, id] of job.matchAll(/steps\.([A-Za-z0-9_-]+)\./g)) {
+      assert.ok(ids.has(id), `job ${name} reads steps.${id}, which is not one of its steps`);
+    }
+  }
 });
