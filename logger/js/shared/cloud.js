@@ -157,23 +157,29 @@ function keepHomeV2(remoteLayout) {
 }
 
 /* Used only when merge_user_data is not deployed yet. The function itself merges homeV2. */
-async function cloudPushFallback(blob) {
+async function cloudPushFallback(blob, stamp) {
   try {
-    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", app.session.user.id).maybeSingle();
+    const { data, error } = await app.sb.from("user_data").select("data").eq("user_id", stamp.uid).maybeSingle();
+    if (!authStill(stamp)) return;
     if (!error && data && data.data) {
       app.state.machineNotes = app.mergeMachineNotes(app.state.machineNotes, data.data.machineNotes);
       keepHomeV2(data.data.layout);
     }
   } catch (e) { /* offline: send this phone's copy; the next pull merges */ }
+  if (!authStill(stamp)) return;
   blob.machineNotes = app.state.machineNotes || {};
   blob.layout = app.state.layout || {};
   try {
-    const { error } = await app.sb.from("user_data").upsert({ user_id: app.session.user.id, data: blob, updated_at: new Date().toISOString() });
+    const { error } = await app.sb.from("user_data").upsert({ user_id: stamp.uid, data: blob, updated_at: new Date().toISOString() });
+    if (!authStill(stamp)) return;   // signed out or switched account meanwhile: the reply isn't this page's
     if (!error) {
       if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;   // the whole copy went up
       rememberCloudPush();
     } else noteCloudFail();
-  } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); }
+  } catch (e) {   // offline: the next save or app open retries
+    if (!authStill(stamp)) return;
+    noteCloudFail();
+  }
 }
 
 /* JSON with object keys sorted: the server hands objects back in its own key order. */
@@ -218,14 +224,17 @@ function keepEntries(data) {
 app.keepEntries = keepEntries;
 
 async function cloudPush() {
-  if (!app.sb || !app.session) return;
+  if (!app.sb || !app.session || !app.session.user || !app.session.user.id) return;
   const blob = userDataBlob();
   const stamp = authStamp();
+  if (!stamp) return;
   const restoreGen = app.state.restoreId || null;
   try {
     const { data, error } = await app.sb.rpc("merge_user_data", { p_data: blob });
+    // Signed out or another account signed in while this push was out: its reply isn't this
+    // page's. A token refresh keeps the same sign-in, so its reply still lands.
+    if (!authStill(stamp)) return;
     if (!error && data && typeof data === "object") {
-      if (!authStill(stamp)) return;   // another account signed in while this push was out: its reply isn't this page's
       if ((app.state.restoreId || null) !== restoreGen) return;   // a backup was restored meanwhile: this reply is the copy from before it
       if (data.conflict === true) {
         // Another phone saved since this one last pulled. Nothing was written: merge its copy, and
@@ -257,16 +266,29 @@ async function cloudPush() {
       if (blob.restoreId && blob.restoreId === app.state.restoreId) app.state.restoreSent = blob.restoreId;
       const adopted = adoptRemoteRestore(data);
       const entriesChanged = keepEntries(data) || adopted;
+      // A push can rename the other phone's log. Take that id back, or the next edit writes the old one.
+      let routinesChanged = false;
+      if (data.dailyRoutines && typeof data.dailyRoutines === "object" && !Array.isArray(data.dailyRoutines)) {
+        const beforeRoutines = JSON.stringify(app.state.dailyRoutines || null);
+        app.state.dailyRoutines = mergeDailyRoutines(app.state.dailyRoutines, data.dailyRoutines);
+        if (app.applyPurges) app.applyPurges(app.state);   // a range deleted while the push was out stays deleted
+        routinesChanged = JSON.stringify(app.state.dailyRoutines || null) !== beforeRoutines;
+      }
       rememberCloudPush();
-      if (notesChanged || entriesChanged) {
+      if (notesChanged || entriesChanged || routinesChanged) {
         app.save();
         if (typeof app.render === "function") app.render();
       }
       return;
     }
     if (!(error && mergeRpcMissing(error))) { if (error) noteCloudFail(); return; }
-  } catch (e) { /* offline: the next save or app open retries */ noteCloudFail(); return; }
-  await cloudPushFallback(blob);
+  } catch (e) {   // offline: the next save or app open retries
+    if (!authStill(stamp)) return;
+    noteCloudFail();
+    return;
+  }
+  if (!authStill(stamp)) return;
+  await cloudPushFallback(blob, stamp);
 }
 app.cloudPush = () => (ownsLocal() ? cloudPush() : Promise.resolve());   // never back up one account into another's
 app.mergeRpcMissing = mergeRpcMissing;
