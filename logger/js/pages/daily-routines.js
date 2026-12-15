@@ -612,6 +612,21 @@ function freshCalculatorNote(item, compound) {
   }));
 }
 
+/* What the row would draw for these calculator inputs with the item's own
+   dose, and that dose as text. The calculator's note is saved only when it
+   matches, so the row never redraws different units than the screen showed. */
+export function routineCalculatorRedraw(state, itemId, calc) {
+  const view = projectDailyRoutines(state && state.dailyRoutines);
+  const item = view && (view.items || []).find((row) => row && row.id === itemId);
+  if (!item || !calc) return { note: "", planned: "" };
+  const compound = (view.compounds || []).find((row) => row && row.id === item.compoundId) || null;
+  const planned = compound && typeof compound.amount === "number" && typeof compound.unit === "string" && compound.unit
+    ? `${formatAmount(compound.amount)} ${compound.unit}`
+    : "";
+  const note = freshCalculatorNote({ ...item, calcVial: calc.vialAmount, calcWater: calc.waterMl, calcVialUnit: calc.vialUnit }, compound);
+  return { note, planned };
+}
+
 /* Calculator note on the item. A per-dose log note stays off this row.
    Once the calculator inputs are saved, a failed redraw shows nothing
    rather than the previous units. */

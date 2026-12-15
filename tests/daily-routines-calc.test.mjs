@@ -209,11 +209,21 @@ describe("reconstitution calculator upgrades", { concurrency: false }, () => {
     assert.doesNotMatch(editPage, new RegExp(LOG_NOTE));
     app.ui.dailyRoutineEdit = false;
 
+    // A desired amount other than the item's dose would show different units on the row than here.
     fillCalc(item.id);
     app.ui.sd.dose = "500";
     app.$ = () => null;
+    assert.equal(saveReconstitutionNote(), false);
+    assert.equal(app.ui.sheet, "routines-calc");
+    assert.match(reconstitutionSheetHTML(), /This item&#39;s dose is 250 mcg/);
+    assert.equal(itemNamed("Example Compound A").note, "0.1 mL · 10 U-100 units. What you entered. Not a recommendation.");
+    assert.match(dailyRoutinesHTML(), /10 U-100 units/);
+    // The same dose in mg matches.
+    fillCalc(item.id);
+    app.ui.sd.dose = "0.25";
+    app.ui.sd.doseUnit = "mg";
     assert.equal(saveReconstitutionNote(), true);
-    assert.equal(itemNamed("Example Compound A").note, "0.2 mL · 20 U-100 units. What you entered. Not a recommendation.");
+    assert.equal(itemNamed("Example Compound A").note, "0.1 mL · 10 U-100 units. What you entered. Not a recommendation.");
     assert.deepEqual(liveLog(item.id), logged);
 
     fillCalc(item.id);
@@ -221,7 +231,7 @@ describe("reconstitution calculator upgrades", { concurrency: false }, () => {
     assert.equal(saveReconstitutionNote(), false);
     assert.equal(app.ui.sheet, "routines-calc");
     assert.match(reconstitutionSheetHTML(), /Enter a vial amount/);
-    assert.equal(itemNamed("Example Compound A").note, "0.2 mL · 20 U-100 units. What you entered. Not a recommendation.");
+    assert.equal(itemNamed("Example Compound A").note, "0.1 mL · 10 U-100 units. What you entered. Not a recommendation.");
     assert.deepEqual(liveLog(item.id), logged);
 
     assert.equal(saveRoutineItemNote(app.state, check.id, "1 < 2"), false);

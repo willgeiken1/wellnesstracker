@@ -8,6 +8,7 @@ import {
   loggedAmountText,
   parseRoutineAmount,
   routineClock,
+  routineCalculatorRedraw,
   routineLogDraft,
   saveRoutineItemNote,
 } from "./daily-routines.js";
@@ -242,13 +243,23 @@ export function saveReconstitutionNote() {
     if (typeof app.renderSheet === "function") app.renderSheet();
     return false;
   }
-  if (!saveRoutineItemNote(app.state, itemId, note, {
+  const calc = {
     vialAmount: parseRoutineAmount(sd.vial),
     waterMl: parseRoutineAmount(sd.water),
     doseAmount: parseRoutineAmount(sd.dose),
     vialUnit: sd.vialUnit,
     doseUnit: sd.doseUnit,
-  })) {
+  };
+  // The row redraws the note with the item's own dose, so a different desired amount isn't saved.
+  const redraw = routineCalculatorRedraw(app.state, itemId, calc);
+  if (redraw.note !== note) {
+    sd.error = redraw.planned
+      ? `This item's dose is ${redraw.planned}. Enter that as the desired amount to save it on this item.`
+      : "This item has no dose yet. Set its dose to save the calculator on it.";
+    if (typeof app.renderSheet === "function") app.renderSheet();
+    return false;
+  }
+  if (!saveRoutineItemNote(app.state, itemId, note, calc)) {
     sd.error = "The note was not saved.";
     if (typeof app.renderSheet === "function") app.renderSheet();
     return false;
