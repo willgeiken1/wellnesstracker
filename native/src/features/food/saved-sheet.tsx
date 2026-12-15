@@ -36,7 +36,7 @@ export function SavedSheet({ repo, meal: asked, open: opened }: { repo: Reposito
   const list = matchSaved(fresh(() => combos(repo), revision), q);
   const add = (c: Combo) => {
     if (inTray) { addToCart(c.foods.map(f => cartItem(`meal:${c.name}`, f))); closeSheet(); showToast(fill(t('foodAddedToList'), { name: c.name }), { color: 'food' }); return; }
-    closeSheet(); addSaved(repo, day, meal, c);
+    if (addSaved(repo, day, meal, c)) closeSheet();
   };
   return <FoodSheet testID="food-saved-sheet" header={<SheetHeader title={t('foodSavedMeals')} left={t('cancel')} onLeft={() => closeSheet()} />}>
     {inTray ? null : <View style={{ marginBottom: 12 }}><MealSeg label={t('foodMealLabel')} meals={fresh(() => meals(repo), revision)} value={meal} onChange={setMeal} /></View>}

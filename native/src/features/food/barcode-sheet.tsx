@@ -66,7 +66,7 @@ export function BarcodeSheet({ repo, meal: asked }: { repo: Repository; meal?: s
   const add = () => {
     if (!food) return;
     if (currentCart()) { addToCart([cartItem(foodKey(food), food)]); closeSheet(); showToast(t('foodAddedToYourList'), { color: 'food' }); return; }
-    closeSheet(); quickAdd(repo, day, meal, food);
+    if (quickAdd(repo, day, meal, food)) closeSheet();
   };
   const granted = !!permission?.granted, live = !web && granted && phase === 'looking';
   const found = phase === 'found';

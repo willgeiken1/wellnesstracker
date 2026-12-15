@@ -48,7 +48,7 @@ export function QuickSheet({ repo, meal: asked, name: given, mine }: { repo: Rep
     const food = quickFood(name, kcal, p, c, f);
     if (mine) { try { saveReusable(repo, food); } catch { /* still logs */ } }
     if (inTray) { addToCart([cartItem(food.name as string, food)]); closeSheet(); if (mine) showToast(t('foodSavedMine'), { color: 'food' }); return; }
-    closeSheet(); quickAdd(repo, day, meal, food);
+    if (quickAdd(repo, day, meal, food)) closeSheet();
   };
   return <FoodSheet testID="food-quick-sheet"
     header={<SheetHeader title={t('foodTileQuick')} left={t('cancel')} onLeft={() => closeSheet()} right={t('foodAddWord')} onRight={add} rightDisabled={!ok} />}>
