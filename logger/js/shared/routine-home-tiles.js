@@ -449,14 +449,23 @@ export function revealRoutineJump(state, jump) {
   const view = projectDailyRoutines(current) || { blocks: [], placements: [], logs: [] };
   const blockId = jump.blockId || (jump.itemId ? blockIdForItem(view, jump.itemId) : "");
   if (!blockId || !(view.blocks || []).some((block) => block.id === blockId)) return false;
+  const day = dayKey(undefined, state);
   const collapsed = stringList(current.prefs && current.prefs.collapsedBlocks);
   const revealed = stringList(current.prefs && current.prefs.revealBlocks);
   const nextCollapsed = collapsed.filter((id) => id !== blockId);
-  const needsReveal = !!(jump.itemId && coveringLog(view.logs, jump.itemId, dayKey()));
+  const needsReveal = !!(jump.itemId && coveringLog(view.logs, jump.itemId, day));
   const nextRevealed = needsReveal && !revealed.includes(blockId) ? revealed.concat(blockId) : revealed;
-  if (nextCollapsed.length === collapsed.length && nextRevealed.length === revealed.length) return false;
+  /* On a day where everything is logged, the Routines tab opens blocks from
+     allDoneOpen instead of collapsedBlocks, so the jump opens it there too. */
+  const allDone = !(app.ui && app.ui.dailyRoutineEdit === true)
+    && typeof app.routineDayComplete === "function" && app.routineDayComplete(view, day) === true;
+  const doneRaw = current.prefs && current.prefs.allDoneOpen;
+  const doneOpen = doneRaw && doneRaw.day === day ? stringList(doneRaw.ids) : [];
+  const openDone = allDone && !doneOpen.includes(blockId);
+  if (nextCollapsed.length === collapsed.length && nextRevealed.length === revealed.length && !openDone) return false;
   const at = Date.now();
   const prefs = { ...current.prefs, collapsedBlocks: nextCollapsed, revealBlocks: nextRevealed, updatedAt: at };
+  if (openDone) prefs.allDoneOpen = { day, ids: doneOpen.concat(blockId) };
   return putDailyRoutines(state, { ...current, prefs, updatedAt: Math.max(current.updatedAt || 0, at) });
 }
 

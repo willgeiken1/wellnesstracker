@@ -468,6 +468,34 @@ test("a tile jump opens a collapsed routine before the tab renders", () => {
   assert.equal(saves, again);
 });
 
+test("a tile jump opens its block on a day where everything is logged", async () => {
+  await import("../logger/js/pages/daily-routines.js");
+  app.ROUTINES_ENABLED = true;
+  app.session = { user: { id: "synthetic-user" } };
+  app.sb = null;
+  app.cloudPullOk = true;
+  app.ui = { dailyRoutineEdit: false };
+  app.today = () => "2026-11-20";
+  app.routineNow = () => new Date(2026, 10, 20, 12, 0);
+  const state = sampleState();
+  for (const itemId of ["item-a", "item-b"]) {
+    state.dailyRoutines.logs.push({
+      id: `log-${itemId}`, itemId, compoundId: itemId === "item-b" ? "compound-a" : null, day: "2026-11-20", status: "done",
+      amount: itemId === "item-b" ? 250 : null, unit: itemId === "item-b" ? "mcg" : "", at: 10, updatedAt: 10, deletedAt: null,
+    });
+  }
+  state.dailyRoutines.prefs.allDoneOpen = { day: "2026-11-19", ids: ["block-m"] };
+  app.state = state;
+  app.save = () => {};
+  app.goTab = () => {};
+  assert.equal(app.routineDayComplete(state.dailyRoutines, "2026-11-20"), true);
+  assert.equal(openRoutineTile(routineItemTileId("item-b")), true);
+  assert.deepEqual(state.dailyRoutines.prefs.allDoneOpen, { day: "2026-11-20", ids: ["block-n"] }, "yesterday's list is not reused");
+  openRoutineTile(routineBlockTileId("block-m"));
+  assert.deepEqual(state.dailyRoutines.prefs.allDoneOpen, { day: "2026-11-20", ids: ["block-n", "block-m"] });
+  assert.match(app.dailyRoutinesHTML(), /class="dr-row[^"]*"[^>]*data-item-id="item-b"/, "the target row paints, so the scroll finds it");
+});
+
 test("a tile jump scrolls the routine row, not the Home log button", () => {
   app.ROUTINES_ENABLED = true;
   app.session = { user: { id: "synthetic-user" } };
