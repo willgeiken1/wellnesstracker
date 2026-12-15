@@ -221,6 +221,26 @@ describe("routine details", { concurrency: false }, () => {
     assert.equal(editRoutineLog(app.state, rest.id, { amount: 1, day: "2026-11-16", time: "08:00", note: SENTINEL }), false);
   });
 
+  test("a dose logged after midnight keeps its time when edited, and an early time lands after midnight", () => {
+    signIn();
+    const morning = blockId("Morning routine");
+    assert.equal(addRoutineItem(app.state, morning, { name: "Example Compound A", kind: "dose", amount: 250, unit: "mcg" }), true);
+    const item = itemNamed("Example Compound A");
+    // 02:30 on the 18th is still the 17th's routine day.
+    const loggedAt = new Date(2026, 10, 18, 2, 30, 17).getTime();
+    app.routineNow = () => new Date(loggedAt);
+    assert.equal(logRoutineItem(app.state, item.id), true);
+    assert.equal(liveLog(item.id, "2026-11-17").at, loggedAt);
+    app.routineNow = () => new Date(2026, 10, 19, 8, 30, 0);
+    const id = liveLog(item.id, "2026-11-17").id;
+    assert.equal(editRoutineLog(app.state, id, { amount: 500, day: "2026-11-17", time: "02:30" }), true);
+    assert.equal(liveLog(item.id, "2026-11-17").at, loggedAt, "an amount-only edit keeps the logged instant");
+    assert.equal(editRoutineLog(app.state, id, { amount: 500, day: "2026-11-17", time: "03:15" }), true);
+    assert.equal(liveLog(item.id, "2026-11-17").at, new Date(2026, 10, 18, 3, 15).getTime(), "before the rollover hour is the next calendar date");
+    assert.equal(editRoutineLog(app.state, id, { amount: 500, day: "2026-11-17", time: "22:00" }), true);
+    assert.equal(liveLog(item.id, "2026-11-17").at, new Date(2026, 10, 17, 22, 0).getTime());
+  });
+
   test("a note is optional, stays off the day list, and undo keeps it", () => {
     signIn();
     const morning = blockId("Morning routine");

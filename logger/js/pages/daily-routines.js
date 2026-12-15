@@ -20,7 +20,7 @@ import {
   seedDefaultBlocks,
   upsertEntity,
 } from "../shared/daily-routines-store.js";
-import { MAX_DAY_ROLLOVER_HOUR, nextDoseCountdown, ROUTINE_BLOCK_START_MIN, routineDayKey, routineDayRolloverHour } from "../shared/routine-dose.js";
+import { localCalendarDay, MAX_DAY_ROLLOVER_HOUR, nextDoseCountdown, ROUTINE_BLOCK_START_MIN, routineDayKey, routineDayRolloverHour } from "../shared/routine-dose.js";
 import { routineSupplyView, supplyFromDraft } from "../shared/routine-supply.js";
 import { reconstitutionNoteText, reconstitutionResult } from "./reconstitution.js";
 import { addRoutinePart, applySetup, readSetup, routineParts, routineSetupShows, SETUP_BLOCK_IDS } from "../shared/routine-setup.js";
@@ -219,17 +219,30 @@ function stampOnDay(day, hour, minute) {
 }
 
 /* Time is written only when the chosen day is before today. A blank time
-   leaves the logged clock. A same-day edit never moves it. */
-function editedDoseAt(log, day, today, draft) {
+   leaves the logged clock. A same-day edit never moves it. A time before the
+   rollover hour belongs to the routine day, so it lands on the next calendar
+   date. The day and time it already had keep the logged instant. */
+function editedDoseAt(log, day, today, draft, rollover) {
   const current = typeof log.at === "number" && Number.isFinite(log.at) ? log.at : 0;
   if (!(day < today) || !draft || draft.time == null) return { ok: true, at: current };
   if (typeof draft.time !== "string") return { ok: false, at: current };
   const text = draft.time.trim();
   if (!text) return { ok: true, at: current };
   const parsed = parseRoutineTime(text);
-  const stamped = parsed && stampOnDay(day, parsed.hour, parsed.minute);
+  if (!parsed) return { ok: false, at: current };
+  if (day === log.day && current > 0) {
+    const was = new Date(current);
+    if (was.getHours() === parsed.hour && was.getMinutes() === parsed.minute) return { ok: true, at: current };
+  }
+  const calendar = parsed.hour < routineDayRolloverHour(rollover) ? nextCalendarDay(day) : day;
+  const stamped = calendar && stampOnDay(calendar, parsed.hour, parsed.minute);
   if (stamped == null) return { ok: false, at: current };
   return { ok: true, at: stamped };
+}
+
+function nextCalendarDay(day) {
+  const next = new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + 1);
+  return Number.isNaN(next.getTime()) ? "" : localCalendarDay(next);
 }
 
 function withDetailsFields(payload, draft, doseAt) {
@@ -1088,7 +1101,7 @@ export function editRoutineLog(state, logId, draft) {
     const compound = (view.compounds || []).find((row) => row.id === log.compoundId) || null;
     const skipped = log.status === "skipped";
     const doseItem = logHasSavedDose(log) && !skipped;
-    const clockEdit = editedDoseAt(log, day, clock.day, draft);
+    const clockEdit = editedDoseAt(log, day, clock.day, draft, rolloverHour(store));
     if (!clockEdit.ok) return null;
     const at = writeStamp(store, clock, nextId);
     const fields = doseItem ? null : {
