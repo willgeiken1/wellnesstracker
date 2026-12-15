@@ -18,9 +18,10 @@ import { useSettingsPrefs } from '@/features/settings/prefs';
 import { showToast } from '@/features/shell/toast';
 import { t } from '@/i18n/en';
 import type { HealthDetailIn, HomeInput, RecoveryIn } from './data';
+import { withDemoNewTiles } from '../demo-tiles';
 import { readHealthDetail } from './health-detail';
 import { readAppData, windowDays } from './read';
-import { buildState, setHomeTileState, type HomeTileState } from './state';
+import { buildState, homeTileState, setHomeTileState, type HomeTileState } from './state';
 import { DEFAULT_UNITS } from './studio';
 import { weightGoalKg } from '@/features/settings/goals-data';
 import { same, useFocusRead } from '@/features/health/focus-read';
@@ -87,6 +88,7 @@ function useHealthDetail(focused: boolean, refresh: unknown): HealthDetailIn | n
  * uses; a recent food goes into the meal due next. Both say so with Undo.
  */
 export function homeTileAction(repo: Repository | null, nextMeal: HomeInput['nextMeal'], data: Record<string, string>) {
+  if (data.ql === 'nt') { openNewTileAction(data.nt, nextMeal); return; }
   if (data.ql === 'water') {
     const c = repo ? quickContainers(readWater(repo)).find(x => x.id === data.wc) : undefined;
     if (repo && c) addWater(repo, attributedDay(), { c });
@@ -115,19 +117,39 @@ export function homeTileAction(repo: Repository | null, nextMeal: HomeInput['nex
   }
 }
 
+const push = (href: string) => router.push(href as unknown as Href);
+/** A button in Weigh in or Quick actions: each opens the app's own sheet or screen for it, nothing is logged from Home itself. */
+function openNewTileAction(id: string | undefined, nextMeal: HomeInput['nextMeal']) {
+  switch (id) {
+    case 'water': logForToday(); push('/food/water'); return;
+    case 'meal':
+      logForToday();
+      if (nextMeal) router.push({ pathname: '/food/log', params: { meal: nextMeal.id } } as unknown as Href);
+      else push('/food/log');
+      return;
+    case 'weight': push('/progress/log-weight'); return;
+    // A workout under way is resumed; otherwise Workouts, where the next one starts (as the Workout tile does).
+    case 'workout': push(homeTileState()?.data.next.activeWorkout ? '/workout' : '/workouts'); return;
+    case 'routine': push('/routines'); return;
+    case 'photo': push('/progress/photo-capture'); return;
+  }
+}
+
 export interface HomeTileSources {
   store: WorkoutStore | null;
   focused: boolean;
   health: HealthDays | null;
   apple: RecoveryRead;
   oura: OuraRecovery | null;
+  /** Sample data (Look around): the new tiles' missing readings get example values (../demo-tiles.ts). */
+  sample?: boolean;
 }
 
 /**
- * Builds Home's tile data from the stores and health readings and shares it with every Home tile. Re-reads when the
- * repository changes, when health readings land, and once a minute while Home is in front.
+ * Builds Home's tile data from the stores and health readings and shares it with every Home tile while its page is in front.
+ * Re-reads when the repository changes, when health readings land, and once a minute while the page is in front.
  */
-export function useHomeTiles({ store, focused, health, apple, oura }: HomeTileSources): HomeTileState | null {
+export function useHomeTiles({ store, focused, health, apple, oura, sample = false }: HomeTileSources): HomeTileState | null {
   const detailRaw = useHealthDetail(focused, health);
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
   useEffect(() => {
@@ -154,13 +176,17 @@ export function useHomeTiles({ store, focused, health, apple, oura }: HomeTileSo
       detail: detailFor(detailRaw, today.ouraSleep, today.ouraSteps), recovery,
       sources: { activity: appleAccess === 'asked' || !oura ? 'Apple Health' : 'Oura', steps: today.steps, sleep: today.sleep, body: 'Apple Health' },
       goals: homeGoals(sleepGoal, trainGoal),
-      wakeAt: health?.sleepWakeAt ?? null,
+      wakeAt: health?.sleepWakeAt ?? null, bedAt: health?.sleepBedAt ?? null, sleepFrom: health?.sleepFrom ?? null,
       readiness: oura ? { values: oura.readiness, checkedAt: oura.checkedAt ?? null } : null,
     };
     const nextMeal = input.nextMeal;
     const scores = weekScores(reader, now, health);
-    return { ...buildState(input, { ...DEFAULT_UNITS, weight: app.weightUnit, energy: energy === 'kJ' ? 'kJ' : 'kcal', clock: clock === '24' ? '24' : '12' }, data => homeTileAction(repo, nextMeal, data), hide), scores };
-  }, [reader, repo, minute, health, detailRaw, appleAccess, appleRecovery, oura, hide, sleepGoal, trainGoal, energy, clock]);
-  useEffect(() => { setHomeTileState(state); }, [state]);
+    const built = buildState(input, { ...DEFAULT_UNITS, weight: app.weightUnit, energy: energy === 'kJ' ? 'kJ' : 'kcal', clock: clock === '24' ? '24' : '12' }, data => homeTileAction(repo, nextMeal, data), hide);
+    const data = sample && built.data.nt ? { ...built.data, nt: withDemoNewTiles(built.data.nt, input) } : built.data;
+    return { ...built, data, scores };
+  }, [reader, repo, minute, health, detailRaw, appleAccess, appleRecovery, oura, hide, sleepGoal, trainGoal, energy, clock, sample]);
+  // Only the page in front shares its data: Home, or a page holding a Home tile (feed.tsx). One left behind keeps what it
+  // last worked out to itself, so it never puts older data over the page in front's.
+  useEffect(() => { if (focused) setHomeTileState(state); }, [state, focused]);
   return state;
 }

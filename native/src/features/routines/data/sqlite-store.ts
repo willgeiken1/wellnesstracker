@@ -300,6 +300,38 @@ export function peekRoutinesState(repo: Repository, legacyKey: string): Routines
   return (raw === undefined || raw === null ? null : normalize(raw)) ?? readRoutinesState(repo);
 }
 
+/* ---------- Delete a date range ---------- */
+
+/** A document an earlier build left under the old key, taken into the tables first (as the store's next read would),
+ *  so a range delete reaches its check-offs too and they never come back from it. */
+function takeLegacyDoc(repo: Repository, legacyKey: string) {
+  const raw = repo.localGet<unknown>(legacyKey);
+  if (raw === undefined || raw === null) return;
+  const doc = normalize(raw);
+  if (doc) commitRoutinesState(repo, doc, null);
+  repo.localSave(legacyKey, null);
+}
+/** Deletes the routine check-ins (done or skipped) on the days from `from` to `to` (YYYY-MM-DD, both included), for
+ *  Settings › Delete a date range. Routines, items and on-hand counts stay. Returns how many check-ins went. */
+export function deleteRoutineCheckIns(repo: Repository, legacyKey: string, from: string, to: string): number {
+  return repo.atomic(() => {
+    takeLegacyDoc(repo, legacyKey);
+    let n = 0;
+    for (const row of repo.list('daily_logs')) {
+      const day = text(row.data.day);
+      if (row.deleted_at !== null || !isDay(day) || day < from || day > to) continue;
+      if (markOfRow(row)) n++;
+      repo.remove('daily_logs', row.id);
+    }
+    return n;
+  });
+}
+/** The first day with a routine check-in, so Since you joined starts early enough to cover it. Writes nothing. */
+export function firstRoutineCheckIn(repo: Repository, legacyKey: string): string | null {
+  const days = Object.entries(peekRoutinesState(repo, legacyKey)?.log ?? {}).filter(([day, marks]) => isDay(day) && Object.keys(marks).length).map(([day]) => day);
+  return days.length ? days.sort()[0] : null;
+}
+
 /* ---------- the store over the tables ---------- */
 
 export interface TablesIoOptions {

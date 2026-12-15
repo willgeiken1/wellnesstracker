@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type TextStyle, type ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, SvgXml, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, SvgXml } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { tokens } from '@/design/tokens';
 import { LOOKS, type LookCase, type LookColors, type LookSpec } from '@/features/workout/live-looks';
 import { st } from './copy';

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 import { ActionSheetIOS } from 'react-native';
 import { router } from 'expo-router';
@@ -60,7 +60,8 @@ describe('session result', () => {
     repo.save('sets', { entry_id: e.id, position: 0, weight_kg: 20, reps: 10, left_weight_kg: 20, left_reps: 10, right_weight_kg: 20, right_reps: 10 });
     const data = new TrainingData(mockRepository), res = sessionResult(data, s.id)!;
     const side = data.kg(20) * 10;
-    expect(res.exercises[0].sets).toEqual([{ w: data.kg(20), r: 10, pr: false }]);
+    // Each side is listed too, for the past workout's Left and Right lines.
+    expect(res.exercises[0].sets).toEqual([{ w: data.kg(20), r: 10, pr: false, sides: [{ side: 'left', w: data.kg(20), r: 10 }, { side: 'right', w: data.kg(20), r: 10 }] }]);
     expect(res.exercises[0].volume).toBe(side * 2);
     expect(res.volume).toBe(side * 2);
     expect(exerciseHistory(data, 'Bulgarian Split Squat').at(-1)!.volume).toBe(side * 2);
@@ -109,6 +110,20 @@ describe('workout summary screen', () => {
     expect(router.back).toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith('Saved to History', expect.anything());
   });
+  test('a five-digit volume keeps its full 28 pt size and its unit: its column widens to fit, the others give up the room', async () => {
+    const { today } = sample();
+    mockParams = { id: today.id, just: '1' };
+    await render(<WorkoutSummary />, { wrapper });
+    const { StyleSheet } = require('react-native');
+    // The volume is measured at full size, never shrunk to fit.
+    const measure = screen.getByTestId('stats-volume-measure', { includeHiddenElements: true });
+    const line = within(measure).getAllByText(/\d/, { includeHiddenElements: true })[0];
+    expect(line.props.adjustsFontSizeToFit).toBeFalsy();
+    expect(StyleSheet.flatten(line.props.style).fontSize).toBe(28);
+    // Drawn 108 pt wide (as "27,495 lb" is), the volume column is at least that wide; Duration and Sets still share the rest.
+    await fireEvent(measure, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 108, height: 29 } } });
+    expect(StyleSheet.flatten(screen.getByTestId('stats-volume').props.style)).toMatchObject({ flex: 1, minWidth: 109 });
+  });
   test('a workout that is gone says so', async () => {
     sample();
     mockParams = { id: 'nope' };
@@ -126,6 +141,9 @@ describe('past workout screen', () => {
     expect(screen.getByText('2 exercises')).toBeTruthy();
     expect(screen.getByLabelText('Set 1, 235 lb × 5, personal record')).toBeTruthy();
     expect(screen.getByLabelText('Set 2, 235 lb × 5')).toBeTruthy();
+    // The subtitle is the day and the length, with no start time (mockup v33: "Sat, Nov 21 · 55 min").
+    expect(screen.getByText(/^\w{3}, \w{3} \d{1,2} · 45 min$/)).toBeTruthy();
+    expect(screen.queryByText(/ · \d{1,2}:\d{2} [AP]M · /)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/workout', params: { id: today.id } });
   });

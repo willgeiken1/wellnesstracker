@@ -1,16 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
+import { InlineTray } from '@/components/inline-actions';
 import { alpha } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import { useTheme } from '@/design/theme-provider';
 import { clock, fmt } from '../training-data';
 import { tr, trCount } from '../tr';
 import { boxValue } from './keypad';
-import { setMark, type ExerciseView, type SetField, type SetView } from './model';
+import { setMark, sideName, type ExerciseView, type SetField, type SetView } from './model';
 import { Glyph } from './glyph';
 import { LT, NoteField, Pill, PrBadge, wr, type LoggerColors } from './parts';
 import { RestInline, RestMini, useRestControls } from './rest';
-import { Box, Flash, TagMenu, setLabel } from './rows';
+import { Box, Flash, MoreButton, TagMenu, setLabel } from './rows';
 import type { NavProps, RailCtx } from './navs';
 
 /** What a set shows as weight × reps: its own numbers, else today's suggestion. */
@@ -49,7 +50,9 @@ export function RailNav({ view, focus, col, onFocus, onBackground, footer, botto
         <View>
           <View pointerEvents="none" style={{ position: 'absolute', left: 13, top: 14, bottom: 30, width: 2, borderRadius: 1, backgroundColor: c['hair-2'] }} />
           {view.exercises.map((e, ei) => <View key={e.entry.id} onLayout={ev => { ys.current[e.entry.id] = ev.nativeEvent.layout.y; }} style={{ paddingBottom: 18 }}>
-            <RailHead e={e} ei={ei} act={ei === focus} target={ei === focus ? rail.target : -1} col={col} onPress={() => onFocus(ei)} onMore={() => rail.acts.more(e)} />
+            <RailHead e={e} ei={ei} act={ei === focus} target={ei === focus ? rail.target : -1} col={col} open={ei === focus && rail.acts.trayOpen(e)} onPress={() => onFocus(ei)} onMore={() => rail.acts.more(e)} />
+            {/* The exercise's actions open as a tray under its name (mockup v35, inline). */}
+            {ei === focus && <InlineTray open={rail.acts.trayOpen(e)} gap={8} style={{ marginLeft: 40, marginTop: 8 }} testID={`tray-${ei}`}>{rail.acts.tray(e)}</InlineTray>}
             {ei === focus && <RailSets e={e} ei={ei} col={col} ctx={rail} />}
           </View>)}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -69,7 +72,7 @@ export function RailNav({ view, focus, col, onFocus, onBackground, footer, botto
 }
 
 /** An exercise's node and name on the line (`.rx .eh`). */
-function RailHead({ e, ei, act, target, col, onPress, onMore }: { e: ExerciseView; ei: number; act: boolean; target: number; col: LoggerColors; onPress: () => void; onMore: () => void }) {
+function RailHead({ e, ei, act, target, col, open, onPress, onMore }: { e: ExerciseView; ei: number; act: boolean; target: number; col: LoggerColors; open: boolean; onPress: () => void; onMore: () => void }) {
   const { c, go } = col, sets = trCount('trainingSetCount', e.total), first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const sub = e.all ? tr('wkSetsDone', { sets })
     : act && target >= 0 ? tr('wkRailSet', { n: target + 1, total: e.sets.length, time: clock(e.rest * 1000) })
@@ -88,10 +91,7 @@ function RailHead({ e, ei, act, target, col, onPress, onMore }: { e: ExerciseVie
         <LT w={600} s={13} num lines={2} color={c['text-muted']}>{sub}</LT>
       </View>
     </Tappable>
-    {act && <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('trainingExOptions', { name: e.label })} onPress={onMore} hitSlop={4}
-      style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c['surface-2'] }}>
-      <Glyph name="more" size={20} weight={2.6} color={c['text-muted']} />
-    </Tappable>}
+    {act && <MoreButton name={e.label} open={open} col={col} onPress={onMore} testID={`more-${ei}`} />}
   </View>;
 }
 
@@ -124,7 +124,7 @@ function RailSets({ e, ei, col, ctx }: { e: ExerciseView; ei: number; col: Logge
               accessibilityValue={{ text: shown(s) }} onPress={ev => acts.box(e, s, 'weight', ev.nativeEvent.pageY)}
               style={{ flex: 1, minWidth: 0, minHeight: 36, justifyContent: 'center' }}>
               <LT w={700} s={16} num lines={2} color={s.done ? c['text-muted'] : c.text}>
-                {shown(s)}{e.unilateral ? <LT w={600} s={13} num color={c['text-muted']}>{`  ${tr('rightSide').charAt(0)} ${shown(s, true)}`}</LT> : null}
+                {e.unilateral ? <><LT w={600} s={13} color={c['text-muted']}>{`${sideName('left', e.limb)} `}</LT>{shown(s)}<LT w={600} s={13} color={c['text-muted']}>{`  ${sideName('right', e.limb)} `}</LT>{shown(s, true)}</> : shown(s)}
               </LT>
             </Tappable>
             {s.pr && <PrBadge col={col} />}
@@ -148,8 +148,11 @@ function RailSets({ e, ei, col, ctx }: { e: ExerciseView; ei: number; col: Logge
 function RailCurrent({ e, s, ei, col, ctx }: { e: ExerciseView; s: SetView; ei: number; col: LoggerColors; ctx: RailCtx }) {
   const { c, go } = col, { acts } = ctx, label = setLabel(e, s), unitName = e.unit === 'kg' ? tr('trainingKilograms') : tr('trainingPounds');
   const open = ctx.tagOpen === `${e.entry.id}:${s.index}`, tone = s.warm ? c.warning : s.failure ? c.danger : c.text;
-  const left = e.unilateral ? `${label}, ${tr('leftSide')}` : label, rightL = `${label}, ${tr('rightSide')}`;
-  const box = (f: SetField, l: string, id: string) => <Box e={e} s={s} f={f} pad={ctx.pad} target col={col} testID={id} label={l} big onPress={y => acts.box(e, s, f, y)} />;
+  const leftName = sideName('left', e.limb), rightName = sideName('right', e.limb);
+  const left = e.unilateral ? `${label}, ${leftName}` : label, rightL = `${label}, ${rightName}`;
+  const box = (f: SetField, l: string, id: string, up = true) => <Box e={e} s={s} f={f} pad={ctx.pad} target={up} col={col} testID={id} label={l} big onPress={y => acts.box(e, s, f, y)} />;
+  // A unilateral set names each side above its boxes, the side up next in full colour.
+  const cap = (name: string, up: boolean, first: boolean) => <LT w={600} s={12} lh={1.35} color={up ? c.text : c['text-muted']} style={{ paddingHorizontal: 4, paddingTop: first ? 0 : 8, paddingBottom: 4 }}>{name}</LT>;
   const x = <LT w={500} s={14} color={c['text-muted']} style={{ width: 14, textAlign: 'center' }}>×</LT>;
   return <View style={{ marginTop: 4, marginBottom: 6 }}>
     <View style={{ position: 'absolute', left: -33, top: 22, width: 12, height: 12, borderRadius: 6, backgroundColor: go, boxShadow: `0px 0px 0px 5px ${alpha(go, 0.22)}` }} />
@@ -169,13 +172,15 @@ function RailCurrent({ e, s, ei, col, ctx }: { e: ExerciseView; s: SetView; ei: 
         </Tappable>}
       </View>
       {open && <TagMenu e={e} s={s} col={col} acts={acts} inset={0} />}
+      {e.unilateral && cap(leftName, s.side === 'left', true)}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        {box('weight', tr('trainingWeightIn', { label: left, unit: unitName }), `set-${ei}-${s.index}-weight`)}{x}
-        {box('reps', tr('trainingRepsField', { label: left }), `set-${ei}-${s.index}-reps`)}
+        {box('weight', tr('trainingWeightIn', { label: left, unit: unitName }), `set-${ei}-${s.index}-weight`, !e.unilateral || s.side === 'left')}{x}
+        {box('reps', tr('trainingRepsField', { label: left }), `set-${ei}-${s.index}-reps`, !e.unilateral || s.side === 'left')}
       </View>
-      {e.unilateral && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
-        {box('rightWeight', tr('trainingWeightIn', { label: rightL, unit: unitName }), `set-${ei}-${s.index}-right-weight`)}{x}
-        {box('rightReps', tr('trainingRepsField', { label: rightL }), `set-${ei}-${s.index}-right-reps`)}
+      {e.unilateral && cap(rightName, s.side === 'right', false)}
+      {e.unilateral && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {box('rightWeight', tr('trainingWeightIn', { label: rightL, unit: unitName }), `set-${ei}-${s.index}-right-weight`, s.side === 'right')}{x}
+        {box('rightReps', tr('trainingRepsField', { label: rightL }), `set-${ei}-${s.index}-right-reps`, s.side === 'right')}
       </View>}
       {ctx.plates && <LT w={500} s={12.5} num color={c['text-muted']} style={{ marginTop: 8, marginHorizontal: 4 }}>
         <LT w={600} s={12.5} color={c.text}>{`${tr('trainingPlates')} `}</LT>{ctx.plates}
@@ -195,9 +200,10 @@ function CountingRailLog(p: { e: ExerciseView; s: SetView; ei: number; col: Logg
   return <RailLogFace {...p} now={now ? { part: now.part, text: now.text } : null} />;
 }
 function RailLogFace({ e, s, ei, col, ctx, now }: { e: ExerciseView; s: SetView; ei: number; col: LoggerColors; ctx: RailCtx; now: { part: number; text: string } | null }) {
-  const { c, go } = col, set = shown(s);
+  // A unilateral set logs the side up next, as a set of its own: "Log Right arm 50 × 10".
+  const { c, go } = col, side = e.unilateral ? s.side : null, set = side ? `${sideName(side, e.limb)} ${shown(s, side === 'right')}` : shown(s);
   return <Tappable dim="fill" testID={`set-${ei}-${s.index}-check`} accessibilityRole="button" accessibilityState={{ checked: false }}
-    accessibilityLabel={tr('trainingCheckOff', { label: setLabel(e, s) })} onPress={() => ctx.acts.log(e, s)}
+    accessibilityLabel={tr('trainingCheckOff', { label: side ? `${setLabel(e, s)}, ${sideName(side, e.limb)}` : setLabel(e, s) })} onPress={() => ctx.acts.log(e, s, side ?? undefined)}
     style={{ marginTop: 10, height: 52, borderRadius: 999, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: go,
       boxShadow: `0px 10px 24px -12px ${alpha(go, 0.8)}` }}>
     {now && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${now.part * 100}%`, backgroundColor: alpha(c['on-accent'], 0.18) }} />}

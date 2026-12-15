@@ -11,7 +11,7 @@ import { Big, Cap, Card, Foot, Page, Split, Txt, hmUnits } from './parts';
 
 /** The weekly report: a few fixed sentences filled with this week's numbers. */
 export function WeeklyScreen() {
-  const d = useProgress(), k = useKit(), { R } = weekLines(d), T0 = d.training, B = d.baseline.score, u = d.unit;
+  const d = useProgress(), k = useKit(), { R } = weekLines(d), T0 = d.training, B = R.usual, u = d.unit;
   const from = parseDay(R.from), to = parseDay(R.to);
   const title = `${weekday(R.from)} ${from.getDate()} ${t('progressTo')} ${weekday(R.to)} ${to.getDate()}`;
   const lead = [

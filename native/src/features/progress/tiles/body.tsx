@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { font, mix, useKit } from '@/components/kit';
 import { implementTile, type TileRenderProps } from '@/features/tiles';
 import { t } from '@/i18n/en';

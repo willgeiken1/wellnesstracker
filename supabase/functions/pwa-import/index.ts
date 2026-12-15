@@ -61,7 +61,8 @@ Deno.serve(async (req) => {
     // Standard runtime-injected public configuration only. Never a service-role key.
     const client = createClient(
       Deno.env.get("SUPABASE_URL")!,
-      req.headers.get("apikey") ?? "",
+      // The project's own public key, never whatever key the caller sent.
+      Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "",
       {
         global: { headers: { Authorization: authorization } },
         auth: { persistSession: false },

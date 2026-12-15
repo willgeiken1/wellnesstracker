@@ -5,7 +5,7 @@ import { alpha, mix } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import { useTheme } from '@/design/theme-provider';
 import { tr } from '../tr';
-import type { ExerciseView, SetField, SetView } from './model';
+import { sideName, type ExerciseView, type SetField, type SetView } from './model';
 import { Glyph } from './glyph';
 import { LT, num, wr, type LoggerColors } from './parts';
 
@@ -21,19 +21,22 @@ export function boxValue(s: SetView, f: SetField, pad: PadState | null) {
   // A box cleared on the pad shows its suggestion again, as it will once the clear is saved.
   const own = pad && pad.field === f && pad.edited ? '' : s.draft[f] ?? '';
   if (own !== '') return { text: own, ghost: false, state: 'set' as const };
-  const hint = f === 'weight' ? s.weightHint : f === 'reps' ? s.repsHint : f === 'rightWeight' ? s.draft.weight || s.weightHint : s.draft.reps || s.repsHint;
-  const last = isWeight(f) ? s.lastW : s.lastR;
+  const hint = f === 'weight' ? s.weightHint : f === 'reps' ? s.repsHint : f === 'rightWeight' ? s.rightWeightHint : s.rightRepsHint;
+  const last = f === 'weight' ? s.lastW : f === 'reps' ? s.lastR : f === 'rightWeight' ? s.lastRW ?? s.lastW : s.lastRR ?? s.lastR;
   return { text: hint, ghost: true, state: last != null && hint !== '' && Number(hint) === last ? 'last' as const : 'suggested' as const };
 }
 /** The number a step key moves from: the digits being typed, else the box's value. */
 export const padValue = (s: SetView, f: SetField, pad: PadState | null) => Number(boxValue(s, f, pad).text) || 0;
-/** The box after this one, and what its button says: weight to reps, then the right side for a one-side exercise, then done. */
-export function nextField(e: ExerciseView, f: SetField): SetField | null {
+/** The box after this one: weight to reps, then done. Each side of a unilateral set is its own set, so it ends at its reps too. */
+export function nextField(_e: ExerciseView, f: SetField): SetField | null {
   if (f === 'weight') return 'reps';
-  if (f === 'reps') return e.unilateral ? 'rightWeight' : null;
   if (f === 'rightWeight') return 'rightReps';
   return null;
 }
+/** Whether the side the pad types into is logged: the set itself for a bilateral exercise. */
+export const padSideDone = (e: ExerciseView, s: SetView, f: SetField) => !e.unilateral ? s.done : right(f) ? s.right : s.left;
+/** Last time for the side the pad types into. */
+export const padLastOf = (s: SetView, f: SetField) => right(f) && s.lastRW != null && s.lastRR != null ? { w: s.lastRW, r: s.lastRR } : s.lastW != null && s.lastR != null ? { w: s.lastW, r: s.lastR } : null;
 
 /** The number pad (`.sht.kp`): the set's two big readouts, last time, a calculator grid with step keys and a tall Log key. */
 export function Keypad({ e, s, pad, steps, col, bottom, onKey, onField, onStep, onLast, onNext, onLog, onClose, onHeight }: {
@@ -46,8 +49,9 @@ export function Keypad({ e, s, pad, steps, col, bottom, onKey, onField, onStep, 
   const total = e.sets.length;
   const setLine = s.warm ? tr('wkKpWarm', { total }) : s.failure ? tr('wkKpFail', { total }) : tr('wkKpSet', { n: s.num, total });
   const next = nextField(e, pad.field), unit = isWeight(pad.field) ? ` ${e.unit}` : '';
-  const hasLast = s.lastW != null && s.lastR != null;
-  const nextLabel = !next ? tr('trainingDone') : next === 'rightWeight' ? tr('wkRightNext') : tr('wkReps');
+  const last = padLastOf(s, pad.field), logged = padSideDone(e, s, pad.field);
+  const nextLabel = !next ? tr('trainingDone') : tr('wkReps');
+  const sideLine = e.unilateral ? tr('wkKpSide', { set: setLine, side: sideName(side ? 'right' : 'left', e.limb) }) : setLine;
   return <Animated.View entering={reduceMotion ? undefined : SlideInDown.duration(280)} testID="number-pad" accessibilityViewIsModal={false}
     accessibilityLabel={tr('wkKpFor', { name: e.label })} onLayout={(ev: LayoutChangeEvent) => onHeight(ev.nativeEvent.layout.height)}
     style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: col.sheet,
@@ -56,7 +60,7 @@ export function Keypad({ e, s, pad, steps, col, bottom, onKey, onField, onStep, 
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 6, paddingRight: 4 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <LT w={700} s={17} tr={-0.01} lines={2} color={c.text}>{e.label}</LT>
-        <LT w={600} s={13} num color={s.warm ? c.warning : s.failure ? c.danger : c['text-muted']}>{side ? tr('wkKpRight', { set: setLine }) : setLine}</LT>
+        <LT w={600} s={13} num color={s.warm ? c.warning : s.failure ? c.danger : c['text-muted']}>{sideLine}</LT>
       </View>
       <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('wkCloseKp')} onPress={onClose} hitSlop={6}
         style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: col.key, boxShadow: col.ring }}>
@@ -68,10 +72,10 @@ export function Keypad({ e, s, pad, steps, col, bottom, onKey, onField, onStep, 
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
       <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
-        {hasLast && <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('wkUseLast', { set: wr(s.lastW!, s.lastR!) })} onPress={onLast}
+        {last && <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('wkUseLast', { set: wr(last.w, last.r) })} onPress={onLast}
           style={{ maxWidth: '100%', height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, backgroundColor: col.key, boxShadow: col.ring }}>
           <Glyph name="redo" size={15} weight={2.2} color={c['text-muted']} />
-          <LT w={700} s={13} color={c['text-muted']} style={{ flexShrink: 1 }}>{`${tr('wkLastTime')} `}<LT w={700} s={13} num color={c.text}>{wr(s.lastW!, s.lastR!)}</LT></LT>
+          <LT w={700} s={13} color={c['text-muted']} style={{ flexShrink: 1 }}>{`${tr('wkLastTime')} `}<LT w={700} s={13} num color={c.text}>{wr(last.w, last.r)}</LT></LT>
         </Tappable>}
       </View>
       <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={nextLabel} onPress={onNext}
@@ -92,12 +96,12 @@ export function Keypad({ e, s, pad, steps, col, bottom, onKey, onField, onStep, 
       <View style={{ flexGrow: 1.05, flexBasis: 0, gap: 7 }}>
         <Key col={col} tint label={tr('wkAddStep', { n: num(steps.up), unit })} onPress={() => onStep(1)}><LT w={700} s={17} num color={go}>{`+${num(steps.up)}`}</LT></Key>
         <Key col={col} tint label={tr('wkTakeStep', { n: num(steps.down), unit })} onPress={() => onStep(-1)}><LT w={700} s={17} num color={go}>{`−${num(steps.down)}`}</LT></Key>
-        <Pressable testID="pad-log" accessibilityRole="button" accessibilityLabel={s.done ? tr('trainingSave') : s.warm ? tr('trainingLogWarm') : tr('trainingLogSet')} onPress={s.done ? onClose : onLog}
+        <Pressable testID="pad-log" accessibilityRole="button" accessibilityLabel={logged ? tr('trainingSave') : s.warm ? tr('trainingLogWarm') : tr('trainingLogSet')} onPress={logged ? onClose : onLog}
           style={({ pressed }) => ({ height: 52 * 2 + 7, borderRadius: 15, alignItems: 'center', justifyContent: 'center', gap: 6,
             backgroundColor: pressed ? mix(go, '#000000', 0.85) : go, boxShadow: `0px 6px 18px ${alpha(go, 0.35)}` })}>
           <Glyph name="check" size={26} weight={2.6} color={c['on-accent']} />
           <LT w={700} s={13} lh={1.15} lines={2} color={c['on-accent']} style={{ textAlign: 'center', paddingHorizontal: 4 }}>
-            {s.done ? tr('trainingSave') : s.warm ? tr('trainingLogWarm') : tr('trainingLogSet')}
+            {logged ? tr('trainingSave') : s.warm ? tr('trainingLogWarm') : tr('trainingLogSet')}
           </LT>
         </Pressable>
       </View>

@@ -115,7 +115,8 @@ export function install(window) {
     let iw = fr.w - 32;
     let C = T[p.color];
     M = mat(T, C, String(ctx.uid || p.cls));
-    let meta = S === 'S' ? (p.metaS == null ? '' : p.metaS) : (p.meta || '');
+    /* Hide numbers: the header's figure (Goal 500 kcal) goes with the body's */
+    let meta = ctx.covered ? '' : S === 'S' ? (p.metaS == null ? '' : p.metaS) : (p.meta || '');
     let head = '<div style="display:flex;align-items:center;gap:6px;height:20px;">' +
       '<span style="flex:none;display:flex;align-items:center;width:18px;height:20px;">' + ctx.icon(p.icon, 18, C) + '</span>' +
       '<span style="flex:1;min-width:0;font:600 14px/20px ' + FB + ';color:' + T.text + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + p.title + '</span>' +

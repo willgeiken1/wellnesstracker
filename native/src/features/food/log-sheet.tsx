@@ -91,7 +91,7 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
       </View>
       <Button color="food" label={fill(t('foodLogInto'), { meal: lower(mealName(repo, meal)) })}
         accessibilityLabel={fill(t('foodLogNTo'), { n: plural(items.length, t('foodFood'), t('foodFoods')), meal: mealName(repo, meal) }) + (isToday ? '' : `, ${fullDate(day)}`)}
-        onPress={() => { const list = items.map(i => ({ food: i.food, servings: i.servings })); closeSheet(); addMany(repo, day, meal, list); }} />
+        onPress={() => { const list = items.map(i => ({ food: i.food, servings: i.servings })); if (addMany(repo, day, meal, list)) closeSheet(); }} />
     </View>
   </> : null;
 

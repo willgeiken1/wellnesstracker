@@ -95,6 +95,10 @@ export function appleHealth(): HealthSource | null {
       const [latest] = await kit.queryQuantitySamples('HKQuantityTypeIdentifierVO2Max', { unit: 'ml/(kg*min)', limit: 1, ascending: false });
       return latest ? { value: latest.quantity, at: new Date(latest.startDate) } : null;
     },
+    async vo2MaxHistory(since) {
+      const samples = await kit.queryQuantitySamples('HKQuantityTypeIdentifierVO2Max', { unit: 'ml/(kg*min)', limit: 0, ascending: true, filter: { date: { startDate: since } } });
+      return samples.map(sample => ({ value: sample.quantity, at: new Date(sample.startDate) }));
+    },
     async workouts(from, to) {
       const samples = await kit.queryWorkoutSamples({ limit: 0, ascending: true, filter: { date: { startDate: from, endDate: to } } });
       return samples.filter(sample => new Date(sample.startDate) >= from && new Date(sample.startDate) < to).map(sample => {

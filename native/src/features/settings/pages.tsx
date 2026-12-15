@@ -9,7 +9,10 @@ import { useAuth, type AuthState } from '@/auth/provider';
 import { useSyncState, type LiveSync } from '@/core/sync-state';
 import { useLosingVersions } from '@/core/losing-versions';
 import { syncedClean, syncLineKey } from '@/data/sync-line';
-import { FLOZ, readWater, setWaterUnit } from '@/features/food/water';
+import { FLOZ, litresOn, readWater, setWaterUnit, waterAmt } from '@/features/food/water';
+import { attributedDay } from '@/features/food/model';
+import { dayView } from '@/features/food/day';
+import { enAmt } from '@/features/food/energy';
 import { lastWeight } from '@/features/body/model';
 import { useWorkoutStore } from '@/features/workout/use-workout';
 import { saveWorkoutRest, workoutRest } from './workout-data';
@@ -477,7 +480,13 @@ export function UnitsPage() {
   };
   const weeks = [{ v: 'mon' as const, l: 'Monday' }, { v: 'sun' as const, l: 'Sunday' }, { v: 'sat' as const, l: 'Saturday' }];
   const order = { mon: ['Monday', 'Sunday'], sun: ['Sunday', 'Saturday'], sat: ['Saturday', 'Friday'] }[u.week];
-  const sample = [wt(182.1, p), u.height === 'cm' ? '180 cm' : '5 ft 11 in', u.energy === 'kJ' ? '5,190 kJ' : '1,240 kcal', water === 'ml' ? '1,680 mL' : '57 oz',
+  // Today's calories and water are read as Home and Food read them; with nothing logged they show a dash, never 0.
+  let eaten: number | null = null, drank: number | null = null;
+  try {
+    const day = attributedDay(), view = repo ? dayView(repo, day, { today: day }) : null, litres = repo ? litresOn(readWater(repo), day) : 0;
+    eaten = view?.logged ? view.eaten : null; drank = litres > 0 ? litres : null;
+  } catch { /* shown as not logged */ }
+  const sample = [wt(182.1, p), u.height === 'cm' ? '180 cm' : '5 ft 11 in', enAmt(eaten, u.energy), drank != null ? waterAmt(drank, water === 'ml' ? 'ml' : 'oz') : `– ${water === 'ml' ? 'mL' : 'oz'}`,
     u.distance === 'km' ? '5.8 km' : '3.6 mi', clock(new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), p)];
   return <SetPage back={st('settings')} title={st('settingsUnitsTitle')} testID="settings-units">
     <List>
@@ -501,11 +510,13 @@ export function UnitsPage() {
 }
 
 /* ---------- Workout settings ---------- */
+/** Wide enough that five plates never fit the 329 pt row on a 393 pt iPhone, so the seven wrap 4 + 3 as the mockup does. */
+const PLATE_CHIP_MIN = 60;
 /** `.st-plates .chip`: a 40 pt plate pill in the display face with even figures, on the grouped list's inner fill; Training when you have it. */
 function PlateChip({ label, a11y, selected, onPress }: { label: string; a11y: string; selected: boolean; onPress: () => void }) {
   const k = useKit();
   return <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ selected }} onPress={onPress} hitSlop={{ top: 4, bottom: 4 }}
-    style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center',
+    style={{ minHeight: 40, minWidth: PLATE_CHIP_MIN, paddingHorizontal: 15, borderRadius: 999, justifyContent: 'center', alignItems: 'center',
       backgroundColor: selected ? k.c.training : k.dark ? k.c['surface-2'] : k.c.bg, boxShadow: selected || k.dark ? undefined : k.cardEdge }}>
     <KitText weight={600} size={13.5} numeric color={selected ? 'on-accent' : 'text'}>{label}</KitText>
   </Tappable>;

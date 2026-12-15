@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { View, type LayoutChangeEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler';
 import Animated, { Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Icon, type IconName } from './icon';
 import { KitText } from './themed-text';
@@ -77,12 +77,13 @@ export function slideOffThenClose(x: Value, h: Value, gone: Value, width: number
 
 export interface SwipeAction {
   id: string; label: string; icon: IconName; color: string; run: () => void;
+  /** The label and icon colour, when white on `color` would not read. */ ink?: string;
   /** What VoiceOver reads, when the short label needs the row's name ("Delete Oatmeal"). */ a11yLabel?: string;
   /** Running it takes this row out of the list, so it gets the slide-off and close-up first. */
   removes?: boolean;
 }
 
-export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onCloseAll, enabled = true, style, contentStyle, decor, onLayout, outerProps, testID, children }: {
+export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onCloseAll, enabled = true, race, tapMs = 400, actionTestID, style, contentStyle, decor, onLayout, outerProps, testID, children }: {
   /** Left to right. The last is what a full swipe runs. */
   actions: SwipeAction[];
   open: boolean;
@@ -92,6 +93,10 @@ export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onClos
   anyOpen?: boolean;
   onCloseAll?: () => void;
   enabled?: boolean;
+  /** Another gesture on the row that races the swipe and the tap, such as a hold that drags it. A tap gives way to it
+   * once the finger has been down `tapMs`. */
+  race?: GestureType;
+  tapMs?: number;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   /** Drawn over the row, such as the hairline above it. */
@@ -99,6 +104,8 @@ export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onClos
   onLayout?: (e: LayoutChangeEvent) => void;
   outerProps?: ViewProps;
   testID?: string;
+  /** What the action buttons' test IDs start with, when not `testID`. */
+  actionTestID?: string;
   children: ReactNode;
 }) {
   const n = actions.length, openW = n * SWIPE.slot;
@@ -150,7 +157,7 @@ export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onClos
       isFull.set(0); full.set(withTiming(0, SNAP));
       runOnJS(settle)(r);
     });
-  const tap = Gesture.Tap().maxDuration(400).maxDistance(SWIPE.slop).runOnJS(true).onEnd((_e, ok) => {
+  const tap = Gesture.Tap().maxDuration(tapMs).maxDistance(SWIPE.slop).runOnJS(true).onEnd((_e, ok) => {
     if (!ok) return;
     if (open || anyOpen) { onOpenChange(false); onCloseAll?.(); return; }
     onPress?.();
@@ -166,22 +173,23 @@ export function SwipeRow({ actions, open, onOpenChange, onPress, anyOpen, onClos
     onLayout?.(e);
   }} style={[{ overflow: 'hidden' }, style, collapse]}>
     {decor}
-    {actions.map((a, i) => <ActionPanel key={a.id} a={a} i={i} n={n} x={x} width={width} full={full} shown={open} onRun={() => run(i)} />)}
-    <GestureDetector gesture={onPress ? Gesture.Exclusive(swipe, tap) : swipe}>
+    {actions.map((a, i) => <ActionPanel key={a.id} a={a} i={i} n={n} x={x} width={width} full={full} shown={open} onRun={() => run(i)}
+      testID={(actionTestID ?? testID) ? `${actionTestID ?? testID}-${a.id}` : undefined} />)}
+    <GestureDetector gesture={race ? Gesture.Race(swipe, race, tap) : onPress ? Gesture.Exclusive(swipe, tap) : swipe}>
       <Animated.View style={[contentStyle, slide]}>{children}</Animated.View>
     </GestureDetector>
   </Animated.View>;
 }
 
-function ActionPanel({ a, i, n, x, width, full, shown, onRun }: {
-  a: SwipeAction; i: number; n: number; x: { get: () => number }; width: { get: () => number }; full: { get: () => number }; shown: boolean; onRun: () => void;
+function ActionPanel({ a, i, n, x, width, full, shown, onRun, testID }: {
+  testID?: string; a: SwipeAction; i: number; n: number; x: { get: () => number }; width: { get: () => number }; full: { get: () => number }; shown: boolean; onRun: () => void;
 }) {
   const at = useAnimatedStyle(() => ({ transform: [{ translateX: actionX(i, n, x.get(), width.get(), full.get()) }] }));
-  const ink = useKit().c['on-accent'];
+  const onAccent = useKit().c['on-accent'], ink = a.ink ?? onAccent;
   return <Animated.View accessibilityElementsHidden={!shown} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
     style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '100%', backgroundColor: a.color }, at]}>
     <GestureDetector gesture={Gesture.Tap().runOnJS(true).onEnd((_e, ok) => { if (ok) onRun(); })}>
-      <View accessible accessibilityRole="button" accessibilityLabel={a.a11yLabel ?? a.label} style={{ flex: 1, flexDirection: 'row' }}>
+      <View accessible accessibilityRole="button" accessibilityLabel={a.a11yLabel ?? a.label} testID={testID} style={{ flex: 1, flexDirection: 'row' }}>
         <View style={{ width: SWIPE.slot, alignItems: 'center', justifyContent: 'center', gap: 3 }}>
           <Icon name={a.icon} size={19} color={ink} />
           <KitText weight={700} size={12} numberOfLines={1} style={{ color: ink }}>{a.label}</KitText>

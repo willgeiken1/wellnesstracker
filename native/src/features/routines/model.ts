@@ -181,6 +181,14 @@ export function count(s: RoutinesState, rid: string, n: Now) {
   return { done: t.filter(i => isDone(s, n, i)).length, n: t.length };
 }
 export const byType = (s: RoutinesState, type: ItemType) => s.items.filter(i => i.type === type).sort(byTime);
+/** What the Routines tiles' headers read (the day, each routine's name and items done, the next item, Medications' and
+ * Peptides' counts, supplies running low), with the clock to ten minutes, as one string: it changes when a header may have.
+ * The Routines tab hands it to its grid, and a page holding a Routines tile hears it from the tab's feed. */
+export function tileHeadKey(s: RoutinesState, n: Now) {
+  const meds = byType(s, 'Medication');
+  return [n.day, Math.floor(n.h * 6), nextItem(s, n)?.id ?? '', s.routines.map(r => `${r.id}:${r.name}:${count(s, r.id, n).done}`).join(','),
+    `${meds.filter(i => isDone(s, n, i)).length}/${meds.length}`, byType(s, 'Peptide').length, supplies(s).map(x => x.days).join(',')].join('|');
+}
 export const routineOf = (s: RoutinesState, i: Item) => rById(s, i.routines[0]);
 
 /* ---------- history ---------- */

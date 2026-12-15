@@ -155,16 +155,16 @@ describe('what it shows', () => {
     expect(Array.from(state.set!.short).length).toBeLessThanOrEqual(20);
     expect(utf8Bytes('aé中🌀')).toBe(1 + 2 + 3 + 4);
   });
-  test('a one-side-at-a-time set carries its right side, so the widget counts both', () => {
+  test('a unilateral set is sent as one set per side, each counted on its own', () => {
     const { store, session, lunge } = workout();
     const row = () => store.repo.get('sessions', session.id)!;
-    const lungeSet = () => workoutActivityState(store, row(), 'orchidEvening', NOW).plan.find(s => s.entryId === lunge.id)!;
+    const lungeSets = () => { const st = workoutActivityState(store, row(), 'orchidEvening', NOW); return [st.set!, ...st.plan].filter(s => s.entryId.startsWith(lunge.id)); };
     expect(workoutActivityState(store, row(), 'orchidEvening', NOW).set).not.toHaveProperty('uni');
     store.setUnilateral(lunge.id, true);
-    expect(lungeSet()).toMatchObject({ uni: true });
-    expect(lungeSet()).not.toHaveProperty('rightWeight');
+    expect(lungeSets().map(s => s.entryId)).toEqual([`${lunge.id}|left`, `${lunge.id}|right`]);
+    expect(lungeSets().every(s => !('uni' in s) && !('rightWeight' in s))).toBe(true);
     store.editDraft(lunge.id, 0, { weight: '40', reps: '10', rightWeight: '45', rightReps: '8' });
-    expect(lungeSet()).toMatchObject({ uni: true, weight: 40, reps: 10, rightWeight: 45, rightReps: 8 });
+    expect(lungeSets()).toMatchObject([{ name: 'Dumbbell walking lunge · Left leg', weight: 40, reps: 10 }, { name: 'Dumbbell walking lunge · Right leg', weight: 45, reps: 8 }]);
   });
   test('every set logged', () => {
     const { store, session, squat, lunge } = workout();
@@ -188,6 +188,54 @@ describe('the widget’s buttons', () => {
     expect(store.drafts(squat.id)[0]).toMatchObject({ weight: '140', reps: '6' });
     expect(store.drafts(squat.id)[0].setId).toBeTruthy();
     expect(store.timer()!.endAt).toBe(NOW - 5000 + store.rest('Squat').seconds * 1000);
+  });
+  test('a press made before a swap with nothing logged does not log into the new exercise, and a fresh one does', () => {
+    const { store, session, squat } = workout();
+    const before = workoutActivityState(store, session, 'orchidEvening').set!;
+    expect(before.entryId).toBe(squat.id);
+    store.replaceExercise(squat.id, 'Hack Squat', 'swap');
+    applyActivityEvents(store, [
+      { type: 'draft', entryId: before.entryId, index: 1, weight: 145, reps: 4, sessionId: session.id, at: NOW },
+      { type: 'log', entryId: before.entryId, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW },
+    ]);
+    expect(store.drafts(squat.id).every(d => !d.setId && d.weight === '' && d.reps === '')).toBe(true);
+    expect(store.sets(squat.id)).toHaveLength(0);
+    const after = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(after).toMatchObject({ entryId: `${squat.id}~1`, name: 'Hack Squat', index: 0 });
+    applyActivityEvents(store, [{ type: 'log', entryId: after.entryId, index: 0, weight: 100, reps: 8, sessionId: session.id, at: NOW }]);
+    expect(store.sets(squat.id)).toHaveLength(1);
+    expect(store.sets(squat.id)[0].data).toMatchObject({ reps: 8, entered_value: 100 });
+    expect(store.repo.get('entries', squat.id)!.data.exercise).toBe('Hack Squat');
+  });
+  test('a press made before a swap that threw the logged sets away does not log into the new exercise', () => {
+    const { store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const stale = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(stale).toMatchObject({ entryId: squat.id, index: 1 });
+    const logged = store.sets(squat.id).map(x => x.id);
+    store.replaceExercise(squat.id, 'Hack Squat', 'swap', { sourceExercise: 'Squat', loggedSetIds: logged, keepLogged: false });
+    applyActivityEvents(store, [
+      { type: 'log', entryId: stale.entryId, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW + 1000 },
+      { type: 'log', entryId: stale.entryId, index: 1, weight: 135, reps: 5, sessionId: session.id, at: NOW + 1000 },
+    ]);
+    expect(store.sets(squat.id)).toHaveLength(0);
+    const fresh = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(fresh).toMatchObject({ entryId: `${squat.id}~1`, name: 'Hack Squat' });
+    store.replaceExercise(squat.id, 'Leg Press', 'swap');
+    applyActivityEvents(store, [{ type: 'log', entryId: fresh.entryId, index: 0, weight: 135, reps: 5, sessionId: session.id, at: NOW + 2000 }]);
+    expect(store.sets(squat.id)).toHaveLength(0);
+    expect(workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!.entryId).toBe(`${squat.id}~2`);
+  });
+  test('a press for a swap that kept the logged sets still matches only the exercise it was made for', () => {
+    const { store, session, squat } = workout();
+    store.toggleDone(squat.id, 0, NOW);
+    const logged = store.sets(squat.id).map(x => x.id);
+    const replacement = store.replaceExercise(squat.id, 'Hack Squat', 'swap', { sourceExercise: 'Squat', loggedSetIds: logged, keepLogged: true });
+    applyActivityEvents(store, [{ type: 'log', entryId: squat.id, index: 1, weight: 135, reps: 5, sessionId: session.id, at: NOW + 1000 }]);
+    expect(store.sets(squat.id)).toHaveLength(1);
+    expect(store.sets(replacement.id)).toHaveLength(0);
+    const next = workoutActivityState(store, store.repo.get('sessions', session.id)!, 'orchidEvening').set!;
+    expect(next).toMatchObject({ entryId: replacement.id, name: 'Hack Squat' });
   });
   test('the steppers change the set without logging it', () => {
     const { store, session, squat } = workout();

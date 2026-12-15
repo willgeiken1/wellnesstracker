@@ -78,7 +78,7 @@ function ScoreTile({ size, options }: TileRenderProps) {
 
 /* ---------- 2. day score over the range ---------- */
 function HistoryTile({ size, options, body }: TileRenderProps) {
-  const d = useProgressData(), k = useKit(), r = rangeOf(options, usePageRange()), se = series(d, 'score', r), S0 = stats(se.v), B0 = d.baseline.score, w = body.w;
+  const d = useProgressData(), k = useKit(), r = rangeOf(options, usePageRange()), se = series(d, 'score', r), S0 = stats(se.v), B0 = d.usualScore, w = body.w;
   if (S0.n === 0) return <View style={{ flex: 1 }}><NoData fs={size === 'S' ? 24 : 28} text={t('progressNoData')} /><Sub wrap style={{ marginTop: 6 }}>{t('progressHistoryEmpty')}</Sub></View>;
   const bi = se.v.indexOf(S0.max), lo = se.v.indexOf(S0.min), li = lastIndex(se.v);
   const above = B0 == null ? null : se.v.filter(x => finite(x) && x >= B0).length;

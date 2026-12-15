@@ -25,31 +25,51 @@ export function logFoods(repo: Repository, day: string, meal: string, foods: { f
   return () => { const tokens: Undo[] = []; repo.atomic(() => { for (const id of ids) { try { tokens.push(deleteFood(repo, id)); } catch { /* already gone */ } } }); return tokens; };
 }
 
-/** One food, one tap: "Added chicken breast to dinner · 280 kcal", with Undo. */
-export function quickAdd(repo: Repository, day: string, meal: string, food: Food, servings = 1) {
-  const undo = logFoods(repo, day, meal, [{ food, servings }]), mn = lower(mealName(repo, meal));
-  const kcal = kcalOf(food.energy_kj); light();
-  showToast(fill(t('foodAddedTo'), { food: lower(shortName(String(food.name))), meal: mn }) + kcalTail(kcal == null ? null : kcal * servings, energyUnitOf(repo)), {
-    color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
+/** Runs a write. When it fails, nothing was logged (each write is atomic), so it says so and returns false: the
+ * caller keeps its sheet open with the portions, meal and day still picked, ready to try again. */
+function written(write: () => void): boolean {
+  try { write(); return true; } catch { showToast(t('foodCannotAdd'), { color: 'food' }); return false; }
 }
-/** Several foods at once (the log sheet's tray): "Added 3 foods to lunch". */
-export function addMany(repo: Repository, day: string, meal: string, foods: { food: Food; servings: number }[]) {
-  if (foods.length === 1) { quickAdd(repo, day, meal, foods[0].food, foods[0].servings); return; }
-  const undo = logFoods(repo, day, meal, foods), mn = lower(mealName(repo, meal)); light();
-  showToast(fill(t('foodAddedMany'), { count: foods.length, meal: mn }), {
-    color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
+/** What follows a write that landed. A failed tap or message never reads as a failed write, so nothing is logged twice. */
+function announce(run: () => void) { try { light(); run(); } catch { /* the food is logged; only the message failed */ } }
+
+/** One food, one tap: "Added chicken breast to dinner · 280 kcal", with Undo. False when nothing was logged. */
+export function quickAdd(repo: Repository, day: string, meal: string, food: Food, servings = 1): boolean {
+  let undo: () => Undo[] = () => [];
+  if (!written(() => { undo = logFoods(repo, day, meal, [{ food, servings }]); })) return false;
+  announce(() => {
+    const mn = lower(mealName(repo, meal)), kcal = kcalOf(food.energy_kj);
+    showToast(fill(t('foodAddedTo'), { food: lower(shortName(String(food.name))), meal: mn }) + kcalTail(kcal == null ? null : kcal * servings, energyUnitOf(repo)), {
+      color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
+  });
+  return true;
+}
+/** Several foods at once (the log sheet's tray): "Added 3 foods to lunch". False when nothing was logged. */
+export function addMany(repo: Repository, day: string, meal: string, foods: { food: Food; servings: number }[]): boolean {
+  if (foods.length === 1) return quickAdd(repo, day, meal, foods[0].food, foods[0].servings);
+  let undo: () => Undo[] = () => [];
+  if (!written(() => { undo = logFoods(repo, day, meal, foods); })) return false;
+  announce(() => {
+    const mn = lower(mealName(repo, meal));
+    showToast(fill(t('foodAddedMany'), { count: foods.length, meal: mn }), {
+      color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
+  });
+  return true;
 }
 /** A saved meal's total from the foods that give it, or null when none does, so an unknown total is never shown as 0. */
 const comboSum = (vals: (number | null)[]) => { const k = vals.filter((v): v is number => typeof v === 'number' && Number.isFinite(v)); return k.length ? k.reduce((a, v) => a + v, 0) : null; };
 export const comboKcal = (c: Combo): number | null => comboSum(c.foods.map(f => kcalOf(f.energy_kj)));
 export const comboProtein = (c: Combo): number | null => comboSum(c.foods.map(f => (typeof f.protein_g === 'number' ? f.protein_g : null)));
-/** A saved meal into a meal: "Added overnight oats to breakfast · 380 kcal". */
-export function addSaved(repo: Repository, day: string, meal: string, combo: Combo) {
+/** A saved meal into a meal: "Added overnight oats to breakfast · 380 kcal". False when nothing was logged. */
+export function addSaved(repo: Repository, day: string, meal: string, combo: Combo): boolean {
   const before = new Set(repo.list('food_entries').map(r => r.id));
-  logCombo(repo, combo, day, meal);
-  const ids = repo.list('food_entries').filter(r => !before.has(r.id)).map(r => r.id), mn = lower(mealName(repo, meal)); light();
-  showToast(fill(t('foodAddedTo'), { food: lower(combo.name), meal: mn }) + kcalTail(comboKcal(combo), energyUnitOf(repo)), {
-    color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { repo.atomic(() => ids.forEach(id => { try { deleteFood(repo, id); } catch { /* gone */ } })); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
+  if (!written(() => logCombo(repo, combo, day, meal))) return false;
+  announce(() => {
+    const ids = repo.list('food_entries').filter(r => !before.has(r.id)).map(r => r.id), mn = lower(mealName(repo, meal));
+    showToast(fill(t('foodAddedTo'), { food: lower(combo.name), meal: mn }) + kcalTail(comboKcal(combo), energyUnitOf(repo)), {
+      color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { repo.atomic(() => ids.forEach(id => { try { deleteFood(repo, id); } catch { /* gone */ } })); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
+  });
+  return true;
 }
 /** Takes a food off a meal, with Undo that puts it back. */
 export function removeFood(repo: Repository, id: string, meal: string) {

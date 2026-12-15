@@ -6,8 +6,11 @@ import { foodDayScore, sleepScore, stepsScore, STEPS_SHARE, type FoodDay } from 
  * pillar at all has no score. Worked out on the phone each time it is shown; never saved, synced or exported.
  */
 export interface DayInput {
-  /** A workout was finished (or is going) that day. */
+  /** A workout (or cardio) was finished that day. */
   trained: boolean;
+  /** A workout is still going that day and none was finished: its minutes so far against the daily training goal, 0 to
+   * 1. It counts for that share only, so the pillar can still rise while the workout goes on. */
+  going?: number | null;
   /** Workouts in the 7 days ending that day, and the plan's workouts a week. A rest day earns the week's progress. */
   weekWorkouts: number; perWeek: number;
   /** Steps that day, or null with no reading. */
@@ -24,8 +27,9 @@ export function dayPillars(d: DayInput): DayPillars {
   const goal = Math.min(7, Math.max(1, Math.round(d.perWeek) || 3));
   const hasSteps = d.steps != null && d.steps > 0;
   let training: number | null = null;
-  if (d.logsTraining || d.trained || hasSteps) {
-    const lifted = d.trained ? 1 : d.logsTraining ? clamp01(d.weekWorkouts / goal) : null;
+  const going = d.going != null && Number.isFinite(d.going) ? clamp01(d.going) : null;
+  if (d.logsTraining || d.trained || going != null || hasSteps) {
+    const lifted = d.trained ? 1 : going != null ? going : d.logsTraining ? clamp01(d.weekWorkouts / goal) : null;
     const walk = hasSteps ? stepsScore(d.steps as number) : null;
     training = Math.round(100 * (lifted == null ? walk! : walk == null ? lifted : (1 - STEPS_SHARE) * lifted + STEPS_SHARE * walk));
   }

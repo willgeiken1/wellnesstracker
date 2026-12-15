@@ -27,13 +27,15 @@ export function portion(food:Food,multiple:number):Food {
   }
   return data;
 }
-export function saveFood(repo:Repository,day:string,meal:string,food:Food,multiple=1,id?:string,now=today()) {
+/** Logs a food. A food reads as logged when its row was saved; `at` (ms) saves it at another moment, for the sample
+ * data's meals. The repository never stamps a row earlier than one it already wrote, so `at` only holds in order. */
+export function saveFood(repo:Repository,day:string,meal:string,food:Food,multiple=1,id?:string,now=today(),at?:number) {
   assertDay(day,now);if(!meal)throw new Error('Missing meal.');
   const data=portion(food,multiple);
   return repo.atomic(()=>{
     const initial=defaultMeals().find(m=>m.id===meal);
-    if(initial&&!repo.get('meals',meal))saveMeal(repo,initial.name,meal);
-    return repo.save('food_entries',{...data,day,meal_id:meal,saved_food_id:food.saved_food_id??null},id);
+    if(initial&&!repo.get('meals',meal))saveMeal(repo,initial.name,meal,at);
+    return repo.save('food_entries',{...data,day,meal_id:meal,saved_food_id:food.saved_food_id??null},id,at);
   });
 }
 export interface Undo {id:string;data:Food;stamp:number;owner:string}
@@ -55,10 +57,10 @@ export function meals(repo:Repository):{id:string;name:string;position:number}[]
   const existing=new Set(repo.list('meals',true).map(r=>r.id));
   return [...defaultMeals().filter(m=>!existing.has(m.id)),...rows].sort((a,b)=>a.position-b.position);
 }
-export function saveMeal(repo:Repository,name:string,id?:string) {
+export function saveMeal(repo:Repository,name:string,id?:string,at?:number) {
   if(!name.trim())throw new Error('Invalid meal.');
   const existing=meals(repo).find(m=>m.id===id);
-  return repo.save('meals',{name:name.trim(),position:existing?.position??Math.max(-1,...meals(repo).map(m=>m.position))+1},id);
+  return repo.save('meals',{name:name.trim(),position:existing?.position??Math.max(-1,...meals(repo).map(m=>m.position))+1},id,at);
 }
 export function recentFoods(repo:Repository) {
   const seen=new Set<string>();return repo.list('food_entries').sort((a,b)=>compareRows(b,a)).filter(row=>{const key=String(row.data.name).trim().toLowerCase();if(seen.has(key))return false;seen.add(key);return true;}).slice(0,25).map(r=>r.data);

@@ -16,7 +16,7 @@ import { foodDays, scoreDays } from '@/features/score/days';
 import { loadSettingsPrefs } from '@/features/settings/prefs';
 import { entryVolumeKg } from '@/features/workout/volume';
 import { t } from '@/i18n/en';
-import { fill, hm } from './format';
+import { fill, fmt, hm } from './format';
 import { lastWeighIn, readBodyFat, readMeasures, readPhotos } from './local';
 import { addDays, avg, daysEnding, emptyProgress, finite, HISTORY, LB, parseDay, type Daily, type ProgressData } from './model';
 import { sampleProgress } from './sample';
@@ -85,7 +85,8 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     for (const w of weighed) { const i = index.get(w.day); if (i != null) d.days.weight[i] = w.kg; }
     const last = weighed[weighed.length - 1];
     if (!demo || last.day >= (d.weight.day ?? '')) d.weight = { ...d.weight, kg: last.kg, day: last.day, at: lastWeighIn(repo, today)?.at ?? null };
-    if (!demo) { d.weight.startKg = weighed[0].kg; d.weight.startDay = weighed[0].day; }
+    // Where the goal starts: the first weigh-in, as on Goals. The sample's weigh-ins go back to its own start.
+    d.weight.startKg = weighed[0].kg; d.weight.startDay = weighed[0].day;
   }
   if (!demo) {
     const goal = repo.list('goals').filter(r => r.data.kind === 'weight' && finite(r.data.target_value)).sort((a, b) => b.updated_at - a.updated_at)[0];
@@ -110,13 +111,25 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     // nights by the same function as for anyone else, so Home's hero and Progress show one score for a day.
     const sleep = withDemoSleep(null, repo.owner, 7)?.sleepHours ?? null;
     if (sleep) { d.days.sleep = d.days.sleep.slice(); sleep.forEach((h, i) => { d.days.sleep[HISTORY - 7 + i] = h; }); }
-    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep });
+    // Food is the sample's own meals, read as the Food tab reads them: before breakfast today has nothing logged, so it
+    // reads No data here too. Older days keep the design's history.
+    const foods = foodDays(repo, days);
+    d.days.kcal = d.days.kcal.map((v, i) => foods[i].logged ? finite(foods[i].kcal) ? foods[i].kcal : null : i === HISTORY - 1 ? null : v);
+    d.food = foodToday(repo, today, foods);
+    if (d.food.eatenKcal != null) d.dayNotes[6] = `${d.dayNotes[6]} ${fill(t('progressSampleNoteSoFar'), { kcal: fmt(d.food.eatenKcal) })}`;
+    // The workout going now is the sample's own: today's minutes are its minutes so far against the goal in Settings, as
+    // Home shows them and as the Training pillar counts them, so "24 of 60 min" never sits beside another share.
+    const going = store.active(), start = Number(going?.data.started_at);
+    d.training = { ...d.training, goalMin: trainGoalOf(repo, trainGoalMin) };
+    if (going && finite(start) && d.training.active) {
+      const min = Math.max(0, Math.round((now.getTime() - start) / 60000));
+      d.days.training = d.days.training.slice(); d.days.training[HISTORY - 1] = min;
+      d.training.active = { ...d.training.active, min };
+    }
+    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods, now, trainGoalMin });
     const scores = all.map(dayScore);
     d.days.score = d.days.score.map((v, i) => scores[i] ?? v);
-    d.pillars = all[HISTORY - 1];
-    d.weekPillars = all.slice(-7);
-    d.baseline = { ...d.baseline, score: round(avg(d.days.score.slice(-29, -1))) };
-    compareToday(d, all);
+    scoreFrom(d, all);
     return d;
   }
 
@@ -158,12 +171,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   const byDay = new Set(repo.list('food_entries').map(r => String(r.data.day)));
   const foods = foodDays(repo, days);
   d.days.kcal = foods.map(f => f.logged && finite(f.kcal) ? f.kcal : null);
-  const todayFood = foods[HISTORY - 1];
-  let targetsToday: ReturnType<typeof foodTargets>['targets'] = null;
-  try { targetsToday = foodTargets(repo, today).targets; } catch { targetsToday = null; }
-  d.food = { goalKcal: targetsToday ? Math.round(targetsToday.energy_kj / KJ) : null, eatenKcal: todayFood.logged && finite(todayFood.kcal) ? Math.round(todayFood.kcal) : null,
-    proteinG: todayFood.protein == null ? null : Math.round(todayFood.protein), proteinGoal: targetsToday ? Math.round(targetsToday.protein_g) : null,
-    goalByDay: foods.map(f => finite(f.goalKcal) ? f.goalKcal : null) };
+  d.food = foodToday(repo, today, foods);
 
   /* training */
   const sessions = store.trainingHistory(), active = store.active();
@@ -204,16 +212,9 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   /* the day score, each day: the same function Home's hero reads */
   const logsTraining = !!firstDay;
   const sleep = d.days.sleep;
-  const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods });
+  const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods, now, trainGoalMin });
   d.days.score = all.map(dayScore);
-  d.pillars = all[HISTORY - 1];
-  d.weekPillars = all.slice(-7);
-  const prior = all.slice(-29, -1);
-  d.baseline = {
-    score: round(avg(d.days.score.slice(-29, -1))), training: round(avg(prior.map(p => p.training))),
-    food: round(avg(prior.map(p => p.food))), sleep: round(avg(prior.map(p => p.sleep))),
-  };
-  compareToday(d, all);
+  scoreFrom(d, all);
   d.dayNotes = daysEnding(today, 7).map((day, i) => {
     const parts: string[] = [], n = names.get(day), m = minutes.get(day), h = sleep[HISTORY - 7 + i];
     if (n?.length) parts.push(fill(t('progressNoteWorkout'), { name: n.filter(Boolean).join(', ') || t('progressWorkout'), min: m ?? 0 }));
@@ -225,6 +226,23 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   return d;
 }
 const round = (n: number | null) => n == null ? null : Math.round(n);
+/** Today's food against today's targets, from the days' food (today last). Nothing logged reads as unknown, never 0. */
+function foodToday(repo: SourceInput['store']['repo'], today: string, foods: ReturnType<typeof foodDays>): ProgressData['food'] {
+  const todayFood = foods[foods.length - 1];
+  let targetsToday: ReturnType<typeof foodTargets>['targets'] = null;
+  try { targetsToday = foodTargets(repo, today).targets; } catch { targetsToday = null; }
+  return { goalKcal: targetsToday ? Math.round(targetsToday.energy_kj / KJ) : null, eatenKcal: todayFood.logged && finite(todayFood.kcal) ? Math.round(todayFood.kcal) : null,
+    proteinG: todayFood.protein == null ? null : Math.round(todayFood.protein), proteinGoal: targetsToday ? Math.round(targetsToday.protein_g) : null,
+    goalByDay: foods.map(f => finite(f.goalKcal) ? f.goalKcal : null) };
+}
+/** Today's pillars, the week's, each pillar's usual and what today's score is compared with, from each day's pillars. */
+function scoreFrom(d: ProgressData, all: readonly DayPillars[]) {
+  d.pillars = all[HISTORY - 1];
+  d.weekPillars = all.slice(-7);
+  const prior = all.slice(-29, -1);
+  d.baseline = { training: round(avg(prior.map(p => p.training))), food: round(avg(prior.map(p => p.food))), sleep: round(avg(prior.map(p => p.sleep))) };
+  compareToday(d, all);
+}
 /**
  * What today's score is compared with: yesterday, and the usual from the 28 days before, each only when it counted the same
  * pillars as today. A day without a sleep reading averages two pillars instead of three, so comparing it with a day that had
