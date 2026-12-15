@@ -1373,7 +1373,7 @@ export const en = {
  foodLogInto: 'Log {meal}', foodLogNTo: 'Log {n} to {meal}', foodAddWord: 'Add', foodRemoveWord: 'Remove', foodMyFood: 'My food', foodProteinLower: 'protein',
  foodDetails: 'Food details', foodEditFood: 'Edit food', foodDetailsBtn: 'Details', foodSrcOff: 'Open Food Facts', foodSrcOffLine: 'Scanned barcode',
  foodSrcMineLine: 'Entered by you', foodSrcLog: 'Logged', foodSrcLogLine: 'From your log', foodSaveMine: 'Save to My foods', foodSavedMine: 'Saved to My foods',
- foodUnsavedMine: 'Removed from My foods', foodCannotSave: 'This food could not be saved', foodSavedNamed: 'Saved {name}', foodChangeUndone: 'Change undone',
+ foodUnsavedMine: 'Removed from My foods', foodCannotSave: 'This food could not be saved', foodCannotAdd: 'Nothing was logged. Try again.', foodSavedNamed: 'Saved {name}', foodChangeUndone: 'Change undone',
  foodSaveChanges: 'Save changes', foodRemoveFromMeal: 'Remove from {meal}', foodServingSize: 'Serving size', foodServingSizeCap: 'Serving size',
  foodServingsCap: 'Servings', foodServingWord: 'serving', foodServingsWord: 'servings', foodAddToCap: 'Add to', foodNutritionFacts: 'Nutrition facts',
  foodPerServing: 'Amount per serving', foodCaloriesCap: 'Calories', foodDailyValue: '% Daily Value', foodTotalFat: 'Total fat', foodTotalCarb: 'Total carbohydrate',

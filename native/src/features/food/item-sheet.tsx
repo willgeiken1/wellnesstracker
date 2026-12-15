@@ -107,7 +107,7 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
       return;
     }
     if (inTray) { if (!trayFixed) setCartMeal(meal); addToCart([cartItem(foodKey(food), food, mult)]); closeSheet(); return; }
-    closeSheet(); quickAdd(repo, day, meal, food, mult);
+    if (quickAdd(repo, day, meal, food, mult)) closeSheet();
   };
   const mn = lower(mealName(repo, meal));
   const footer = <Button full color="food" label={editing ? t('foodSaveChanges') : fill(t('foodAddToMeal'), { meal: mn }) + kcalTail(kcal, u)} onPress={commit} testID="food-item-add" />;
