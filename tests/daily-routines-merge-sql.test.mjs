@@ -1133,7 +1133,7 @@ test("an undo or an edit of a fresh log's old name lands on the row the server r
   app.save = () => {};
   app.today = () => "2026-11-19";
   const now = Date.parse("2026-11-19T16:00:00.000Z");
-  for (const action of ["undo", "edit"]) {
+  for (const action of ["undo", "edit", "relog"]) {
     app.state = { dailyRoutines: null };
     app.routineNow = () => new Date("2026-11-19T14:30:00.000Z");
     dailyRoutinesHTML();
@@ -1155,15 +1155,22 @@ test("an undo or an edit of a fresh log's old name lands on the row the server r
     assert.ok(stored.logs.some((row) => row.id === renamed && isLive(row)), "the server holds B's log under its new name");
     // B never took that reply in and sends its undo or edit under the old name.
     app.routineNow = () => new Date("2026-11-19T16:30:00.000Z");
-    if (action === "undo") assert.equal(undoRoutineLog(app.state, fresh.id), true);
-    else assert.equal(editRoutineLog(app.state, fresh.id, { amount: 500, day: "2026-11-19" }), true);
+    if (action === "edit") assert.equal(editRoutineLog(app.state, fresh.id, { amount: 500, day: "2026-11-19" }), true);
+    else assert.equal(undoRoutineLog(app.state, fresh.id), true);
+    if (action === "relog") {
+      app.routineNow = () => new Date("2026-11-19T16:31:00.000Z");
+      assert.equal(logRoutineItem(app.state, item.id), true);
+    }
     const incoming = structuredClone(app.state.dailyRoutines);
     const live19 = (store) => (store.logs || []).filter((row) => isLive(row) && row.itemId === item.id && row.day === "2026-11-19");
     const server = mergedRoutines(stored, incoming, now);
     const client = mergeDailyRoutines(stored, incoming, now);
     for (const [name, merged] of [["server", server], ["client", client]]) {
       if (action === "undo") assert.deepEqual(live19(merged), [], `${name} undo`);
-      else {
+      else if (action === "relog") {
+        assert.deepEqual(live19(merged).map((row) => row.id), [renamed], `${name} relog`);
+        assert.equal(live19(merged)[0].at, Date.parse("2026-11-19T16:31:00.000Z"), `${name} relog keeps the new check-off`);
+      } else {
         assert.deepEqual(live19(merged).map((row) => row.id), [renamed], `${name} edit`);
         assert.equal(live19(merged)[0].amount, 500, `${name} edit amount`);
       }

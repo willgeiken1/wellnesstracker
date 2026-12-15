@@ -142,8 +142,20 @@ function carryFuture(payload, store, id) {
   const log = (store.logs || []).find((row) => row && row.id === id);
   const stored = log ? maxStamp(log.updatedAt, log.deletedAt) : 0;
   const carried = futureCarry(log, stored);
-  if (!carried) return payload;
-  return { ...payload, ...carried };
+  const out = carried ? { ...payload, ...carried } : payload;
+  return keepFirstAt(out, log);
+}
+
+/* Logging again after an undo writes the same check-off, so it keeps the
+   first dose time. A sync that renamed the first log while the push was out
+   then still finds this row, and the undo does not leave two live doses.
+   A move tombstone is the other phone's move, not this check-off. */
+function keepFirstAt(payload, previous) {
+  if (!payload || !previous || typeof previous.movedDay === "string" || !sameCheckOff(payload, previous)) return payload;
+  if (typeof payload.firstAt === "number" && payload.firstAt > 0) return payload;
+  const first = logFirstAt(previous);
+  if (first == null || !(first > 0) || first === payload.at) return payload;
+  return { ...payload, firstAt: first };
 }
 
 function prefStamp(store, clock) {

@@ -225,6 +225,56 @@ test("a push takes the renamed log back before an edit or an undo, in both order
   }
 });
 
+test("an undo and a fresh check-off made while the push is out leave one live dose", async () => {
+  await import("../logger/js/shared/cloud.js");
+  const now = Date.parse("2026-11-19T16:00:00.000Z");
+  signIn();
+  app.routineNow = () => new Date("2026-11-19T14:30:00.000Z");
+  const morning = app.state.dailyRoutines.blocks.find((block) => block.name === "Morning routine");
+  assert.equal(addRoutineItem(app.state, morning.id, { name: "Example Compound A", kind: "dose", amount: 250, unit: "mcg" }), true);
+  const item = app.state.dailyRoutines.items.find((row) => row.name === "Example Compound A");
+  const bare = structuredClone(app.state.dailyRoutines);
+  // Phone A logs the 19th and moves that log to the 18th; the cloud has A's copy.
+  assert.equal(logRoutineItem(app.state, item.id), true);
+  const logged = app.state.dailyRoutines.logs.find((row) => row.itemId === item.id && !(row.deletedAt > 0));
+  app.routineNow = () => new Date("2026-11-19T15:00:00.000Z");
+  assert.equal(editRoutineLog(app.state, logged.id, { amount: 250, day: "2026-11-18" }), true);
+  const server = { routines: mergeDailyRoutines(null, structuredClone(app.state.dailyRoutines), now) };
+  // Phone B logs the 19th and pushes; the server renames B's log.
+  app.state.dailyRoutines = structuredClone(bare);
+  app.routineNow = () => new Date("2026-11-19T14:45:00.000Z");
+  assert.equal(logRoutineItem(app.state, item.id), true);
+  const fresh = app.state.dailyRoutines.logs.find((row) => row.itemId === item.id && row.day === "2026-11-19" && !(row.deletedAt > 0));
+  const renamed = freshMoveLogId(fresh.id, fresh.at);
+  let release;
+  app.sb = {
+    rpc: (_name, args) => new Promise((resolve) => {
+      server.routines = mergeDailyRoutines(server.routines, args.p_data.dailyRoutines, now);
+      release = () => resolve({ data: { dailyRoutines: structuredClone(server.routines) }, error: null });
+    }),
+  };
+  const out = app.cloudPush();
+  await Promise.resolve();
+  assert.deepEqual(liveIds(server.routines, item.id, "2026-11-19"), [renamed]);
+  // While the reply is out, B undoes the dose and logs it again.
+  app.routineNow = () => new Date("2026-11-19T16:30:00.000Z");
+  assert.equal(undoRoutineLog(app.state, fresh.id), true);
+  app.routineNow = () => new Date("2026-11-19T16:31:00.000Z");
+  assert.equal(logRoutineItem(app.state, item.id), true);
+  release();
+  await out;
+  const live = (store) => (store.logs || []).filter((row) => row && row.itemId === item.id && row.day === "2026-11-19" && !(row.deletedAt > 0));
+  assert.equal(live(app.state.dailyRoutines).length, 1, "one live dose on the phone");
+  assert.equal(live(app.state.dailyRoutines)[0].at, Date.parse("2026-11-19T16:31:00.000Z"), "the new check-off wins");
+  app.sb = { rpc: async (_name, args) => {
+    server.routines = mergeDailyRoutines(server.routines, args.p_data.dailyRoutines, now);
+    return { data: { dailyRoutines: structuredClone(server.routines) }, error: null };
+  } };
+  await app.cloudPush();
+  assert.equal(live(server.routines).length, 1, "one live dose on the server");
+  assert.deepEqual(liveDays(server.routines, item.id).filter((day) => day === "2026-11-18"), ["2026-11-18"]);
+});
+
 test("the Undo toast and an open edit follow a log the sync renamed while the toast is up", async () => {
   await import("../logger/js/shared/cloud.js");
   const now = Date.parse("2026-11-19T16:00:00.000Z");
