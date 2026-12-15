@@ -301,6 +301,7 @@ function undoneLog(log, deletedAt, updatedAt) {
     undone: true,
   };
   if (log.rest === true) row.rest = true;
+  if (typeof log.firstAt === "number" && Number.isFinite(log.firstAt) && log.firstAt > 0) row.firstAt = log.firstAt;
   /* Copy the step. Incrementing here would add one on every normalize. The
      writer bumps the step once, through futureCarry, before this runs. */
   if (typeof log.sourceAt === "number" && log.sourceAt > at) {
@@ -345,6 +346,7 @@ function normalizeLog(raw, now = Date.now()) {
     unit: clip(raw.unit, 16),
     at: num(raw.at),
   };
+  if (!(typeof row.firstAt === "number" && Number.isFinite(row.firstAt) && row.firstAt > 0)) delete row.firstAt;
   const taken = (status === "done" || status === "partial") && raw.rest !== true;
   const site = taken ? routineSiteId(raw.site) : "";
   if (site) row.site = site;
@@ -634,6 +636,15 @@ function isMoveTombstone(log) {
   return !!(log && typeof log.deletedAt === "number" && log.deletedAt > 0 && validDay(log.movedDay) && typeof log.movedAt === "number" && Number.isFinite(log.movedAt) && log.movedAt > 0);
 }
 
+/* The dose time a check-off was first logged with. A time edit changes at
+   and keeps firstAt, so a stale copy from before the edit still reads as
+   the same check-off, not a fresh one. Older logs have no firstAt. */
+export function logFirstAt(log) {
+  if (!log) return null;
+  if (typeof log.firstAt === "number" && Number.isFinite(log.firstAt) && log.firstAt > 0) return log.firstAt;
+  return typeof log.at === "number" && Number.isFinite(log.at) ? log.at : null;
+}
+
 /* FNV-1a, 32 bits. The server function daily_routines_fnv32 uses the same
    steps, so a fresh log that does not fit in 80 characters gets one id. */
 function fnv32Hex(text) {
@@ -686,7 +697,7 @@ export function retargetFreshMoveLogs(localLogs, remoteLogs) {
        server renamed it while this phone's push was out. An undo or an edit made
        here meanwhile belongs to that row, or the renamed copy would come back
        logged beside it. */
-    const liveAt = typeof live.at === "number" && Number.isFinite(live.at) ? live.at : null;
+    const liveAt = logFirstAt(live);
     if (liveAt != null && liveAt > 0 && liveAt !== tomb.movedAt) {
       const renamed = freshMoveLogId(id, liveAt);
       const tombSide = tomb === right ? remoteBy : localBy;
@@ -697,7 +708,7 @@ export function retargetFreshMoveLogs(localLogs, remoteLogs) {
       }
     }
     if (typeof live.deletedAt === "number" && live.deletedAt > 0) continue;
-    const at = typeof live.at === "number" && Number.isFinite(live.at) ? live.at : null;
+    const at = logFirstAt(live);
     if (at == null || at <= 0 || at === tomb.movedAt || !liveLosesToMove(live, tomb)) continue;
     const next = freshMoveLogId(id, at);
     if (!next || next.length > LOG_ID_LIMIT) continue;

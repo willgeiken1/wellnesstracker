@@ -4,6 +4,7 @@ import {
   followParentEdits,
   freshMoveLogId,
   isLive,
+  logFirstAt,
   normalizeDailyRoutines,
   projectDailyRoutines,
   putDailyRoutines,
@@ -221,6 +222,10 @@ function editedDoseAt(log, day, today, draft) {
 
 function withDetailsFields(payload, draft, doseAt) {
   const next = { ...payload, at: doseAt };
+  /* A time edit keeps the first dose time, so a copy from before the edit
+     still counts as this check-off when another phone moves it. */
+  const first = logFirstAt(payload);
+  if (doseAt !== payload.at && first != null && first > 0) next.firstAt = first;
   for (const key of FEELING_KEYS) delete next[key];
   if (!draft || !Object.prototype.hasOwnProperty.call(draft, "note")) return next;
   if (draft.note != null && typeof draft.note !== "string") return null;
@@ -795,8 +800,8 @@ function renamedLogId(store, logId) {
   if (!row || isLive(row) || !row.movedDay) return logId;
   let best = null;
   for (const item of logs) {
-    if (!isLive(item) || typeof item.at !== "number" || !Number.isFinite(item.at)) continue;
-    if (item.id !== freshMoveLogId(logId, item.at)) continue;
+    const first = isLive(item) ? logFirstAt(item) : null;
+    if (first == null || item.id !== freshMoveLogId(logId, first)) continue;
     if (!best || (item.updatedAt || 0) > (best.updatedAt || 0)) best = item;
   }
   return best ? best.id : logId;
@@ -1121,7 +1126,7 @@ export function editRoutineLog(state, logId, draft) {
       next = tombstoneLog(next, log.id, stampAfter(at, log.updatedAt));
       next = {
         ...next,
-        logs: (next.logs || []).map((row) => (row && row.id === log.id ? { ...row, movedDay: day, movedAt: typeof log.at === "number" ? log.at : 0 } : row)),
+        logs: (next.logs || []).map((row) => (row && row.id === log.id ? { ...row, movedDay: day, movedAt: logFirstAt(log) || 0 } : row)),
       };
     }
     return next;

@@ -1171,3 +1171,51 @@ test("an undo or an edit of a fresh log's old name lands on the row the server r
     }
   }
 });
+
+test("a stale copy of a dose whose time was edited before the move stays moved, not fresh", async () => {
+  const { app } = await import("../logger/js/runtime.js");
+  const { addRoutineItem, dailyRoutinesHTML, editRoutineLog, logRoutineItem } = await import("../logger/js/pages/daily-routines.js");
+  const { freshMoveLogId, isLive, mergeDailyRoutines } = await import("../logger/js/shared/daily-routines-store.js");
+  app.ROUTINES_ENABLED = true;
+  app.session = { user: { id: "synthetic-user" } };
+  app.sb = null;
+  app.cloudPullOk = true;
+  app.save = () => {};
+  app.today = () => "2026-11-19";
+  const now = Date.parse("2026-11-19T16:00:00.000Z");
+  app.state = { dailyRoutines: null };
+  app.routineNow = () => new Date(2026, 10, 19, 14, 30);
+  dailyRoutinesHTML();
+  const morning = app.state.dailyRoutines.blocks.find((block) => block.name === "Morning routine");
+  assert.equal(addRoutineItem(app.state, morning.id, { name: "Example Compound A", kind: "dose", amount: 250, unit: "mcg" }), true);
+  const item = app.state.dailyRoutines.items.find((row) => row.name === "Example Compound A");
+  // Both phones hold a dose on the 18th at 08:00.
+  assert.equal(logRoutineItem(app.state, item.id), true);
+  const today = app.state.dailyRoutines.logs.find((row) => isLive(row) && row.itemId === item.id);
+  app.routineNow = () => new Date(2026, 10, 19, 14, 40);
+  assert.equal(editRoutineLog(app.state, today.id, { amount: 250, day: "2026-11-18", time: "08:00" }), true);
+  const shared = app.state.dailyRoutines.logs.find((row) => isLive(row) && row.itemId === item.id && row.day === "2026-11-18");
+  assert.equal(shared.at, new Date(2026, 10, 18, 8, 0).getTime());
+  const phoneB = structuredClone(app.state.dailyRoutines);
+  // Phone A changes the time to 09:00, then moves the dose to the 17th.
+  app.routineNow = () => new Date(2026, 10, 19, 15, 0);
+  assert.equal(editRoutineLog(app.state, shared.id, { amount: 250, day: "2026-11-18", time: "09:00" }), true);
+  const timed = app.state.dailyRoutines.logs.find((row) => isLive(row) && row.id === shared.id);
+  assert.equal(timed.at, new Date(2026, 10, 18, 9, 0).getTime());
+  assert.equal(timed.firstAt, shared.firstAt || shared.at, "a time edit keeps the first dose time");
+  app.routineNow = () => new Date(2026, 10, 19, 15, 10);
+  assert.equal(editRoutineLog(app.state, shared.id, { amount: 250, day: "2026-11-17" }), true);
+  const phoneA = structuredClone(app.state.dailyRoutines);
+  const stale = freshMoveLogId(shared.id, shared.at);
+  const staleFirst = freshMoveLogId(shared.id, shared.firstAt || shared.at);
+  const liveOn = (store, day) => (store.logs || []).filter((row) => isLive(row) && row.itemId === item.id && row.day === day);
+  for (const [order, first, second] of [["A then B", phoneA, phoneB], ["B then A", phoneB, phoneA]]) {
+    const server = mergedRoutines(mergedRoutines(null, structuredClone(first), now), structuredClone(second), now);
+    const client = mergeDailyRoutines(structuredClone(first), structuredClone(second), now);
+    for (const [name, merged] of [["server", server], ["client", client]]) {
+      assert.deepEqual(liveOn(merged, "2026-11-18"), [], `${order} ${name}: no copy comes back on the 18th`);
+      assert.equal(liveOn(merged, "2026-11-17").length, 1, `${order} ${name}: the dose sits on the 17th`);
+      assert.ok(!(merged.logs || []).some((row) => row.id === stale || row.id === staleFirst), `${order} ${name}: no fresh id for the stale copy`);
+    }
+  }
+});

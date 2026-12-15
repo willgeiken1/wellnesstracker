@@ -110,7 +110,7 @@ as $fn$
           and public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'deletedAt') > 0
           and public.daily_routines_day((tombs.map -> (elem.value->>'id')) -> 'movedDay') is not null
           and public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'movedAt') > 0
-          and public.daily_routines_ms(elem.value, 'at') is distinct from public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'movedAt')
+          and fresh.first_at is distinct from public.daily_routines_ms(tombs.map -> (elem.value->>'id'), 'movedAt')
           and char_length(fresh.id) <= 80
           and (
             ((other_ids.map ? fresh.id) and not (source_ids.map ? fresh.id))
@@ -127,14 +127,25 @@ as $fn$
     cross join other_ids
     cross join source_ids
     cross join lateral jsonb_array_elements(guard.source) with ordinality as elem(value, ordinality)
-    -- The new name only for a row that shares its id with a move tombstone.
+    -- The dose time the check-off was first logged with: a time edit keeps
+    -- firstAt, so a copy from before the edit is the same check-off.
+    -- Only for a row that shares its id with a move tombstone.
     cross join lateral (
       select case
-        when guard.has_move
-          and (tombs.map ? (elem.value->>'id'))
-          and public.daily_routines_ms(elem.value, 'at') > 0
-        then public.daily_routines_fresh_move_id(elem.value->>'id', public.daily_routines_ms(elem.value, 'at'))
-      end as id
+        when guard.has_move and (tombs.map ? (elem.value->>'id')) then
+          case
+            when coalesce(public.daily_routines_ms(elem.value, 'firstAt'), 0) > 0
+            then public.daily_routines_ms(elem.value, 'firstAt')
+            else public.daily_routines_ms(elem.value, 'at')
+          end
+      end as first_at
+    ) as ident
+    cross join lateral (
+      select ident.first_at,
+        case
+          when ident.first_at > 0
+          then public.daily_routines_fresh_move_id(elem.value->>'id', ident.first_at)
+        end as id
     ) as fresh
   )
   select coalesce((select jsonb_agg(value order by ord) from rewritten), '[]'::jsonb);
