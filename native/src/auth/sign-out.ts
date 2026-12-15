@@ -98,6 +98,8 @@ export class AccountDeletionFailed extends Error { constructor(){super('Account 
 /** The server's answer was lost or unclear, and the account could not be confirmed either way. Nothing on this
  * phone was erased; trying again finishes the job if the account is already gone. */
 export class AccountDeletionUncertain extends AccountDeletionFailed {}
+/** The person closed Apple's sheet before the delete went out. Nothing was deleted anywhere. */
+export class AccountDeletionCancelled extends Error { constructor(){super('Account deletion was cancelled.');} }
 export class CorruptSignOutMarker extends Error { constructor(){super('Sign-out recovery unavailable.');} }
 export class UnreadableSignOutMarker extends Error {
   constructor(){super('Sign-out recovery unavailable.');}
