@@ -523,7 +523,7 @@
   },
   {
    "name": "expo-notifications",
-   "version": "58.1.11",
+   "version": "58.1.12",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/notifications/"
