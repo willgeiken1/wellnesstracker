@@ -152,8 +152,8 @@ test('steps and sleep from Apple Health feed the score in memory, and nothing ab
   const save = jest.spyOn(repo, 'save'), local = jest.spyOn(repo, 'localSave');
   await render(<Home />, { wrapper });
   await settle();
-  // 5 h 30 min a night is halfway between 4 and 7 hours.
-  expect(homeTileState()?.data.score.pillars.recovery).toBe(50);
+  // 5 h 30 min a night is 1 h 30 min of the 4 hours between 4 hours and the default 8 hour sleep goal.
+  expect(homeTileState()?.data.score.pillars.recovery).toBe(38);
   expect(save).not.toHaveBeenCalled();
   expect(local).not.toHaveBeenCalled();
 });

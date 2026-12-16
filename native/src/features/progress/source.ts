@@ -126,7 +126,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
       d.days.training = d.days.training.slice(); d.days.training[HISTORY - 1] = min;
       d.training.active = { ...d.training.active, min };
     }
-    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods, now, trainGoalMin });
+    const all = scoreDays({ store, days, steps: null, sleepHours: d.days.sleep, foods, now, trainGoalMin, sleepGoalMin: base.sleepGoalMin });
     const scores = all.map(dayScore);
     d.days.score = d.days.score.map((v, i) => scores[i] ?? v);
     scoreFrom(d, all);
@@ -212,7 +212,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   /* the day score, each day: the same function Home's hero reads */
   const logsTraining = !!firstDay;
   const sleep = d.days.sleep;
-  const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods, now, trainGoalMin });
+  const all = scoreDays({ store, days, steps: d.days.steps, sleepHours: sleep, foods, now, trainGoalMin, sleepGoalMin: base.sleepGoalMin });
   d.days.score = all.map(dayScore);
   scoreFrom(d, all);
   d.dayNotes = daysEnding(today, 7).map((day, i) => {

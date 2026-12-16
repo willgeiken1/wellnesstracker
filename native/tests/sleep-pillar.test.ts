@@ -15,13 +15,18 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 const clock12 = (m: number) => clockOf(m, false);
 
 describe('the Sleep pillar facts', () => {
-  test('hours asleep score as before (0 at 4 h, full at 7 h), and the goal is only a separate line', () => {
+  test('hours asleep score 0 at 4 h and full at the goal, and the night is said against that goal', () => {
+    // 6h 53m against an 8h goal: 2h 53m of the 4 hours between 4h and 8h.
     const f = sleepFacts(6 + 53 / 60, 480);
-    expect(f).toEqual({ minutes: 413, score: 96, goalMin: 480, gapMin: -67, atGoal: false });
+    expect(f).toEqual({ minutes: 413, score: 72, goalMin: 480, gapMin: -67, atGoal: false });
     expect(factsLine(f)).toBe('6h 53m asleep · 1h 07m below your 8h goal');
     expect(gapShort(f)).toBe('1h 07m below goal');
     expect(sleepFacts(4, 480).score).toBe(0);
+    expect(sleepFacts(8, 480).score).toBe(100);
     expect(sleepFacts(9, 480).score).toBe(100);
+    // Each person's own goal moves where full marks are.
+    expect(sleepFacts(6.5, 390).score).toBe(100);
+    expect(sleepFacts(6 + 53 / 60, 570).score).toBe(52);
     expect(gapLong(sleepFacts(8.5, 480))).toBe('30 min over your 8h goal');
   });
   test('within 5 minutes of the goal is at the goal, and a goal from Settings is used as set', () => {
@@ -125,7 +130,8 @@ describe('Oura Readiness on its own card', () => {
 describe('the Body trial score (computed only, never shown)', () => {
   const steady = (v: number, n: number) => Array.from({ length: n }, (_, i) => v + (i % 2 ? 2 : -2));
   test('with too little history it falls back to the Sleep pillar', () => {
-    expect(bodyMorning([50, 52], [55, 54], [7, 6.5])).toMatchObject({ basis: 'sleep', value: 83 });
+    expect(bodyMorning([50, 52], [55, 54], [7, 6.5])).toMatchObject({ basis: 'sleep', value: 63 });
+    expect(bodyMorning([50, 52], [55, 54], [7, 6.5], 390)).toMatchObject({ basis: 'sleep', value: 100 });
     expect(bodyMorning([50], [55], [null])).toMatchObject({ basis: null, value: null });
   });
   test('a usual morning lands near 75, and a better HRV and lower resting heart rate raise it', () => {
@@ -161,12 +167,12 @@ describe('Home: the Sleep and Oura Readiness tiles', () => {
 
   test('the Sleep tile says the score, hours against the goal and the wake time, worded like the Sleep screen', () => {
     const data = buildTileData(input());
-    expect(data.sleepPillar).toMatchObject({ score: 96, minutes: 413, asleep: '6h 53m', gapLong: '1h 07m below your 8h goal', wake: 'Woke at 6:21 AM, near your usual' });
+    expect(data.sleepPillar).toMatchObject({ score: 72, minutes: 413, asleep: '6h 53m', gapLong: '1h 07m below your 8h goal', wake: 'Woke at 6:21 AM, near your usual' });
     expect(data.sleepPillar?.week).toHaveLength(7);
     const html = draw('recovery', data);
     expect(html).toContain('6h 53m asleep · 1h 07m below your 8h goal');
     expect(html).toContain('Woke at 6:21 AM, near your usual');
-    expect(html).toContain('Sleep score 96 of 100');
+    expect(html).toContain('Sleep score 72 of 100');
     expect(draw('recovery', data, 'S')).toContain('1h 07m below goal');
   });
   test('the wake time follows the 24-hour clock setting', () => {

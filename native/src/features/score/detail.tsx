@@ -9,6 +9,7 @@ import { useTheme } from '@/design/theme-provider';
 import { tokens } from '@/design/tokens';
 import { WorkoutStore } from '@/data/workout/store';
 import { cachedReads } from '@/data/read-cache';
+import { useSettingsPrefs } from '@/features/settings/prefs';
 import { useWorkout } from '@/features/workout/use-workout';
 import { t } from '@/i18n/en';
 import { useHealthDays } from '../health/use-health-days';
@@ -18,6 +19,7 @@ import { DEFAULT_WEIGHTS, SCORE_PILLARS, STEP_GOAL, WEIGHT_MAX, nudgeWeight, sam
 import { readScore, readWeights, saveWeights } from './read';
 import { ScoreRing } from './ring';
 import { PILLAR_NAME, headline, spokenScore } from './words';
+import { goalHm } from './sleep-words';
 
 const semibold = { fontWeight: '600' } as const;
 const card = { borderRadius: 18, padding: tokens.spacing[3], gap: tokens.spacing[1] } as const;
@@ -36,9 +38,9 @@ function workings(pillar: ScorePillar, score: Score): string[] {
     t('scoreFoodHow'), t(p.todayCounted ? 'scoreFoodTodayIn' : 'scoreFoodTodayOut'),
   ];
   const minutes = Math.round((p.sleepAverage ?? 0) * 60);
-  return p.sleepAverage === null ? [t(p.lastNightCounted ? 'scoreRecoveryNone' : 'scoreRecoveryOpen')] : [
+  return p.sleepAverage === null ? [fill(t(p.lastNightCounted ? 'scoreRecoveryNone' : 'scoreRecoveryOpen'), { goal: goalHm(p.sleepGoalMin) })] : [
     fill(t(p.nights === 1 ? 'scoreRecoverySumOne' : 'scoreRecoverySum'), { hours: Math.floor(minutes / 60), minutes: String(minutes % 60).padStart(2, '0'), nights: p.nights }),
-    t('scoreRecoveryHow'), ...(p.lastNightCounted ? [] : [t('scoreRecoveryOpen')]),
+    fill(t('scoreRecoveryHow'), { goal: goalHm(p.sleepGoalMin) }), ...(p.lastNightCounted ? [] : [fill(t('scoreRecoveryOpen'), { goal: goalHm(p.sleepGoalMin) })]),
   ];
 }
 
@@ -61,7 +63,9 @@ function Detail({ store }: { store: WorkoutStore }) {
   // Read once per change to the data, the weights or the minute, through a view that fetches each list once.
   const reader = useMemo(() => new WorkoutStore(cachedReads(store.repo), store.viewRevision), [store]);
   const minute = Math.floor(new Date().getTime() / 60_000);
-  const score = useMemo(() => readScore(reader, new Date(minute * 60_000), health, weights), [reader, health, weights, minute]);
+  // A new sleep goal in Settings moves the Sleep pillar, so the score is worked out again when it changes.
+  const sleepGoal = useSettingsPrefs()[0].goals.sleep;
+  const score = useMemo(() => readScore(reader, new Date(minute * 60_000), health, weights, sleepGoal), [reader, health, weights, minute, sleepGoal]);
   const share = shares(weights, score.pillars), line = headline(score);
   // A failed save keeps the change on screen for this visit and says so, instead of looking saved.
   const [unsaved, setUnsaved] = useState(false);
