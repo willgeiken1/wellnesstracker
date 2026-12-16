@@ -39,7 +39,7 @@ jobs:
       - run: node --test plugins/*.test.js
       - run: npx tsc --noEmit
       - run: npx expo lint
-      - run: npm test -- --ci
+      - run: npm test -- --ci --reporters=default --reporters=./tests/ci-failures.cjs
       - name: Inspect free iPhone config and bundle
         run: npm run check:free-iphone
       # Expo publishes patch releases often; when it does, this check fails until package versions are updated.
