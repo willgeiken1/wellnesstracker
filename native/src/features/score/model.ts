@@ -6,8 +6,9 @@
 export const BASELINE_DAYS = 7;
 export const WINDOW_DAYS = 7;
 export const STEP_GOAL = 8000;
-/** Sleep earns nothing at or under 4 hours and full marks from 7 hours. */
-export const SLEEP_FLOOR = 4, SLEEP_FULL = 7;
+/** Sleep earns nothing at or under 4 hours and full marks at the person's own sleep goal from Settings › Goals (Will, Dec 16, 2026:
+ * each person sets their own sleep goal). With no goal saved it is 8 hours, the Settings default. */
+export const SLEEP_FLOOR = 4, SLEEP_GOAL_DEFAULT_MIN = 480;
 /** Calories count in full within 10% of the target and reach zero 40% away from it. */
 export const KCAL_NEAR = 0.1, KCAL_FAR = 0.4;
 export const KCAL_SHARE = 0.6, PROTEIN_SHARE = 0.4, STEPS_SHARE = 0.25;
@@ -34,6 +35,8 @@ export interface ScoreInput {
   sleepHours: (number | null)[] | null;
   /** True while last night may still be going (before noon). Until then it counts only once it reaches full marks. */
   sleepOpen?: boolean;
+  /** The sleep goal from Settings › Goals, in minutes: a night at or over it scores full marks. The default when left out. */
+  sleepGoalMin?: number | null;
   weights: Weights;
 }
 export interface Score {
@@ -49,7 +52,7 @@ export interface Score {
   parts: {
     workouts: number; workoutGoal: number; stepsAverage: number | null;
     foodDays: number; foodLogged: number; todayCounted: boolean;
-    sleepAverage: number | null; nights: number; lastNightCounted: boolean;
+    sleepAverage: number | null; nights: number; lastNightCounted: boolean; sleepGoalMin: number;
   };
 }
 
@@ -74,7 +77,12 @@ export function todayCounts(day: FoodDay | undefined): boolean {
   if (!day?.logged) return false;
   return !finite(day.goalKcal) || day.goalKcal <= 0 || !finite(day.kcal) || day.kcal >= (1 - KCAL_NEAR) * day.goalKcal;
 }
-export const sleepScore = (hours: number) => clamp01((hours - SLEEP_FLOOR) / (SLEEP_FULL - SLEEP_FLOOR));
+/** The sleep goal in minutes, from a saved value that may be missing or damaged. It always leaves at least an hour above the floor
+ * for the score to rise in (Settings offers 6h 30m to 9h 30m). */
+export const sleepGoalMinOf = (goalMin: unknown): number =>
+  finite(goalMin) && goalMin >= (SLEEP_FLOOR + 1) * 60 && goalMin <= 24 * 60 ? Math.round(goalMin) : SLEEP_GOAL_DEFAULT_MIN;
+/** One night, 0 to 1: 0 at SLEEP_FLOOR hours asleep or less, 1 at the sleep goal or more, a straight line between. */
+export const sleepScore = (hours: number, goalMin: number | null | undefined) => clamp01((hours - SLEEP_FLOOR) / (sleepGoalMinOf(goalMin) / 60 - SLEEP_FLOOR));
 export const stepsScore = (steps: number) => clamp01(steps / STEP_GOAL);
 
 /** Reads saved weights. Anything missing or damaged falls back to the defaults. */
@@ -123,10 +131,10 @@ export function insightScore(input: ScoreInput): Score {
   const food = counted.length ? 100 * mean(counted.map(foodDayScore)) : 0;
 
   // Before noon last night may not be over, so a short reading is left out rather than scored as a short night.
-  const slept = input.sleepHours ?? [], lastNight = slept[slept.length - 1];
-  const lastNightCounted = !input.sleepOpen || (finite(lastNight) && lastNight >= SLEEP_FULL);
+  const slept = input.sleepHours ?? [], lastNight = slept[slept.length - 1], sleepGoalMin = sleepGoalMinOf(input.sleepGoalMin);
+  const lastNightCounted = !input.sleepOpen || (finite(lastNight) && lastNight * 60 >= sleepGoalMin);
   const nights = (lastNightCounted ? slept : slept.slice(0, -1)).filter((n): n is number => finite(n) && n > 0);
-  const recovery = nights.length ? 100 * mean(nights.map(sleepScore)) : null;
+  const recovery = nights.length ? 100 * mean(nights.map(n => sleepScore(n, sleepGoalMin))) : null;
 
   const pillars = { training: Math.round(training), food: Math.round(food), recovery: recovery === null ? null : Math.round(recovery) };
   const exact = { training, food, recovery };
@@ -141,6 +149,6 @@ export function insightScore(input: ScoreInput): Score {
     value: daysLeft === 0 && weight > 0 ? Math.round(total / weight) : null, pillars,
     parts: { workouts, workoutGoal: goal, stepsAverage: stepsAverage === null ? null : Math.round(stepsAverage),
       foodDays: counted.length, foodLogged: counted.filter(day => day.logged).length, todayCounted,
-      sleepAverage: nights.length ? mean(nights) : null, nights: nights.length, lastNightCounted },
+      sleepAverage: nights.length ? mean(nights) : null, nights: nights.length, lastNightCounted, sleepGoalMin },
   };
 }

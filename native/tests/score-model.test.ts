@@ -1,4 +1,4 @@
-import { DEFAULT_WEIGHTS, calorieCloseness, cleanWeights, foodDayScore, insightScore, nudgeWeight, shares, sleepScore, stepsScore, todayCounts, type FoodDay, type ScoreInput } from '../src/features/score/model';
+import { DEFAULT_WEIGHTS, calorieCloseness, cleanWeights, foodDayScore, insightScore, nudgeWeight, shares, sleepGoalMinOf, sleepScore, stepsScore, todayCounts, type FoodDay, type ScoreInput } from '../src/features/score/model';
 
 // Made-up sample numbers only.
 const onTarget: FoodDay = { logged: true, kcal: 2000, goalKcal: 2000, protein: 150, goalProtein: 150 };
@@ -32,8 +32,13 @@ describe('the pieces', () => {
     expect(todayCounts({ ...onTarget, kcal: 1800 })).toBe(true);
     expect(todayCounts({ ...onTarget, goalKcal: null })).toBe(true);
   });
-  test('sleep runs from 4 to 7 hours and steps up to 8,000', () => {
-    expect(sleepScore(3)).toBe(0); expect(sleepScore(5.5)).toBeCloseTo(0.5); expect(sleepScore(7)).toBe(1); expect(sleepScore(10)).toBe(1);
+  test('sleep runs from 4 hours to the person\'s own goal, and steps up to 8,000', () => {
+    // An 8 hour goal: half marks at 6 hours, full at 8.
+    expect(sleepScore(3, 480)).toBe(0); expect(sleepScore(6, 480)).toBeCloseTo(0.5); expect(sleepScore(7, 480)).toBeCloseTo(0.75); expect(sleepScore(8, 480)).toBe(1); expect(sleepScore(10, 480)).toBe(1);
+    // A 6h 30m goal is full sooner, a 9h 30m goal later.
+    expect(sleepScore(6.5, 390)).toBe(1); expect(sleepScore(5.25, 390)).toBeCloseTo(0.5); expect(sleepScore(9.5, 570)).toBe(1); expect(sleepScore(6.75, 570)).toBeCloseTo(0.5);
+    // No goal, or one that leaves no room to rise, falls back to 8 hours.
+    expect(sleepScore(6, null)).toBeCloseTo(0.5); expect(sleepScore(6, 200)).toBeCloseTo(0.5); expect(sleepGoalMinOf(undefined)).toBe(480); expect(sleepGoalMinOf(450)).toBe(450);
     expect(stepsScore(0)).toBe(0); expect(stepsScore(4000)).toBe(0.5); expect(stepsScore(20000)).toBe(1);
   });
 });
@@ -74,19 +79,26 @@ describe('the score', () => {
     expect(insightScore({ ...base, food: [] }).pillars.food).toBe(0);
   });
   test('recovery is the average night; nights with no data are skipped', () => {
+    // Against the default 8h goal: 7h is 75, 5h 30m is 37.5 and 8h is 100, so the average night is 62.5.
     const score = insightScore({ ...base, sleepHours: [7, 0, 5.5, 8, 0, 0, 5.5] });
-    expect(score.pillars.recovery).toBe(75);
+    expect(score.pillars.recovery).toBe(63);
     expect(score.parts.nights).toBe(4);
     expect(score.parts.sleepAverage).toBeCloseTo(6.5);
-    expect(score.value).toBe(Math.round((100 * 40 + 100 * 35 + 75 * 25) / 100));
+    expect(score.parts.sleepGoalMin).toBe(480);
+    expect(score.value).toBe(Math.round((100 * 40 + 100 * 35 + 62.5 * 25) / 100));
+    // The same nights against a 7h goal.
+    expect(insightScore({ ...base, sleepHours: [7, 0, 5.5, 8, 0, 0, 5.5], sleepGoalMin: 420 }).pillars.recovery).toBe(75);
     expect(insightScore({ ...base, sleepHours: [0, 0, 0, 0, 0, 0, 0] }).pillars.recovery).toBeNull();
   });
   test('before noon a short last night is left out, since it may not be over; a full one counts at once', () => {
-    const six = [7, 7, 7, 7, 7, 7];
+    const six = [8, 8, 8, 8, 8, 8];
     const early = insightScore({ ...base, sleepHours: [...six, 2], sleepOpen: true });
     expect(early.pillars.recovery).toBe(100);
     expect(early.parts).toMatchObject({ nights: 6, lastNightCounted: false });
-    expect(insightScore({ ...base, sleepHours: [...six, 7.5], sleepOpen: true }).parts).toMatchObject({ nights: 7, lastNightCounted: true });
+    // A night counts at once when it reaches the person's own goal.
+    expect(insightScore({ ...base, sleepHours: [...six, 8], sleepOpen: true }).parts).toMatchObject({ nights: 7, lastNightCounted: true });
+    expect(insightScore({ ...base, sleepHours: [...six, 7.5], sleepOpen: true }).parts).toMatchObject({ nights: 6, lastNightCounted: false });
+    expect(insightScore({ ...base, sleepHours: [...six, 7.5], sleepOpen: true, sleepGoalMin: 450 }).parts).toMatchObject({ nights: 7, lastNightCounted: true });
     // After noon the night is over, so a short one counts.
     const late = insightScore({ ...base, sleepHours: [...six, 2], sleepOpen: false });
     expect(late.parts.nights).toBe(7);
@@ -103,7 +115,7 @@ describe('the score', () => {
     expect(shares(DEFAULT_WEIGHTS, { training: null, food: null, recovery: null })).toEqual({ training: 0, food: 0, recovery: 0 });
   });
   test('the weights change the score and a zero weight drops a pillar', () => {
-    const input = { ...base, workouts: 0, sleepHours: [7, 7, 7, 7, 7, 7, 7] };
+    const input = { ...base, workouts: 0, sleepHours: [7, 7, 7, 7, 7, 7, 7], sleepGoalMin: 420 };
     expect(insightScore(input).value).toBe(60);
     expect(insightScore({ ...input, weights: { training: 0, food: 50, recovery: 50 } }).value).toBe(100);
     expect(insightScore({ ...input, weights: { training: 100, food: 0, recovery: 0 } }).value).toBe(0);

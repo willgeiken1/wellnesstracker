@@ -17,6 +17,8 @@ export interface DayInput {
   steps: number | null;
   food: FoodDay;
   sleepHours: number | null;
+  /** The sleep goal from Settings › Goals, in minutes: the night scores full marks at it. The default when left out. */
+  sleepGoalMin?: number | null;
   /** Training has been logged at least once, so a day without a workout is a rest day and not unknown. */
   logsTraining: boolean;
 }
@@ -34,7 +36,7 @@ export function dayPillars(d: DayInput): DayPillars {
     training = Math.round(100 * (lifted == null ? walk! : walk == null ? lifted : (1 - STEPS_SHARE) * lifted + STEPS_SHARE * walk));
   }
   const food = d.food.logged ? Math.round(100 * foodDayScore(d.food)) : null;
-  const sleep = d.sleepHours != null && d.sleepHours > 0 ? Math.round(100 * sleepScore(d.sleepHours)) : null;
+  const sleep = d.sleepHours != null && d.sleepHours > 0 ? Math.round(100 * sleepScore(d.sleepHours, d.sleepGoalMin)) : null;
   return { training, food, sleep };
 }
 /** Which pillars a day counted, as a key such as 'training+food'. Two day scores only say anything about each other when
