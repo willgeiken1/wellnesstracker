@@ -94,10 +94,18 @@ async function tabPage(name: string, foodYesterday = false) {
   return { tab, reset, saveElsewhere, measure, view, repo };
 }
 
+// Food rolls over at 4 AM. Use the same local day for Progress and food
+// when comparing the number of views. Keep React and I/O timers real.
+function useLocalClock(hour: number) {
+  jest.useFakeTimers({ now: new Date(2026, 11, 3, hour, 0), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'performance', 'hrtime'] });
+}
+
 jest.setTimeout(60_000);
 // Before every tab rested, each of these pages was hidden while away and the phone built all its views again on every return
 // (Training about 770, Food 600, Progress 510, Routines 830).
 describe.each(Object.keys(pages))('%s tab', name => {
+  beforeEach(() => { if (name === 'progress') useLocalClock(13); });
+  afterEach(() => { if (name === 'progress') jest.useRealTimers(); });
   test('stays built while another tab is open, holds still for saves made there, and comes back with no tile built again and no Health reads', async () => {
     const page = await tabPage(name, name === 'progress');
     const built = page.measure().views, tiles = mockBuilt.n, gone = mockBuilt.gone;
@@ -123,10 +131,29 @@ describe.each(Object.keys(pages))('%s tab', name => {
   });
 });
 
+test('Progress retains its tiles and makes no extra Health reads before the food day rolls over', async () => {
+  useLocalClock(1);
+  try {
+    const page = await tabPage('progress', true);
+    const gone = mockBuilt.gone;
+    expect(page.measure().views).toBeGreaterThan(100);
+    await page.tab(0);
+    await settle(400);
+    page.reset();
+    await page.saveElsewhere();
+    expect(page.measure().reads).toBe(0);
+    await page.tab(1);
+    await settle(600);
+    expect(page.measure().reads).toBe(0);
+    expect(mockBuilt.gone).toBe(gone);
+    expect(page.measure().views).toBeGreaterThan(100);
+  } finally { jest.useRealTimers(); }
+});
+
 // Logging a meal used to take Food's whole tile grid down and build it again, only so the headers ("1 of 4 logged") read right.
 test('logging food on the Food tab updates the tiles in place, headers and bodies, without building the tiles again', async () => {
   // Early afternoon, so the day food is logged to is today (before 4 AM it still counts toward yesterday).
-  jest.useFakeTimers({ now: new Date(2026, 11, 3, 13, 0), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'performance', 'hrtime'] });
+  useLocalClock(13);
   try {
   const page = await tabPage('food');
   const logged = () => page.view.queryAllByText(/of \d+ logged/).map(n => n.props.children).join();
