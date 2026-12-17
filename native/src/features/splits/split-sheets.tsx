@@ -36,13 +36,13 @@ const after = (reduceMotion: boolean, go: () => void) => { router.back(); setTim
 function NameField({ value, placeholder, onCommit, onChange, testID }: { value: string; placeholder?: string; onCommit?: (v: string) => void; onChange?: (v: string) => void; testID?: string }) {
   const k = useKit();
   // What is typed is saved when editing ends, and also when the sheet closes mid-edit, which never ends the editing.
-  const typed = useRef<string | null>(null), live = useRef(onCommit);
-  useEffect(() => { live.current = onCommit; });
-  useEffect(() => () => { if (typed.current !== null) live.current?.(typed.current); }, []);
+  // It goes through the save as it stood when it was typed, since the sheet may be showing another split by then.
+  const typed = useRef<{ text: string; onCommit?: (v: string) => void } | null>(null);
+  useEffect(() => () => { const x = typed.current; if (x) x.onCommit?.(x.text); }, []);
   return <View style={{ gap: 8 }}>
     <KitText weight={700} size={14} color="text-muted" style={{ marginHorizontal: 2, marginTop: 6 }}>{tr('sxName')}</KitText>
     <TextInput defaultValue={value} placeholder={placeholder} placeholderTextColor={k.c.ghost} accessibilityLabel={tr('sxName')} maxLength={60} returnKeyType="done"
-      autoComplete="off" autoCorrect={false} testID={testID} onChangeText={text => { typed.current = text; onChange?.(text); }}
+      autoComplete="off" autoCorrect={false} testID={testID} onChangeText={text => { typed.current = { text, onCommit }; onChange?.(text); }}
       onEndEditing={e => { typed.current = null; onCommit?.(e.nativeEvent.text); }}
       style={[font(600, 17), { color: k.c.text, backgroundColor: k.cardBg, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 }]} />
   </View>;
@@ -84,7 +84,10 @@ export function SplitSheet({ start }: { start?: SheetView }) {
   if (view.t === 'cell') return <WeekdaySheet store={store} v={v} w={view.w} onBack={view.back ? () => setView({ t: 'split' }) : undefined} />;
   const splits = store.splits();
   return <Sheet testID="split-sheet" header={<SheetHeader title={tr('sxSplit')} left={null} right={tr('sxDone')} />}>
-    <NameField value={v.def.name} testID="split-sheet-name" onCommit={name => { if (name.trim() && name.trim() !== v.def.name) safely(() => store.rename(name)); }} />
+    <NameField value={v.def.name} testID="split-sheet-name" onCommit={name => {
+      // Only the split that was being named: picking another one mid-edit makes that one the split in use first.
+      if (name.trim() && name.trim() !== v.def.name && store.def()?.id === v.def.id) safely(() => store.rename(name));
+    }} />
     <GroupHead>{tr('sxHowItRuns')}</GroupHead>
     <HowItRuns store={store} v={v} onCell={w => setView({ t: 'cell', w, back: true })} />
     <GroupHead>{tr('sxYourSplits')}</GroupHead>

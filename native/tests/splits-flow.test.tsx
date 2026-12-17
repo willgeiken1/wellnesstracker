@@ -222,6 +222,35 @@ describe('the Today card', () => {
     await view.unmount();
     expect(store.view()!.def.name).toBe('Cut block');
   });
+  test('a name typed mid-edit never lands on another split or day: one picked mid-edit, or a day removed mid-edit', async () => {
+    jest.useFakeTimers();
+    const store = await chooseUpperLower();
+    let view = await render(<SplitSheet start={{ t: 'new', step: 'tpl' }} />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-tpl-ppl'));
+    await fireEvent.press(screen.getByText('Use Push Pull Legs, 3 days'));
+    await view.unmount();
+    // Typing the split's name, then picking the other saved split: the one picked keeps its own name.
+    view = await render(<SplitSheet />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-sheet-name'), 'Cut block');
+    await fireEvent.press(screen.getByTestId('split-use-1'));
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Upper Lower');
+    expect(store.splits().map(x => x.name)).not.toContain('Cut block');
+    // The same on the split's page.
+    view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), 'Winter split');
+    await act(async () => { store.switchTo(store.splits()[1].id); });
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Push Pull Legs');
+    expect(store.splits().map(x => x.name)).not.toContain('Winter split');
+    // Typing a day's name, then Remove from split: the day that moves into its place keeps its name.
+    const before = store.view()!.days.map(d => d.name);
+    view = await render(<SplitDayScreen routineId={store.view()!.days[0].routineId} />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-day-name'), 'Chest and back');
+    await fireEvent.press(screen.getByTestId('split-remove-day'));
+    await view.unmount();
+    expect(store.view()!.days.map(d => d.name)).toEqual(before.slice(1));
+  });
   test('a rest day says so, names the next day and offers it anyway, with no exercises listed', async () => {
     const store = await chooseUpperLower();
     store.setRest(store.view()!.now.focus, true);
