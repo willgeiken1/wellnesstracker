@@ -1,6 +1,7 @@
 import { localDay } from '@/core/workout/rules';
 import type { WorkoutStore } from '@/data/workout/store';
 import { attributedDay, foodTargets, totals } from '@/features/food/model';
+import { loadSettingsPrefs } from '@/features/settings/prefs-model';
 import { weeklyTarget } from '@/features/splits/store';
 import type { HealthDays } from '../health/days';
 import { SCORE_WEIGHTS_KEY, WINDOW_DAYS, cleanWeights, insightScore, type FoodDay, type Score, type Weights } from './model';
@@ -18,9 +19,13 @@ export function saveWeights(store: WorkoutStore, weights: Weights): boolean {
 function workoutGoal(store: WorkoutStore): number {
   try { return weeklyTarget(store.repo); } catch { return 3; }
 }
+/** The sleep goal from Settings › Goals, in minutes; null (the default) when it can't be read. */
+function sleepGoal(store: WorkoutStore): number | null {
+  try { return loadSettingsPrefs(store.repo).goals.sleep; } catch { return null; }
+}
 
 /** Works the score out from what is logged on this phone plus, when given, steps and sleep held in memory. Saves nothing. */
-export function readScore(store: WorkoutStore, now: Date, health: HealthDays | null, weights: Weights = readWeights(store)): Score {
+export function readScore(store: WorkoutStore, now: Date, health: HealthDays | null, weights: Weights = readWeights(store), sleepGoalMin: number | null = sleepGoal(store)): Score {
   const days = Array.from({ length: WINDOW_DAYS }, (_, i) => localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (WINDOW_DAYS - 1) + i)));
   // Food follows the Food tab's day, which runs until 4 a.m. Until then "today" for food is still yesterday,
   // so the day that is still open is the one left out of the average, and nothing shifts at midnight.
@@ -42,5 +47,5 @@ export function readScore(store: WorkoutStore, now: Date, health: HealthDays | n
       goalKcal: targets ? targets.energy_kj / KJ : null, goalProtein: targets ? targets.protein_g : null };
   });
   return insightScore({ daysLogged: logged.size, workouts: trained.size, workoutGoal: workoutGoal(store), food,
-    steps: health?.steps ?? null, sleepHours: health?.sleepHours ?? null, sleepOpen: now.getHours() < 12, weights });
+    steps: health?.steps ?? null, sleepHours: health?.sleepHours ?? null, sleepOpen: now.getHours() < 12, sleepGoalMin, weights });
 }

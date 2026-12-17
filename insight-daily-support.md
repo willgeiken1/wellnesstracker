@@ -22,7 +22,7 @@ It stays on your iPhone. It is never synced to our servers, never sent to AI ser
 In Settings, Connections. Disconnecting deletes your Oura sign-in tokens and the Oura data Insight Wellness stored.
 
 **Do my Routines sync?**
-Not in this version. Routines stay on your iPhone and aren't stored with your account, so signing out erases them. Save a backup in Settings › Your data first to keep them. Workout templates do sync.
+Not in this version. Routines stay on your iPhone and aren't stored with your account. Signing out doesn't erase them: they stay on the phone and are back when you sign in again. To move them to a new phone, save a backup in Settings › Your data. Workout templates do sync.
 
 **Does Insight Wellness work offline?**
 Yes. Everything you log is saved on your phone first. When you're signed in, it backs up and syncs once you're back online.

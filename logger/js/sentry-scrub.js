@@ -3,8 +3,8 @@
    No emails, tokens, request bodies, URL query strings, or breadcrumb payloads
    that could carry food logs, notes, or other user content.
    Health values (HRV, readiness, sleep, weight, kcal, protein, meal or note
-   text) are stripped from free-text fields. Unknown extra and context keys
-   are dropped. */
+   text, dose, and injection site) are stripped from free-text fields.
+   Unknown extra and context keys are dropped. */
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
@@ -63,7 +63,7 @@ export function scrubData(value, depth = 0) {
   return out;
 }
 
-const HEALTH_WORD = "\\b(?:hrv|readiness|sleep(?:[\\s_-]*score)?|weigh(?:[\\s-]*in)?|weights?(?:[\\s_-]*kg)?|kcals?|calories?|proteins?|meals?|notes?|doses?|mcg|compounds?|syringes?|reconstitut\\w*|vials?|concentrations?|doseamounts?|doseunits?|syringeunits?|vialmg|bacwaterml|dailyroutines?)\\b|\\b(?:moods?|energy|stress)";
+const HEALTH_WORD = "\\b(?:hrv|readiness|sleep(?:[\\s_-]*score)?|weigh(?:[\\s-]*in)?|weights?(?:[\\s_-]*kg)?|kcals?|calories?|proteins?|meals?|notes?|doses?|mcg|compounds?|syringes?|reconstitut\\w*|vials?|concentrations?|doseamounts?|doseunits?|syringeunits?|vialmg|bacwaterml|dailyroutines?|start[\\s_-]*dates?|chart[\\s_-]*lines?|sites?|siteids?|lastsites?|injectionsites?|injectionsiteids?|onhands?|mixedon|daysleft|lowsupply)\\b|\\b(?:moods?|energy|stress|on[\\s_-]+hands?|mixed[\\s_-]+on|days[\\s_-]+left)";
 
 function hasHealthWord(value) {
   return new RegExp(HEALTH_WORD, "i").test(value);
@@ -79,7 +79,12 @@ const CONTEXT_ALLOW = new Set(["app", "browser", "culture", "device", "gpu", "os
 const TAG_ALLOW = new Set([
   "browser", "browser.name", "os", "os.name", "device", "device.family",
   "level", "handled", "mechanism", "environment", "release", "url", "transaction", "user",
+  "csp.directive", "csp.blocked",
 ]);
+/* A blocked load from the page's security policy: the directive, and the host or
+   kind of source it refused. Nothing else from the violation is kept. */
+const CSP_DIRECTIVE_RE = /^[a-z]+(?:-[a-z]+){0,4}$/;
+const CSP_BLOCKED_RE = /^(?:inline|eval|wasm-eval|data|blob|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?)$/i;
 const TX_PART = /^(?:index\.html|logger|home|workouts|food|progress|insights|settings|cardio)$/i;
 const SAFE_FINGERPRINT = /^(?:\{\{\s*default\s*\}\}|[A-Za-z][A-Za-z0-9_]*Error)$/;
 const HTTP_METHOD = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i;
@@ -122,6 +127,11 @@ function scrubTags(tags) {
         ? (lower === "transaction" ? safeRoute(value) : scrubEndpoint(value))
         : undefined;
       if (endpoint) out[key] = endpoint;
+      continue;
+    }
+    if (lower === "csp.directive" || lower === "csp.blocked") {
+      const re = lower === "csp.directive" ? CSP_DIRECTIVE_RE : CSP_BLOCKED_RE;
+      if (typeof value === "string" && value.length <= 80 && re.test(value)) out[key] = value;
       continue;
     }
     if (typeof value === "boolean") { out[key] = value; continue; }
@@ -237,8 +247,9 @@ function scrubException(exception) {
   });
 }
 
-/* The app never calls captureMessage. SDK message and logentry text, including
-   object form {formatted, params}, is replaced with a fixed label. */
+/* SDK message and logentry text, including object form {formatted, params}, is
+   replaced with a fixed label. The app's one captureMessage (a blocked load in
+   sentry.js) carries its details in the csp.* tags checked above. */
 function scrubLogentry(event) {
   if (event.message != null) event.message = "message";
   if (event.logentry != null) event.logentry = { message: "log" };

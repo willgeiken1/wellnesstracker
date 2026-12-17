@@ -46,6 +46,28 @@ test('an exercise already in the workout says Added', async () => {
   expect(screen.getByRole('button', { name: /^Squat, .*Added$/ })).toBeTruthy();
 });
 
+test('an exercise already in the workout cannot be ticked or added again', async () => {
+  const { store, session } = sample();
+  await render(<ExercisePickerSheet mode="add" />, { wrapper });
+  await fireEvent.changeText(screen.getByPlaceholderText('Search exercises'), 'squat');
+  const squat = screen.getByRole('button', { name: /^Squat, .*Added$/ });
+  expect(squat.props.accessibilityState).toMatchObject({ disabled: true });
+  await fireEvent.press(squat);
+  expect(screen.queryByText('Add (1)')).toBeNull();
+  expect(store.entries(session.id)).toHaveLength(1);
+});
+
+test('an exercise already in the day cannot be added to it again', async () => {
+  mockRepository = memoryRepository();
+  const store = new WorkoutStore(mockRepository);
+  const legs = store.saveTemplate('Legs', [{ exercise: 'Squat', target_sets: 3, target_reps: 5, rep_min: 3, rep_max: 5 }]);
+  await render(<ExercisePickerSheet mode="routine" routine={legs.id} />, { wrapper });
+  await fireEvent.changeText(screen.getByPlaceholderText('Search exercises'), 'squat');
+  await fireEvent.press(screen.getByRole('button', { name: /^Squat, .*Added$/ }));
+  expect(screen.queryByText('Add (1)')).toBeNull();
+  expect(store.templateExercises(legs.id)).toHaveLength(1);
+});
+
 test('replace swaps the exercise with one tap', async () => {
   const { store, session, squat } = sample();
   await render(<ExercisePickerSheet mode="replace" entry={squat.id} />, { wrapper });
@@ -99,4 +121,24 @@ test('adding to a template keeps the rep ranges and supersets of the exercises a
   await addOne('leg press');
   const rows = store.templateExercises(push.id).map(e => [String(e.data.exercise), e.data.rep_min, e.data.rep_max, e.data.superset_group]);
   expect(rows).toEqual([['Bench Press', 5, 8, 'a'], ['Overhead Press', 8, 10, 'a'], [expect.stringMatching(/leg press/i), 8, 12, null]]);
+});
+
+test('the equipment chips are the smaller 12.5 pt, 30 pt pills under the 13.5 pt muscle chips (mockup .tr-eqc)', async () => {
+  sample();
+  await render(<ExercisePickerSheet mode="add" />, { wrapper });
+  const { StyleSheet } = require('react-native');
+  const any = screen.getByRole('button', { name: 'Any equipment' });
+  expect(StyleSheet.flatten(any.props.style).minHeight).toBe(30);
+  expect(StyleSheet.flatten(screen.getByText('Any equipment').props.style).fontSize).toBe(12.5);
+  expect(StyleSheet.flatten(screen.getByText('Barbell').props.style).fontSize).toBe(12.5);
+  expect(StyleSheet.flatten(screen.getByRole('button', { name: 'Chest' }).props.style).minHeight).toBe(36);
+});
+
+test('the chosen equipment chip fills with the training colour, like the chosen muscle chip (mockup v34)', async () => {
+  sample();
+  await render(<ExercisePickerSheet mode="add" />, { wrapper });
+  const { StyleSheet } = require('react-native');
+  const fillOf = (name: string) => StyleSheet.flatten(screen.getByRole('button', { name }).props.style).backgroundColor;
+  expect(fillOf('Any equipment')).toBe(fillOf('All'));
+  expect(StyleSheet.flatten(screen.getByTestId('exercise-picker-equipment').props.contentContainerStyle)).toMatchObject({ paddingTop: 11, paddingBottom: 3 });
 });

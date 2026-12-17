@@ -317,7 +317,7 @@ export const PHOTO_ADDRESS_KEYS = ["profilePhoto", "profilePhotoLeftovers", "pro
  * What a Replace restore clears when the file doesn't hold it: the histories kept in local storage, the split and the
  * plan's days (whose templates the Replace may have removed) and the photo lists. A workout's unsaved set rows go too.
  */
-const REPLACE_CLEARS = ["foodWater", "routines", "progressNeck", "progressBodyFat", "split:def", "split:state", "plans:definition", "plans:name",
+const REPLACE_CLEARS = ["foodWater", "routines", "progressNeck", "progressBodyFat", "split:def", "split:state", "split:library", "plans:definition", "plans:name",
   ...PHOTO_ADDRESS_KEYS];
 /**
  * The phone's routines as a restore sees them: a document still under the old key, or else the routines kept in this

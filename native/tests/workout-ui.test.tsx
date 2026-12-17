@@ -824,7 +824,7 @@ test('M2-06 unilateral entry, per-exercise rest, skip and replace controls', asy
   const repo = memoryRepository(), store = new WorkoutStore(repo), s = store.start(), e = store.addExercise(s.id, 'Bench Press');
   activeRepository(repo); await render(<ActiveWorkout />, {wrapper});
   await fireEvent.press(screen.getByRole('button', {name: 'Bench Press, Exercise options'}));
-  await fireEvent.press(screen.getByRole('button', {name: 'Log left and right separately'}));
+  await fireEvent.press(screen.getByRole('button', {name: 'Make unilateral'}));
   expect(screen.getByRole('button', {name: 'Bench Press, Set 1, Right, Weight, blank'})).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', {name: '120 seconds'}));
   await fireEvent.press(screen.getByRole('button', {name: 'Converge'}));

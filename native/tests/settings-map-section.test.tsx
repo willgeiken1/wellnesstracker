@@ -5,30 +5,57 @@ import { MAP_DEFAULTS, resetMemoryMapPrefs } from '../src/features/home/hero/pre
 import { MapSection, auroraPreview, ridgePreview } from '../src/features/settings/map-section';
 import { summary } from '../src/features/settings/home';
 import { DEFAULT_PREFS } from '../src/features/settings/prefs';
+import { showToast } from '../src/features/shell/toast';
 
 jest.mock('../src/features/shell/toast', () => ({ showToast: jest.fn() }));
-beforeEach(() => resetMemoryMapPrefs());
-const flip = (name: string, v: boolean) => act(() => { fireEvent(screen.getByRole('switch', { name }), 'valueChange', v); });
+beforeEach(() => { resetMemoryMapPrefs(); jest.mocked(showToast).mockClear(); });
+const flip = (name: RegExp, v: boolean) => act(() => { fireEvent(screen.getByRole('switch', { name }), 'valueChange', v); });
 
-test('Appearance › Home edits the Insight map choices Home reads, and Reset brings back the defaults', async () => {
+test('Appearance › Home map picks a map as a picture, hides it from Home, and folds the fine-tuning under Map details', async () => {
   await render(<ThemeProvider><MapSection /></ThemeProvider>);
-  expect(screen.getByText('Every style shows the same numbers. Reduce Motion in iOS also turns movement off here.')).toBeTruthy();
-  expect(screen.getByRole('radio', { name: /^Aurora\./ })).toBeChecked();
-  await fireEvent.press(screen.getByRole('radio', { name: /^Ridgeline\./ }));
-  expect(screen.getByRole('radio', { name: /^Ridgeline\./ })).toBeChecked();
-  // Map off keeps the numbers: no style list, no Detail or Glow, no values on the map.
-  await flip('Map', false);
-  expect(screen.queryByText('Map style')).toBeNull();
-  expect(screen.queryByText('Detail')).toBeNull();
+  expect(screen.getByRole('radio', { name: 'Aurora' })).toBeChecked();
+  expect(screen.getByText('Every map shows the same numbers. Your Live Activity follows this choice.')).toBeTruthy();
+  // The fine-tuning stays folded until Map details opens it.
+  expect(screen.queryByTestId('appearance-map-detail-rows')).toBeNull();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Ridgeline' }));
+  expect(screen.getByRole('radio', { name: 'Ridgeline' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Aurora' })).not.toBeChecked();
+  // Numbers only is the map off: the score and the three values.
+  await fireEvent.press(screen.getByRole('radio', { name: 'Numbers only' }));
+  expect(screen.getByRole('radio', { name: 'Numbers only' })).toBeChecked();
+  expect(screen.getByText('Just the score and your three values. Your Live Activity follows this choice.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Ridgeline' }));
+  // Show on Home off keeps the choice and says the Live Activity uses Basic.
+  await flip(/^Show on Home/, false);
+  expect(screen.getByText('Your map choice is kept. With no map on Home, your Live Activity uses the Basic looks.')).toBeTruthy();
+  expect(screen.queryByTestId('appearance-map-details')).toBeNull();
+  // Picking a map puts it back on Home.
+  await fireEvent.press(screen.getByRole('radio', { name: 'Ridgeline' }));
+  expect(screen.getByRole('switch', { name: /^Show on Home/ })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Ridgeline' })).toBeChecked();
+  // No message pops up over the screen after any choice.
+  expect(showToast).not.toHaveBeenCalled();
+});
+
+test('Map details opens the detail rows, and Reset map details keeps the map in use', async () => {
+  const onPick = jest.fn();
+  await render(<ThemeProvider><MapSection onPick={onPick} /></ThemeProvider>);
+  await fireEvent.press(screen.getByRole('radio', { name: 'Ridgeline' }));
+  expect(onPick).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByTestId('appearance-map-details'));
+  expect(screen.getByTestId('appearance-map-detail-rows')).toBeTruthy();
+  expect(screen.getByText('Detail')).toBeTruthy();
   expect(screen.getByText('Reduce Motion in iOS also turns movement off here.')).toBeTruthy();
-  // The whole hero off leaves one line and keeps the other choices.
-  await flip('Insight map', false);
-  expect(screen.getByText('Turn it back on any time. Your map settings are kept.')).toBeTruthy();
-  await flip('Insight map', true);
-  expect(screen.queryByText('Map style')).toBeNull();
+  await flip(/^This week/, !MAP_DEFAULTS.week);
   await fireEvent.press(screen.getByTestId('appearance-map-reset'));
-  expect(screen.getByText('Map style')).toBeTruthy();
-  expect(screen.getByRole('radio', { name: /^Aurora\./ })).toBeChecked();
+  if (MAP_DEFAULTS.week) expect(screen.getByRole('switch', { name: /^This week/ })).toBeChecked();
+  else expect(screen.getByRole('switch', { name: /^This week/ })).not.toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Ridgeline' })).toBeChecked();
+  expect(screen.getByRole('switch', { name: /^Show on Home/ })).toBeChecked();
+  // Folding it again hides the rows.
+  await fireEvent.press(screen.getByTestId('appearance-map-details'));
+  expect(screen.queryByTestId('appearance-map-detail-rows')).toBeNull();
+  expect(showToast).not.toHaveBeenCalled();
   expect(MAP_DEFAULTS.style).toBe('aurora');
 });
 

@@ -15,6 +15,22 @@ export async function clearLocalSession(requireConfiguredStorage=false) {
   const {storage,key}=sessionStorage;
   for (const suffix of ['', '-user', '-code-verifier']) await storage.removeItem(key+suffix);
 }
+/** The account whose session is stored on this phone, without starting the sign-in client (which could refresh it).
+ * Null when there is none or it can't be read. */
+export async function storedSessionOwner(): Promise<string|null> {
+  const sessionStorage=getSessionStorage();
+  if(!sessionStorage)return null;
+  const {storage,key}=sessionStorage;
+  for(const suffix of ['-user','']) {
+    try {
+      const raw=await storage.getItem(key+suffix);if(!raw)continue;
+      const value=JSON.parse(raw) as {id?:unknown;user?:{id?:unknown}};
+      const id=suffix?value?.user?.id ?? value?.id:value?.user?.id;
+      if(typeof id==='string')return id;
+    } catch {/* unreadable: try the other place, else unknown */}
+  }
+  return null;
+}
 function getSessionStorage() {
   if(localSession)return localSession;
   const config=authConfig(process.env.EXPO_PUBLIC_SUPABASE_URL,process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY);

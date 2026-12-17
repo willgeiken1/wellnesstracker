@@ -2,7 +2,8 @@ import { useEffect, useRef, useSyncExternalStore, type ComponentRef } from 'reac
 import { ScrollView, View } from 'react-native';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { useIsFocused } from 'expo-router';
 import { Button, Card, EmptyState, Icon, IconButton, KitText, List, ListFooter, ListRow, PageHeader, StackGapContext, Tappable, mix, useKit, useSelectionHaptic, type IconName } from '@/components/kit';
 import { capitals } from '@/components/kit-style';
@@ -15,7 +16,7 @@ import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { toggleDone } from './actions';
 import {
-  addDays, byType, count, daysLeft, daysWord, fmt, h12, isDone, markOf, nextItem, peptides, routineOf, supplies, weekdayOf,
+  addDays, byType, daysLeft, daysWord, fmt, h12, isDone, markOf, nextItem, peptides, routineOf, supplies, tileHeadKey, weekdayOf,
   type Item, type Now, type RoutinesState,
 } from './model';
 import { routinesRoutes, routinesTab, type RoutinesTab } from './nav';
@@ -53,7 +54,7 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
   const pick = (next: RoutinesTab) => { if (tileEdit.get()) tileEdit.set('routines', false); routinesTab.set(next); };
   const eyebrow = tab === 'routines' ? longDate(n.day) : subFor(s, tab);
   // The tiles' headers say the counts and the next item: they are worked out again when those change.
-  const gridKey = `${n.day}|${s.routines.map(r => `${r.id}${count(s, r.id, n).done}`).join(',')}|${nx?.id ?? ''}|${Math.floor(n.h * 6)}`;
+  const gridKey = tileHeadKey(s, n);
   return <Animated.ScrollView ref={scrollRef} style={{ flex: 1, backgroundColor: k.c.bg }} testID="routines-tab"
     contentContainerStyle={{ paddingTop: insets.top, paddingHorizontal: 16, paddingBottom: pageEndSpace(insets.bottom) }}>
     <StackGapContext.Provider value={0}>
@@ -178,7 +179,7 @@ function VialCard({ p, s, n }: { p: ReturnType<typeof peptides>[number]; s: Rout
       <Circle cx={32} cy={32} r={24} strokeWidth={6} stroke={k.c['surface-2']} fill="none" />
       <Circle cx={32} cy={32} r={24} strokeWidth={6} strokeLinecap="round" stroke={k.c.sleep} fill="none" rotation={-90} origin="32, 32" strokeDasharray={`${(C * frac).toFixed(1)} ${C.toFixed(1)}`} />
       <SvgText x={32} y={34} fill={k.c.text} fontFamily={tokens.font.heading} fontSize={18} textAnchor="middle">{left}</SvgText>
-      <SvgText x={32} y={46} fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={9} textAnchor="middle">{`of ${vial}`}</SvgText>
+      <SvgText x={32} y={46} fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} textAnchor="middle">{`of ${vial}`}</SvgText>
     </Svg>
     <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
       <KitText weight={700} size={10.5} tracking={0.12} color="sleep" numberOfLines={1} style={capitals}>{`${r?.name ?? t('routinesNoRoutine')} · ${i.days ? daysWord(i.days) : t('routinesDaily')} · ${h12(i.h)}`}</KitText>

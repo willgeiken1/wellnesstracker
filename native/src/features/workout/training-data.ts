@@ -2,11 +2,11 @@ import { displayWeight, fromKg, localDay, toKg, weekOf, type Unit } from '../../
 import type { Repository } from '../../data/repository';
 import type { Row } from '../../data/rows';
 import { WorkoutOptions } from '../../data/workout/options';
-import { WorkoutStore, type Draft } from '../../data/workout/store';
+import { WorkoutStore, setComplete, sideDone, type Draft } from '../../data/workout/store';
 import { PlanStore } from '../plans/store';
 import { SplitStore, weeklyTarget } from '../splits/store';
 import { entryVolume, entryVolumeKg } from './volume';
-import { loadSettingsPrefs, SETTINGS_PREFS_KEY, withPref } from '../settings/prefs-model';
+import { loadSettingsPrefs, phoneSettingsPrefs, SETTINGS_PREFS_KEY, withPref } from '../settings/prefs-model';
 
 /** The ten muscle groups the Training tab counts, and the library muscles each one gathers. */
 export const MUSCLE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core'] as const;
@@ -102,7 +102,7 @@ export class TrainingData {
 
   /** The daily training goal in minutes: the one set in Settings, so Training, Home and Settings agree. */
   goalMin() { return loadSettingsPrefs(this.repo).goals.train; }
-  setGoalMin(min: number) { this.repo.localSave(SETTINGS_PREFS_KEY, withPref(loadSettingsPrefs(this.repo), 'goals.train', Math.max(10, Math.min(180, Math.round(min))))); }
+  setGoalMin(min: number) { this.repo.localSave(SETTINGS_PREFS_KEY, withPref(phoneSettingsPrefs(this.repo), 'goals.train', Math.max(10, Math.min(180, Math.round(min))))); }
   planName() { return this.repo.localGet<string>('plans:name') || ''; }
 
   live(): LiveView | null {
@@ -116,14 +116,14 @@ export class TrainingData {
         const w = workingDrafts(this.workout.drafts(e.id)), from = this.workout.unit(e.id), one = this.workout.isUnilateral(e.id);
         if (!w.length) continue;
         const inUnit = (v: number) => from === this.unit ? v : fromKg(toKg(v, from), this.unit);
-        const done = w.filter(d => d.setId).length;
+        const done = w.filter(setComplete).length;
         exercises.push({ entryId: e.id, name: String(e.data.exercise), done, total: w.length });
         groups.push(w.length);
         for (const d of w) {
-          matrix.push(d.setId ? 1 : 0);
-          // A draft is in its exercise's unit; the volume is in the profile's. A one-side set counts both sides.
-          if (d.setId) volume += inUnit(Number(d.weight) || 0) * (Number(d.reps) || 0)
-            + (one ? inUnit(Number(d.rightWeight || d.weight) || 0) * (Number(d.rightReps || d.reps) || 0) : 0);
+          matrix.push(setComplete(d) ? 1 : 0);
+          // A draft is in its exercise's unit; the volume is in the profile's. A unilateral set counts each logged side.
+          if (sideDone(d, 'left')) volume += inUnit(Number(d.weight) || 0) * (Number(d.reps) || 0);
+          if (one && sideDone(d, 'right')) volume += inUnit(Number(d.rightWeight || d.weight) || 0) * (Number(d.rightReps || d.reps) || 0);
         }
       }
       const at = matrix.indexOf(0);
@@ -291,10 +291,10 @@ export class TrainingData {
     }
     return MUSCLE_GROUPS.map(m => ({ m, v: measure === 'lb' ? Math.round(out.get(m)! / 10) * 10 : Math.round(out.get(m)! * 10) / 10 }));
   }
-  /** Strength sessions per week for the last eight weeks, oldest first: [week label, sessions]. */
-  weekHits(): [string, number][] {
-    return this.memo('hits', () => Array.from({ length: 8 }, (_, i) => {
-      const mon = addDays(this.monday, (i - 7) * 7), sun = addDays(mon, 6);
+  /** Strength sessions per week for the last `weeks` weeks (eight unless asked), oldest first: [week label, sessions]. */
+  weekHits(weeks = 8): [string, number][] {
+    return this.memo(`hits${weeks}`, () => Array.from({ length: weeks }, (_, i) => {
+      const mon = addDays(this.monday, (i - weeks + 1) * 7), sun = addDays(mon, 6);
       return [monthDay(mon), this.history().filter(s => String(s.data.day) >= mon && String(s.data.day) <= sun).length] as [string, number];
     }));
   }

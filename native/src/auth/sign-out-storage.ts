@@ -13,8 +13,11 @@ export const signOutStorage: SignOutStorage = {
       const marker=value as SignOutMarker;
       if(typeof marker.owner!=='string' || !/^(demo|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(marker.owner)
         || !Number.isSafeInteger(marker.startedAt) || marker.startedAt<0
-        || !['pending','wiped','session-cleared'].includes(marker.phase))throw new Error();
-      return {owner:marker.owner,startedAt:marker.startedAt,phase:marker.phase};
+        || !['pending','wiped','session-cleared'].includes(marker.phase)
+        || (marker.erase!==undefined && typeof marker.erase!=='boolean'))throw new Error();
+      const read:SignOutMarker={owner:marker.owner,startedAt:marker.startedAt,phase:marker.phase};
+      if(marker.erase!==undefined)read.erase=marker.erase;
+      return read;
     } catch {throw new CorruptSignOutMarker();}
   },
   async write(marker) {

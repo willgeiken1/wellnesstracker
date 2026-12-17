@@ -10,7 +10,7 @@
    - an item is a daily_items row; what the person typed as its amount and unit is a daily_compounds row;
    - an item in a routine is a daily_placements row, item_rank keeping which routine leads;
    - a check-off is a daily_logs row, one per item and day. Taking a check-off away keeps the row, marked undone,
-     so it can be put back; a day older than the history the store keeps is removed and keeps no values. A done
+     so it can be put back. A check-off is never removed for its age: old history stays. A done
      check-off also keeps in on_hand_used what it took off the item's on-hand count (the state's `used`), so taking
      the tick back puts back exactly that.
    The screens' own ids (like "morning" or "n1abc") are kept in app_id; row ids are UUIDs made from them.
@@ -20,15 +20,13 @@
 import type { Repository } from '@/data/repository';
 import type { Row, Scalar, Table } from '@/data/rows';
 import {
-  ALL_DAYS, addDays, dayKey, normalize, nowOf, pretty, ROUTINE_COLORS,
+  ALL_DAYS, dayKey, normalize, nowOf, pretty, ROUTINE_COLORS,
   type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type Pause, type Routine, type RoutineColor, type RoutinesState,
 } from '../model';
 import { isRoutineRowId, routineLogId, routinePlacementId, routineUuid } from '../model/ids';
 import type { NewItem, NewRoutine, RoutinesStore } from '../store';
 
 type Data = Row['data'];
-/** History older than this many days is dropped by the store on write; its rows are removed rather than kept undone. */
-const KEEP_DAYS = 120;
 
 /* ---------- ids ---------- */
 
@@ -252,7 +250,6 @@ export function commitRoutinesState(repo: Repository, next: RoutinesState, prev:
     }
 
     // Check-offs: one row per item and day.
-    const keepFrom = addDays(nowOf().day, -KEEP_DAYS);
     const touch = new Map<string, [string, string]>();
     const add = (day: string, id: string) => touch.set(`${day}\u0000${id}`, [day, id]);
     // A day's marks are read with care: a document an earlier build left may hold anything there.
@@ -289,8 +286,7 @@ export function commitRoutinesState(repo: Repository, next: RoutinesState, prev:
         const at = same && typeof have.data.at === 'number' ? have.data.at : markedAt(day, now);
         repo.save('daily_logs', { item_id: item, compound_id: null, day, status, amount: null, unit: null, note: null, at, site: null, rest: 0, undone: 0, on_hand_used: used }, rowId, now); written++;
       } else if (have && have.deleted_at === null) {
-        if (day < keepFrom) { repo.remove('daily_logs', rowId, now); written++; }
-        else if (have.data.undone !== 1 || have.data.on_hand_used != null) { repo.save('daily_logs', { ...have.data, undone: 1, on_hand_used: null }, rowId, now); written++; }
+        if (have.data.undone !== 1 || have.data.on_hand_used != null) { repo.save('daily_logs', { ...have.data, undone: 1, on_hand_used: null }, rowId, now); written++; }
       }
     }
     return written;
@@ -302,6 +298,38 @@ export function commitRoutinesState(repo: Repository, next: RoutinesState, prev:
 export function peekRoutinesState(repo: Repository, legacyKey: string): RoutinesState | null {
   const raw = repo.localGet<unknown>(legacyKey);
   return (raw === undefined || raw === null ? null : normalize(raw)) ?? readRoutinesState(repo);
+}
+
+/* ---------- Delete a date range ---------- */
+
+/** A document an earlier build left under the old key, taken into the tables first (as the store's next read would),
+ *  so a range delete reaches its check-offs too and they never come back from it. */
+function takeLegacyDoc(repo: Repository, legacyKey: string) {
+  const raw = repo.localGet<unknown>(legacyKey);
+  if (raw === undefined || raw === null) return;
+  const doc = normalize(raw);
+  if (doc) commitRoutinesState(repo, doc, null);
+  repo.localSave(legacyKey, null);
+}
+/** Deletes the routine check-ins (done or skipped) on the days from `from` to `to` (YYYY-MM-DD, both included), for
+ *  Settings › Delete a date range. Routines, items and on-hand counts stay. Returns how many check-ins went. */
+export function deleteRoutineCheckIns(repo: Repository, legacyKey: string, from: string, to: string): number {
+  return repo.atomic(() => {
+    takeLegacyDoc(repo, legacyKey);
+    let n = 0;
+    for (const row of repo.list('daily_logs')) {
+      const day = text(row.data.day);
+      if (row.deleted_at !== null || !isDay(day) || day < from || day > to) continue;
+      if (markOfRow(row)) n++;
+      repo.remove('daily_logs', row.id);
+    }
+    return n;
+  });
+}
+/** The first day with a routine check-in, so Since you joined starts early enough to cover it. Writes nothing. */
+export function firstRoutineCheckIn(repo: Repository, legacyKey: string): string | null {
+  const days = Object.entries(peekRoutinesState(repo, legacyKey)?.log ?? {}).filter(([day, marks]) => isDay(day) && Object.keys(marks).length).map(([day]) => day);
+  return days.length ? days.sort()[0] : null;
 }
 
 /* ---------- the store over the tables ---------- */

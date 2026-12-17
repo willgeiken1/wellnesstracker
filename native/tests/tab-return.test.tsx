@@ -61,10 +61,13 @@ const pages: Record<string, () => Page> = {
 };
 
 /** One tab page under its TabScene with Home beside it, as the tab bar runs it. */
-async function tabPage(name: string) {
+async function tabPage(name: string, foodYesterday = false) {
   resetTileStores(); tileEdit.end(); resetTabScenes(); setFront(true);
   const Page = pages[name]();
   const repo = memoryRepository();
+  // With food logged yesterday, the saves made while away give today the same pillars as yesterday: Progress only compares
+  // the day score with a day that counted the same pillars, and that comparison is part of what the page shows.
+  if (foodYesterday) saveFood(repo, attributedDay(new Date(Date.now() - 864e5)), meals(repo)[0].id, oats);
   let pending = 0;
   let state = { index: 1, routes: [{ key: 'home' }, { key: name }] };
   const listeners = new Set<(e: { data: { state: typeof state } }) => void>();
@@ -96,7 +99,7 @@ jest.setTimeout(60_000);
 // (Training about 770, Food 600, Progress 510, Routines 830).
 describe.each(Object.keys(pages))('%s tab', name => {
   test('stays built while another tab is open, holds still for saves made there, and comes back with no tile built again and no Health reads', async () => {
-    const page = await tabPage(name);
+    const page = await tabPage(name, name === 'progress');
     const built = page.measure().views, tiles = mockBuilt.n, gone = mockBuilt.gone;
     expect(built).toBeGreaterThan(100);
     expect(tiles).toBeGreaterThan(3);

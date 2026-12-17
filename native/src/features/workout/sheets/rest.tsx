@@ -14,7 +14,7 @@ import { tr } from '../tr';
 import { useWorkout } from '../use-workout';
 import { exLabel } from '../logger/model';
 import { useRest } from '../logger/chrome';
-import { liveActivitiesSupported, useRestLiveActivity } from '../live-activity';
+import { liveActivitiesSupported } from '../live-activity';
 
 const PRESETS = [60, 90, 120, 150, 180];
 const SIZE = 232, STROKE = 14, R = (SIZE - STROKE) / 2, C = 2 * Math.PI * R;
@@ -28,7 +28,6 @@ export function startRest(store: WorkoutStore, seconds: number, entryId = '', no
 /** The rest timer sheet (`rest-timer`): a ring with the time, Start or Skip, and the rest length for this exercise. */
 export function RestTimerSheet({ entry }: { entry?: string }) {
   const { store } = useWorkout();
-  useRestLiveActivity();
   return store ? <RestBody store={store} entry={entry} /> : null;
 }
 function RestBody({ store, entry }: { store: WorkoutStore; entry?: string }) {

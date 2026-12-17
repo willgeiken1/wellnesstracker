@@ -1,41 +1,38 @@
-import { useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { router } from 'expo-router';
-import { Badge } from '@/components/badge';
 import { Button } from '@/components/button';
-import { Card } from '@/components/card';
-import { Chip } from '@/components/chip';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
-import { List, ListFooter } from '@/components/list-row';
+import { DoneButton, InlineLinks, InlineTiles, InlineTray, useInlineTray } from '@/components/inline-actions';
 import { NavBar, NavButton } from '@/components/nav-bar';
-import { SectionHeader } from '@/components/section';
 import { Tappable } from '@/components/tappable';
 import { KitText } from '@/components/themed-text';
-import { capitals, font, mix, useKit } from '@/components/kit-style';
-import { useTheme } from '@/design/theme-provider';
-import type { TemplateExercise } from '@/data/workout/store';
+import { mix } from '@/components/kit-style';
 import { showToast } from '@/features/shell/toast';
-import { actionSheet } from '../workout/action-sheet';
-import { exLabel } from '../workout/logger/model';
 import { trainingNav } from '../workout/nav';
 import { Page } from '../workout/screens/page';
-import { ExerciseRow, dayRows, undoDay, writeDay } from '../workout/screens/plan';
-import { MUSCLE_GROUPS, type MuscleGroup } from '../workout/training-data';
 import { tr, trCount } from '../workout/tr';
-import { freestyle, nextIndex, skipToday, startSplitDay, statusLine, swapSheet, trainNow } from './menu';
-import { ControlRow, CoverageCard, DayNumber, ModeControl, MusclePills, PerWeekStepper } from './parts';
+import { APage, useRevealer, useSheetState } from './a-page';
+import { useNewSplitSheet, useWeekdaySheet, Tick } from './a-sheets';
+import { SortList, type AItem } from './a-list';
+import { ABtn, Bdg, Foot, Grp, Hair, NameField, Sec, Seg, Stp, Tag, useA } from './a-ui';
 import type { SplitStore, SplitView } from './store';
-import { scheduleLine, useSplit } from './tile';
+import { useSplit } from './tile';
+import { safely, undoToast, weekdayNames, weekdayOfToday } from './ui';
+import { dayLine, restName, runLine, upIndex } from './a-lines';
+import { todayActions } from './menu';
 
-/** The Split screen (`plan` in v21): today, how the split runs, its days and their exercises, and sets per muscle. */
+/*
+ * Edit split (split-editor-final, direction A `edA`): the split's name edited in place, its days in an inset list that
+ * drags to reorder and swipes to rest or delete, how it runs, and your splits. A weekday and New split open as sheets
+ * here, over the page.
+ */
 export function SplitScreen() {
   const split = useSplit();
-  const nav = (right?: React.ReactNode) => <NavBar back={tr('trainingTitle')} title={tr('splitTitle')} right={right} />;
-  if (!split) return <Page nav={nav()}><View /></Page>;
-  if (!split.view) return <NoSplit store={split.store} nav={nav()} />;
-  return <SplitBody store={split.store} v={split.view} nav={nav(<NavButton label={tr('splitDone')} testID="split-done"
-    onPress={() => { router.back(); showToast(tr('splitSaved', { name: split.view!.def.name }), { color: 'training' }); }} />)} />;
+  const nav = <NavBar back={tr('sxTraining')} title={tr('saEditSplit')} right={<NavButton label={tr('sxDone')} onPress={() => router.back()} testID="split-done" />} />;
+  if (!split) return <Page nav={nav}><View /></Page>;
+  if (!split.view) return <NoSplit store={split.store} nav={nav} />;
+  return <SplitBody store={split.store} v={split.view} nav={nav} />;
 }
 
 function NoSplit({ store, nav }: { store: SplitStore; nav: React.ReactNode }) {
@@ -43,7 +40,7 @@ function NoSplit({ store, nav }: { store: SplitStore; nav: React.ReactNode }) {
   return <Page nav={nav} testID="split-none">
     <View style={{ marginTop: 24 }}>
       <EmptyState title={tr('splitNoneTitle')} description={tr('splitNoneBody')} icon="sp-split" color="training"
-        action={{ label: tr('splitChooseASplit'), onPress: () => trainingNav.splitLibrary() }} />
+        action={{ label: tr('splitChooseASplit'), onPress: () => trainingNav.splitSheet({ view: 'new' }) }} />
     </View>
     {hasPlan ? <Button label={tr('splitKeepDays')} variant="quiet" full onPress={() => {
       const undo = store.adoptPlan(tr('splitTitle'));
@@ -53,156 +50,173 @@ function NoSplit({ store, nav }: { store: SplitStore; nav: React.ReactNode }) {
   </Page>;
 }
 
-function Kicker({ v }: { v: SplitView }) {
-  const k = useKit(), t = v.now;
-  const text = t.kind === 'live' ? tr('splitInProgress') : t.kind === 'planned' ? (v.def.mode === 'rotate' ? tr('splitUpNext') : tr('splitToday')) : statusLine(v);
-  const on = t.kind === 'live' || t.kind === 'planned';
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-    {t.kind === 'live' ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: k.c.training }} /> : null}
-    <KitText weight={700} size={10.5} lineHeight={1} tracking={0.12} color={on ? 'training' : 'text-muted'} style={capitals}>{text}</KitText>
-  </View>;
-}
+export { upIndex };
+
+type Open = { t: 'wday'; wd: number } | { t: 'new' } | null;
 
 function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: React.ReactNode }) {
-  const k = useKit(), { reduceMotion } = useTheme(), repo = store.repo;
-  const [open, setOpen] = useState<string | null>(() => v.days[0]?.routineId ?? null);
-  const t = v.now, rotate = v.def.mode === 'rotate';
-  const fd = t.kind === 'live' ? (t.focus >= 0 ? v.days[t.focus] : null) : v.days[t.focus] ?? null;
-  const next = v.days[nextIndex(v)] ?? null;
-  const dayName = t.kind === 'live' ? (v.live?.name || fd?.name || tr('splitFreestyle')) : fd?.name ?? tr('splitRest');
-  const safe = (fn: () => void) => { try { fn(); } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); } };
-  const actions = t.kind === 'live' ? <>
-    <View style={{ flex: 1 }}><Button label={tr('splitResumeShort')} icon="play" color="training" full onPress={() => trainingNav.logger()} /></View>
-    <View style={{ flex: 1 }}><Button label={tr('splitChangeNext')} variant="secondary" color="training" icon="swap" full onPress={() => swapSheet(repo, true, reduceMotion)} /></View>
-  </> : t.kind === 'planned' && fd ? <>
-    <View style={{ flex: 1 }}><Button label={tr('splitStart')} accessibilityLabel={tr('splitStartName', { name: fd.name })} icon="play" color="training" full testID="split-start"
-      onPress={() => startSplitDay(repo, fd.routineId)} /></View>
-    <View style={{ flex: 1 }}><Button label={tr('splitSwap')} variant="secondary" color="training" icon="swap" full onPress={() => swapSheet(repo, false, reduceMotion)} /></View>
-    <View style={{ flex: 1 }}><Button label={tr('splitSkip')} variant="quiet" icon="sp-skip" full testID="split-skip" onPress={() => skipToday(repo)} /></View>
-  </> : <>
-    <View style={{ flex: 1 }}><Button label={tr('splitTrainTodayShort')} icon="play" color="training" full testID="split-train-now" onPress={() => trainNow(repo)} /></View>
-    <View style={{ flex: 1 }}><Button label={tr('splitFreestyle')} variant="quiet" icon="sp-free" full onPress={() => freestyle(repo)} /></View>
-  </>;
-  const foot = t.kind === 'planned' ? tr('splitFootSkip') : t.kind === 'live' ? tr('splitFootFinish', { name: dayName, next: next?.name ?? '' }) : tr('splitFootFree');
-  const weekdays = tr('splitWeekdayLong').split(','), abbr = tr('splitWeekdayAbbr').split(',');
-  const pickWeekday = (i: number) => actionSheet({ title: weekdays[i], actions: [
-    ...v.days.map(d => ({ label: d.name + (v.def.week[i] === d.index ? '  ✓' : ''), run: () => safe(() => store.setWeekday(i, d.index)) })),
-    { label: tr('splitRest') + (v.def.week[i] < 0 ? '  ✓' : ''), run: () => safe(() => store.setWeekday(i, -1)) },
-  ] });
-  const addDay = () => safe(() => {
-    const i = store.addDay(tr('splitNewDay', { n: v.days.length + 1 }));
-    const id = store.def()?.days[i]?.routineId;
-    if (id) setOpen(id);
+  const a = useA(), rotate = v.def.mode === 'rotate', up = upIndex(v), tray = useInlineTray<'today'>();
+  const sh = useSheetState<NonNullable<Open>>(), open = sh.cur, close = sh.close, setOpen = sh.show, reveal = useRevealer();
+  const wday = useWeekdaySheet(open?.t === 'wday' ? open.wd : null, store, v, close);
+  const newSplit = useNewSplitSheet(open?.t === 'new', store, close);
+  const sheet = wday ?? newSplit;
+  // A day's number counts the training days above it in the order as shown, so it follows a drag live.
+  const rest = new Map(v.days.map(d => [d.routineId, d.rest]));
+  const numberAt = (order: readonly string[], id: string) => order.slice(0, order.indexOf(id) + 1).filter(k => !rest.get(k)).length;
+  let n = 0;
+  const items: AItem[] = v.days.map((d, i) => {
+    if (!d.rest) n++;
+    const name = d.rest ? restName(d.name) : d.name, sub = dayLine(store, v, d), today = i === up;
+    return {
+      key: d.routineId, testID: `split-day-${i}`, name,
+      label: [name, today ? tr('saToday') : '', sub].filter(Boolean).join(', '),
+      onPress: () => { close(); trainingNav.splitDay(d.routineId); },
+      // Today follows its day through a move (the split's pointer is the day, not the place), so its mark moves with the row.
+      content: ({ order }) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 8, paddingLeft: 4, paddingRight: 12 }}>
+        <Bdg n={numberAt(order, d.routineId)} on={today} rest={d.rest} />
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          {/* Mockup v35: Today sits right after the day's name. */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 }}>
+            <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} style={{ color: d.rest ? a.muted : a.text }}>{name}</KitText>
+            {today ? <View testID={`split-day-${i}-today`}><Tag text={tr('saToday')} go /></View> : null}
+          </View>
+          <KitText weight={500} size={13} lineHeight={1.35} color="text-muted">{sub}</KitText>
+        </View>
+        <View style={{ opacity: 0.7 }}><Icon name="chevron-right" size={17} color={a.muted} /></View>
+      </View>,
+      actions: [
+        { id: 'rest', kind: 'rs', label: d.rest ? tr('saTrain') : tr('saRest'), icon: d.rest ? 'workouts' : 'moon',
+          run: () => undoToast(tr(d.rest ? 'saIsTraining' : 'saIsRest', { name }), safely(() => store.setRest(store.dayIndex(d.routineId), !d.rest, d.rest ? tr('sxNewDayName', { n: n + 1 }) : ''))) },
+        { id: 'del', kind: 'del', label: tr('saRemove'), icon: 'trash', run: () => undoToast(tr('saRemovedName', { name }), safely(() => store.removeDay(store.dayIndex(d.routineId)))) },
+      ],
+    };
   });
+  const add = (rest: boolean) => {
+    const train = v.days.filter(d => !d.rest).map(d => d.name);
+    let name = tr('sxNewDayName', { n: train.length + 1 }), k = 2;
+    while (train.includes(name)) name = `${tr('sxNewDayName', { n: train.length + 1 })} ${k++}`;
+    const r = safely(() => store.addDayWithUndo(rest, name));
+    if (r && r.index >= 0) undoToast(tr(rest ? 'saAddedRest' : 'saAddedDay'), r.undo);
+  };
+  const today = weekdayOfToday(v.today), names = weekdayNames();
+  const splits = store.splits();
 
-  return <Page testID="split-screen" nav={nav}>
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 12, marginBottom: 4 }}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <KitText weight={700} size={30} lineHeight={1.1} tracking={-0.03} accessibilityRole="header" numberOfLines={2}>{v.def.name}</KitText>
-        <KitText weight={500} size={14.5} color="text-muted" style={{ marginTop: 4 }}>{`${trCount('splitDays', v.days.length)} · ${scheduleLine(v)}`}</KitText>
+  return <APage testID="split-screen" nav={nav} sheet={sheet} open={sh.open} onCloseSheet={close} onClosed={sh.closed}
+    reveal={reveal} focus={sh.open && open?.t === 'wday' ? `wd:${open.wd}` : undefined}
+    opener={open?.t === 'wday' ? `wd:${open.wd}` : open?.t === 'new' ? 'new' : undefined}>
+    <NameField value={v.def.name} sub={runLine(v.def)} label={tr('saSplitName')} testID="split-name"
+      onCommit={name => safely(() => store.rename(name))} />
+    {/* Today's day, and Change today (mockup v35, Will Dec 13: inline). Its actions open inside this card: what today can
+        become as tiles, then Change split; the button reads Done while they are open. Always there once the split has days
+        (`.tdr`): a weekday with no day on it reads Today, Rest day, and Change today still offers the rest-day actions. */}
+    {v.days.length ? <Grp style={{ marginTop: 12 }} testID="split-today">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 8, paddingLeft: 16, paddingRight: 10 }}>
+        <View accessible style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <KitText weight={700} size={12} lineHeight={1.3} color="text-muted">
+            {tr(v.now.kind === 'live' ? 'splitInProgress' : 'saToday')}</KitText>
+          <KitText weight={700} size={16} lineHeight={1.3} testID="split-today-name">{v.now.kind === 'live' ? v.live?.name || v.days[v.now.focus]?.name || ''
+            : up < 0 ? tr('sxRestDay') : v.days[up].rest ? restName(v.days[up].name) : v.days[up].name}</KitText>
+        </View>
+        <DoneButton open={tray.isOpen('today')} icon="swap" label={tr('saChangeToday')} doneLabel={tr('sxDone')} a11y={tr('splitChangeLabel')} testID="split-change"
+          onPress={() => { close(); tray.toggle('today'); }} />
       </View>
-      <Button label={tr('splitChange')} size="sm" variant="secondary" color="training" icon="swap" onPress={() => trainingNav.splitLibrary()} />
+      <InlineTray open={tray.isOpen('today')} gap={6} style={{ marginHorizontal: 12 }} testID="split-today-tray">
+        <View style={{ paddingTop: 2 }}>
+          <InlineTiles upright items={todayActions(store.repo, a.k.reduceMotion).map(x => ({ key: x.key, icon: x.icon, title: x.label, short: x.short,
+            testID: `split-today-${x.key}`, onPress: () => tray.run(x.run) }))} />
+        </View>
+        <InlineLinks items={[{ key: 'split', icon: 'sp-split', title: tr('splitChangeSplit'), testID: 'split-today-split', onPress: () => tray.run(() => trainingNav.splitSheet()) }]} />
+      </InlineTray>
+    </Grp> : null}
+
+    <Sec title={tr('sxDays')} hint={v.days.length > 1 && v.def.mode === 'rotate' ? tr('saRunsTopToBottom') : undefined} />
+    {v.days.length ? <Grp><SortList items={items} inset={62} testID="split-days"
+      onMove={(from, to) => { close(); safely(() => store.moveDay(from, to)); }} /></Grp>
+      : <Grp><View style={{ paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', gap: 4 }}>
+        <KitText weight={700} size={15}>{tr('saNoDays')}</KitText>
+        <KitText weight={500} size={13} color="text-muted" style={{ textAlign: 'center' }}>{tr('saNoDaysBody')}</KitText>
+      </View></Grp>}
+    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+      <ABtn kind="card" icon="plus" label={tr('sxAddDay')} onPress={() => add(false)} testID="split-add-day" style={{ flex: 1 }} />
+      <ABtn kind="card" quiet icon="moon" label={tr('sxAddRestDay')} onPress={() => add(true)} testID="split-add-rest" style={{ flex: 1 }} />
     </View>
+    <Foot>{tr('saFootDays')}</Foot>
 
-    <Card style={{ padding: 18 }} testID="split-today">
-      <Kicker v={v} />
-      <KitText weight={700} size={30} lineHeight={1.05} tracking={-0.03} numberOfLines={1} style={{ marginTop: 8 }}>{dayName}</KitText>
-      {fd ? <MusclePills muscles={fd.focus.slice(0, 8)} /> : null}
-      {fd ? <KitText weight={500} size={13.5} color="text-muted" style={{ marginTop: 10 }}>
-        {`${trCount('splitEx', fd.exercises.length)} · ${trCount('splitSets', fd.sets)} · ${tr('splitAboutMin', { n: fd.min })}`}</KitText> : null}
-      <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>{actions}</View>
-    </Card>
-    <ListFooter>{foot}</ListFooter>
-
-    <SectionHeader title={tr('splitSchedule')} />
-    <List>
-      <ControlRow title={tr('splitRunsBy')}><ModeControl value={v.def.mode} width={220} onChange={m => safe(() => store.setMode(m))} /></ControlRow>
-      {rotate ? <ControlRow first={false} title={tr('splitDaysPerWeek')} sub={tr('splitWeeklyTarget')}>
-        <PerWeekStepper value={v.def.perWeek} onChange={n => safe(() => store.setPerWeek(n))} />
-      </ControlRow> : null}
-    </List>
-    {rotate ? null : <List>
-      {weekdays.map((w, i) => {
-        const di = v.def.week[i] ?? -1;
-        return <Tappable key={w} dim="row" accessibilityRole="button" accessibilityLabel={`${w}, ${di < 0 ? tr('splitRest') : v.days[di]?.name ?? ''}`} onPress={() => pickWeekday(i)}
-          testID={`split-wd-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 6, paddingLeft: 16, paddingRight: 14,
-            borderTopWidth: i ? 1 : 0, borderTopColor: k.c.hair }}>
-          <KitText weight={600} size={15} style={{ width: 84 }}>{w}</KitText>
-          <KitText weight={di < 0 ? 500 : 600} size={15} color={di < 0 ? 'text-muted' : 'training'} numberOfLines={1} style={{ flex: 1, textAlign: 'right' }}>
-            {di < 0 ? tr('splitRest') : v.days[di]?.name ?? ''}</KitText>
-          <Icon name="chevron-right" size={16} color={mix(k.c['text-muted'], k.c.bg, 0.6)} />
+    <Sec title={tr('sxHowItRuns')} />
+    <Grp style={{ padding: 8 }}>
+      <Seg value={v.def.mode} label={tr('sxHowItRuns')} testID="split-mode" onChange={m => safely(() => store.setMode(m))}
+        options={[{ value: 'rotate', label: tr('saRotate'), icon: 'loop' }, { value: 'weekdays', label: tr('sxSetWeekdays'), icon: 'cal' }]} />
+      {/* What a missed day does in this mode, right under the choice. */}
+      <KitText weight={600} size={13} lineHeight={1.4} color="text-muted" testID="split-miss-line" style={{ paddingTop: 10, paddingHorizontal: 6, paddingBottom: rotate ? 0 : 4 }}>
+        {tr(rotate ? 'saMissRotate' : 'saMissWeekdays')}</KitText>
+      {rotate ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingRight: 6, paddingBottom: 6, paddingLeft: 10 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <KitText weight={700} size={15}>{tr('saSessions')}</KitText>
+          <KitText weight={500} size={12.5} lineHeight={1.35} color="text-muted">{tr('saSessionsSub')}</KitText>
+        </View>
+        <Stp value={v.def.perWeek} min={1} max={7} label={tr('saSessions')} less={tr('saFewerSessions')} more={tr('saMoreSessions')} testID="split-per-week"
+          onChange={x => safely(() => store.setPerWeek(x))} />
+      </View> : null}
+    </Grp>
+    {rotate ? null : <Grp style={{ marginTop: 10 }} testID="split-week">
+      {names.map((w, k) => {
+        const di = v.def.week[k] ?? -1, d = di >= 0 ? v.days[di] : undefined, on = !!d && !d.rest, sel = sh.open && open?.t === 'wday' && open.wd === k;
+        const val = on ? d!.name : tr('sxRestName');
+        return <Tappable key={k} dim="none" accessibilityRole="button" accessibilityLabel={`${w}, ${val}${k === today ? `, ${tr('saToday')}` : ''}`}
+          accessibilityState={sel ? { selected: true } : undefined} onPress={() => setOpen({ t: 'wday', wd: k })} testID={`sx-wd-${k}`} ref={reveal.ref(`wd:${k}`)}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16,
+            backgroundColor: sel ? mix(a.accent, a.card, 0.13) : pressed ? mix(a.text, a.card, 0.05) : 'transparent' })}>
+          {k ? <Hair left={16} /> : null}
+          {sel ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: a.accent }} /> : null}
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <KitText weight={700} size={15.5}>{w}</KitText>
+            {k === today ? <Tag text={tr('saToday')} go /> : null}
+          </View>
+          <KitText weight={on ? 700 : 600} size={15} style={{ color: sel ? a.pickedSub : on ? a.text : a.muted, flexShrink: 1 }}>{val}</KitText>
+          <View style={{ opacity: 0.7 }}><Icon name="chevron-right" size={16} color={a.muted} /></View>
         </Tappable>;
       })}
-    </List>}
-    <ListFooter>{rotate ? tr('splitFootRotate') : tr('splitFootWeekdays')}</ListFooter>
+    </Grp>}
+    <Foot>{tr(rotate ? 'saFootRotate' : 'saFootWeekdays')}</Foot>
 
-    <SectionHeader title={tr('splitDaysTitle')} aside={tr('splitAddDay')} onAside={addDay} />
-    {v.days.map(d => <DayCard key={d.routineId} store={store} v={v} index={d.index} open={open === d.routineId} abbr={abbr}
-      onToggle={() => setOpen(open === d.routineId ? null : d.routineId)} />)}
-
-    <SectionHeader title={tr('splitWeeklySets')} aside={tr('splitAim')} />
-    <CoverageCard coverage={v.coverage} testID="split-coverage" />
-    <ListFooter>{tr('splitCoverageFoot')}</ListFooter>
-    <View style={{ marginTop: 8 }}><Button label={tr('splitChangeSplit')} variant="quiet" icon="swap" full onPress={() => trainingNav.splitLibrary()} /></View>
-    <ListFooter>{tr('splitSyncFoot')}</ListFooter>
-  </Page>;
-}
-
-function DayCard({ store, v, index, open, abbr, onToggle }: { store: SplitStore; v: SplitView; index: number; open: boolean; abbr: string[]; onToggle: () => void }) {
-  const k = useKit(), d = v.days[index], t = v.now, nx = nextIndex(v);
-  const isLive = t.kind === 'live' && t.focus === index, isToday = t.kind === 'planned' && t.focus === index;
-  const isNext = !isLive && !isToday && t.kind !== 'planned' && nx === index;
-  const when = v.def.mode === 'rotate' ? '' : d.weekdays.map(w => abbr[w]).join(', ');
-  const sub = `${trCount('splitEx', d.exercises.length)} · ${trCount('splitSets', d.sets)}${when ? ` · ${when}` : ''}`;
-  const rows = open ? dayRows(store.workout, d.routineId) : [];
-  const change = (i: number, patch: Partial<TemplateExercise>) => {
-    try { writeDay(store.workout, d.routineId, rows.map((r, j) => j === i ? { ...r, ...patch } : r)); } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); }
-  };
-  const remove = (i: number) => {
-    const before = rows;
-    try {
-      writeDay(store.workout, d.routineId, rows.filter((_, j) => j !== i));
-      showToast(tr('trainingRemoved', { name: exLabel(before[i].exercise) }), { action: { label: tr('splitUndo'), onAction: () => undoDay(store.workout, d.routineId, before) } });
-    } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); }
-  };
-  const toggleMuscle = (m: MuscleGroup) => {
-    const cur = d.focus.includes(m) ? d.focus.filter(x => x !== m) : [...d.focus, m];
-    try { store.setFocus(index, cur); } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); }
-  };
-  return <Card style={{ padding: 0, overflow: 'hidden' }} testID={`split-day-${index}`}>
-    <Tappable dim="row" accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${tr('splitDayLabel', { n: index + 1, name: d.name })}, ${sub}`} onPress={onToggle}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: 16 }}>
-      <DayNumber n={index + 1} size={36} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <KitText weight={700} size={16.5} tracking={-0.015} numberOfLines={1}>{d.name}</KitText>
-        <KitText weight={500} size={13} color="text-muted" numberOfLines={1} style={{ marginTop: 1 }}>{d.focus.join(', ') || tr('splitNoExercises')}</KitText>
-        <KitText weight={500} size={13} color="text-muted" numberOfLines={1}>{sub}</KitText>
+    <Sec title={tr('sxYourSplits')} />
+    <Grp testID="split-list">
+      <View accessibilityRole="radiogroup" accessibilityLabel={tr('sxYourSplits')}>
+        {splits.map((x, i) => {
+          const sub = tr('saSplitRow', { how: x.mode === 'rotate' ? tr('saSplitRotates') : tr('sxSetWeekdays'), days: trCount('sxDayCount', x.days) });
+          const main = <Tappable dim="none" accessibilityRole="radio" accessibilityState={{ checked: x.active }} accessibilityLabel={`${x.name}, ${sub}`}
+            testID={`split-use-${i}`} onPress={() => {
+              if (x.active) return;
+              close();
+              undoToast(tr('saSwitchedTo', { name: x.name }), safely(() => store.switchTo(x.id)));
+            }}
+            style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 8, paddingRight: 12,
+              backgroundColor: pressed && !x.active ? mix(a.text, a.card, 0.05) : 'transparent' })}>
+            <Tick on={x.active} size={24} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <KitText weight={700} size={16} lineHeight={1.25}>{x.name}</KitText>
+              <KitText weight={600} size={13} lineHeight={1.35} style={{ color: x.active ? a.pickedSub : a.muted }}>{sub}</KitText>
+            </View>
+            {x.active ? <Tag text={tr('saInUse')} picked /> : null}
+          </Tappable>;
+          const del = () => undoToast(tr('saDeleted', { name: x.name }), safely(() => store.removeSaved(x.id)));
+          return <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 4 }}>
+            {i ? <Hair left={16} /> : null}
+            {main}
+            {x.active ? null : <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={tr('saDeleteName', { name: x.name })} onPress={del} testID={`split-del-${i}`}
+              style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: a.fill }}>
+              <Icon name="trash" size={18} color={a.muted} />
+            </Tappable>}
+          </View>;
+        })}
       </View>
-      {isLive ? <Badge label={tr('splitBadgeNow')} color="training" /> : isToday ? <Badge label={tr('splitBadgeToday')} color="training" /> : isNext ? <Badge label={tr('splitBadgeNext')} color="training" /> : null}
-      <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}><Icon name="tr-down" size={20} color={mix(k.c['text-muted'], k.c.bg, 0.6)} /></View>
-    </Tappable>
-    {open ? <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: k.c.hair }}>
-        <KitText weight={600} size={13} color="text-muted">{tr('splitName')}</KitText>
-        <DayNameInput value={d.name} onCommit={name => { try { store.renameDay(index, name || tr('splitNewDay', { n: index + 1 })); } catch { showToast(tr('trainingSaveError'), { color: 'warning' }); } }} />
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: k.c.hair }}
-        accessibilityLabel={tr('splitMuscles')}>
-        <KitText weight={700} size={11} tracking={0.1} color="text-muted" style={[capitals, { width: '100%', marginBottom: 2 }]}>{tr('splitMuscles')}</KitText>
-        {MUSCLE_GROUPS.map(m => <Chip key={m} label={m} selected={d.focus.includes(m)} color="training" onPress={() => toggleMuscle(m)} />)}
-      </View>
-      {rows.map((r, i) => <ExerciseRow key={r.id ?? `${r.exercise}-${i}`} row={r} onChange={p => change(i, p)} onRemove={() => remove(i)} />)}
-      <View style={{ flexDirection: 'row', gap: 8, paddingTop: 10, paddingBottom: 14, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: k.c.hair }}>
-        <View style={{ flex: 1 }}><Button label={tr('splitAddExercise')} size="sm" variant="secondary" color="training" icon="plus" full testID={`split-add-exercise-${index}`} onPress={() => trainingNav.picker({ mode: 'routine', routine: d.routineId })} /></View>
-        <View style={{ flex: 1 }}><Button label={tr('splitStart')} accessibilityLabel={tr('splitStartName', { name: d.name })} size="sm" variant="quiet" icon="play" full onPress={() => startSplitDay(store.repo, d.routineId)} /></View>
-      </View>
-    </> : null}
-  </Card>;
-}
-
-function DayNameInput({ value, onCommit }: { value: string; onCommit: (name: string) => void }) {
-  const k = useKit(), [text, setText] = useState<string | null>(null);
-  return <TextInput value={text ?? value} onChangeText={setText} onFocus={() => setText(value)} onEndEditing={() => { if (text != null && text.trim() !== value) onCommit(text.trim()); setText(null); }}
-    accessibilityLabel={tr('splitDayNameLabel')} maxLength={60} returnKeyType="done" testID="split-day-name"
-    style={[font(600, 15), { flex: 1, minWidth: 0, height: 40, borderRadius: 12, paddingHorizontal: 12, color: k.c.text, backgroundColor: k.dark ? k.c['surface-2'] : k.c.bg }]} />;
+      <Tappable dim="row" accessibilityRole="button" accessibilityLabel={tr('sxNewSplit')} onPress={() => setOpen({ t: 'new' })} testID="split-new" ref={reveal.ref('new')}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 16 }}>
+        <Hair left={16} />
+        <Icon name="plus" size={20} color={a.accent} />
+        <KitText weight={700} size={15.5} style={{ color: a.accent }}>{tr('sxNewSplit')}</KitText>
+      </Tappable>
+    </Grp>
+    <Foot>{tr('saFootSwitch')}</Foot>
+  </APage>;
 }

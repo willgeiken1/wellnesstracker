@@ -5,7 +5,9 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { AuthContext, AuthProvider, useAuth, type AuthState } from '../src/auth/provider';
 import { Account } from '../src/auth/screens';
 import { ThemeProvider } from '../src/design/theme-provider';
-import { AccountDeletionFailed, AccountDeletionUncertain, DepartureFailure } from '../src/auth/sign-out';
+import { AccountDeletionCancelled, AccountDeletionFailed, AccountDeletionUncertain, DELETION_SETTLES_MS, DepartureFailure } from '../src/auth/sign-out';
+import { appleRevokeCode } from '../src/auth/apple-revoke';
+import { clearLocalSession, storedSessionOwner } from '../src/auth/client';
 import { OWNER_A, syntheticRow } from '../fixtures/sync';
 import { openLocalDatabase } from '../src/data/database';
 import { signOutStorage } from '../src/auth/sign-out-storage';
@@ -16,7 +18,7 @@ import { exportAccountBackup } from '../src/phone-only/export';
 import { t } from '../src/i18n/en';
 jest.mock('expo-router',()=>({router:{push:jest.fn(),replace:jest.fn()}}));
 jest.mock('expo-secure-store',()=>({getItemAsync:jest.fn(async()=>null),setItemAsync:jest.fn(async()=>{}),deleteItemAsync:jest.fn(async()=>{}),WHEN_UNLOCKED_THIS_DEVICE_ONLY:6}));
-jest.mock('../src/auth/client',()=>({getAuthClient:jest.fn(()=>null),clearLocalSession:jest.fn(async()=>{})}));
+jest.mock('../src/auth/client',()=>({getAuthClient:jest.fn(()=>null),clearLocalSession:jest.fn(async()=>{}),storedSessionOwner:jest.fn(async()=>null)}));
 jest.mock('../src/auth/sign-out-storage',()=>({signOutStorage:{read:jest.fn(async()=>null),write:jest.fn(async()=>{}),remove:jest.fn(async()=>{})}}));
 jest.mock('../src/data/database',()=>({openLocalDatabase:jest.fn()}));
 jest.mock('../fixtures/demo',()=>({seedDemo:jest.fn()}));
@@ -25,6 +27,7 @@ jest.mock('../src/data/sync/supabase',()=>({SupabaseTransport:class {
   owner:string;constructor(_client:unknown,owner:string){this.owner=owner;}
   async pull(){return [];} async push(){throw new Error('offline fixture');}
 }}));
+jest.mock('../src/auth/apple-revoke',()=>({...jest.requireActual('../src/auth/apple-revoke'),appleRevokeCode:jest.fn(async()=>null)}));
 jest.mock('expo-network',()=>({addNetworkStateListener:jest.fn(()=>({remove:jest.fn()}))}));
 jest.mock('../src/phone-only/export',()=>({exportAccountBackup:jest.fn(async()=>{}),exportPhoneBackup:jest.fn(async()=>{})}));
 
@@ -36,24 +39,25 @@ jest.mock('expo-file-system',()=>{
   return {Directory,File,Paths:{document:{uri:'file:///docs/'},cache:{uri:'file:///caches/'}}};
 });
 const PHOTO='file:///docs/profile-photo/fixture-1.jpg';
-function session(owner:string){return {user:{id:owner,email:'fixture@example.test'}} as Session;}
+let mockApple=false;
+function session(owner:string){return {user:{id:owner,email:'fixture@example.test',...(mockApple?{app_metadata:{provider:'apple',providers:['apple']},identities:[{provider:'apple',id:'apple-fixture'}]}:{})}} as Session;}
 function fixtureRepo(owner:string){
-  // One unsynced row: deletion must not be blocked by it, unlike a plain sign-out.
+  // One unsynced row: deletion must not be blocked by it.
   let pending=owner===OWNER_A?[{row:syntheticRow(),revision:'100:fixture'}]:[];
   const local=new Map<string,unknown>(owner===OWNER_A?[['profilePhoto',PHOTO]]:[]);
-  return {owner,localGet:(key:string)=>local.get(key),syncFlags:{syncedV1Columns:false},syncTables:()=>syncTables(),pending:()=>pending,pendingCount:()=>pending.length,conflicts:()=>[],
+  return {owner,localGet:(key:string)=>local.get(key),localSave:(key:string,value:unknown)=>{local.set(key,value);},syncFlags:{syncedV1Columns:false},syncTables:()=>syncTables(),pending:()=>pending,pendingCount:()=>pending.length,conflicts:()=>[],
     subscribe:()=>()=>{},ack:jest.fn(),wipe:jest.fn(()=>{pending=[];local.clear();}),hasUnsynced:()=>pending.length>0,unsyncedCount:()=>pending.length,
     cursor:()=>'0',applyPage:jest.fn()} as unknown as Repository;
 }
 function clientFixture(invoke:jest.Mock,getUser:jest.Mock=jest.fn(async()=>{throw new Error('offline fixture');})){
-  const auth={getUser,getSession:jest.fn(async()=>({data:{session:session(OWNER_A)},error:null})),
+  const auth={getUser,getSession:jest.fn(async():Promise<{data:{session:Session|null};error:null}>=>({data:{session:session(OWNER_A)},error:null})),
     onAuthStateChange:jest.fn(()=>({data:{subscription:{unsubscribe:jest.fn()}}})),
     startAutoRefresh:jest.fn(),stopAutoRefresh:jest.fn(),signOut:jest.fn(async()=>({error:null}))};
   return {client:{auth,functions:{invoke}} as unknown as SupabaseClient,auth};
 }
 let observed:AuthState;
 function Probe(){observed=useAuth();return null;}
-beforeEach(()=>{mockFiles.clear();mockStuck.clear();mockFiles.add(PHOTO);jest.clearAllMocks();jest.spyOn(AppState,'addEventListener').mockImplementation(()=>({remove:jest.fn()}));jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);});
+beforeEach(()=>{mockApple=false;mockFiles.clear();mockStuck.clear();mockFiles.add(PHOTO);jest.clearAllMocks();jest.spyOn(AppState,'addEventListener').mockImplementation(()=>({remove:jest.fn()}));jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);});
 async function mountProvider(invoke:jest.Mock,getUser?:jest.Mock){
   const a=fixtureRepo(OWNER_A),guest=fixtureRepo('guest');
   jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:(owner:string)=>owner===OWNER_A?a:owner==='guest'?guest:fixtureRepo(owner)} as never);
@@ -106,6 +110,40 @@ test.each([
   await view.unmount();
 });
 
+test('an account that signs in with Apple sends a fresh Apple code with the delete, and an email account never asks Apple',async()=>{
+  const invoke=jest.fn(async()=>({data:{ok:true,appleRevoke:'revoked'},error:null})) as jest.Mock;
+  mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce('c.fixture');
+  const {a,guest,view}=await mountProvider(invoke);
+  await act(async()=>{await observed.deleteAccount!();});
+  expect(appleRevokeCode).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',appleAuthorizationCode:'c.fixture'}});
+  await waitFor(()=>expect(observed.repository).toBe(guest));expect(a.wipe).toHaveBeenCalledTimes(1);
+  await view.unmount();
+  mockApple=false;jest.mocked(appleRevokeCode).mockClear();
+  const plain=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
+  const second=await mountProvider(plain);
+  await act(async()=>{await observed.deleteAccount!();});
+  expect(appleRevokeCode).not.toHaveBeenCalled();expect(plain).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  await second.view.unmount();
+});
+test('without an Apple code the account is still deleted',async()=>{
+  const invoke=jest.fn(async()=>({data:{ok:true,appleRevoke:'no_code'},error:null})) as jest.Mock;
+  mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce(null);
+  const {a,guest,view}=await mountProvider(invoke);
+  await act(async()=>{await observed.deleteAccount!();});
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  await waitFor(()=>expect(observed.repository).toBe(guest));expect(a.wipe).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+test('closing Apple\'s sheet stops the delete with nothing sent and nothing erased',async()=>{
+  const invoke=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
+  mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce('cancelled');
+  const {a,fixture,view}=await mountProvider(invoke);
+  await act(async()=>{await expect(observed.deleteAccount!()).rejects.toBeInstanceOf(AccountDeletionCancelled);});
+  expect(invoke).not.toHaveBeenCalled();expect(a.wipe).not.toHaveBeenCalled();expect(fixture.auth.signOut).not.toHaveBeenCalled();
+  expect(observed.session?.user.id).toBe(OWNER_A);expect(observed.repository).toBe(a);expect(mockFiles.has(PHOTO)).toBe(true);
+  await view.unmount();
+});
 const state=():AuthState=>({session:{user:{id:'fixture',email:'fixture@example.test'}} as Session,demo:false,ready:true,configured:true,configError:null,
   repository:{owner:'fixture'} as unknown as Repository,pending:0,conflicts:0,syncStatus:'idle',lookAround:jest.fn(),signIn:jest.fn(async()=>null),
   createAccount:jest.fn(async()=>null),signOut:jest.fn(async()=>{}),syncNow:jest.fn(async()=>{}),deleteAccount:jest.fn(async()=>{})});
@@ -172,4 +210,118 @@ test('when the account is still there, the failure says it was not deleted; when
   await act(async()=>{await expect(observed.deleteAccount!()).rejects.toBeInstanceOf(AccountDeletionUncertain);});
   expect(mounted.a.wipe).not.toHaveBeenCalled();expect(observed.repository).toBe(mounted.a);
   await mounted.view.unmount();
+});
+
+/* Cole's review of Dec 3 2026: the app killed between the server confirming the deletion and the phone erasing its copy
+   left that copy on the phone for good. A kill is a provider that stops at an await that never returns and is unmounted;
+   the next launch is a new provider over the same stored data (a database whose repositories outlive the provider) and
+   the same stored session. */
+function relaunchable(){
+  const repos=new Map<string,Repository>();
+  const forOwner=(owner:string)=>{let repo=repos.get(owner);if(!repo){repo=fixtureRepo(owner);repos.set(owner,repo);}return repo;};
+  let stored:string|null=OWNER_A,hang=false;
+  jest.mocked(openLocalDatabase).mockImplementation(()=>hang?new Promise(()=>{}):Promise.resolve({wipeAll:jest.fn(),forOwner} as never));
+  jest.mocked(storedSessionOwner).mockImplementation(async()=>stored);
+  jest.mocked(clearLocalSession).mockImplementation(async()=>{stored=null;});
+  const launch=async(invoke:jest.Mock,getUser?:jest.Mock)=>{
+    const fixture=clientFixture(invoke,getUser);
+    fixture.auth.getSession.mockImplementation(async()=>({data:{session:stored?session(stored):null},error:null}));
+    const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
+    return {fixture,view};
+  };
+  return {forOwner,launch,kill:()=>{hang=true;},revive:()=>{hang=false;},stored:()=>stored};
+}
+test('killed right after the server confirms the deletion: the next launch erases the account from this phone and signs it out',async()=>{
+  const phone=relaunchable(),a=phone.forOwner(OWNER_A);
+  // The server confirms; the app dies at the very next wait (the phone erase had not started).
+  const invoke=jest.fn(async()=>{phone.kill();return {data:{ok:true},error:null};}) as jest.Mock;
+  const first=await phone.launch(invoke);
+  await waitFor(()=>expect(observed.repository).toBe(a));
+  void observed.deleteAccount!().catch(()=>{});
+  await waitFor(()=>expect(invoke).toHaveBeenCalledTimes(1));
+  await act(async()=>{await Promise.resolve();});
+  expect(a.wipe).not.toHaveBeenCalled();expect(phone.stored()).toBe(OWNER_A);
+  await first.view.unmount();
+  phone.revive();
+  const next=await phone.launch(jest.fn());
+  await waitFor(()=>expect(observed.repository).toBe(phone.forOwner('guest')));
+  expect(a.wipe).toHaveBeenCalledTimes(1);expect(mockFiles.has(PHOTO)).toBe(false);
+  expect(phone.stored()).toBeNull();expect(observed.session).toBeNull();
+  expect(phone.forOwner('device').localGet('eraseOwed')).toEqual([]);
+  // Nothing is asked of the server again: the erase was already owed.
+  expect(next.fixture.auth.getUser).not.toHaveBeenCalled();
+  await next.view.unmount();
+});
+const waiting=(device:Repository)=>(device.localGet<{owner:string}[]>('deletionPending')??[]).map(entry=>entry.owner);
+const userAnswer=(answer:'gone'|'there'|'unknown')=>jest.fn(async()=>answer==='gone'?{data:{user:null},error:Object.assign(new Error('private fixture'),{code:'user_not_found',status:403})}
+  :answer==='there'?{data:{user:{id:OWNER_A}},error:null}:Promise.reject(new Error('offline fixture'))) as jest.Mock;
+async function killMidRequest(phone:ReturnType<typeof relaunchable>){
+  const first=await phone.launch(jest.fn(()=>new Promise(()=>{})) as jest.Mock);
+  await waitFor(()=>expect(observed.repository).toBe(phone.forOwner(OWNER_A)));
+  void observed.deleteAccount!().catch(()=>{});
+  await waitFor(()=>expect(waiting(phone.forOwner('device'))).toEqual([OWNER_A]));
+  await first.view.unmount();
+}
+test.each([
+  ['the account is gone','gone'],['the account is still there','there'],['the server cannot be reached','unknown'],
+] as const)('killed while the deletion request was out, then %s on the next launch',async(_name,answer)=>{
+  const phone=relaunchable(),a=phone.forOwner(OWNER_A);
+  await killMidRequest(phone);
+  const getUser=userAnswer(answer);
+  const next=await phone.launch(jest.fn(),getUser);
+  await waitFor(()=>expect(getUser).toHaveBeenCalledTimes(1));
+  if(answer==='gone') {
+    await waitFor(()=>expect(observed.repository).toBe(phone.forOwner('guest')));
+    expect(a.wipe).toHaveBeenCalledTimes(1);expect(mockFiles.has(PHOTO)).toBe(false);expect(phone.stored()).toBeNull();
+    expect(next.fixture.auth.signOut).toHaveBeenCalledWith({scope:'local'});
+    expect(waiting(phone.forOwner('device'))).toEqual([]);expect(phone.forOwner('device').localGet('eraseOwed')).toEqual([]);
+  } else {
+    // Never erased on a guess: the account's data and its session stay, and so does the note, since the server may still
+    // be deleting (Codex on #284).
+    await act(async()=>{await Promise.resolve();});
+    expect(a.wipe).not.toHaveBeenCalled();expect(mockFiles.has(PHOTO)).toBe(true);
+    expect(observed.repository).toBe(a);expect(phone.stored()).toBe(OWNER_A);expect(next.fixture.auth.signOut).not.toHaveBeenCalled();
+    expect(waiting(phone.forOwner('device'))).toEqual([OWNER_A]);
+  }
+  await next.view.unmount();
+});
+test('the server finishes the deletion after a launch found the account still there: a later launch still erases it',async()=>{
+  const phone=relaunchable(),a=phone.forOwner(OWNER_A);
+  await killMidRequest(phone);
+  const early=await phone.launch(jest.fn(),userAnswer('there'));
+  await waitFor(()=>expect(observed.repository).toBe(a));
+  await act(async()=>{await Promise.resolve();});
+  expect(waiting(phone.forOwner('device'))).toEqual([OWNER_A]);
+  await early.view.unmount();
+  const later=await phone.launch(jest.fn(),userAnswer('gone'));
+  await waitFor(()=>expect(observed.repository).toBe(phone.forOwner('guest')));
+  expect(a.wipe).toHaveBeenCalledTimes(1);expect(phone.stored()).toBeNull();expect(waiting(phone.forOwner('device'))).toEqual([]);
+  await later.view.unmount();
+});
+test('an account still there after the server\'s longest run forgets its note, and nothing is erased',async()=>{
+  const phone=relaunchable(),a=phone.forOwner(OWNER_A);
+  await killMidRequest(phone);
+  const now=Date.now();jest.spyOn(Date,'now').mockReturnValue(now+DELETION_SETTLES_MS+1);
+  try {
+    const getUser=userAnswer('there');
+    const next=await phone.launch(jest.fn(),getUser);
+    await waitFor(()=>expect(getUser).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(waiting(phone.forOwner('device'))).toEqual([]));
+    expect(a.wipe).not.toHaveBeenCalled();expect(observed.repository).toBe(a);expect(phone.stored()).toBe(OWNER_A);
+    await next.view.unmount();
+  } finally {jest.mocked(Date.now).mockRestore();}
+});
+test('a deletion the server says it refused, or that cannot be confirmed, keeps its note until it is settled',async()=>{
+  const phone=relaunchable();
+  const refused=await phone.launch(jest.fn(async()=>{throw new Error('private fixture');}) as jest.Mock,userAnswer('there'));
+  await waitFor(()=>expect(observed.repository).toBe(phone.forOwner(OWNER_A)));
+  await act(async()=>{await expect(observed.deleteAccount!()).rejects.toBeInstanceOf(AccountDeletionFailed);});
+  expect(waiting(phone.forOwner('device'))).toEqual([OWNER_A]);
+  await refused.view.unmount();
+  const unsure=await phone.launch(jest.fn(async()=>{throw new Error('private fixture');}) as jest.Mock);
+  await waitFor(()=>expect(observed.repository).toBe(phone.forOwner(OWNER_A)));
+  await act(async()=>{await expect(observed.deleteAccount!()).rejects.toBeInstanceOf(AccountDeletionUncertain);});
+  expect(waiting(phone.forOwner('device'))).toEqual([OWNER_A]);
+  expect(phone.forOwner(OWNER_A).wipe).not.toHaveBeenCalled();
+  await unsure.view.unmount();
 });

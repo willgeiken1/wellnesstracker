@@ -9,7 +9,7 @@ import { clock, plural } from './day';
 import { foodRoutes } from './nav';
 import { useFoodDay } from './selection';
 import { closeSheet, FoodSheet, RowLine } from './sheet';
-import { Caption, PillStepper, SectionLabel, WaterIcon } from './ui';
+import { Caption, DayNote, PillStepper, SectionLabel, WaterIcon } from './ui';
 import { useFoodRevision } from './use-food-revision';
 import { FLOZ, drinksOn, litresOn, readWater, sizeNum, sizeSpoken, sizeText, unitLabel, waterAmt, waterNum, type Container, type WaterUnit } from './water';
 
@@ -38,6 +38,7 @@ export function WaterSheet({ repo }: { repo: Repository }) {
   const setO = (oz: number) => { rememberOther(oz); setOther(oz); };
   const shown = u === 'ml' ? Math.round(otherOz / FLOZ * 1000 / 10) * 10 : Math.round(otherOz);
   return <FoodSheet testID="food-water-sheet" header={<SheetHeader title={t('foodWater')} left={t('shellDone')} onLeft={() => closeSheet()} />}>
+    <DayNote day={day} isToday={isToday} testID="food-water-day" />
     <View style={{ alignItems: 'center', marginTop: 2 }}>{/* .fd-wr margin 6 0 4: both fold into the header's 4 and the caption's 10 */}
       <Ring value={l / g} size={168} stroke={14} color="water" label={`${waterNum(l, u)} ${ofLine}`}>
         <View style={{ alignItems: 'center' }}>
@@ -74,7 +75,7 @@ export function WaterSheet({ repo }: { repo: Repository }) {
           <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} numberOfLines={1}>{d.name}</KitText>
           <KitText weight={500} size={13} lineHeight={1.35} tracking={-0.02} color="text-muted" style={{ marginTop: 2 }}>{sizeText(d.oz, u)}</KitText>
         </View>
-        <KitText weight={500} size={13.5} tracking={-0.01} color="text-muted">{clock(d.at)}</KitText>
+        <KitText weight={700} size={15} tracking={-0.01} color="text-muted" testID={`water-time-${d.id}`}>{clock(d.at)}</KitText>
         <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodRemoveDrink'), { name: d.name, time: clock(d.at) })} onPress={() => dropWater(repo, day, d.id)}
           style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={16} color={k.c['text-muted']} /></Tappable>
       </View>)}

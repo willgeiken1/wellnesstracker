@@ -93,7 +93,7 @@ export function FoodRow({ title, sub, kcal, on, first, onOpen, onAdd, openLabel,
   title: string; sub: string; kcal: number | null; on: boolean; first: boolean; onOpen: () => void; onAdd: () => void; openLabel: string; testID?: string;
 }) {
   const k = useKit();
-  return <View testID={testID} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 6, paddingBottom: 6, paddingLeft: 16, paddingRight: 10 }}>
+  return <View testID={testID} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 10, paddingBottom: 10, paddingLeft: 16, paddingRight: 10 }}>
     {!first && <RowLine />}
     <Tappable dim="none" accessibilityRole="button" accessibilityLabel={openLabel} onPress={onOpen}
       style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, backgroundColor: pressed ? k.tint(k.c.text, 0.05) : 'transparent' })}>

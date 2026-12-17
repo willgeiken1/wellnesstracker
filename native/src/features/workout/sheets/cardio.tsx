@@ -47,29 +47,32 @@ export function CardioLogSheet({ at }: { at?: number }) {
     } catch { setSaving(false); showToast(tr('trainingSaveError'), { color: 'warning' }); }
   };
   const typeBg = k.dark ? k.c['surface-2'] : k.c.surface;
-  const eyebrow = (text: string, top: number) => <Text style={[font(700, 10.5, 1, 0.14), capitals, { color: k.c['text-muted'], marginTop: top, marginHorizontal: 4, marginBottom: 10 }]}>{text}</Text>;
+  const eyebrow = (text: string, top: number, bottom = 10) => <Text style={[font(700, 10.5, 1, 0.14), capitals, { color: k.c['text-muted'], marginTop: top, marginHorizontal: 4, marginBottom: bottom }]}>{text}</Text>;
   const field = (title: string, sub: string, right: ReactNode, first = false) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
     minHeight: 64, paddingVertical: 8, paddingLeft: 16, paddingRight: 8, borderTopWidth: first ? 0 : 1, borderTopColor: k.c.hair }}>
     <View style={{ flexShrink: 1 }}>
       <KitText weight={600} size={15.5} lineHeight={21 / 15.5}>{title}</KitText>
       <KitText weight={500} size={12.5} lineHeight={16 / 12.5} color="text-muted" lineBreakStrategyIOS="push-out">{sub}</KitText>
     </View>
-    {right}
+    {/* The stepper keeps itself to the top of its box, so this centres it on the row as `.tr-cf` does. */}
+    <View style={{ alignSelf: 'center' }}>{right}</View>
   </View>;
   return <SurfaceContext.Provider value="sheet"><Sheet gap={0} header={<SheetHeader title={tr('trainingLogCardio')} right={tr('trainingSave')} onRight={save} rightDisabled={saving} />}>
-    {eyebrow(tr('trainingType'), 8)}
+    {/* The sheet's header already leaves room under it, so TYPE sits 3 pt down to land where the mockup's 8 pt margin puts it. */}
+    {eyebrow(tr('trainingType'), 3, 11)}
     <View accessibilityLabel={tr('trainingCardioType')} style={{ gap: 8 }}>
       {[MANUAL_KINDS.slice(0, 3), MANUAL_KINDS.slice(3)].map((line, r) => <View key={r} style={{ flexDirection: 'row', gap: 8 }}>{line.map(t => {
         const on = t === kind;
         return <PressScale key={t} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={cardioName(t)} onPress={() => setKind(t)}
           style={{ flex: 1, minHeight: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
             backgroundColor: on ? mix(k.c.training, typeBg, k.dark ? 0.22 : 0.18) : typeBg,
-            boxShadow: on ? `inset 0px 0px 0px 1.5px ${k.c.training}` : k.cardEdge }}>
+            // In light the chip keeps its hairline edge when picked (the design's light rule outranks the outline); its fill and ink still change.
+            boxShadow: on && k.dark ? `inset 0px 0px 0px 1.5px ${k.c.training}` : k.cardEdge }}>
           <KitText weight={600} size={14.5} color={on ? 'training' : 'text'}>{cardioName(t)}</KitText>
         </PressScale>;
       })}</View>)}
     </View>
-    <View style={{ marginTop: 20, borderRadius: KIT.radius.list, overflow: 'hidden', backgroundColor: k.cardBg, boxShadow: k.cardEdge }}>
+    <View style={{ marginTop: 20, borderRadius: KIT.radius.list, overflow: 'hidden', backgroundColor: typeBg, boxShadow: k.cardEdge }}>
       <SurfaceContext.Provider value="sheet-inset">
         {field(tr('trainingDuration'), tr('trainingDurationSub'), <Stepper value={min} onChange={setMin} step={5} min={5} max={360} unit="min" label={tr('trainingDurationLabel')}
           lessLabel={tr('trainingLess', { what: tr('trainingDurationLabel') })} moreLabel={tr('trainingMore', { what: tr('trainingDurationLabel') })} />, true)}

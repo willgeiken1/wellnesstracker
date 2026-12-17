@@ -5,7 +5,7 @@ export function reanimatedMock() {
   const React = require('react');
   const id = (v: unknown) => v;
   // A shared value with Reanimated 4's get() and set() beside .value.
-  const sharedValue = (v: unknown) => { const sv = { value: v, get: () => sv.value, set: (n: unknown) => { sv.value = n; } }; return sv; };
+  const sharedValue = (v: unknown) => { const sv = { value: v, get: () => sv.value, set: (n: unknown) => { sv.value = n; }, modify: (f: (x: unknown) => unknown) => { sv.value = f(sv.value); } }; return sv; };
   const ease = Object.assign(() => 0, { bezier: () => id, inOut: () => id, ease: id, linear: id, out: () => id });
   return {
     __esModule: true,
@@ -17,7 +17,7 @@ export function reanimatedMock() {
     useFrameCallback: () => ({ setActive: () => {}, isActive: false, callbackId: 0 }),
     useScrollOffset: () => ({ value: 0 }), useSharedValue: (v: unknown) => React.useRef(sharedValue(v)).current,
     withDelay: (_d: number, v: unknown) => v, withRepeat: (v: unknown) => v, withSequence: (...v: unknown[]) => v[v.length - 1], withTiming: id,
-    withSpring: id, withDecay: id, useDerivedValue: (f: () => unknown) => ({ value: f() }), useAnimatedProps: (f: () => unknown) => f(),
+    withSpring: id, withDecay: id, useDerivedValue: (f: () => unknown) => sharedValue(f()), useAnimatedProps: (f: () => unknown) => f(),
     useAnimatedReaction: () => {}, useAnimatedScrollHandler: () => () => {}, useReducedMotion: () => false,
     ReduceMotion: { System: 'system', Always: 'always', Never: 'never' }, makeMutable: (v: unknown) => sharedValue(v),
     View: RN.View, ScrollView: RN.ScrollView, Text: RN.Text, Image: RN.Image, FlatList: RN.FlatList, createAnimatedComponent: id,
@@ -31,6 +31,9 @@ export function reanimatedMock() {
 export function gestureHandlerMock() {
   const RN = require('react-native');
   const gesture = () => ({});
-  return { GestureDetector: ({ children }: { children: unknown }) => children, GestureHandlerRootView: RN.View,
-    usePanGesture: gesture, useTapGesture: gesture, useLongPressGesture: gesture };
+  // The builder API (Gesture.Pan().onEnd(...)): every call returns the same chain, and nothing runs.
+  const chain: Record<string, unknown> = new Proxy({}, { get: () => () => chain });
+  const Gesture = new Proxy({}, { get: () => () => chain });
+  return { GestureDetector: ({ children }: { children: unknown }) => children, GestureHandlerRootView: RN.View, ScrollView: RN.ScrollView,
+    usePanGesture: gesture, useTapGesture: gesture, useLongPressGesture: gesture, useNativeGesture: gesture, Gesture };
 }

@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { MIN_TEXT, mix, useKit, useSelectionHaptic } from '@/components/kit';
 import { tokens } from '@/design/tokens';
 import { finite } from './model';
@@ -143,7 +144,8 @@ export function Chart(o: ChartProps) {
         fill={!part && op > 0.62 ? k.c.surface : k.c.text}>{o.vfmt ? o.vfmt(x) : fmt(x)}</SvgText>);
     });
   } else if (o.kind === 'dots') {
-    const base = o.base ?? (o.band ? (o.band[0] + o.band[1]) / 2 : o.goal) ?? 0, by = Y(base);
+    // Stems grow from the usual; with none to compare with, from the floor of the plot (never from a 0 off its scale).
+    const base = o.base ?? (o.band ? (o.band[0] + o.band[1]) / 2 : o.goal) ?? g.lo, by = Y(base);
     els.push(<Line key="base" x1={0} x2={PW} y1={by} y2={by} stroke={k.c['hair-2']} />);
     v.forEach((x, i) => {
       if (x == null) return;

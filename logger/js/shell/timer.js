@@ -62,6 +62,7 @@ function tick() {
     const sec = Math.floor((Date.now() - new Date(s.startedAt)) / 1000);
     el2.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} elapsed · ${app.pl(app.setCount(s), "set")}`;
   }
+  if (typeof app.refreshHomeRoutineGates === "function") app.refreshHomeRoutineGates();
 }
 app.tick = tick;
 
@@ -85,7 +86,10 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (busyOnReturn()) app.tick();
   else app.render();
-  if (Date.now() - app.lastWake > 60_000) { app.lastWake = Date.now(); try { app.cloudPull().then(() => app.ouraRefresh(false)).then(() => app.syncPhotos()); } catch (e) {} }
+  if (Date.now() - app.lastWake > 60_000) {
+    app.lastWake = Date.now();
+    if (app.session && app.ownsLocal && !app.ownsLocal()) { app.toast(app.OTHER_ACCOUNT); return; }   // this page's data isn't the signed-in account's
+    try { app.cloudPull().then(() => app.ouraRefresh(false)).then(() => app.syncPhotos()); } catch (e) {} }
 });
 
 /* The iPhone keyboard covers the page without shrinking it, so a sheet's fields sat behind it.

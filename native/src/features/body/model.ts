@@ -16,7 +16,7 @@ export function dayStamp(day: string) {
   const stamp = Date.parse(`${day}T00:00:00Z`);
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10) === day ? stamp : NaN;
 }
-function validReading(row: Row) {
+export function validReading(row: Row) {
   return row.table === 'weigh_ins' && row.deleted_at === null && typeof row.data.day === 'string' && Number.isFinite(dayStamp(row.data.day)) && typeof row.data.weight_kg === 'number' && Number.isFinite(row.data.weight_kg) && row.data.weight_kg > 0;
 }
 /** Derived values only: never collapse or rewrite the original measurements. */

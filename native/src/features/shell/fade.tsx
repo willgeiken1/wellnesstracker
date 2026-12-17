@@ -16,3 +16,21 @@ export function DockFade({ height }: { height: number }) {
     </Svg>
   </View>;
 }
+
+/**
+ * Home's soft top edge (mockup v32, Will's pick on Dec 11): no bar, only the page colour fading in at the very top, so tiles
+ * that scroll up to the profile button (or the stuck edit bar) are already faded out under it. `height` runs from the
+ * screen's top; the page colour is near solid over its first half and gone by its end.
+ */
+export const SOFT_EDGE_STOPS: readonly [number, number][] = [[0, 0.94], [0.52, 0.86], [0.76, 0.42], [1, 0]];
+export function TopSoftEdge({ height, id = 'top-soft-edge' }: { height: number; id?: string }) {
+  const { colors } = useTheme();
+  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: 0, right: 0, top: 0, height }}>
+    <Svg width="100%" height={height}>
+      <Defs><LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        {SOFT_EDGE_STOPS.map(([o, a]) => <Stop key={o} offset={String(o)} stopColor={colors.bg} stopOpacity={a} />)}
+      </LinearGradient></Defs>
+      <Rect width="100%" height={height} fill={`url(#${id})`} />
+    </Svg>
+  </View>;
+}

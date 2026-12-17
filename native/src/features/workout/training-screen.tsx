@@ -15,6 +15,8 @@ import { trainingNav } from './nav';
 import { repeatSession, startTraining } from './start-workout';
 import { seedTrainingDemo } from './training-demo';
 import { useTrainingData } from './tiles/parts';
+import { useSplit } from '../splits/tile';
+import { tr } from './tr';
 import './tiles';
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -37,11 +39,12 @@ export function TrainingScreen() {
     const last = new WorkoutStore(repository).history()[0];
     if (last) repeatSession(repository, last.id); else start();
   }, [repository, start]);
-  const next = data?.plan().next ?? null, last = data?.history()[0];
+  const next = data?.plan().next ?? null, last = data?.history()[0], splitName = useSplit()?.view?.def.name;
   useQuickActions('training', {
     start: { run: () => start(next?.routineId), hint: next?.name },
     empty: { run: () => start() },
     cardio: { run: () => trainingNav.cardio() },
+    split: { run: () => trainingNav.splitLibrary(), hint: splitName, hints: splitName ? [splitName, tr('splitYourSplit')] : undefined },
     plan: { run: () => trainingNav.plan() },
     timer: { run: () => trainingNav.rest() },
     repeat: { run: repeat, hint: last ? String(last.data.name ?? '') || undefined : undefined },

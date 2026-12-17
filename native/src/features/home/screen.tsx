@@ -4,14 +4,12 @@ import { View } from 'react-native';
 import Animated, { useAnimatedRef, useAnimatedStyle, useScrollOffset, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/design/theme-provider';
+import { TopSoftEdge } from '@/features/shell/fade';
 import { t } from '@/i18n/en';
 import { readProfile } from '@/features/onboarding/model';
 import { NudgeCard } from '@/features/onboarding/nudge/nudge-card';
 import { HomeTips } from '@/features/onboarding/tips/home-tips';
 import { SampleTour } from '@/features/onboarding/tour/sample-tour';
-import { useHealthDays } from '@/features/health/use-health-days';
-import { useOuraRecovery } from '@/features/health/use-oura-recovery';
-import { useRecovery } from '@/features/health/use-recovery';
 import { pageEndSpace } from '@/features/shell/geometry';
 import { ProfileButton } from '@/features/shell/profile-button';
 import { useQuickActions, useShellEditMode } from '@/features/shell/registry';
@@ -19,16 +17,12 @@ import { TileGrid } from '@/features/tiles/tile-grid';
 import { tileRoutes } from '@/features/tiles/nav';
 import { tileEdit } from '@/features/tiles/store';
 import { useTileEdit } from '@/features/tiles/use-tiles';
-import { useWorkout } from '@/features/workout/use-workout';
 import { fill } from '@/features/tiles/ui';
 import { waterAmt, waterNum } from '@/features/food/water';
 import { logForToday } from '@/features/food/selection';
 import { HomeBackdrop, HomeHero } from './hero';
-import { DAYS } from './tiles/data';
 import { registerHomeTiles } from './tiles/register';
-import { useHomeTiles } from './tiles/use-home-tiles';
-import { withDemoSleep } from './demo-sleep';
-import { useAuth } from '@/auth/provider';
+import { useLiveHomeTiles } from './tiles/feed';
 import { useFocused } from './use-focused';
 import { coverNumbers } from './hide-numbers';
 
@@ -49,13 +43,19 @@ export function waterHints(w: { today: number; goal: number; unit: string } | un
 
 /** The page's top: the status bar's safe area, at least 47 points so a frame that reports none still clears it. */
 const MIN_TOP = 47;
+/**
+ * The soft top edge behind the profile button (mockup v32, Will's pick on Dec 11): clear at rest and while only the hero passes
+ * the button, full by 90 pt of scroll, so tiles that reach the button are already faded out (Will, Dec 6: floating buttons never
+ * cover content). It reaches 92 pt below the status bar. Its strength follows the scroll, so it is not an animation.
+ */
+export const EDGE_FROM = 40, EDGE_FULL = 90, EDGE_BELOW = 92;
+export function edgeStrength(y: number) { 'worklet'; return Math.min(1, Math.max(0, (y - EDGE_FROM) / (EDGE_FULL - EDGE_FROM))); }
 
 /**
  * Home: the hero (date, greeting, today's map and the week), the tiles, and the profile button pinned at the top right. The + offers Edit tiles,
  * Add a tile, Water, Log a meal, Start workout and Weigh in; in edit mode it is the Done check.
  */
 export function Home() {
-  const { store } = useWorkout();
   const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const focused = useFocused();
@@ -64,15 +64,8 @@ export function Home() {
   useEffect(() => () => coverNumbers(), []);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const scrollY = useScrollOffset(scrollRef);
-  // Health readings stay in memory for this screen only.
-  const read = useHealthDays(focused, undefined, DAYS);
-  const apple = useRecovery(focused, undefined, DAYS);
-  const oura = useOuraRecovery(focused, undefined, DAYS);
-  const repo = store?.repo ?? null;
-  // Sample data alone: the app's own flag, and its namespace, so no real account ever gets made-up sleep.
-  const sample = useAuth().demo === true && repo?.owner === 'demo';
-  const health = useMemo(() => withDemoSleep(read, sample ? 'demo' : null, DAYS), [read, sample]);
-  const tiles = useHomeTiles({ store, focused, health, apple, oura });
+  // Health readings stay in memory; sample data alone gets the example week (tiles/feed.tsx).
+  const { store, repo, tiles } = useLiveHomeTiles(focused);
   const name = useMemo(() => repo ? readProfile(repo).name : '', [repo, store]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first-Home tips point at the hero and the initial.
   const heroRef = useRef<ComponentRef<typeof View>>(null), avatarRef = useRef<ComponentRef<typeof View>>(null);
@@ -82,6 +75,8 @@ export function Home() {
   const pinShown = useSharedValue(1);
   useEffect(() => { pinShown.value = reduceMotion ? (editing ? 0 : 1) : withTiming(editing ? 0 : 1, { duration: 200 }); }, [editing, reduceMotion, pinShown]);
   const pinStyle = useAnimatedStyle(() => ({ opacity: pinShown.value, transform: [{ scale: 0.8 + 0.2 * pinShown.value }] }));
+  // While editing, the edit bar brings its own soft edge (tile-grid), so this one steps away with the button.
+  const edgeStyle = useAnimatedStyle(() => ({ opacity: edgeStrength(scrollY.value) * pinShown.value }));
   const go = (href: string) => router.push(href as unknown as Href);
   useQuickActions('home', {
     edit: { run: () => tileEdit.set('home', true) },
@@ -105,6 +100,10 @@ export function Home() {
       <NudgeCard store={repo} />
       <TileGrid page="home" scrollRef={scrollRef} />
     </Animated.ScrollView>
+    {/* The soft edge the page scrolls under, behind the profile button. */}
+    <Animated.View pointerEvents="none" testID="home-top-edge" style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: Math.max(insets.top, MIN_TOP) + EDGE_BELOW }, edgeStyle]}>
+      <TopSoftEdge height={Math.max(insets.top, MIN_TOP) + EDGE_BELOW} id="home-top-edge" />
+    </Animated.View>
     {/* Pinned over the page, so it stays at the top right while the page scrolls under it. Its own fill keeps it legible. */}
     {/* While Home is editing it steps away, so it never sits over the edit bar's Done as that bar sticks to the top. */}
     <View ref={avatarRef} collapsable={false} testID="profile-pin" pointerEvents={editing ? 'none' : 'box-none'}

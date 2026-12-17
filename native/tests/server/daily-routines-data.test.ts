@@ -113,7 +113,7 @@ test('with the gate off nothing is pushed, pulled or accepted, and the rows are 
     seed(repo);
     const count = routineFixtureRows().length;
     expect(repo.pending()).toEqual([]);
-    // These rows have no copy off the phone, so signing out has to warn before it erases them.
+    // These rows have no copy off the phone. Signing out keeps them; only deleting the account erases them.
     expect(repo.hasUnsynced()).toBe(false);
     expect(repo.phoneOnlyRoutineCount()).toBe(count);
     const pushed: Row[] = [], pulled: Table[] = [];

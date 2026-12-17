@@ -14,11 +14,19 @@ function resolve(config = base, variant?: string) {
 const appIcons = require('../plugins/app-icons');
 const withIcons = (config: typeof base) => ({ ...config, ios: { ...config.ios, icon: appIcons.PRIMARY_ART }, plugins: [...config.plugins, appIcons.plugin],
   // The store build takes over-the-air updates (EAS Update); the phone-only build keeps them off.
-  runtimeVersion: { policy: 'fingerprint' }, updates: { url: `https://u.expo.dev/${base.extra.eas.projectId}`, enabled: true, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0 } });
+  runtimeVersion: { policy: 'fingerprint' }, updates: { url: `https://u.expo.dev/${base.extra.eas.projectId}`, enabled: true, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 5000 } });
 test('default configuration is deeply unchanged, including existing capabilities', () => {
   expect(resolve()).toEqual(withIcons(base));
   const future = { ...base, ios: { ...base.ios, entitlements: { 'com.apple.developer.healthkit': true, 'com.apple.security.application-groups': ['group.fixture'], 'aps-environment': 'development' } }, extra: { eas: { build: { experimental: { ios: { appExtensions: [{ targetName: 'Widgets' }] } } } } } };
   expect(resolve(future)).toEqual(withIcons(future));
+});
+// Regression (Dec 3): with no wait, the store build ran the stored update at once and fetched in the background, so an
+// update that crashed at launch killed each fetch of its fix and the app could not recover by itself.
+test('the store build waits at launch for a newer update before running the stored one', () => {
+  const { updates } = resolve();
+  expect(updates.checkAutomatically).toBe('ON_LOAD');
+  expect(updates.fallbackToCacheTimeout).toBeGreaterThanOrEqual(3000);
+  expect(updates.fallbackToCacheTimeout).toBeLessThanOrEqual(10000);
 });
 test('the app icon set is the three approved styles, every palette, Dark and Light, with art on disk', () => {
   expect(appIcons.PRIMARY_ART).toBe('./assets/icon/lit/orchidEvening-dark.png');

@@ -114,7 +114,7 @@ describe('Auth errors read without the auth module', () => {
     const { deletionError, signOutError } = require('../src/features/settings/auth-errors') as typeof import('../src/features/settings/auth-errors');
     expect(deletionError(new AccountDeletionFailed())).toBe('deleteAccountFailed');
     expect(deletionError(new AccountDeletionUncertain())).toBe('deleteAccountUncertain');
-    expect(deletionError(new DepartureFailure())).toBe('signOutFailed');
+    expect(deletionError(new DepartureFailure())).toBe('deleteAccountUnfinished');
     expect(deletionError(new Error('x'))).toBe('deleteAccountUncertain');
     expect(signOutError(new DepartureFailure())).toBe('signOutFailed');
     expect(signOutError(new Error('x'))).toBe('signOutNotStarted');

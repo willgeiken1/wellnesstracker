@@ -1,4 +1,8 @@
 import type { HomeTileData } from './data-types';
+import { minutesOnMorning, readinessNow, sleepFacts, wakeSummary } from '@/features/score/sleep-facts';
+import { asleepHm, clockOf, gapLong, gapShort, wakeLine } from '@/features/score/sleep-words';
+import { USUAL_MIN_DAYS } from '@/features/score/day';
+import { buildNewTiles } from './new-data';
 
 /**
  * Home's tile data, built from what the app has read: logged food, workouts and weigh-ins, plus health readings held in
@@ -31,6 +35,12 @@ export interface HealthDetailIn {
   mindful: { start: Date; minutes: number }[] | null;
   /** Body-fat readings with when each was taken, oldest first. */
   bodyFat: { at: Date; percent: number }[] | null;
+  /** Today's heart rate so far: average, lowest and highest, beats a minute. */
+  heartDay?: { average: number; min: number; max: number } | null;
+  /** Today's heart rate by the hour, [lowest, highest], up to now; null for an hour without a reading. */
+  heartHours?: ([number, number] | null)[] | null;
+  /** VO2 max estimates from the last six months, oldest first, mL/(kg·min). */
+  vo2?: { at: Date; value: number }[] | null;
 }
 export interface RecoveryIn { hrv: (number | null)[] | null; rhr: (number | null)[] | null; sleepScore: (number | null)[] | null; source: string }
 /**
@@ -46,6 +56,35 @@ export interface WaterIn {
   /** Today's drinks, in the order they were logged. */
   drinks: { at: Date; oz: number }[];
   containers: { id: string; name: string; oz: number; icon: string; quick: boolean }[];
+}
+const sameParts = (a: ScoreDayIn | undefined, b: ScoreDayIn | undefined) => !!a && !!b && (['training', 'food', 'recovery'] as const).every(k => (a[k] == null) === (b[k] == null));
+/**
+ * The usual score for an `n`-day window that ends today: the rounded mean of the earlier days in it (n - 1 at most) that
+ * counted the same pillars as today, so the line drawn on the tile is an average of the days drawn. Null when fewer than
+ * half of those days, or fewer than the Score screen's USUAL_MIN_DAYS for the long windows, are like today: one stray day
+ * is not an average.
+ */
+function usualOf(score: readonly (ScoreDayIn | undefined)[], n: number): number | null {
+  const today = score[score.length - 1];
+  const like = score.slice(Math.max(0, score.length - n), -1).filter(s => finite(s?.value) && sameParts(s, today)).map(s => s!.value as number);
+  return like.length >= Math.min(USUAL_MIN_DAYS, Math.ceil((n - 1) / 2)) ? Math.round(like.reduce((a, b) => a + b, 0) / like.length) : null;
+}
+/** What the newer tiles read from the app's own stores (read.ts readNewTiles). */
+export interface NewTilesIn {
+  /** Training minutes on each local day that has any (YYYY-MM-DD). */
+  trainingByDay: Record<string, number>;
+  /** Strength sessions in each Monday-to-Sunday week, the 8 weeks ending this week, oldest first. */
+  weekHits: number[];
+  /** Workouts a week the plan asks for, or null when it could not be read. */
+  perWeek: number | null;
+  /** Every day with food logged, oldest first. */
+  foodDays: string[];
+  /** Routine days (scheduled and done items, the last 30 days, today last), or null with no routine items. */
+  routines: { days: { s: number; d: number }[]; from: number; streak: number; next: string | null } | null;
+  /** The first weigh-in ever, where the goal's progress starts. */
+  weightStartKg: number | null;
+  /** The plan's next workout, by name. */
+  nextWorkout: string | null;
 }
 export interface ScoreDayIn { value: number | null; training: number | null; food: number | null; recovery: number | null }
 export interface HomeInput {
@@ -78,6 +117,16 @@ export interface HomeInput {
   /** `steps` names where today's steps came from, when it differs from the other activity readings. */
   sources: { activity: string; steps?: string; sleep: string; body: string };
   goals: { steps: number; exercise: number; active: number; sleepHours: number; mindful: number };
+  /** When each night in `days` ended (ms), from Apple Health; null on a night without one. */
+  wakeAt?: (number | null)[] | null;
+  /** When each night in `days` started (ms): the first stretch asleep in the same Apple Health records as `wakeAt`. */
+  bedAt?: (number | null)[] | null;
+  /** Where each night's hours in `health.sleepHours` came from, once Apple Health and Oura are merged a night at a time. */
+  sleepFrom?: ('oura' | 'apple' | null)[] | null;
+  /** Oura's Readiness for each day in `days` and when Insight last checked Oura (ISO), or null without a ring. */
+  readiness?: { values: (number | null)[]; checkedAt: string | null } | null;
+  /** For the newer tiles; left out, they show their empty states. */
+  newTiles?: NewTilesIn | null;
 }
 export type TileReady = Record<string, boolean>;
 
@@ -151,9 +200,16 @@ export function tileReady(input: HomeInput): TileReady {
     // Hours asleep are enough: a source that shares no stage timeline (Oura's nightly total) still draws, as its nights.
     sleep: has(h?.sleepHours),
     sleepScore: has(input.recovery?.sleepScore),
+    // The Sleep pillar says "no night recorded" itself, so it only waits for a sleep source to be connected.
+    recovery: !!input.health || !!input.recovery,
+    readiness: !!readinessNow(input.readiness?.values),
     mindful: has(h?.mindfulMinutes),
     hrv: has(input.recovery?.hrv),
     rhr: has(input.recovery?.rhr),
+    // The newer tiles say what is missing themselves (No data, No weigh-ins yet, No goal weight yet), so they always draw;
+    // the two that only Apple Health fills wait for it to be connected.
+    pinned: true, streaks: true, compare: true, calendar: true, weighin: true, eta: true, bedtime: true, actions: true,
+    vo2: !!input.health || !!input.detail, heart: !!input.health || !!input.detail,
   };
 }
 
@@ -233,6 +289,8 @@ export function buildTileData(input: HomeInput): HomeTileData {
       series: sleepH as number[], bedtimes: bedtimes as number[], source: input.sources.sleep,
       score: { today: last(sleepScore) ?? 0, parts: { duration: 0, stages: 0, consistency: 0 }, source: recovery?.source ?? '', series: sleepScore as number[] },
     },
+    sleepPillar: sleepPillarOf(sleepH, input.wakeAt, days, goals.sleepHours),
+    readiness: readinessOf(input.readiness),
     mindful: {
       unit: 'min', goal: goals.mindful, today: last(mindful) ?? 0, series: mindful as number[], source: input.sources.activity,
       sessions: (detail?.mindful ?? []).map(s => ({ at: clock12(s.start), min: Math.round(s.minutes) })),
@@ -240,8 +298,13 @@ export function buildTileData(input: HomeInput): HomeTileData {
     hrv: { unit: 'ms', today: last(hrv) ?? 0, band: band(hrv), series: hrv as number[], source: recovery?.source ?? '' },
     rhr: { unit: 'bpm', today: last(rhr) ?? 0, band: band(rhr), series: rhr as number[], source: recovery?.source ?? '' },
     score: {
-      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) ? sYesterday.value : sToday?.value ?? 0,
+      // Yesterday is only a comparison when it counted the same pillars: a missing sleep reading changes what the average is of.
+      today: sToday?.value ?? 0, yesterday: finite(sYesterday?.value) && sameParts(sYesterday, sToday) ? sYesterday.value : null,
       series: series(score.map(s => s.value)) as number[],
+      // The averages count only earlier days that counted the same pillars as today, for the same reason as yesterday.
+      avg7: usualOf(score, 7), avg14: usualOf(score, 14), avg30: usualOf(score, 30),
+      // Lined up with `series`, which keeps the last DAYS days and pads the front of a shorter list.
+      like: Array.from({ length: DAYS }, (_, i) => { const s = score[score.length - DAYS + i]; return finite(s?.value) && sameParts(s, sToday); }),
       pillars: { training: sToday?.training ?? null, food: sToday?.food ?? null, recovery: sToday?.recovery ?? null },
     },
     week,
@@ -253,6 +316,7 @@ export function buildTileData(input: HomeInput): HomeTileData {
       activeWorkout: aw ? { name: aw.name, elapsed: elapsedText, setsDone: aw.setsDone, setsTotal: Math.max(aw.setsTotal, aw.setsDone, 1) } : null,
     },
     nextup: { routine: '', window: '', item: '', amount: '', due: '', doneToday: 0, totalToday: 0, routineDone: 0, routineTotal: 0, upcoming: [] },
+    nt: buildNewTiles(input),
     mealLog: {
       goal: goalKcal, eaten, pGoal: goalProtein, pEaten: Math.round(today?.protein ?? 0), next: nextMeal?.id ?? '',
       meals: (today?.meals ?? []).map(m => ({ id: m.id, name: m.name, time: m.loggedAt ? clock12(m.loggedAt) : null, kcal: finite(m.kcal) ? Math.round(m.kcal) : m.count ? null : 0, p: finite(m.protein) ? Math.round(m.protein) : m.count ? null : 0, n: m.count })),
@@ -269,6 +333,24 @@ function whenText(day: string, at: Date | null, days: string[]): string {
   if (day === y) return 'Yesterday';
   const d = dateOf(day);
   return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+/** The Sleep pillar's facts for the tiles: the score and the last 7 nights, and the same words the Sleep screen uses. */
+function sleepPillarOf(sleepH: (number | null)[], wakeAt: HomeInput['wakeAt'], days: string[], goalHours: number): NonNullable<HomeTileData['sleepPillar']> {
+  const goalMin = Math.round(goalHours * 60), week = sleepH.slice(-7).map(h => sleepFacts(h, goalMin)), f = week[week.length - 1];
+  const wakes = series(wakeAt).slice(-7).map((ms, i) => finite(ms) ? minutesOnMorning(ms, days[days.length - 7 + i]) : null);
+  return {
+    score: f.score, minutes: f.minutes, week: week.map(x => x.score),
+    asleep: f.minutes == null ? null : asleepHm(f.minutes), gapShort: gapShort(f), gapLong: gapLong(f),
+    // No wake time anywhere in the week (Oura alone sends none) leaves the line out, rather than saying "No wake time" every day.
+    wake: wakes.some(m => m != null) ? wakeLine(wakeSummary(wakes), m => clockOf(m, false), true) : null,
+  };
+}
+/** Oura's Readiness for the tile, with when Insight last checked Oura as "h:mm AM". */
+function readinessOf(input: HomeInput['readiness']): HomeTileData['readiness'] {
+  const r = readinessNow(input?.values, input?.checkedAt);
+  if (!r) return null;
+  return { value: r.value, stale: r.day === 'yesterday', checked: r.checkedAt ? clock12(r.checkedAt) : null, week: r.week };
 }
 
 export const _test = { series, band, plural };

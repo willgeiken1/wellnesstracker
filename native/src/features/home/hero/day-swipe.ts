@@ -11,9 +11,9 @@ export const SWIPE = { start: 8, cancel: 10, commit: 64, flick: 0.5, lean: 0.35,
 export const GLIDE = { inX: 28, inMs: 420, outX: 36, outMs: 240, backMs: 360 } as const;
 
 /** The day a swipe heads for: +1 (later) for a drag to the left, -1 (earlier) to the right. */
-export const swipeDir = (dx: number) => (dx < 0 ? 1 : -1) as 1 | -1;
+export function swipeDir(dx: number) { 'worklet'; return (dx < 0 ? 1 : -1) as 1 | -1; }
 /** Whether there is a day on that side of `sel` (0 is a week ago, 6 is today). */
-export const canGo = (sel: number, dir: number) => sel + dir >= 0 && sel + dir <= 6;
+export function canGo(sel: number, dir: number) { 'worklet'; return sel + dir >= 0 && sel + dir <= 6; }
 
 /** The drag as the hero shows it: held to 30% where there is no day on that side. */
 export function swipeDrag(dx: number, sel: number) {
@@ -29,6 +29,7 @@ export function swipeLean(ex: number) {
 
 /** Where a released swipe goes: the new day, or null to spring back. `vx` is the release speed in pt per second. */
 export function swipeTarget(dx: number, vx: number, sel: number): number | null {
+  'worklet';
   const dir = swipeDir(dx);
   if (!canGo(sel, dir)) return null;
   const flick = Math.abs(vx) / 1000 > SWIPE.flick && (vx < 0) === (dx < 0);

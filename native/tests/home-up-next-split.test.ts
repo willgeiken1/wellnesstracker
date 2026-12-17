@@ -37,3 +37,21 @@ describe("Home's up next", () => {
     expect(day).not.toBe(cursorDay(repo));
   });
 });
+
+describe('switching saved splits with the synced plan row', () => {
+  test('the chosen split runs its own way, and the one left keeps how it ran', () => {
+    const { repo, s } = split();
+    const ppl = presetFor(s, 'ppl')!;
+    s.choose({ key: 'ppl', name: ppl.preset.name, mode: 'rotate', perWeek: 5, days: ppl.drafts }, MON);
+    expect(new PlanStore(repo).read().mode).toBe('rotation');
+    const ul = s.splits().find(x => !x.active)!;
+    s.switchTo(ul.id);
+    expect(s.def()!.mode).toBe('weekdays');
+    expect(new PlanStore(repo).read().mode).toBe('fixed');
+    const back = s.splits().find(x => !x.active)!;
+    expect(back).toMatchObject({ mode: 'rotate', perWeek: 5 });
+    s.switchTo(back.id);
+    expect(s.def()).toMatchObject({ mode: 'rotate', perWeek: 5 });
+    expect(new PlanStore(repo).read()).toMatchObject({ mode: 'rotation', daysPerWeek: 5 });
+  });
+});

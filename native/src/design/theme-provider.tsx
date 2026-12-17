@@ -3,7 +3,7 @@ import { AccessibilityInfo, Appearance, useColorScheme } from 'react-native';
 import type { Repository } from '../data/repository';
 import { compareRows } from '../data/rows';
 import { createTheme, paletteLocked, tokens, type Palette, type ThemeOverride } from './tokens';
-import { DEFAULT_APPEARANCE, formatAppearance, parseAppearance, PRESETS, presetOf, type BarLook, type Intensity, type KeypadLook, type Looks, type Motion, type Preset, type RingLook, type SelectorLook } from './looks';
+import { accentExtras, DEFAULT_APPEARANCE, formatAppearance, parseAppearance, PRESETS, presetOf, type BarLook, type Intensity, type KeypadLook, type Looks, type Motion, type Preset, type RingLook, type SelectorLook } from './looks';
 
 function useThemeState(repository?: Repository | null) {
   const [override, updateOverride] = useState<ThemeOverride>('dark');
@@ -59,7 +59,7 @@ function useThemeState(repository?: Repository | null) {
     const persist = (theme: ThemeOverride, next: Looks, black = trueBlack) => {
       try {
         const current = repository?.list('settings').sort(compareRows).at(-1);
-        repository?.save('settings', { ...current?.data, theme_override: theme, accent: formatAppearance(next) + (black ? ';black=1' : '') }, current?.id);
+        repository?.save('settings', { ...current?.data, theme_override: theme, accent: formatAppearance(next) + (black ? ';black=1' : '') + accentExtras(current?.data.accent) }, current?.id);
         updateOverride(theme); updateAppearance(next); updateTrueBlack(black); setPersistenceError(false);
       } catch { setPersistenceError(true); }
     };

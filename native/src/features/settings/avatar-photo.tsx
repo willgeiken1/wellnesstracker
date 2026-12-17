@@ -17,7 +17,7 @@ import { actionSheet } from './sheet-actions';
  * The profile photo (pages/settings.js `.st-acct .cam`, `photo`): taken or chosen from the library, cropped square and kept
  * on this phone only, as Progress photos are. The file lives in the app's Documents folder, its address in the person's
  * local storage, which is never synced, uploaded or sent anywhere. Without a photo the avatar shows the initial. Signing out
- * and deleting the account delete the file (src/core/owner-files.ts).
+ * keeps it for the next sign-in; deleting the account deletes the file (src/core/owner-files.ts).
  */
 const KEY = PROFILE_PHOTO_KEY;
 const FOLDER = PROFILE_PHOTO_FOLDER;
@@ -70,7 +70,7 @@ export async function saveProfilePhoto(repo: Repository, pickedUri: string): Pro
   dir.create({ intermediates: true, idempotent: true });
   const dest = new File(dir, `${randomUUID().replace(/[^a-zA-Z0-9-]/g, '')}.jpg`);
   // The new file's address is noted with the leftovers before the file exists, so if anything below fails (the move, or
-  // saving an address), signing out or deleting the account still finds and deletes it.
+  // saving an address), deleting the account still finds and deletes it.
   keepForDeleting(repo, dest.uri);
   try {
     await new File(pickedUri).move(dest);

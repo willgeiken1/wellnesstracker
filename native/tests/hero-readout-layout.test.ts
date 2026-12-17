@@ -1,6 +1,6 @@
 import { heroLayout } from '../src/features/home/hero/layout';
 import { hoursParts, type Part } from '../src/features/home/hero/model';
-import { goalRuns, NAME, NUM, textWidth, UNIT, valueRuns } from '../src/features/home/hero/readout-layout';
+import { CAP, goalRuns, NAME, NUM, textWidth, UNIT, valueRuns } from '../src/features/home/hero/readout-layout';
 
 const widthOf = (r: { text: string; kind: string }) => {
   const t = r.kind === 'name' ? NAME : r.kind === 'u' ? UNIT : NUM;
@@ -30,7 +30,7 @@ test.each([320, 375, 390, 402, 430])('every readout at %i pt wide stays on scree
     const goal = goalRuns('of ', '2,800', L.goalAt[j], L.underSpan[0], L.underSpan[1]);
     expect(goal[0].at).toBeGreaterThanOrEqual(L.underSpan[0] - 0.01);
     expect(goal[1].at).toBeGreaterThan(goal[0].at);
-    expect(goal[1].at + textWidth('2,800', 10)).toBeLessThanOrEqual(L.underSpan[1] + 0.01);
+    expect(goal[1].at + textWidth('2,800', CAP.size, CAP.spacing)).toBeLessThanOrEqual(L.underSpan[1] + 0.01);
   }
 });
 

@@ -17,7 +17,7 @@ export function SplitEditExtra({ close }: { close: () => void }) {
   const then = (go: () => void) => () => { close(); setTimeout(go, reduceMotion ? 0 : 300); };
   return <View testID="split-edit-extra">
     <Eyebrow style={{ marginHorizontal: 4, marginBottom: 10 }}>{tr('splitYourSplit')}</Eyebrow>
-    {!v ? <Button label={tr('splitChooseASplit')} full color="training" icon="sp-split" onPress={then(() => trainingNav.splitLibrary())} /> : <>
+    {!v ? <Button label={tr('splitChooseASplit')} full color="training" icon="sp-split" onPress={then(() => trainingNav.splitSheet({ view: 'new' }))} /> : <>
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16 }}>
         <View style={{ width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(k.c.training, 0.15) }}>
           <Icon name="sp-split" size={20} color={k.c.training} />
@@ -28,7 +28,7 @@ export function SplitEditExtra({ close }: { close: () => void }) {
         </View>
       </Card>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-        <View style={{ flex: 1 }}><Button label={tr('splitChangeSplit')} variant="secondary" color="training" icon="swap" full onPress={then(() => trainingNav.splitLibrary())} /></View>
+        <View style={{ flex: 1 }}><Button label={tr('splitChangeSplit')} variant="secondary" color="training" icon="swap" full onPress={then(() => trainingNav.splitSheet())} /></View>
         <View style={{ flex: 1 }}><Button label={tr('splitEditDays')} variant="quiet" icon="edit" full onPress={then(() => trainingNav.plan())} /></View>
       </View>
     </>}

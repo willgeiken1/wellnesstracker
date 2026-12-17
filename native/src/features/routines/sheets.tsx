@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, ScrollView, Share, TextInput, View, type GestureResponderEvent } from 'react-native';
-import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { Chip, Icon, type IconName, KitText, List, ListRow, SegmentedControl, SheetHeader, Tappable, font, mix, useKit } from '@/components/kit';
 import { capitals } from '@/components/kit-style';
 import { tokens } from '@/design/tokens';
@@ -12,7 +13,7 @@ import {
   type ConvertUnit, type ItemKind, type ItemType, type RoutineColor, type Vitamin,
 } from './model';
 import { closeRoutines, routinesRoutes } from './nav';
-import { Blk, ClearPill, Cta, DoseCard, Gauge, GhostBtn, Help, Lbx, Nudges, Readout, RtSheet, SheetTitle, UnitSeg, useRt } from './route-parts';
+import { Blk, ClearPill, Cta, DoseCard, Gauge, Help, Lbx, Nudges, Readout, RtSheet, SheetTitle, UnitSeg, useRt } from './route-parts';
 import { useRoutines, type NewItem, type RoutinesStore } from './store';
 
 /* The four Routines sheets: Add item, Unit converter, Pause routine and New routine. */
@@ -109,7 +110,10 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
               alignItems: 'center', justifyContent: 'center', boxShadow: on ? 'inset 0 -3px 0 rgba(20,20,20,0.12)' : undefined }}>
               <Icon name={TYPE_ICON[ty]} size={20} color={on ? rt.ink : c['text-muted']} />
             </View>
-            <KitText weight={600} size={11} lineHeight={1.2} color={on ? 'text' : 'text-muted'} numberOfLines={1} style={{ textAlign: 'center', width: 80, alignSelf: 'center' }}>{TYPE_NAME[ty]}</KitText>
+            {/* As `.rt-type`, a label may run wider than its column ("Supplement"): it sits centred in a box wider than the column. */}
+            <View style={{ width: 80, alignSelf: 'center', alignItems: 'center' }}>
+              <KitText weight={600} size={11} lineHeight={1.2} color={on ? 'text' : 'text-muted'} numberOfLines={1} style={{ textAlign: 'center', width: 80 }}>{TYPE_NAME[ty]}</KitText>
+            </View>
           </Tappable>;
         })}
         <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={t('routinesNewType')} onPress={() => showToast(t('routinesNewTypeToast'), { color: 'sleep' })}
@@ -173,7 +177,7 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
               <Circle cx={q[0]} cy={q[1]} r={8} fill="#FFFDF2" stroke="#141414" strokeWidth={3} />
             </>; })() : null}
             <Line x1={10} y1={100} x2={290} y2={100} stroke={c['text-muted']} strokeWidth={1.3} />
-            {[[20, 5], [85, 11], [150, 14], [215, 17], [280, 23]].map(([x, h]) => <SvgText key={h} x={x} y={116} textAnchor="middle" fontSize={10} {...lbl}>{hax(h)}</SvgText>)}
+            {[[20, 5], [85, 11], [150, 14], [215, 17], [280, 23]].map(([x, h]) => <SvgText key={h} x={x} y={116} textAnchor="middle" fontSize={11} {...lbl}>{hax(h)}</SvgText>)}
             <SvgText x={150} y={84} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{sm}</SvgText>
           </Svg> : null}
           {aw > 0 ? <ArcNumber size={21} baseline={66} scale={aw / 300}>{big}</ArcNumber> : null}
@@ -312,7 +316,6 @@ export function Converter({ from, amt, unit }: { from?: string; amt?: string; un
       <Cta label={t('routinesSaveNote')} onPress={saveNote} />
       <Help style={{ marginTop: -8 }}>{t('routinesSaveNoteHelp')}</Help>
     </> : <Cta label={t('routinesCopyResult')} onPress={() => { void copy(); }} />}
-    <GhostBtn label={t('routinesClose')} onPress={closeRoutines} />
   </RtSheet>;
 }
 
@@ -445,7 +448,7 @@ export function NewRoutine({ store }: { store: RoutinesStore }) {
               <Circle cx={p[0]} cy={p[1]} r={9} fill="#FFFDF2" stroke="#141414" strokeWidth={3} />
             </G>; })}
             <Line x1={16} y1={112} x2={244} y2={112} stroke={c['text-muted']} strokeWidth={1.3} />
-            {[5, 8, 11, 14, 17, 20, 23].map(x => <SvgText key={x} x={P2(x)[0]} y={128} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={10}>{hax(x)}</SvgText>)}
+            {[5, 8, 11, 14, 17, 20, 23].map(x => <SvgText key={x} x={P2(x)[0]} y={128} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{hax(x)}</SvgText>)}
             <SvgText x={130} y={97} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} letterSpacing={0.9}>{dragCaps}</SvgText>
           </Svg> : null}
           {aw > 0 ? <ArcNumber size={17} baseline={80} scale={aw / 260}>{rng(from, to)}</ArcNumber> : null}

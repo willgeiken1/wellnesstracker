@@ -1,6 +1,6 @@
 import type { Repository } from '@/data/repository';
 import { compareRows } from '@/data/rows';
-import { SETTINGS_PREFS_KEY, loadSettingsPrefs, withPref } from '@/features/settings/prefs';
+import { SETTINGS_PREFS_KEY, phoneSettingsPrefs, withPref } from '@/features/settings/prefs';
 import type { RoutinesStore } from '@/features/routines/store';
 import type { RoutinesState } from '@/features/routines/model';
 import { ageOn, estimateTargets, today, type Targets } from '../model';
@@ -31,7 +31,7 @@ export function readSkipped(repo: Repository): { about: boolean; goals: boolean 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
 
 function savePrefs(repo: Repository, values: Record<string, unknown>) {
-  let prefs = loadSettingsPrefs(repo);
+  let prefs = phoneSettingsPrefs(repo);
   for (const [path, value] of Object.entries(values)) prefs = withPref(prefs, path, value);
   repo.localSave(SETTINGS_PREFS_KEY, prefs);
 }

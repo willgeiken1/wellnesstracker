@@ -5,13 +5,13 @@ import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { kcalTail, mealName, quickAdd, removeFood } from './actions';
-import { addToCart, cartItem, currentCart } from './cart';
+import { addToCart, cartItem, currentCart, setCartMeal } from './cart';
 import { dayView, kcalOf, nextMealId, num } from './day';
 import { meals, portion, saveFood, saveReusable, type Food } from './model';
 import { itemTarget, type ItemTarget } from './nav';
 import { closeSheet, foodKey, FoodSheet } from './sheet';
 import { useFoodDay } from './selection';
-import { MACRO_COLOR, MealSeg, PillStepper, SectionLabel, SplitBar, macroPercents } from './ui';
+import { DayNote, MACRO_COLOR, MealSeg, PillStepper, SectionLabel, SplitBar, macroPercents } from './ui';
 import { useFoodRevision } from './use-food-revision';
 import { gramsOfOz, ozOf, useFoodWeightUnit, weightText, type FoodWeightUnit } from './weight';
 import { showToast } from '../shell/toast';
@@ -52,18 +52,21 @@ export function multipleFor(food: Food, grams: number | null, amount: number) {
 
 /**
  * Where a food's numbers came from (`.fd-src`), only when that is known: a scanned barcode reads Open Food Facts and
- * the code, a food in My foods reads as entered by you. Anything else has no source on record, so the line is left out
- * rather than guessed.
+ * the code, a food in My foods reads as entered by you, and a food picked from the user's own log (Log food's recent
+ * foods and search) reads as from your log. Anything else has no source on record, so the line is left out rather
+ * than guessed.
  */
 export function sourceOf(source: string | undefined, food: Food, saved: boolean): { badge: string; line: string } | null {
   if (source === 'barcode') return { badge: t('foodSrcOff'), line: String(food.barcode ?? t('foodSrcOffLine')) };
   if (source === 'mine' || saved) return { badge: t('foodMyFood'), line: t('foodSrcMineLine') };
+  if (source === 'log') return { badge: t('foodSrcLog'), line: t('foodSrcLogLine') };
   return null;
 }
 
 /**
  * Food details (`food-item`): energy and macros, serving size and amount, which meal, and a nutrition facts panel.
- * Adds to the Log food tray when that sheet is open, otherwise logs straight into the meal. Opened on a logged food,
+ * Adds to the Log food tray when that sheet is open (the meal picked here becomes the tray's meal, which is where the
+ * tray logs), otherwise logs straight into the meal. Opened on a logged food,
  * it edits that entry instead, with Remove.
  */
 export function ItemSheet({ repo }: { repo: Repository }) {
@@ -74,12 +77,17 @@ export function ItemSheet({ repo }: { repo: Repository }) {
 }
 
 function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
-  const { day, today } = useFoodDay(), u = useEnergyUnit();
+  // The day the opener asked for, not whatever day Food's strip shows: a tile's "today" shortcut and an entry being
+  // edited both stay on their own day, so nothing lands on, or moves to, a day nobody picked.
+  const { today } = useFoodDay(), u = useEnergyUnit(), day = target.day || today;
   const editing = !!target.entryId, inTray = !!currentCart() && !editing;
+  // A tray already holding foods keeps its meal: moving it here would move those foods too, unseen.
+  const [trayFixed] = useState(() => inTray && (currentCart()?.items.length ?? 0) > 0);
   const food = target.food, name = String(food.name ?? '');
   const unit = useFoodWeightUnit(repo), options = servingsOf(food, unit);
   const [si, setSi] = useState(0), [amount, setAmount] = useState(target.servings ?? 1);
-  const [meal, setMeal] = useState(() => target.meal || nextMealId(dayView(repo, today, { today })));
+  // The tray's meal first, then the next meal of that day, not of today (Cole's menus audit, Nov 27, item 1).
+  const [meal, setMeal] = useState(() => (inTray ? currentCart()?.meal : undefined) || target.meal || nextMealId(dayView(repo, day, { today })));
   const savedRow = () => repo.list('saved_foods').find(r => foodKey(r.data) === foodKey(food));
   const [saved, setSaved] = useState(() => target.source === 'mine' || !!savedRow());
   const pick = Math.min(si, options.length - 1), choice = options[pick], mult = multipleFor(food, choice.grams, amount), p = portion(food, mult);
@@ -98,14 +106,15 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
       showToast(fill(t('foodSavedNamed'), { name }), { color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { if (before) { repo.save('food_entries', before, target.entryId); showToast(t('foodChangeUndone'), { color: 'food' }); } } } });
       return;
     }
-    if (inTray) { addToCart([cartItem(foodKey(food), food, mult)]); closeSheet(); return; }
-    closeSheet(); quickAdd(repo, day, meal, food, mult);
+    if (inTray) { if (!trayFixed) setCartMeal(meal); addToCart([cartItem(foodKey(food), food, mult)]); closeSheet(); return; }
+    if (quickAdd(repo, day, meal, food, mult)) closeSheet();
   };
   const mn = lower(mealName(repo, meal));
   const footer = <Button full color="food" label={editing ? t('foodSaveChanges') : fill(t('foodAddToMeal'), { meal: mn }) + kcalTail(kcal, u)} onPress={commit} testID="food-item-add" />;
 
   return <FoodSheet testID="food-item-sheet" footer={footer}
     header={<SheetHeader title={editing ? t('foodEditFood') : t('foodDetails')} left={t('cancel')} onLeft={() => closeSheet()} />}>
+    {inTray ? null : <DayNote day={day} isToday={day === today} testID="food-item-day" />}
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>{/* .fd-ih: its 4 pt top margin folds into the header's */}
       <View style={{ flex: 1, minWidth: 0 }}>
         <KitText accessibilityRole="header" weight={700} size={25} lineHeight={1.15} tracking={-0.03}>{name}</KitText>
@@ -130,7 +139,7 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
         <PillStepper label={t('foodServingsCap')} value={amount} onChange={setAmount} step={0.25} min={0.25} max={10} format={nice} />
       </View>
     </List>
-    {inTray || editing ? null : <><SectionLabel title={t('foodAddToCap')} /><MealSeg label={t('foodMealLabel')} meals={meals(repo)} value={meal} onChange={setMeal} /></>}
+    {editing || trayFixed ? null : <><SectionLabel title={t('foodAddToCap')} /><MealSeg label={t('foodMealLabel')} meals={meals(repo)} value={meal} onChange={setMeal} /></>}
     <FactsPanel food={p} grams={grams} servingText={servingText} barcode={target.source === 'barcode'} />
     {editing ? <View style={{ marginTop: 16 }}>
       <Button full variant="danger" icon="trash" label={fill(t('foodRemoveFromMeal'), { meal: mn })} onPress={() => { closeSheet(); removeFood(repo, target.entryId!, meal); }} />

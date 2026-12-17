@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { G, Line, Rect } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { Eyebrow, List, ListRow, SectionHeader, font, mix, useKit, Tappable } from '@/components/kit';
 import { t } from '@/i18n/en';
 import { addDays, avg, finite, weekday, type Night, type Stage } from '../model';
@@ -47,7 +48,10 @@ export function SleepScreen() {
   const sw = d.days.sleep.slice(-7), wake = d.wake.slice(-7), days = Array.from({ length: 7 }, (_, i) => addDays(d.today, i - 6));
   const hrv = d.days.hrv[d.days.hrv.length - 1], rhr = d.days.rhr[d.days.rhr.length - 1], src = S?.source ?? (d.sources.oura || d.demo ? 'Oura' : 'Apple Health'), heartSrc = d.demo || d.sources.heart === 'Oura' ? 'Oura' : 'Apple Health';
   const A0 = -180, A1 = 540, pos = (m: number) => `${(m - A0) / (A1 - A0) * 100}%` as const;
-  const win = sw.map((h, i) => { const wk = wake[i]; return finite(h) && finite(wk) ? { bed: wk - Math.round(h * 60), wake: wk, h } : finite(h) ? { bed: null, wake: null, h } : null; });
+  // A night's window runs from bed to waking. Only last night's bedtime is known (its source gives it, with the minutes awake
+  // in the night); the nights before start their hours asleep before waking.
+  const lastBed = S?.bed != null && S.wake != null && S.wake === wake[6] ? S.bed : null;
+  const win = sw.map((h, i) => { const wk = wake[i]; return finite(h) && finite(wk) ? { bed: i === 6 && lastBed != null ? lastBed : wk - Math.round(h * 60), wake: wk, h } : finite(h) ? { bed: null, wake: null, h } : null; });
   const dayName = (i: number) => i === 6 ? t('progressLastNight') : fill(t('progressMorning'), { day: weekday(days[i]) });
   const dot = (c: string) => <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: k.tok(c) }} />;
   const readLine = (left: ReactNode, right?: string) => <View style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>{left}{right ? <Cap>{right}</Cap> : null}</View>;
@@ -68,7 +72,8 @@ export function SleepScreen() {
   return <Page back={t('progress')} title={t('progressMSleep')}>
     <View style={{ paddingTop: 6, paddingBottom: 6 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}><Eyebrow>{t('progressLastNight')}</Eyebrow><Src text={src} /></View>
-      {S ? <Big units={hmUnits(S.min)} /> : <Big v={t('progressNoData')} color={k.c['text-muted']} />}
+      {/* Time asleep, as Home and the Recovery tile show it; the night's minutes count the time in bed. */}
+      {S ? <Big units={hmUnits(Math.max(0, S.min - S.awake))} /> : <Big v={t('progressNoData')} color={k.c['text-muted']} />}
       {S ? <Cap style={{ marginTop: 6 }}>{S.bed != null && S.wake != null ? `${clock(S.bed)} ${t('progressTo')} ${clock(S.wake)} · ` : ''}{fill(t('progressAsleepAwake'), { asleep: hm((S.min - S.awake) / 60), awake: S.awake })}</Cap> : <Cap style={{ marginTop: 6 }}>{t('progressRecoveryEmpty')}</Cap>}
     </View>
     {S ? <Card>

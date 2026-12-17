@@ -67,3 +67,27 @@ export function formatAppearance(appearance: Looks): string {
     .map((key) => `;${saved[key]}=${appearance[key]}`);
   return appearance.palette + extras.join("");
 }
+
+/* Other choices that follow the account ride in the same line as `;key=value` pairs after the looks (true black as
+ * `;black=1`, the Live Activity look picks as `;la=`, the Home map as `;map=`). The pairs below belong to the looks;
+ * every other pair is kept as it is when the looks change, so one choice never wipes another. */
+const LOOK_PAIRS = new Set(["ring", "motion", "strength", "bar", "keypad", "selector"]);
+const pairsOf = (saved: unknown): [string, string][] => typeof saved === "string"
+  ? saved.split(";").slice(1).filter((part) => part.includes("=")).map((part) => [part.slice(0, part.indexOf("=")), part.slice(part.indexOf("=") + 1)])
+  : [];
+/** The value of one extra pair in a saved accent line, or undefined when it has none. */
+export function accentPair(saved: unknown, key: string): string | undefined {
+  return pairsOf(saved).find(([k]) => k === key)?.[1];
+}
+/** The pairs of a saved accent line that are not looks and not true black, as text to put after new looks. */
+export function accentExtras(saved: unknown): string {
+  return pairsOf(saved).filter(([k]) => !LOOK_PAIRS.has(k) && k !== "black").map(([k, v]) => `;${k}=${v}`).join("");
+}
+/** A saved accent line with one extra pair set (or left out when value is undefined); everything else stays. With no
+ * line yet it starts from the default looks, so the palette still reads. A value never holds ";" or "=". */
+export function withAccentPair(saved: unknown, key: string, value: string | undefined): string {
+  const base = typeof saved === "string" && saved ? saved : formatAppearance(DEFAULT_APPEARANCE);
+  const [head, ...rest] = base.split(";");
+  const kept = rest.filter((part) => part.slice(0, part.includes("=") ? part.indexOf("=") : part.length) !== key);
+  return [head, ...kept, ...(value === undefined ? [] : [`${key}=${value}`])].join(";");
+}

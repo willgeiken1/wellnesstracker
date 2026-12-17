@@ -22,7 +22,8 @@ export function promoteDemo(source:Repository,destination:Repository) {
   const samples=source.localGet<string[]>('demoSamples');
   const existingProfile=destination.list('profile').length>0;
   const existingHome=destination.list('home_layout',true).length>0;
-  const skip=new Set<string>(['profile','food_targets','weigh_ins'].filter(table=>destination.list(table as 'profile'|'food_targets'|'weigh_ins').length>0));
+  // The account's own settings win too: a theme picked while looking around must not replace them.
+  const skip=new Set<string>(['profile','food_targets','weigh_ins','settings'].filter(table=>destination.list(table as 'profile'|'food_targets'|'weigh_ins'|'settings').length>0));
   if(source.localGet('pwaHomeImported')&&existingHome)skip.add('home_layout');
   const rows=syncedTables.filter(table=>table!=='purges').flatMap(table=>source.list(table));
   const excluded=new Set(rows.filter(row=>samples?.includes(row.id)||sampleRow(row)).map(row=>row.id));

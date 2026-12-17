@@ -221,7 +221,7 @@
           }
         }
       ],
-      "expo-live-activity",
+      "./plugins/withWorkoutLiveActivity",
       "expo-status-bar",
       "expo-apple-authentication",
       [

@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
-import { getAuthClient, clearLocalSession } from '../src/auth/client';
+import { getAuthClient, clearLocalSession, storedSessionOwner } from '../src/auth/client';
 jest.mock('@supabase/supabase-js',()=>({createClient:jest.fn(()=>({})),processLock:jest.fn()}));
 jest.mock('../src/auth/config',()=>({authConfig:()=>({url:'http://127.0.0.1:54321',key:'sb_publishable_fixture'})}));
 jest.mock('expo-secure-store',()=>({getItemAsync:jest.fn(),setItemAsync:jest.fn(),deleteItemAsync:jest.fn(),WHEN_UNLOCKED_THIS_DEVICE_ONLY:6}));
@@ -90,4 +90,24 @@ test.each(['demo','account'])('unconfigured %s boot recovery preserves unrelated
    expect(values.get('sb-synthetic-auth-token.ready')).toBe('1');expect(values.get('sb-synthetic-auth-token.part.0')).toBe('synthetic session');
   } finally {unavailable.mockRestore();}
  });
+});
+
+test('reads which account the stored session belongs to, without starting the client, and null when none or unreadable',async()=>{
+ const values=new Map<string,string>();
+ jest.mocked(SecureStore.getItemAsync).mockImplementation(async k=>values.get(k)??null);
+ jest.mocked(SecureStore.setItemAsync).mockImplementation(async(k,v)=>{values.set(k,v);});
+ jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async k=>{values.delete(k);});
+ // A fresh copy of the module makes a client, so its storage and key can be used to put a session in place.
+ jest.mocked(createClient).mockClear();
+ await jest.isolateModulesAsync(async()=>{(require('../src/auth/client') as typeof import('../src/auth/client')).getAuthClient();});
+ const call=jest.mocked(createClient).mock.calls[0][2];
+ const storage=call!.auth!.storage!,key=call!.auth!.storageKey!;
+ expect(await storedSessionOwner()).toBeNull();
+ await storage.setItem(key,JSON.stringify({access_token:'synthetic',user:{id:'00000000-0000-4000-8000-00000000000a'}}));
+ expect(await storedSessionOwner()).toBe('00000000-0000-4000-8000-00000000000a');
+ // A user kept apart from the session (the SDK's separate user storage).
+ await storage.setItem(key,JSON.stringify({access_token:'synthetic'}));await storage.setItem(key+'-user',JSON.stringify({user:{id:'00000000-0000-4000-8000-00000000000b'}}));
+ expect(await storedSessionOwner()).toBe('00000000-0000-4000-8000-00000000000b');
+ await storage.removeItem(key+'-user');await storage.setItem(key,'not json');
+ expect(await storedSessionOwner()).toBeNull();
 });

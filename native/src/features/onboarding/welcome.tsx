@@ -5,7 +5,7 @@ import { router, type Href } from 'expo-router';
 import Svg, { Circle, Defs, G, LinearGradient, Mask, Path, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, KitText, PressScale, useKit } from '@/components/kit';
-import { useAuth, type GoogleSignInResult } from '@/auth/provider';
+import { GOOGLE_SIGN_IN_ENABLED, useAuth, type GoogleSignInResult } from '@/auth/provider';
 import { useTheme } from '@/design/theme-provider';
 import { BAND_OPACITY, BAND_WIDTH, welcomeArt, type WelcomeArt } from './welcome-art';
 import { iconArt, iconId } from '@/features/settings/app-icon';
@@ -131,7 +131,8 @@ export function Welcome() {
       <AppleSignIn />
       <WayIn testID="welcome-email" label={t('obaEmail')} bg={quietBg} ink={k.c.text} icon={<Icon name="mail" size={19} color={k.c.text} />}
         onPress={() => router.push('/auth/email' as Href)} />
-      <WayIn testID="welcome-google" label={t('obaGoogle')} bg={quietBg} ink={k.c.text} icon={<GoogleMark />} onPress={() => { void continueWithGoogle(); }} />
+      {/* Hidden until Google sign-in is set up (GOOGLE_SIGN_IN_ENABLED in auth/provider.tsx). */}
+      {GOOGLE_SIGN_IN_ENABLED ? <WayIn testID="welcome-google" label={t('obaGoogle')} bg={quietBg} ink={k.c.text} icon={<GoogleMark />} onPress={() => { void continueWithGoogle(); }} /> : null}
       <PressScale testID="welcome-skip" accessibilityRole="button" accessibilityLabel={t('obaSkip')} onPress={() => router.push('/auth/skip' as Href)}
         style={{ minHeight: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center' }}>
         <KitText weight={700} size={16} tracking={-0.01} color="accent">{t('obaSkip')}</KitText>

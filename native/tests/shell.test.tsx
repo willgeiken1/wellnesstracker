@@ -89,11 +89,12 @@ test.each([
       }
       expect((node.props.accessibilityLabel ?? textContent(node)).trim().length).toBeGreaterThan(0);
     }
-    // The tile grid and Home's hero are fixed-size cards in the design (S, M and L tiles; the hero's art card): their text is
-    // laid out to the card and is checked on its own pages. Every other text on a page must grow with Dynamic Type.
+    // The tile grid, Home's hero and Appearance's Live Activity previews are fixed-size cards in the design (S, M and L tiles;
+    // the hero's art card; the Lock Screen card and the Island at the system's size): their text is laid out to the card and
+    // is checked on its own. Every other text on a page must grow with Dynamic Type.
     const inFixedCard = (node: TestInstance) => {
       for (let a: TestInstance | null = node; a; a = a.parent)
-        if ((a.props.accessibilityRole === 'list' && / tiles$/.test(a.props.accessibilityLabel ?? '')) || a.props.testID === 'home-hero') return true;
+        if ((a.props.accessibilityRole === 'list' && / tiles$/.test(a.props.accessibilityLabel ?? '')) || a.props.testID === 'home-hero' || a.props.testID === 'live-look-preview') return true;
       return false;
     };
     const texts = result.container.queryAll(node => node.type === 'Text' && !inFixedCard(node));

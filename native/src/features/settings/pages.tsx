@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { signOutError } from './auth-errors';
-import { signOutUnsynced, t } from '@/i18n/en';
+import { restoreVersionLabel, t } from '@/i18n/en';
 import { Image, Linking, Platform, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, type IconName } from '@/components/kit';
 import { formatNumber } from '@/components/stepper';
 import { useAuth, type AuthState } from '@/auth/provider';
 import { useSyncState, type LiveSync } from '@/core/sync-state';
+import { useLosingVersions } from '@/core/losing-versions';
 import { syncedClean, syncLineKey } from '@/data/sync-line';
-import { FLOZ, readWater, setWaterUnit } from '@/features/food/water';
+import { FLOZ, litresOn, readWater, setWaterUnit, waterAmt } from '@/features/food/water';
+import { attributedDay } from '@/features/food/model';
+import { dayView } from '@/features/food/day';
+import { enAmt } from '@/features/food/energy';
 import { lastWeight } from '@/features/body/model';
 import { useWorkoutStore } from '@/features/workout/use-workout';
 import { saveWorkoutRest, workoutRest } from './workout-data';
 import { trainingMinutes } from '@/features/home/hero/data';
 import { localDay } from '@/core/workout/rules';
+import { useHealthDays } from '@/features/health/use-health-days';
+import { withDemoSleep } from '@/features/home/demo-sleep';
+import { useFocused } from '@/features/home/use-focused';
+import { clockMs } from './clock';
 import { readGoalsData, saveFoodTarget, saveGoalWeight, saveWaterGoal, type GoalsData } from './goals-data';
 import { useTheme } from '@/design/theme-provider';
 import { showToast } from '@/features/shell/toast';
@@ -89,8 +97,21 @@ export function weightGoalStatus(nowLb: number | null, startLb: number | null, g
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+/** The Current weight line: "Today, 6:52 AM · Apple Health". The time shows only where the weigh-in has one. */
+function weighedSub(g: GoalsData, clock: SettingsPrefs['units']['clock']) {
+  const day = g.currentDay!, now = new Date(), yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const name = day === localDay(now) ? st('settingsToday') : day === localDay(yesterday) ? st('settingsYesterday') : shortDay(day);
+  const when = g.currentAt != null ? st('settingsWeighedWhen', { day: name, time: clockMs(g.currentAt, clock) }) : name;
+  // A source only where every reading that day came from one place: with both, the value shown is only one of them.
+  const from = g.currentFrom === 'health' ? t('progressSrcApple') : g.currentFrom === 'app' ? st('settingsFromInsight') : null;
+  return from ? st('settingsWeighedFrom', { when, from }) : when;
+}
 export function GoalsPage() {
-  const repo = useAuth().repository;
+  const auth = useAuth(), repo = auth.repository;
+  // Last night's sleep, read the way Home reads it (never prompting); in Look around first, the sample's night.
+  const focused = useFocused(), read = useHealthDays(focused && !auth.demo, undefined, 1);
+  const nights = withDemoSleep(read, auth.demo === true && repo?.owner === 'demo' ? 'demo' : null, 1)?.sleepHours;
+  const lastNight = nights?.length ? nights[nights.length - 1] : null;
   const [p, set] = useSettingsPrefs();
   const [, bump] = useState(0);
   const [now] = useState(() => Date.now());
@@ -124,7 +145,7 @@ export function GoalsPage() {
         right={<RowStepper label={st('settingsDailyProtein')} value={protein} step={5} min={40} max={300} unit="g"
         onChange={v => { if (repo) save(() => saveFoodTarget(repo, 'protein', v)); else set('goals.protein', v); }} />} />
       <ListRow title={st('settingsTraining')} sub={trained != null ? st('settingsMinToday', { v: trained }) : undefined} right={<RowStepper label={st('settingsDailyTraining')} value={p.goals.train} step={5} min={10} max={180} unit="min" onChange={v => set('goals.train', v)} />} />
-      <PickRow title={st('settingsSleep')} value={p.goals.sleep} options={sleep} onPick={v => set('goals.sleep', v)} />
+      <PickRow title={st('settingsSleep')} sub={typeof lastNight === 'number' && lastNight > 0 ? st('settingsLastNight', { v: hm(lastNight * 60) }) : undefined} value={p.goals.sleep} options={sleep} onPick={v => set('goals.sleep', v)} />
       {g && waterV != null ? <ListRow title={st('settingsWater')} sub={st('settingsSoFar', { v: ml ? `${formatNumber(Math.round(g.drankL * 1000))} mL` : `${Math.round(g.drankL * FLOZ)} oz` })}
         right={<RowStepper label={st(ml ? 'settingsDailyWaterMl' : 'settingsDailyWaterOz')} value={waterV} step={ml ? 100 : 4} min={ml ? 1000 : 32} max={ml ? 6000 : 200} unit={ml ? 'mL' : 'oz'}
           onChange={v => save(() => saveWaterGoal(repo!, ml ? v / 1000 : v / FLOZ))} />} /> : null}
@@ -145,7 +166,7 @@ export function GoalsPage() {
       <Cl first={!hasProgress}><ListRow title={st('settingsGoalWeight')} right={<RowStepper label={st('settingsGoalWeight')} value={kg ? Number((goalLb / KG).toFixed(1)) : Number(goalLb.toFixed(1))}
         step={0.5} dec={1} min={kg ? 36 : 80} max={kg ? 180 : 400} unit={kg ? 'kg' : 'lb'}
         onChange={v => { set('goals.weight', kg ? Math.round(v * KG * 2) / 2 : v); if (repo) save(() => saveGoalWeight(repo, v, kg ? 'kg' : 'lb')); }} />} /></Cl>
-      {nowLb != null && g?.currentDay ? <Cl><ListRow title={st('settingsCurrentWeight')} sub={shortDay(g.currentDay)} value={wt(nowLb, p)}
+      {nowLb != null && g?.currentDay ? <Cl><ListRow title={st('settingsCurrentWeight')} sub={weighedSub(g, p.units.clock)} value={wt(nowLb, p)}
         onPress={() => router.push('/progress' as never)} /></Cl> : null}
       <Cl><PickRow title={st('settingsWeeklyPace')} value={p.goals.pace} options={pace} short={v => paceLabel(v, p)} onPick={v => set('goals.pace', v)} /></Cl>
     </Panel>
@@ -226,7 +247,7 @@ export function ConnectionsPage({ limited = false }: { limited?: boolean }) {
           accessibilityLabel={`${n}, ${st('settingsComingLaterLower')}. ${on ? st('settingsLaterOnA11y') : st('settingsLaterOffA11y')}`}
           right={on ? <Badge label={st('settingsOnTheList')} color="success" /> : <View style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center', backgroundColor: alpha(k.c.accent, 0.16) }}>
             <KitText weight={700} size={13.5} tracking={-0.01} color="accent">{st('settingsTellMe')}</KitText></View>}
-          onPress={() => { set(`later.${n}`, !on); showToast(!on ? st('settingsLaterToast', { n }) : st('settingsLaterOffToast', { n })); }} />;
+          onPress={() => set(`later.${n}`, !on)} />;
       })}
     </List>
   </SetPage>;
@@ -244,6 +265,21 @@ function NameField({ repo }: { repo: NonNullable<ReturnType<typeof useAuth>['rep
       accessibilityLabel={st('settingsName')} style={{ flex: 1, minWidth: 0, minHeight: 44, textAlign: 'right', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 15.5, color: k.c.text }} />
   </View>;
 }
+/** An edit another phone overwrote, offered back for the days it is kept. Shows nothing when there is nothing to restore. */
+function SyncRestore({ repo }: { repo: ReturnType<typeof useAuth>['repository'] }) {
+  const { versions, failed, copyNumbers, restore } = useLosingVersions(repo);
+  if (!versions.length && !failed) return null;
+  return <View testID="settings-sync-restore">
+    {versions.length ? <>
+      <H>{t('changedOtherPhone')}</H>
+      <List footer={t('restoreVersionHelp')}>
+        {versions.map(version => <ListRow key={version.key} title={restoreVersionLabel(version.row, copyNumbers.get(version.key)!)} chevron={false}
+          onPress={() => restore(version.key)} />)}
+      </List>
+    </> : null}
+    {failed ? <KitText weight={500} size={13} color="danger" accessibilityRole="alert" style={{ marginTop: 8, marginHorizontal: 16 }}>{t('restoreVersionFailed')}</KitText> : null}
+  </View>;
+}
 export function AccountPage() {
   const k = useKit();
   const who = useWho();
@@ -253,22 +289,20 @@ export function AccountPage() {
   const relay = /privaterelay\.appleid\.com$/i.test(who.email);
   const [error, setError] = useState<'signOutFailed' | 'signOutNotStarted' | null>(null);
   const busy = useRef(false);
-  const leave = async (discard: boolean) => {
-    if (busy.current) return; busy.current = true;
-    try { await (discard ? auth.signOut(true) : auth.signOut()); showToast(st('settingsSignedOut')); }
+  /* Sync first, then sign out. Nothing is erased: what has not synced stays queued on this iPhone under this account
+     and goes up the next time it signs in, so there is no second question about losing changes. */
+  const signOut = async () => {
+    if (busy.current) return; busy.current = true; setError(null);
+    try { await auth.prepareSignOut?.(); await auth.signOut(); showToast(st('settingsSignedOut')); }
     catch (cause) { setError(signOutError(cause)); }
     finally { busy.current = false; }
   };
-  /* Sync first; when changes would be lost, say how many and ask again (the sign-out rules in auth/screens). */
-  const signOut = async () => {
+  /* Leaving the example data signs the demo out; a sign-out that did not finish says so here, as Sign out does. */
+  const leaveDemo = async () => {
     if (busy.current) return; busy.current = true; setError(null);
-    let count = 0;
-    try { await auth.prepareSignOut?.(); count = auth.repository?.unsyncedCount() ?? sync.pending; }
-    catch (cause) { busy.current = false; setError(signOutError(cause)); return; }
-    busy.current = false;
-    if (count === 0) { void leave(false); return; }
-    actionSheet({ title: t('signOutConfirm'), message: `${t('signOutBody')} ${signOutUnsynced(count)}`, cancel: t('signOutWait'),
-      acts: [{ label: t('signOutAnyway'), destructive: true, onPress: () => { void leave(true); } }] });
+    try { await auth.signOut(); router.replace('/'); }
+    catch (cause) { setError(signOutError(cause)); }
+    finally { busy.current = false; }
   };
   return <SetPage back={st('settings')} title={st('settingsAccountTitle')} testID="settings-account">
     <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: 4 }}>
@@ -294,9 +328,10 @@ export function AccountPage() {
       <H>{st('settingsSync')}</H>
       <List>
         <ListRow title={st('settingsSyncAcross')} sub={p.sync.on ? st('settingsSyncAcrossOn') : st('settingsSyncAcrossOff')} toggle={p.sync.on}
-          onToggle={v => { set('sync.on', v); showToast(v ? st('settingsSyncOnToast') : st('settingsSyncOffToast'), { color: v ? 'success' : 'warning' }); }} />
+          onToggle={v => set('sync.on', v)} />
         <ListRow title={st('settingsSyncNow')} chevron={false} onPress={() => { if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; } void syncAndSay({ syncNow: auth.syncNow, ...sync }); }} />
       </List>
+      <SyncRestore repo={auth.repository} />
     </> : null}
     <H>{st('settingsDevices')}</H>
     <List footer={auth.demo ? st('settingsExampleFoot') : auth.phoneOnly || !auth.session ? st('settingsPhoneOnlyFoot') : undefined}>
@@ -307,7 +342,7 @@ export function AccountPage() {
     {auth.demo ? <List>
         {!auth.phoneOnly && auth.configured ? <ListRow title={t('createAccount')} onPress={() => router.push('/onboarding')} /> : null}
         {!auth.phoneOnly && auth.configured ? <ListRow title={t('haveAccount')} onPress={() => router.push('/sign-in')} /> : null}
-        <ListRow title={st('settingsBackToLog')} chevron={false} onPress={() => { void auth.signOut(); router.replace('/'); }} />
+        <ListRow title={st('settingsBackToLog')} chevron={false} onPress={() => { void leaveDemo(); }} />
       </List>
       : auth.session ? <List><ListRow title={st('settingsSignOut')} danger chevron={false} onPress={() => actionSheet({ title: st('settingsSignOutQ'), message: st('settingsSignOutMsg'),
         acts: [{ label: st('settingsSignOut'), destructive: true, onPress: () => { void signOut(); } }] })} /></List>
@@ -401,7 +436,7 @@ export function PrivacyPage({ crash, analytics, ai }: { crash?: ReactNode; analy
       <ListRow icon="faceid" color="success" title={st('settingsFaceIdLock')} sub={st('settingsFaceIdLockSub')} toggle={lockOn} onToggle={toggleLock} />
       {lockOn ? <PickRow title={st('settingsRequireFaceId')} value={p.priv.after} options={after} onPick={v => set('priv.after', v)} /> : null}
       <ListRow icon="blur" color="recovery" title={st('settingsBlur')} sub={st('settingsBlurSub')} toggle={p.priv.blur}
-        onToggle={v => { set('priv.blur', v); showToast(v ? st('settingsBlurOnToast') : st('settingsBlurOffToast')); }} />
+        onToggle={v => set('priv.blur', v)} />
       <ListRow icon="eyeoff" color="accent-2" title={st('settingsHideNumbers')} sub={st('settingsHideNumbersSub')} toggle={p.priv.hide} onToggle={v => set('priv.hide', v)} />
     </List>
     {lastKg != null ? <Panel style={{ marginTop: 12 }}><HidePreview text={p.priv.hide ? `••• ${p.units.weight}` : wt(lastKg * KG, p)} /></Panel> : null}
@@ -445,7 +480,13 @@ export function UnitsPage() {
   };
   const weeks = [{ v: 'mon' as const, l: 'Monday' }, { v: 'sun' as const, l: 'Sunday' }, { v: 'sat' as const, l: 'Saturday' }];
   const order = { mon: ['Monday', 'Sunday'], sun: ['Sunday', 'Saturday'], sat: ['Saturday', 'Friday'] }[u.week];
-  const sample = [wt(182.1, p), u.height === 'cm' ? '180 cm' : '5 ft 11 in', u.energy === 'kJ' ? '5,190 kJ' : '1,240 kcal', water === 'ml' ? '1,680 mL' : '57 oz',
+  // Today's calories and water are read as Home and Food read them; with nothing logged they show a dash, never 0.
+  let eaten: number | null = null, drank: number | null = null;
+  try {
+    const day = attributedDay(), view = repo ? dayView(repo, day, { today: day }) : null, litres = repo ? litresOn(readWater(repo), day) : 0;
+    eaten = view?.logged ? view.eaten : null; drank = litres > 0 ? litres : null;
+  } catch { /* shown as not logged */ }
+  const sample = [wt(182.1, p), u.height === 'cm' ? '180 cm' : '5 ft 11 in', enAmt(eaten, u.energy), drank != null ? waterAmt(drank, water === 'ml' ? 'ml' : 'oz') : `– ${water === 'ml' ? 'mL' : 'oz'}`,
     u.distance === 'km' ? '5.8 km' : '3.6 mi', clock(new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), p)];
   return <SetPage back={st('settings')} title={st('settingsUnitsTitle')} testID="settings-units">
     <List>
@@ -469,11 +510,13 @@ export function UnitsPage() {
 }
 
 /* ---------- Workout settings ---------- */
+/** Wide enough that five plates never fit the 329 pt row on a 393 pt iPhone, so the seven wrap 4 + 3 as the mockup does. */
+const PLATE_CHIP_MIN = 60;
 /** `.st-plates .chip`: a 40 pt plate pill in the display face with even figures, on the grouped list's inner fill; Training when you have it. */
 function PlateChip({ label, a11y, selected, onPress }: { label: string; a11y: string; selected: boolean; onPress: () => void }) {
   const k = useKit();
   return <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ selected }} onPress={onPress} hitSlop={{ top: 4, bottom: 4 }}
-    style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center',
+    style={{ minHeight: 40, minWidth: PLATE_CHIP_MIN, paddingHorizontal: 15, borderRadius: 999, justifyContent: 'center', alignItems: 'center',
       backgroundColor: selected ? k.c.training : k.dark ? k.c['surface-2'] : k.c.bg, boxShadow: selected || k.dark ? undefined : k.cardEdge }}>
     <KitText weight={600} size={13.5} numeric color={selected ? 'on-accent' : 'text'}>{label}</KitText>
   </Tappable>;

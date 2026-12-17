@@ -2,7 +2,7 @@ import path from 'node:path';
 import { crashEvent, scrubText, usageEvent, sanitizeCapture, type CrashEvent } from '../src/telemetry/scrub';
 import { ROUTINE_SENTINELS, routineFixtureRows } from '../fixtures/routines';
 
-const mockSentry={init:jest.fn(),close:jest.fn(()=>Promise.resolve()),setUser:jest.fn()};
+const mockSentry={init:jest.fn(),close:jest.fn(()=>Promise.resolve()),setUser:jest.fn(),captureException:jest.fn()};
 const mockPh={identify:jest.fn(),reset:jest.fn(),capture:jest.fn(),optIn:jest.fn(()=>Promise.resolve()),optOut:jest.fn(()=>Promise.resolve())};
 const mockPostHogCtor=jest.fn(()=>mockPh);
 jest.mock('@sentry/react-native',()=>mockSentry);
@@ -166,4 +166,18 @@ test('the phone-only build swaps the SDK file for a no-op',()=>{
   expect(config!.resolver.resolveRequest(context,'./sdk','ios').filePath).toBe(path.join(root,'src/phone-only/telemetry-sdk.ts'));
   expect(()=>config!.resolver.resolveRequest(context,'@sentry/react-native','ios')).toThrow();
   expect(()=>config!.resolver.resolveRequest(context,'posthog-react-native','ios')).toThrow();
+});
+
+test('a crash a screen caught is sent only while crash reports are on, and goes through the same scrubbing',()=>{
+  const error=new Error('Fixture crash');
+  sdk.reportCrash(error);
+  expect(mockSentry.captureException).not.toHaveBeenCalled();
+  sdk.applyTelemetry({crashReports:true,analytics:false},keys);
+  sdk.reportCrash(error);
+  expect(mockSentry.captureException).toHaveBeenCalledWith(error);
+  const beforeSend=(mockSentry.init.mock.calls[0] as unknown as [{beforeSend:(e:unknown)=>unknown}])[0].beforeSend;
+  expect(JSON.stringify(beforeSend({message:'weight 82.5 for will@example.com'}))).not.toMatch(/82|example\.com/);
+  sdk.applyTelemetry({crashReports:false,analytics:false},keys);
+  sdk.reportCrash(error);
+  expect(mockSentry.captureException).toHaveBeenCalledTimes(1);
 });

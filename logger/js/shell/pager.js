@@ -407,6 +407,7 @@ app.goTab = function (to, opts = {}) {
   if (to === "settings" && app.ui.tab !== "settings") app.ui.prevTab = app.ui.tab;
   app.ui.edit = null;
   app.ui.briefEdit = false;
+  if (to !== "daily-routines") app.ui.routineJump = null;   // a Home jump only widens Focus mode until the tab is left
   app.ui.tab = to;
   if (same && to === "insights") app.ui.iseg = "trends";
   if (same && to === "food") app.ui.foodDay = null;

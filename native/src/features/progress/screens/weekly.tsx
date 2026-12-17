@@ -7,11 +7,12 @@ import { fill, fmt, hm, signed, wtS, wtV } from '../format';
 import { useProgress } from '../use-progress';
 import { Chart } from '../viz';
 import { weekLines } from '../tiles/more';
+import { hmShort } from '../metric';
 import { Big, Cap, Card, Foot, Page, Split, Txt, hmUnits } from './parts';
 
 /** The weekly report: a few fixed sentences filled with this week's numbers. */
 export function WeeklyScreen() {
-  const d = useProgress(), k = useKit(), { R } = weekLines(d), T0 = d.training, B = d.baseline.score, u = d.unit;
+  const d = useProgress(), k = useKit(), { R } = weekLines(d), T0 = d.training, B = R.usual, u = d.unit;
   const from = parseDay(R.from), to = parseDay(R.to);
   const title = `${weekday(R.from)} ${from.getDate()} ${t('progressTo')} ${weekday(R.to)} ${to.getDate()}`;
   const lead = [
@@ -26,7 +27,7 @@ export function WeeklyScreen() {
   ];
   const nights = R.shortNights.length === 2 ? `${R.shortNights[0]} ${t('progressAnd')} ${R.shortNights[1]}` : R.shortNights.join(', ');
   const slips = [
-    ...(R.shortNights.length ? [fill(t('progressSlipSleep'), { days: nights })] : []),
+    ...(R.shortNights.length ? [fill(t('progressSlipSleep'), { goal: hmShort(d.sleepGoalMin), days: nights })] : []),
     ...(R.lowSteps ? [fill(t('progressSlipSteps'), { n: R.lowSteps, goal: fmt(d.stepGoal) })] : []),
     ...(d.food.proteinG != null && d.food.proteinGoal && d.food.proteinG < d.food.proteinGoal ? [fill(t('progressSlipProtein'), { g: Math.round(d.food.proteinG), goal: Math.round(d.food.proteinGoal) })] : []),
   ];

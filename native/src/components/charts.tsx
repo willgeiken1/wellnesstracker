@@ -1,5 +1,6 @@
 import { View } from 'react-native';
-import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import { SvgText } from './svg-text';
 import { tokens } from '@/design/tokens';
 import { MIN_TEXT, useKit } from './kit-style';
 

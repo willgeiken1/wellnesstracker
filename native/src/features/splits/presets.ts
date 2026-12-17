@@ -3,7 +3,7 @@ import type { MuscleGroup } from '../workout/training-data';
 /** One exercise of a preset day: [library name, sets, fewest reps, most reps]. Names are the exercise library's own. */
 export type PresetExercise = readonly [name: string, sets: number, repMin: number, repMax: number];
 export interface PresetDay { name: string; focus: readonly MuscleGroup[] | null; ex: readonly PresetExercise[] }
-export type PresetKey = 'ppl' | 'ul' | 'fb' | 'arnold' | 'bro' | 'phul';
+export type PresetKey = 'ppl' | 'ppl3' | 'ul' | 'fb' | 'arnold' | 'bro' | 'phul';
 export interface SplitPreset {
   key: PresetKey;
   name: string;
@@ -24,7 +24,7 @@ const d = (name: string, focus: readonly MuscleGroup[] | null, ex: readonly Pres
  * so each day's muscles, equipment and the weekly sets come from the same bank the picker browses.
  */
 export const SPLIT_PRESETS: readonly SplitPreset[] = [
-  { key: 'ppl', name: 'Push Pull Legs', blurb: 'Pressing, pulling and legs, each twice in a six-day cycle.', level: 'Intermediate', perWeek: 5, week: [0, 1, 2, 3, 4, 5, -1],
+  { key: 'ppl', name: 'Push Pull Legs', blurb: 'Pressing, pulling and legs, each twice through. For 5 or 6 sessions a week.', level: 'Intermediate', perWeek: 5, week: [0, 1, 2, 3, 4, 5, -1],
     days: [
       d('Push A', null, [['Bench Press', 4, 3, 5], ['Overhead Press', 3, 6, 8], ['Incline Dumbbell Press', 3, 8, 10], ['Dumbbell Lateral Raise', 4, 12, 15], ['Cable Tricep Pulldown', 3, 10, 12]]),
       d('Pull A', null, [['Barbell Row', 4, 6, 8], ['Pull-Up', 4, 5, 8], ['Lat Pulldown Machine', 3, 8, 10], ['Face Pull', 4, 12, 15], ['Hammer Curl', 4, 8, 10]]),
@@ -68,7 +68,13 @@ export const SPLIT_PRESETS: readonly SplitPreset[] = [
       d('Lower size', ['Quads', 'Hamstrings', 'Glutes', 'Calves'], [['Front Squat', 4, 8, 12], ['Bulgarian Split Squat', 3, 8, 12], ['Leg Extension', 3, 10, 15], ['Lying Leg Curl', 3, 10, 15], ['Seated Calf Raise', 4, 10, 15], ['Hip Thrust', 3, 8, 12]]),
     ] },
 ];
-export const splitPreset = (key: unknown) => SPLIT_PRESETS.find(p => p.key === key) ?? null;
+/** Push Pull Legs as three days, one of each: the Change split library lists it beside the six-day one (mockup v33). It uses
+ * the six-day split's A days, named without their letter. */
+const PPL3: SplitPreset = { key: 'ppl3', name: 'Push Pull Legs', blurb: 'One push, one pull and one legs day. Easy to fit around a busy week.', level: 'All levels',
+  perWeek: 3, week: [0, -1, 1, -1, 2, -1, -1], days: SPLIT_PRESETS[0].days.slice(0, 3).map(x => ({ ...x, name: x.name.replace(/\s+A$/, '') })) };
+/** The presets the Change split library lists, in its order: the six above with the three-day Push Pull Legs after the six-day one. */
+export const LIBRARY_PRESETS: readonly SplitPreset[] = [SPLIT_PRESETS[0], PPL3, ...SPLIT_PRESETS.slice(1)];
+export const splitPreset = (key: unknown) => LIBRARY_PRESETS.find(p => p.key === key) ?? null;
 
 /** The kinds of day in a split, in words ("Push · Pull · Legs"): each day's name without its A, B or number. */
 export function dayKinds(days: readonly { name: string }[]) {
@@ -100,4 +106,22 @@ export function suggestFor(muscle: MuscleGroup, groupOf: (exercise: string) => M
     if (groupOf(e[0]) === muscle && !out.some(x => x[0] === e[0])) out.push([e[0], 3, 8, 12]);
   }
   return out;
+}
+
+/** The sizes a preset comes in, in days per cycle: PPL as 3 or 6 days, Upper Lower as 2 or 4. The first is the default. */
+export function presetSizes(key: PresetKey): number[] {
+  const p = splitPreset(key);
+  if (!p) return [];
+  if (key === 'ppl') return [3, 6];
+  if (key === 'ul') return [2, 4];
+  return [p.days.length];
+}
+/** A preset cut to `size` days: the first of each kind of day, named without its A or B ("Push A" is "Push"), with a
+ * week to match. Any size it doesn't come in gives the preset as it is. */
+export function sizedPreset(p: SplitPreset, size: number): SplitPreset {
+  if (size >= p.days.length || !presetSizes(p.key).includes(size)) return p;
+  const days = p.days.slice(0, size).map(x => ({ ...x, name: x.name.replace(/\s+[AB]$/, '') }));
+  const week = size === 3 ? [0, -1, 1, -1, 2, -1, -1] : size === 2 ? [0, 1, -1, 0, 1, -1, -1] : defaultWeek(size);
+  return { ...p, days, perWeek: week.filter(w => w >= 0).length, week,
+    blurb: p.key === 'ppl' ? 'Pressing, pulling and legs, in a three-day cycle.' : p.key === 'ul' ? 'Upper body and lower body on alternating days.' : p.blurb };
 }

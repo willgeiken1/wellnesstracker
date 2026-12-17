@@ -319,7 +319,7 @@ describe('what a tick took off on hand', () => {
     expect(reopened(repo).used).toEqual({ [TODAY]: { fc: 1 } });
   });
 
-  test('history older than the store keeps goes with its value, and signing out erases the rest', async () => {
+  test('old history keeps its value through later saves, and signing out erases it all', async () => {
     const { repo, count, db } = await account();
     const s = fixtureState();
     const old = addDays(TODAY, -200);
@@ -327,10 +327,10 @@ describe('what a tick took off on hand', () => {
     s.used = { [old]: { fa: 2 }, [TODAY]: { fc: 1 } };
     commitRoutinesState(repo, s, null);
     createLocalRoutinesStore(repo).toggleSkip('fb');
-    const gone = logRow(repo, 'fa', old);
-    expect(gone.deleted_at).not.toBeNull();
-    expect(gone.data.on_hand_used).toBeNull();
-    expect(reopened(repo).used).toEqual({ [TODAY]: { fc: 1 } });
+    const kept = logRow(repo, 'fa', old);
+    expect(kept.deleted_at).toBeNull();
+    expect(kept.data.on_hand_used).toBe(2);
+    expect(reopened(repo).used).toEqual({ [old]: { fa: 2 }, [TODAY]: { fc: 1 } });
     repo.wipe();
     expect(count('daily_logs')).toBe(0);
     expect(db.get<{ n: number }>(sql`SELECT count(*) AS n FROM daily_logs WHERE on_hand_used IS NOT NULL`)!.n).toBe(0);
@@ -411,7 +411,7 @@ describe('days', () => {
     expect(reopened(repo).log[TODAY].fb).toBe('d');
   });
 
-  test('history older than the store keeps is removed and keeps no values; a recent untick stays as an undone row', async () => {
+  test('a check-off older than four months is never removed by a later save, and still reads back', async () => {
     const { repo } = await account();
     const s = fixtureState();
     const old = addDays(TODAY, -200);
@@ -419,10 +419,25 @@ describe('days', () => {
     commitRoutinesState(repo, s, null);
     const oldRow = routineLogId(itemRowId('fa'), old);
     expect(repo.get('daily_logs', oldRow)!.data.status).toBe('done');
-    // The store drops days older than its history on its next write.
+    // Two saves from two opens of the store: the old day is in what they read and stays in what they write.
     createLocalRoutinesStore(repo).toggleSkip('fb');
-    expect(repo.get('daily_logs', oldRow)!.deleted_at).not.toBeNull();
-    expect(repo.get('daily_logs', oldRow)!.data.status).toBeNull();
+    createLocalRoutinesStore(repo).toggleDone('fc');
+    expect(repo.get('daily_logs', oldRow)!.deleted_at).toBeNull();
+    expect(repo.get('daily_logs', oldRow)!.data).toMatchObject({ status: 'done', undone: 0 });
+    expect(repo.list('daily_logs', true).filter(l => l.deleted_at !== null)).toEqual([]);
+    expect(reopened(repo).log[old]).toEqual({ fa: 'd' });
+  });
+
+  test('taking back an old check-off on purpose keeps its row, marked undone', async () => {
+    const { repo } = await account();
+    const s = fixtureState();
+    const old = addDays(TODAY, -200);
+    s.log[old] = { fa: 'd' };
+    commitRoutinesState(repo, s, null);
+    createLocalRoutinesStore(repo).toggleDone('fa', old);
+    const row = repo.get('daily_logs', routineLogId(itemRowId('fa'), old))!;
+    expect(row.deleted_at).toBeNull();
+    expect(row.data).toMatchObject({ status: 'done', undone: 1 });
     expect(reopened(repo).log[old]).toBeUndefined();
   });
 });

@@ -26,7 +26,7 @@ describe("Oura's part of Recovery", () => {
     ];
     expect(await readOuraRecovery(ring(fresh, rows), DAYS, NOW)).toEqual({
       readiness: [81, null, 85], sleepScore: [77, null, null], hrv: [42, null, null], restingHeartRate: [54, null, 52],
-      night: { deep: 90, core: 240, rem: 120, asleep: 0, awake: 30 },
+      night: { deep: 90, core: 240, rem: 120, asleep: 0, awake: 30 }, checkedAt: '2026-11-12T15:00:00.000Z',
     });
   });
   test('no stages for last night means no night', async () => {

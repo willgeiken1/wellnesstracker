@@ -57,7 +57,9 @@ export function weekOf(day: string, wk?: WeekFirst) {
   const m = (x: Date) => x.toLocaleDateString('en-US', { month: 'short' });
   return m(a) === m(b) ? `${m(a)} ${a.getDate()} to ${b.getDate()}` : `${m(a)} ${a.getDate()} to ${m(b)} ${b.getDate()}`;
 }
-const dayIndexTap = (d: Data) => (i: number) => { const day = weekDays(d.day, d.wk)[i]; if (day <= d.today) pickFoodDay(day); };
+/** A tapped day: Food shows it. A Food tile placed on another tab also opens Food, so the picked day is in sight (tilelib.js act()). */
+const showDay = (p: TileRenderProps, day: string) => { pickFoodDay(day); if (p.host) foodRoutes.tab(); };
+const dayIndexTap = (d: Data, p: TileRenderProps) => (i: number) => { const day = weekDays(d.day, d.wk)[i]; if (day <= d.today) showDay(p, day); };
 
 /* 1. Calories */
 const Calories: TileBody = ({ p, d }) => {
@@ -122,7 +124,7 @@ const Macros: TileBody = ({ p, d }) => {
   // Shares of calories are worked out only when protein, carbs and fat are all known; otherwise they read as unknown, never 0%.
   const whole = macrosComplete(v.items);
   const sp = macroPercents(known(v.p), known(v.c), known(v.f)), pct = (i: number) => whole ? `${sp.pc[i]}%` : '–';
-  const split = (h: number) => <View accessible accessibilityRole="image" accessibilityLabel={whole ? tx('foodSplitA11y', { p: sp.pc[0], c: sp.pc[1], f: sp.pc[2] }) : t('foodSplitUnavailable')}>
+  const split = (h: number) => <View accessible accessibilityRole="image" accessibilityLabel={whole ? tx('foodSplitA11y', { p: sp.pc[0], c: sp.pc[1], f: sp.pc[2] }) : t(v.items.length ? 'foodSplitUnavailable' : 'foodNothingYet')}>
     <SplitBar h={h} track={whole ? undefined : k.c['surface-2']} parts={whole ? [{ v: sp.kcal[0], color: c('p') }, { v: sp.kcal[1], color: c('c') }, { v: sp.kcal[2], color: c('f') }] : []} /></View>;
   if (p.size === 'M') return <View accessible accessibilityLabel={aria} style={col}>
     <View style={{ flexDirection: 'row', gap: 14 }}>{MAC.map(([key, name]) => <View key={key} style={{ flex: 1, minWidth: 0 }}>
@@ -176,7 +178,7 @@ const Protein: TileBody = ({ p, repo, d }) => {
   const hitM = v.meals.filter(m => known(m.p) >= PER_MEAL).length, nMeals = v.meals.length;
   const wk = proteinWeek(repo, d), sel = weekday(d.day, d.wk);
   const wkCols = (H: number, cw: number) => <Cols vals={wk} H={H} cw={cw} max={Math.max(goal * 1.15, Math.max(0, ...wk.map(x => x ?? 0)) * 1.04)} goal={goal} sel={sel}
-    live={weekDays(d.day, d.wk).indexOf(d.today)} labels={weekLetters(d.wk)} onDay={live(p) ? dayIndexTap(d) : undefined} aria={(i, x) => `${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : tx('foodGramsProtein', { g: Math.round(x) })}`}
+    live={weekDays(d.day, d.wk).indexOf(d.today)} labels={weekLetters(d.wk)} onDay={live(p) ? dayIndexTap(d, p) : undefined} aria={(i, x) => `${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : tx('foodGramsProtein', { g: Math.round(x) })}`}
     label={tx('foodProteinByDay', { g: goal })} />;
   const toGo = togo == null ? t('foodNotOnFoods') : togo > 0 ? <><B>{togo} g</B> {t('foodToGoWord')}</> : t('foodTargetMet');
   if (p.size === 'S') {
@@ -316,7 +318,7 @@ const Water: TileBody = ({ p, repo, d }) => {
     {d.isToday ? <WaterRow cs={qs} repo={repo} d={d} style={{ marginTop: 'auto' }} /> : <Sub style={{ marginTop: 'auto' }}>{shortDate(d.day)}</Sub>}</View>;
   return <View style={col}>{head}<View style={{ marginTop: 12 }}>{cells(20)}</View>
     <View style={{ marginTop: 14 }}><Cols vals={ww} H={100} cw={18} max={goal * 1.25} goal={goal} sel={weekday(d.day, d.wk)} live={days.indexOf(d.today)} color="water" labels={weekLetters(d.wk)}
-      onDay={live(p) ? dayIndexTap(d) : undefined} vfmt={x => waterNum(x, u)} aria={(i, x) => `${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : waterAmt(x, u)}`} label={tx('foodWaterByDay', { goal: waterAmt(goal, u) })} /></View>
+      onDay={live(p) ? dayIndexTap(d, p) : undefined} vfmt={x => waterNum(x, u)} aria={(i, x) => `${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : waterAmt(x, u)}`} label={tx('foodWaterByDay', { goal: waterAmt(goal, u) })} /></View>
     {d.isToday ? <WaterRow cs={qs} repo={repo} d={d} style={{ marginTop: 'auto' }} /> : <Sub style={{ marginTop: 'auto' }}>{tx('foodLoggedClosed', { day: shortDate(d.day) })}</Sub>}
   </View>;
 };
@@ -336,7 +338,7 @@ const Week: TileBody = ({ p, repo, d }) => {
   const VF = (x: number) => pv ? num(x) : EN(d, x), AV = avg == null ? '–' : VF(avg), dlt = avg != null && pavg != null ? avg - pavg : null, logged = known(vals).length;
   const C = (H: number, cw: number, vl?: boolean, ls?: number) => <Cols vals={vals} H={H} cw={cw} max={mx} goal={lastMode ? null : goal} band={lastMode ? null : 0.1} last={lastMode ? prev : null}
     sel={weekday(d.day, d.wk)} live={liveI >= 0 ? liveI : null} vlab={vl} labels={weekLetters(d.wk)} labelSize={ls} vfmt={x => pv ? String(Math.round(x)) : `${(enValue(x, d.eu) / 1000).toFixed(1)}k`}
-    onDay={live(p) ? dayIndexTap(d) : undefined} label={pv ? t('foodProteinByDayPlain') : t('foodCaloriesByDay')}
+    onDay={live(p) ? dayIndexTap(d, p) : undefined} label={pv ? t('foodProteinByDayPlain') : t('foodCaloriesByDay')}
     aria={(i, x) => `${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : `${VF(x)} ${u}${i === liveI ? ` ${t('foodSoFar')}` : ''}`}${lastMode ? `, ${t('foodWeekBefore')} ${prev[i] == null ? t('foodNothingLogged') : VF(prev[i]!)}` : ''}`} />;
   const cmp = dlt == null ? t('foodNoWeekCompare') : tx(dlt >= 0 ? 'foodMoreADay' : 'foodLessADay', { v: VF(Math.abs(dlt)), u });
   if (p.size === 'S') return <View style={col}>
@@ -454,7 +456,8 @@ function Timeline({ d, w, h, mh, mw = 6, target, ticks }: { d: Data; w: number; 
   </View>;
 }
 const Timing: TileBody = ({ p, repo, d }) => {
-  const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : (W.live ? Math.max(W.last!, W.now) : W.last!) - W.first;
+  // The window is first meal to last meal, today too (the design's 7h 40m); the band on the line still runs on to now.
+  const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : W.last! - W.first;
   const close = tg && W.first != null ? W.first + tg : null;
   const note = W.first == null ? t('foodNothingLoggedYet') : tg ? W.live ? <>{t('foodWindowCloses')} <B>{hm(close!, d.ck)}</B></> : span <= tg ? tx('foodInsideWindow', { n: tg }) : tx('foodPastWindow', { d: dur(span - tg), n: tg })
     : <>{t('foodLastMeal')} <B>{hm(W.last!, d.ck)}</B></>;
@@ -584,7 +587,7 @@ const Net: TileBody = ({ p, repo, d }) => {
       <Sub size={12} style={{ width: 52 }}>{name}</Sub><WellBar frac={(x ?? 0) / m} h={H} color={c} /><KitText weight={700} size={13.5} lineHeight={1} numeric style={{ width: 62, textAlign: 'right' }}>{E(x)}</KitText></View>)}</View>; };
   const weekCols = (H: number, cw: number, vl?: boolean, ls = 10.5) => <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>{eat.map((x, i) => {
     const hE = (x ?? 0) / mx * H, hB = Math.min(x ?? 0, bw[i] ?? 0) / mx * H, sel = weekday(d.day, d.wk) === i, lv = i === liveI;
-    return <Tappable key={i} dim="fill" disabled={!live(p) || days[i] > d.today} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => pickFoodDay(days[i])}
+    return <Tappable key={i} dim="fill" disabled={!live(p) || days[i] > d.today} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => showDay(p, days[i])}
       accessibilityLabel={`${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : txe(d, 'foodNetA11y', { eaten: E(x), burned: E(bw[i]), net: E(nets[i]) })}`} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
       {vl ? <KitText weight={700} size={10.5} lineHeight={1} numeric color={sel ? k.c.food : 'text-muted'} style={{ height: 11 }}>{nets[i] == null ? '' : `${(enValue(nets[i]!, d.eu) / 1000).toFixed(1)}k`}</KitText> : null}
       <View style={[{ width: cw, height: H, borderRadius: cw / 2, overflow: 'hidden' }, sel && { boxShadow: `0px 0px 0px 2px ${k.c.surface}, 0px 0px 0px 3.5px ${k.c.food}` }]}>

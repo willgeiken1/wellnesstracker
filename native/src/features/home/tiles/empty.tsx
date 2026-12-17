@@ -6,7 +6,7 @@ import { TileIcon } from '@/features/tiles/tile-icon';
 import type { EmptyReason } from './state';
 
 const COPY: Record<EmptyReason, MessageKey> = {
-  connect: 'homeEmptyConnect', today: 'homeEmptyToday', night: 'homeEmptyNight', targets: 'homeEmptyTargets', next: 'homeEmptyNext',
+  connect: 'homeEmptyConnect', ring: 'homeEmptyRing', ringSync: 'homeEmptyRingSync', today: 'homeEmptyToday', night: 'homeEmptyNight', targets: 'homeEmptyTargets', next: 'homeEmptyNext',
   score: 'homeEmptyScore', weigh: 'homeEmptyWeigh', bodyFat: 'homeEmptyBodyFat', routines: 'homeEmptyRoutines', detail: 'homeEmptyDetail',
   foodUnknown: 'homeEmptyFoodUnknown',
 };

@@ -118,6 +118,7 @@ export function install(window) {
   }
   function head(ctx, icon, color, title, meta) {
     let T = ctx.T;
+    if (ctx.covered) meta = ''; /* Hide numbers: the header's figure (Goal 178 lb, 160 kcal left) goes with the body's */
     return '<div style="position:absolute;left:' + P + 'px;top:' + P + 'px;width:' + (ctx.frame.w - 2 * P) + 'px;height:20px;display:flex;align-items:center;gap:6px;white-space:nowrap">' +
       '<span style="display:flex;flex:none;align-items:center;justify-content:center;width:18px;height:20px">' + ctx.icon(icon, 18, color) + '</span>' +
       '<span style="font-size:14px;font-weight:600;line-height:20px;color:' + T.text + '">' + title + '</span>' +
@@ -676,7 +677,7 @@ export function install(window) {
   function cplate(ctx, x, y, w, h, c, ml) {
     let T = ctx.T, col = T.water, tight = w < 72, mid = w < 100, named = w >= 150;
     let label = (named ? '<span style="color:' + T.text + ';font-weight:600;overflow:hidden;text-overflow:ellipsis;min-width:0">' + esc(c.name) + '</span><span style="color:' + T.muted + ';font-weight:600;flex:none">·</span>' : '') +
-      (tight ? '<span style="flex:none;font-variant-numeric:tabular-nums">' + wcSize(c, ml).replace(/ (oz|mL)$/, '<span style="font-size:10.5px;font-weight:600;margin-left:1.5px;letter-spacing:0">$1</span>') + '</span>'
+      (tight ? '<span style="flex:none;font-variant-numeric:tabular-nums">' + wcSize(c, ml).replace(/ (oz|mL)$/, '<span style="font-size:11px;font-weight:600;margin-left:1.5px;letter-spacing:0">$1</span>') + '</span>'
         : '<span style="flex:none;font-variant-numeric:tabular-nums">' + wcSize(c, ml) + '</span>');
     return qbtn(x, y, w, h, DP.plate(T, 14) + 'color:' + col + ';gap:' + (tight ? 2 : mid ? 4 : 6) + 'px;padding:0 ' + (tight ? 2 : mid ? 6 : 12) + 'px;', 'data-ql="water" data-wc="' + esc(c.id) + '"', 'Add ' + c.name + ', ' + wcSaid(c, ml),
       '<span style="display:flex;flex:none">' + ctx.icon('wc-' + c.icon, tight ? 16 : 18, col) + '</span><span style="display:flex;align-items:center;gap:5px;min-width:0;font-family:' + FB + ';font-size:' + (tight ? 13 : 14) + 'px;font-weight:700;line-height:1;white-space:nowrap;letter-spacing:' + (tight ? '-.02em' : '-.01em') + '">' + label + '</span>');

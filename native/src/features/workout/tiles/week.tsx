@@ -1,5 +1,6 @@
 import { Pressable, View } from 'react-native';
-import Svg, { Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { useAuth } from '@/auth/provider';
 import { alpha, mix } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
@@ -174,7 +175,8 @@ export function PlanTile(p: TileRenderProps) {
     <TileButton label={t('trainingSetUpPlan')} small ghost w={Math.min(150, body.w)} tint={tint} colors={colors} mode={mode} onPress={() => trainingNav.plan()} />
   </View>;
   if (options.order === 'last') list.sort((a, b) => (b.kind === 'live' ? '9' : b.last ?? '') .localeCompare(a.kind === 'live' ? '9' : a.last ?? ''));
-  const kl = (d: PlanDayView) => d.kind === 'live' ? t('trainingInProgress') : d.kind === 'next' ? t('trainingUpNext') : tr('trainingDayN', { n: d.index + 1 });
+  // The live day reads Now on the tile (as the split editor's badge), so it fits a third of the tile whole; VoiceOver says In progress.
+  const kl = (d: PlanDayView, said = false) => d.kind === 'live' ? t(said ? 'trainingInProgress' : 'splitBadgeNow') : d.kind === 'next' ? t('trainingUpNext') : tr('trainingDayN', { n: d.index + 1 });
   if (size === 'S') {
     const R = 40, cx = 70, cy = 46, seg = 360 / plan.days.length, rad = Math.PI / 180;
     const center = live?.name ?? plan.next?.name ?? '';
@@ -188,7 +190,7 @@ export function PlanTile(p: TileRenderProps) {
             stroke={d.kind === 'live' ? tint : doneWeek ? mix(tint, colors.surface, 0.55) : mix(tint, colors['surface-2'], 0.14)} strokeWidth={d.kind ? 10 : 8} strokeLinecap="round" strokeDasharray={d.kind === 'next' ? '3 3' : undefined} />;
         })}
         <SvgText x={70} y={45} textAnchor="middle" fill={colors.text} fontFamily={tokens.font.heading} fontSize={14}>{center}</SvgText>
-        <SvgText x={70} y={60} textAnchor="middle" fill={colors['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={10.5}>{live ? t('trainingInProgressLower') : t('trainingUpNextLower')}</SvgText>
+        <SvgText x={70} y={60} textAnchor="middle" fill={colors['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{live ? t('trainingInProgressLower') : t('trainingUpNextLower')}</SvgText>
       </Svg>
       <S colors={colors} style={{ marginTop: 'auto' }}>{t('trainingNextColon')}<B colors={colors}>{plan.next?.name ?? ''}</B></S>
     </View>;
@@ -196,17 +198,20 @@ export function PlanTile(p: TileRenderProps) {
   const L = size === 'L', cols = L ? 2 : 3, ch = L ? 66 : 52, gap = 8, cw = (body.w - gap * (cols - 1)) / cols;
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, marginTop: L ? 0 : 'auto' }}>
-      {list.slice(0, L ? 6 : 6).map(d => <Pressable key={d.routineId} accessibilityRole="button" accessibilityLabel={`${d.name}, ${kl(d)}${d.last && d.kind !== 'live' ? `, ${tr('trainingLastOn', { day: dayLabel(d.last) })}` : ''}`}
+      {list.slice(0, L ? 6 : 6).map(d => <Pressable key={d.routineId} accessibilityRole="button" accessibilityLabel={`${d.name}, ${kl(d, true)}${d.last && d.kind !== 'live' ? `, ${tr('trainingLastOn', { day: dayLabel(d.last) })}` : ''}`}
         onPress={() => repository && (d.kind === 'live' ? trainingNav.logger() : startTraining(repository, d.routineId))}
         style={({ pressed }) => ({ width: cw, height: ch, borderRadius: 14, transform: [{ scale: pressed ? DAY_PRESS_SCALE : 1 }] })}>
         <TileSurface spec={plate(colors, mode, 14)} width={cw} height={ch} />
+        {/* The live day's outline is an absolute layer inside the cell (behind its text, which has no fill), as the mockup's inset ring is, so it takes no room from "In progress". */}
+        {d.kind === 'live' ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 14, borderWidth: 1.5, borderColor: tint }} /> : null}
         <View style={{ flex: 1, justifyContent: 'center', gap: 3, paddingHorizontal: 11, borderRadius: 14,
-          backgroundColor: d.kind === 'next' ? alpha(tint, mode === 'light' ? 0.1 : 0.14) : undefined, borderWidth: d.kind === 'live' ? 1.5 : 0, borderColor: tint }}>
-          <K colors={colors} size={9.5} color={d.kind ? tint : undefined}>{kl(d)}</K>
+          backgroundColor: d.kind === 'next' ? alpha(tint, mode === 'light' ? 0.1 : 0.14) : undefined }}>
+          {/* 11 pt, the smallest text the app draws, as the mockup's `.trt-day .k`; its lines are 1.2 high (`.trt-day span`) so all four fit the cell. */}
+          <K colors={colors} size={11} color={d.kind ? tint : undefined}>{kl(d)}</K>
           <T w={600} s={13.5} lh={1.2} c={colors.text}>{d.name}</T>
           {L ? <>
-            <S colors={colors} size={11.5}>{tr('trainingDaySummary', { n: d.exercises.length, sets: d.sets })}</S>
-            <S colors={colors} size={11.5}>{d.kind === 'live' ? t('trainingStartedToday') : d.last ? tr('trainingLastOn', { day: dayLabel(d.last) }) : t('trainingNotYet')}</S>
+            <S colors={colors} size={11.5} style={{ lineHeight: 14 }}>{tr('trainingDaySummary', { n: d.exercises.length, sets: d.sets })}</S>
+            <S colors={colors} size={11.5} style={{ lineHeight: 14 }}>{d.kind === 'live' ? t('trainingStartedToday') : d.last ? tr('trainingLastOn', { day: dayLabel(d.last) }) : t('trainingNotYet')}</S>
           </> : <S colors={colors} size={11.5}>{d.kind === 'live' ? t('trainingToday') : d.last ? monthDay(d.last) : t('trainingNotYet')}</S>}
         </View>
       </Pressable>)}

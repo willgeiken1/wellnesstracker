@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { router, useNavigation, type NativeStackNavigationOptions } from 'expo-router';
-import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
+import { SvgText } from '@/components/svg-text';
 import { EmptyState, Icon, KitText, Sheet, SheetHeader, Tappable, alpha, font, useKit } from '@/components/kit';
 import { GRABBER_ROOM } from '@/components/sheet';
 import { largeSheet } from '../navigation/presentation';
@@ -202,7 +203,7 @@ export function Gauge({ value, width }: { value: number | null; width: number })
     const whole = Math.abs(n - Math.round(n)) < 1e-9;
     marks.push(<Line key={`k${n}`} x1={x(n)} y1={whole ? 3 : 5} x2={x(n)} y2={8} stroke={whole ? rt.ink : rt.inkm} strokeWidth={whole ? 1.6 : 1.2} opacity={whole ? 1 : 0.6} />);
     if (whole || (max === 2 && Math.abs(n * 2 - Math.round(n * 2)) < 1e-9)) {
-      marks.push(<SvgText key={`l${n}`} x={x(n)} y={29} textAnchor="middle" fill={rt.inkm} fontFamily={tokens.font.heading} fontSize={10.5}>{pretty(n)}</SvgText>);
+      marks.push(<SvgText key={`l${n}`} x={x(n)} y={29} textAnchor="middle" fill={rt.inkm} fontFamily={tokens.font.heading} fontSize={11}>{pretty(n)}</SvgText>);
     }
   }
   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width, height: (width * 34) / 300 }}>

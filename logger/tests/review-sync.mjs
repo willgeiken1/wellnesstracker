@@ -36,7 +36,9 @@ const browser = await launchOfflineBrowser(chromium, { executablePath: CHROME })
 
 async function device(base, local, name) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await context.route("**/*", (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); return route.abort(); });
+  // The app now serves supabase-js itself. This harness plants its own fake client,
+  // so the real one stays unloaded, as it was when it came from a CDN this runner cannot reach.
+  await context.route("**/*", (route) => { const u = route.request().url(); if (u.startsWith(base) && !/\/js\/lib\/supabase-js-/.test(u)) return route.continue(); return route.abort(); });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
