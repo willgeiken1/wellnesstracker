@@ -99,6 +99,7 @@ export interface InlineItem {
   /** A shorter title where it sits on a tile or a pill. */ short?: string;
   hint?: string; value?: string; nav?: boolean; danger?: boolean;
   /** What VoiceOver says, where the title shown is shorter than the action. */ label?: string;
+  /** A row that opens more rows in the tray (Superset's partners): whether they are showing, for VoiceOver. */ expanded?: boolean;
   testID?: string; onPress: () => void;
 }
 /** A switch in a tray's rows: the whole row flips it, and the tray stays open. */
@@ -147,9 +148,32 @@ export function InlineRows({ items }: { items: (InlineItem | InlineSwitch)[] }) 
       // A switch's row flips it too; VoiceOver reaches the switch itself, which says its title and state.
       return sw ? <Tappable key={it.key} dim="none" accessible={false} onPress={() => it.onChange(!it.value)} style={row}>{inner}</Tappable>
         : <Tappable key={it.key} dim="row" testID={it.testID} accessibilityRole="button" accessibilityLabel={it.label ?? [it.title, it.value].filter(Boolean).join(', ')}
+          accessibilityHint={it.expanded && it.hint ? it.hint : undefined} accessibilityState={it.expanded == null ? undefined : { expanded: it.expanded }}
           onPress={it.onPress} style={row}>{inner}</Tappable>;
     })}
   </View>;
+}
+
+/** How more rows open under the row that asked for them (`.mo-sub`): a fade and a 6 pt drop, 320 ms. */
+export const SUB_MS = 320;
+
+/**
+ * More rows opened inside a tray by a row above them (`.mo-sub`, mockup v36: Superset's partners), with a short muted lead.
+ * They fade in and drop 6 pt into place as they appear; with Reduce Motion they are simply there.
+ */
+export function InlineSub({ lead, children, testID }: { lead?: string; children: ReactNode; testID?: string }) {
+  const { c, k } = useInlineColors(), reduce = k.reduceMotion;
+  const shown = useSharedValue(reduce ? 1 : 0), drop = useSharedValue(reduce ? 0 : -6);
+  useEffect(() => {
+    if (reduce) { shown.value = 1; drop.value = 0; return; }
+    shown.value = withTiming(1, { duration: SUB_MS, easing: EASE });
+    drop.value = withTiming(0, { duration: SUB_MS, easing: EASE });
+  }, [reduce, shown, drop]);
+  const style = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: drop.value }] }));
+  return <Animated.View testID={testID} style={style}>
+    {lead ? <Text style={[font(500, 12.5, 1.35), { color: c['text-muted'], marginHorizontal: 4, marginBottom: 8 }]}>{lead}</Text> : null}
+    {children}
+  </Animated.View>;
 }
 
 /** Links under tiles (`.mo-links`): a hairline above, then plain rows with an icon and a chevron. */

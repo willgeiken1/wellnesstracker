@@ -197,7 +197,7 @@ describe('the Today card', () => {
     const v = store.view()!, day = v.days[v.now.focus], n = day.exercises.length;
     await render(<Today />, { wrapper });
     const said = day.exercises.slice(0, 3).map(e => `${exLabel(e.name)}, new`).join('; ');
-    expect(sessionTileLabel.get()).toBe(`Today, ${day.name}, ${n} exercises, about ${new TrainingData(mockRepository as never).estimate(new TrainingData(mockRepository as never).plan().next!)} minutes. ${said}.${n > 3 ? ` and ${n - 3} more.` : ''} Start ${day.name}`);
+    expect(sessionTileLabel.get()).toBe(`Today, ${day.name}, ${n} exercises, about ${new TrainingData(mockRepository as never).estimate(new TrainingData(mockRepository as never).plan().next!)} minutes. Chest, back, shoulders. ${said}.${n > 3 ? ` and ${n - 3} more.` : ''} Start ${day.name}`);
     expect(sessionTileLabel.whole).toBe(true);
     expect(sessionTileLabel.action!()).toBe(`Start ${day.name}`);
     push.mockClear();
@@ -260,7 +260,8 @@ describe('the tracker', () => {
     // Rotate in order never names a weekday, and nothing here plans sets or reps.
     expect(screen.queryByText(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday/)).toBeNull();
     expect(screen.queryByText(/\bsets?\b|\breps?\b|\d+\s*×\s*\d+/i)).toBeNull();
-    // The tile is one button (the host's): nothing inside takes a press of its own, and Edit is its label.
+    // VoiceOver reads the tile as one button (the host's): the track's days switch by touch and by the tile's actions
+    // (splits-track.test), never as buttons of their own, and Edit is its label.
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByText('Edit', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.queryByText('Change today')).toBeNull();

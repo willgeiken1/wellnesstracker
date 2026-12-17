@@ -7,7 +7,7 @@ import { setComplete, sideDone, workoutRpeKey as rpeKey, type Draft, type Workou
 import { loadSettingsPrefs } from '@/features/settings/prefs-model';
 import { muscleLabel } from '@/i18n/en';
 import { clock, epley, muscleGroup } from '../training-data';
-import { tr, trCount } from '../tr';
+import { tr, trCount, trNames } from '../tr';
 import { warmRamp } from '../warmups';
 
 /** The effort scale the logger offers, as on the mockup. */
@@ -199,7 +199,7 @@ export function exerciseLines(e: ExerciseView) {
     : e.prev ? tr('trainingLastTime', { set: set(e.prev.w, e.prev.r) }) : trCount('trainingSetCount', e.total);
   const muscles = exMuscles(e.name), rest = tr('trainingRestShort', { time: clock(e.rest * 1000) });
   // In a superset the open line names its partners in place of the muscles.
-  const lead = e.superset.length ? tr('trainingSupersetNames', { names: e.superset.join(` ${tr('trainingAnd')} `) }) : muscles;
+  const lead = e.superset.length ? tr('trainingSupersetNames', { names: trNames(e.superset) }) : muscles;
   return { s1, s2: lead ? `${lead} · ${rest}` : rest.replace(/^./, c => c.toUpperCase()) };
 }
 

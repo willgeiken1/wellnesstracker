@@ -1231,7 +1231,7 @@ export const en = {
   sxTplName: '{name} ({n} days)', sxEquip: '{m} · {e}',
   // The split editor, direction A (Refined list): the tile, the editor, a day, its sheets and the mid-workout strip.
   saYourSplit: 'Your split', saRotates: 'Rotates in order · {days}{rest}', saAndRest: ' and a rest', saAndRests: ' and {n} rests', saWeekdaysRun: 'Set weekdays · {n} a week',
-  saNoDays: 'No days yet', saEdit: 'Edit', saEditSplit: 'Edit split', saThenBack: 'Then back to {name}', saTileEmpty: 'No days yet. Tap to add your first.',
+  saNoDays: 'No days yet', saEdit: 'Edit', saEditSplit: 'Edit split', saThenBack: 'Then back to {name}', saTapToSwitch: 'Tap a day to switch', saWaitsNext: '{name} waits and comes next', saTrackSwitch: 'Switch to {name}', saTrackBack: 'Back to {name}', saTileEmpty: 'No days yet. Tap to add your first.',
   saTileLabel: 'Your split, {name}', saStationToday: '{name}, today', saStation: '{day}, {name}', saChangeToday: 'Change today', saWeekDone: '{done} of {target} this week',
   saSplitName: 'Split name', saDayName: 'Day name', saRunsTopToBottom: 'Runs top to bottom', saToday: 'Today', saDayN: 'Day {n}',
   saAnd: ' and ', saTrain: 'Train', saRest: 'Rest', saNoWeekday: 'No weekday yet', saNoDaysBody: 'Add a day, or start again from a template under Your splits.',
@@ -1284,7 +1284,7 @@ export const en = {
   splitChangeSplit: 'Change split', splitSwapDay: 'Swap day', splitChangeNextShort: 'Change next',
   splitSwapTitleNext: 'Next session', splitSwapBody: 'Do this today instead of {name}. {name} waits and comes after it.',
   splitSwapBodyNext: 'Do this next instead of {name}. {name} waits and comes after it.',
-  splitToastSwap: '{to} today. {name} waits.', splitToastSwapNext: '{to} is next. {name} waits.', splitToastSkip: '{name} waits for tomorrow',
+  splitToastSwap: '{to} today. {name} waits.', splitToastSwapNext: '{to} is next. {name} waits.', splitToastIsNext: '{to} is next', splitToastBack: 'Back to {name}', splitToastSkip: '{name} waits for tomorrow',
   splitToastSkipFor: '{name} waits for {when}', splitToastTrain: '{name} is on for today', splitToastChosenToday: '{split} is your split. {name} is up today.',
   splitToastChosenNext: '{split} is your split. Next: {name}.', splitToastMine: '{name} is your split', splitUndo: 'Undo',
   splitDone: 'Done', splitDays_one: '{n} day', splitDays_other: '{n} days', splitEx_one: '{n} exercise', splitEx_other: '{n} exercises',
@@ -1989,6 +1989,10 @@ export const en = {
   wkRailSet: 'Set {n} of {total} · rest {time}', wkSetsDone: '{sets} done', wkRailTotals: '{done}/{total} sets · {vol} {unit}', wkLogWR: 'Log {set}',
   wkWarm: 'Warm', wkFail: 'Fail', wkSetN: 'Set {n}', wkWarmUp: 'Warm-up', wkFailSet: 'Failure set', wkUndoSet: 'Undo {label}', wkSwipeHint: 'Exercises',
   wkTrayHistory: 'History', wkTrayRest: 'Rest', wkTrayBar: 'Bar and steps', wkTrayUni: 'Unilateral', wkTrayUniHint: 'Log left and right separately', wkTraySuperset: 'Superset', wkTrayRemove: 'Remove',
+  wkTrayAddSuperset: 'Add to superset', wkTrayAddSupersetLabel: 'Add another exercise to this superset', wkTraySupersetPick: 'Pick the exercise to alternate with',
+  wkInSuperset: 'In a superset with {names}', wkSupersetLinked: '{name} is a superset with {names}', wkSupersetUnlinked: '{name} is no longer a superset with {names}',
+  wkRestEditFoot: 'After each set of {name}. Kept for {name} in every workout.', wkRestEditFootSuperset: 'After each round of the superset. Kept for {name} in every workout.',
+  wkRestSaved: 'Rest for {name} is {time}', wkRestNoExercise: 'No exercise', wkRestNoExerciseSub: 'Open Rest from an exercise in a workout.',
   wkAllExercises: 'All exercises', wkExercisesTitle: 'Exercises', wkSwipeNext: 'Pull up past the end for the next exercise', wkPrevEx: 'Previous exercise',
 } as const;
 export type MessageKey = keyof typeof en;

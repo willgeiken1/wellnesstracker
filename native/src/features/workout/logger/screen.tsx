@@ -6,7 +6,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
-import { InlineFoot, InlineRows, InlineTiles, useInlineTray, type InlineItem, type InlineSwitch } from '@/components/inline-actions';
+import { InlineFoot, InlineRows, InlineSub, InlineTiles, useInlineTray, type InlineItem, type InlineSwitch } from '@/components/inline-actions';
 import { alpha } from '@/components/kit-style';
 import { Tappable } from '@/components/tappable';
 import { useLayoutMotion } from '@/components/layout-motion';
@@ -23,7 +23,7 @@ import { tick } from '../haptics';
 import { trainingNav } from '../nav';
 import { SheetHost } from '../primitives';
 import { clock } from '../training-data';
-import { tr, trCount } from '../tr';
+import { tr, trCount, trNames } from '../tr';
 import { useWorkout } from '../use-workout';
 import { warmCount } from '../warmups';
 import { batchOf, dropNote, splitDayOf, splitNotes } from '../../splits/notes';
@@ -40,7 +40,7 @@ import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type Na
 import { RailNav } from './rail';
 import { LT, type LoggerColors, useLoggerColors } from './parts';
 import { HeaderRest, RestCapsule, RestKeeper, useRestControls } from './rest';
-import { ExerciseCard, FoldLine, type CardActs } from './rows';
+import { ExerciseCard, FoldLine, foldLine, type CardActs } from './rows';
 
 /** Leave the logger for the Training tab; the workout keeps going. */
 export function leaveLogger() {
@@ -102,6 +102,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   const [pad, setPad] = useState<PadState | null>(null), [padH, setPadH] = useState(PAD_GUESS);
   const [tagOpen, setTagOpen] = useState<string | null>(null), [flash, setFlash] = useState<{ id: string; index: number } | null>(null);
   const tray = useInlineTray(), [finishSheet, setFinishSheet] = useState(false), [stretch, setStretch] = useState<string | null>(null);
+  // The exercise whose tray shows Superset's partners (mockup v36). A tray opened fresh starts with them closed.
+  const [ssPick, setSsPick] = useState<string | null>(null);
   const [setup, setSetup] = useState<{ name: string; title: string } | null>(null), [barH, setBarH] = useState(88), [list, setList] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null), scrollY = useRef(0), timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const onScrollY = useCallback((y: number) => { scrollY.current = y; }, []);
@@ -246,23 +248,31 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   };
   /** The exercise's actions (mockup v35, Will Dec 13: inline), as a tray under its title that its ⋯ opens and closes:
    * History and the note; Rest, its bar and steps, Unilateral (a switch, before anything is logged) and Superset; then Swap,
-   * and Remove set apart in red. An action closes the tray, then runs; the switch flips in place. */
+   * and Remove set apart in red. An action closes the tray, then runs; the switch flips in place, and Superset opens its
+   * partners right in the tray (mockup v36, Will Dec 15). */
   const exerciseTray = (e: ExerciseView) => {
     const go = (fn: () => void) => () => tray.run(fn);
-    const eq = store.preferences().exercise(e.name).equipment, grouped = !!store.supersetGroup(e.entry);
+    const eq = store.preferences().exercise(e.name).equipment, mine = groupOf(e), picking = ssPick === e.entry.id;
+    // Superset adds a partner while the group has room (three at most) and someone is left to add.
+    const canAdd = mine.length < 3 && view.exercises.length > mine.length;
     const rows: (InlineItem | InlineSwitch)[] = [
       ...(past ? [] : [{ key: 'rest', icon: 'timer' as const, title: tr('wkTrayRest'), value: clock(e.rest * 1000), nav: true, label: tr('trainingRestFor'), testID: 'tray-rest',
-        onPress: go(() => trainingNav.rest(e.entry.id)) }]),
+        onPress: go(() => trainingNav.restEdit(e.entry.id)) }]),
       // Its own bar, plate step, unit and notes, kept for every workout with this exercise.
       { key: 'bar', icon: 'mo-bar', title: !eq || eq === 'machine' || eq === 'cable' ? tr('machineSetup') : tr('wkTrayBar'), nav: true, testID: 'tray-bar',
         onPress: go(() => setSetup({ name: e.name, title: setupLabel(eq) })) },
       // Unilateral is set before any set or side is logged, as before, so a logged set never changes shape.
       ...(store.hasLogged(e.entry.id) ? [] : [{ key: 'uni', icon: 'mo-uni' as const, title: tr('wkTrayUni'), hint: tr('wkTrayUniHint'), value: e.unilateral, testID: 'tray-uni',
         onChange: (on: boolean) => run(() => store.setUnilateral(e.entry.id, on)) }]),
-      ...(grouped ? [{ key: 'unlink', icon: 'mo-ss' as const, title: tr('trainingSupersetUnlink'), testID: 'tray-unlink', onPress: go(() => run(() => store.unlinkSuperset(e.entry.id))) }] : []),
-      ...(view.exercises.length > e.superset.length + 1 ? [{ key: 'ss', icon: 'mo-ss' as const, title: tr('wkTraySuperset'), nav: true, label: tr('trainingSupersetLink'), testID: 'tray-superset',
-        onPress: go(() => supersetWith(e)) }] : []),
+      ...(e.superset.length ? [{ key: 'unlink', icon: 'mo-ss' as const, title: tr('trainingSupersetUnlink'), hint: tr('trainingSupersetNames', { names: trNames(e.superset) }),
+        testID: 'tray-unlink', onPress: go(() => unlink(e)) }] : []),
+      // Opens and closes the partners under it; the tray stays open.
+      ...(canAdd ? [{ key: 'ss', icon: 'mo-ss' as const, title: mine.length > 1 ? tr('wkTrayAddSuperset') : tr('wkTraySuperset'),
+        hint: picking ? tr('wkTraySupersetPick') : undefined, nav: !picking, expanded: picking, testID: 'tray-superset',
+        label: mine.length > 1 ? tr('wkTrayAddSupersetLabel') : tr('trainingSupersetLink'),
+        onPress: () => setSsPick(p => (p === e.entry.id ? null : e.entry.id)) }] : []),
     ];
+    const partners = picking && canAdd ? view.exercises.filter(x => !mine.includes(x.entry.id)) : [];
     return <View style={{ gap: 8 }}>
       <InlineTiles items={[
         { key: 'history', icon: 'history', title: tr('wkTrayHistory'), label: tr('trainingExHistory'), testID: 'tray-history', onPress: go(() => trainingNav.exercise(e.name)) },
@@ -270,6 +280,11 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
           onPress: go(() => e.note == null ? store.repo.localSave(noteOpenKey(e.entry.id), true) : saveNote(e, null)) },
       ]} />
       <InlineRows items={rows} />
+      {partners.length ? <InlineSub lead={tr('trainingSupersetPick')} testID="tray-partners">
+        <InlineRows items={partners.map(x => ({ key: `pair:${x.entry.id}`, icon: 'plus' as const, title: x.label,
+          hint: x.superset.length ? tr('wkInSuperset', { names: trNames(x.superset) }) : foldLine(x),
+          label: tr('supersetWith', { name: x.label }), testID: `tray-pair-${x.entry.id}`, onPress: go(() => linkWith(e, x)) }))} />
+      </InlineSub> : null}
       <InlineFoot items={[
         { key: 'swap', icon: 'swap', title: tr('sxSwapExercise'), testID: 'tray-swap', onPress: go(() => trainingNav.picker({ mode: 'replace', entry: e.entry.id })) },
         { key: 'remove', icon: 'trash', title: tr('trainingRemoveExercise'), short: tr('wkTrayRemove'), danger: true, testID: 'tray-remove', onPress: go(() => run(() => {
@@ -280,15 +295,36 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       ]} />
     </View>;
   };
-  /** Pick a partner to alternate sets with: they join one superset, of three at most (a partner's own pair comes along when it fits). */
-  const supersetWith = (e: ExerciseView) => {
-    const groupOf = (x: ExerciseView) => { const g = store.supersetGroup(x.entry); return g ? view.exercises.filter(y => store.supersetGroup(y.entry) === g).map(y => y.entry.id) : [x.entry.id]; };
-    const mine = groupOf(e), others = view.exercises.filter(x => !mine.includes(x.entry.id));
-    actionSheet({ title: tr('supersetWith', { name: e.label }), message: tr('trainingSupersetPick'), actions: others.map(x => ({ label: x.label, run: () => run(() => {
-      const ids = [...new Set([...mine, ...groupOf(x)])];
-      store.linkSuperset(ids.length <= 3 ? ids : [e.entry.id, x.entry.id]);
-    }) })) });
+  /** The entries in an exercise's superset, in workout order (just itself when it is in none). */
+  const groupOf = (x: ExerciseView) => {
+    const g = store.supersetGroup(x.entry);
+    return g ? view.exercises.filter(y => store.supersetGroup(y.entry) === g).map(y => y.entry.id) : [x.entry.id];
   };
+  /** Its partners' names as the workout reads now, after a change. */
+  const partnersNow = (id: string) => loggerView(store, session).exercises.find(x => x.entry.id === id)?.superset ?? [];
+  /** Alternate sets with `x`: one superset, of three at most. The partner's own pair comes along when the three fit;
+   * otherwise the partner leaves its pair (which stays linked if two are left) and joins this one. */
+  const linkWith = (e: ExerciseView, x: ExerciseView) => run(() => {
+    const mine = groupOf(e), theirs = groupOf(x), all = [...new Set([...mine, ...theirs])];
+    if (all.length <= 3) store.linkSuperset(all);
+    else {
+      const left = theirs.filter(id => id !== x.entry.id);
+      store.repo.atomic(() => {
+        store.linkSuperset([...mine, x.entry.id]);
+        if (left.length > 1) store.linkSuperset(left);
+      });
+    }
+    showToast(tr('wkSupersetLinked', { name: e.label, names: trNames(partnersNow(e.entry.id)) }), { color: 'training' });
+  });
+  /** Take it out of its superset; the others stay linked when two are left. Undo puts the superset back as it was. */
+  const unlink = (e: ExerciseView) => run(() => {
+    const was = groupOf(e), names = trNames(e.superset), rest = was.filter(id => id !== e.entry.id);
+    if (rest.length > 1) store.linkSuperset(rest); else store.unlinkSuperset(e.entry.id);
+    showToast(tr('wkSupersetUnlinked', { name: e.label, names }), { color: 'training', action: { label: tr('trainingUndo'), onAction: () => run(() => {
+      const back = was.filter(id => store.repo.get('entries', id)?.deleted_at === null);
+      if (back.length > 1) store.linkSuperset(back);
+    }) } });
+  });
   const saveNote = (e: ExerciseView, text: string | null) => run(() => {
     const row = store.repo.get('entries', e.entry.id);
     if (!row) return;
@@ -329,7 +365,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     tag: (e, s, t) => { tuck(); tag(e, s, t); },
     remove: (e, s) => { tuck(); askRemoveSet(e, s); },
     rpe: (e, s, v) => store.repo.localSave(rpeKey(e.entry.id, s.index), s.rpe === v ? null : v),
-    more: e => { tuck(); tray.toggle(e.entry.id); },
+    more: e => { tuck(); if (!tray.isOpen(e.entry.id)) setSsPick(p => (p === e.entry.id ? null : p)); tray.toggle(e.entry.id); },
     tray: e => exerciseTray(e),
     trayOpen: e => tray.isOpen(e.entry.id),
     addSet: e => { tuck(); run(() => { glide(); store.addSet(e.entry.id); }); },
