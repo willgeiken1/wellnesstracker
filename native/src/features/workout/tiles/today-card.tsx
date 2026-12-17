@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
+import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useAuth } from '@/auth/provider';
 import { Icon, type IconName } from '@/components/icon';
@@ -9,7 +10,8 @@ import type { TileRenderProps } from '@/features/tiles';
 import { raised } from '@/features/tiles/depth';
 import { TileSurface } from '@/features/tiles/tile-surface';
 import { t } from '@/i18n/en';
-import { lastLine } from '../../splits/a-ui';
+import { musLine } from '../../splits/a-lines';
+import { AIcon, lastLine } from '../../splits/a-ui';
 import { lastLogs } from '../../splits/last';
 import { useSplit } from '../../splits/tile';
 import { exLabel } from '../logger/model';
@@ -49,6 +51,9 @@ export function TodayCard(p: TileRenderProps) {
   const sub = rest ? (next ? tr('trainingNextUpName', { name: next.name }) : t('trainingNothingPlanned'))
     : next && data ? trCount('trainingHeroLine', count, { min: data.estimate(next) }) : '';
   const icon: IconName = rest ? 'moon' : 'workouts';
+  // The day's muscles under its name, and the day a switch left waiting (Mockup v40 `dsw-mu`, `dsw-wait`).
+  const mus = !rest && split && names.length ? musLine(split.store, names) : '';
+  const waits = !rest && v && v.waits >= 0 ? v.days[v.waits]?.name ?? '' : '';
   const nextLine = next && data ? tr('trainingNextLine', { when, n: next.exercises.length, min: data.estimate(next) }) : '';
 
   // The whole tile is one VoiceOver button (session-label): it says what the card shows, and a tap does what Start does.
@@ -56,11 +61,16 @@ export function TodayCard(p: TileRenderProps) {
   const said = size !== 'L' ? [tr('trainingCardShortSaid', { name, line: nextLine || when })]
     : rest ? [tr('trainingCardRestSaid', { when }), next ? `${tr('trainingNextUpName', { name: next.name })}.` : `${t('trainingNothingPlanned')}.`]
     : [next && data ? trCount('trainingCardSaid', count, { when, name, min: data.estimate(next) }) : `${when}, ${name}.`,
+      mus ? `${mus}.` : '', waits ? `${tr('saWaitsNext', { name: waits })}.` : '',
       names.length ? `${names.slice(0, SHOWN).map((n, i) => lastSaid(exLabel(n), last.get(n), one(rows[i].id))).join('; ')}.` : '',
       more > 0 ? tr('trainingAndMoreSaid', { n: more }) : ''];
   const label = [...said, action].filter(Boolean).join(' ');
   const run = plan ? () => trainingNav.plan() : start;
   useEffect(() => { if (live) setSession(label, action, run); });
+  // A switched day eases in (`dsw-in`); the card's first draw doesn't.
+  const dayKey = rest ? 'rest' : next?.routineId ?? '';
+  const [shown, setShown] = useState({ key: dayKey, moved: false });
+  if (shown.key !== dayKey) setShown({ key: dayKey, moved: true });
 
   if (size !== 'L') {
     return <View style={{ flex: 1, justifyContent: 'space-between' }}>
@@ -75,7 +85,7 @@ export function TodayCard(p: TileRenderProps) {
     </View>;
   }
 
-  return <View testID="today-card">
+  return <Animated.View key={dayKey} testID="today-card" entering={shown.moved && !reduceMotion ? switchedIn : undefined}>
     <Wash w={frame.w} h={frame.h} color={tint} />
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 2 }}>
       <View style={{ width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
@@ -85,9 +95,14 @@ export function TodayCard(p: TileRenderProps) {
       <View style={{ flex: 1, minWidth: 0 }}>
         <T w={700} s={11.5} lh={1.3} tr={0.06} c={rest ? c['text-muted'] : tint} style={capitals}>{when}</T>
         <T w={700} s={23} lh={1.15} tr={-0.015} c={c.text} lines={2}>{rest ? t('sxRestDay') : name}</T>
+        {mus ? <T w={600} s={13} lh={1.35} c={alpha(c.text, 0.86)} lines={2}>{mus}</T> : null}
         {sub ? <T w={600} s={13} lh={1.35} c={c['text-muted']} lines={2}>{sub}</T> : null}
       </View>
     </View>
+    {waits ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }} testID="today-card-waits">
+      <AIcon name="loop" size={14} color={tint} />
+      <T w={500} s={13.5} lh={1.35} c={tint} style={{ flex: 1 }}>{tr('saWaitsNext', { name: waits })}</T>
+    </View> : null}
     {!rest && names.length ? <View style={{ marginTop: 14 }} testID="today-card-exercises">
       {names.slice(0, SHOWN).map((n, i) => <View key={rows[i].id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
         paddingVertical: 10, paddingHorizontal: 2, borderTopWidth: 1, borderTopColor: c.hair }}>
@@ -98,8 +113,16 @@ export function TodayCard(p: TileRenderProps) {
     </View> : null}
     {rest && !next ? null : <HeroButton style={{ marginTop: 14 }} w={body.w} c={c} mode={mode} kind={rest ? 'sec' : 'go'} still={reduceMotion}
       label={rest ? tr('trainingTrainAnywayName', { name }) : tr('trainingStartName', { name })} onPress={live ? start : undefined} />}
-  </View>;
+  </Animated.View>;
 }
+
+/** A switched day easing in (`dsw-in`): from faint and 6 pt low to its place, 0.42 s. */
+const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
+const switchedIn: EntryExitAnimationFunction = () => {
+  'worklet';
+  return { initialValues: { opacity: 0.25, transform: [{ translateY: 6 }] },
+    animations: { opacity: withTiming(1, { duration: 420, easing: EASE }), transform: [{ translateY: withTiming(0, { duration: 420, easing: EASE }) }] } };
+};
 
 /** One exercise as VoiceOver reads it: "Bench press, last 185 by 8", or new. */
 function lastSaid(name: string, l: { weight: number; reps: number } | undefined, oneSide: boolean) {
