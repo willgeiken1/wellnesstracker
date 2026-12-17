@@ -1989,6 +1989,10 @@ export const en = {
   wkRailSet: 'Set {n} of {total} · rest {time}', wkSetsDone: '{sets} done', wkRailTotals: '{done}/{total} sets · {vol} {unit}', wkLogWR: 'Log {set}',
   wkWarm: 'Warm', wkFail: 'Fail', wkSetN: 'Set {n}', wkWarmUp: 'Warm-up', wkFailSet: 'Failure set', wkUndoSet: 'Undo {label}', wkSwipeHint: 'Exercises',
   wkTrayHistory: 'History', wkTrayRest: 'Rest', wkTrayBar: 'Bar and steps', wkTrayUni: 'Unilateral', wkTrayUniHint: 'Log left and right separately', wkTraySuperset: 'Superset', wkTrayRemove: 'Remove',
+  wkTrayAddSuperset: 'Add to superset', wkTrayAddSupersetLabel: 'Add another exercise to this superset', wkTraySupersetPick: 'Pick the exercise to alternate with',
+  wkInSuperset: 'In a superset with {names}', wkSupersetLinked: '{name} is a superset with {names}', wkSupersetUnlinked: '{name} is no longer a superset with {names}',
+  wkRestEditFoot: 'After each set of {name}. Kept for {name} in every workout.', wkRestEditFootSuperset: 'After each round of the superset. Kept for {name} in every workout.',
+  wkRestSaved: 'Rest for {name} is {time}', wkRestNoExercise: 'No exercise', wkRestNoExerciseSub: 'Open Rest from an exercise in a workout.',
   wkAllExercises: 'All exercises', wkExercisesTitle: 'Exercises', wkSwipeNext: 'Pull up past the end for the next exercise', wkPrevEx: 'Previous exercise',
 } as const;
 export type MessageKey = keyof typeof en;

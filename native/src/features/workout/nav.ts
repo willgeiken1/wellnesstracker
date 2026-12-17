@@ -2,7 +2,7 @@ import { router, type NativeStackNavigationOptions } from 'expo-router';
 import { largeSheet, mediumSheet } from '../navigation/presentation';
 
 /** Every Training route in one place. The logger and its summary live in the workout modal; workout detail, exercise
- * detail and the plan push as cards at the app root, and the picker, rest timer and cardio log open as sheets there,
+ * detail and the plan push as cards at the app root, and the picker, rest timer, rest length and cardio log open as sheets there,
  * so they open the same way from the Training tab and from inside a workout (registered in app/_layout.tsx). */
 export const trainingRoutes = {
   logger: '/workout',
@@ -12,6 +12,7 @@ export const trainingRoutes = {
   plan: '/training/plan',
   picker: '/training/picker',
   rest: '/training/rest',
+  restEdit: '/training/rest-edit',
   cardio: '/training/cardio',
   splitLibrary: '/training/split-library',
   splitSetup: '/training/split-setup',
@@ -30,6 +31,8 @@ export const trainingNav = {
   plan: () => router.push(trainingRoutes.plan),
   picker: (params: { mode?: 'add' | 'replace' | 'routine' | 'browse' | 'swap'; entry?: string; routine?: string; session?: string; index?: string } = {}) => router.push({ pathname: trainingRoutes.picker, params }),
   rest: (entry?: string) => router.push(entry ? { pathname: trainingRoutes.rest, params: { entry } } : trainingRoutes.rest),
+  /** One exercise's rest, on a short sheet with a stepper (mockup v36 `rest-edit`): the exercise tray's Rest. */
+  restEdit: (entry: string) => router.push({ pathname: trainingRoutes.restEdit, params: { entry } }),
   cardio: () => router.push(trainingRoutes.cardio),
   splitLibrary: () => router.push(trainingRoutes.splitLibrary),
   splitSetup: (key: string) => router.push({ pathname: trainingRoutes.splitSetup, params: { key } }),

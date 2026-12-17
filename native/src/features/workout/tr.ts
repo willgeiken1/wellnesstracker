@@ -8,3 +8,8 @@ export function tr(key: MessageKey, vars: Record<string, string | number> = {}):
 export function trCount(base: string, n: number, vars: Record<string, string | number> = {}) {
   return tr(`${base}_${n === 1 ? 'one' : 'other'}` as MessageKey, { n, ...vars });
 }
+/** Names joined as a sentence says them (mockup `ssNames`): "A", "A and B", "A, B and C". */
+export function trNames(names: string[]): string {
+  if (names.length < 2) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} ${tr('trainingAnd')} ${names[names.length - 1]}`;
+}

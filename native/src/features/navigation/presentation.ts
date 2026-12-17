@@ -95,6 +95,8 @@ export const ROOT_ROUTES: Record<string, { mock: string; options: NativeStackNav
   'training/plan': { mock: 'plan', options: pushedScreen },
   'training/picker': { mock: 'exercise-picker', options: largeSheet },
   'training/rest': { mock: 'rest-timer', options: mediumSheet('rest-timer') },
+  // One exercise's rest (mockup v36): a medium sheet as tall as what it holds, as the design's (`.medium`, top: auto).
+  'training/rest-edit': { mock: 'rest-edit', options: fittedSheet },
   'training/cardio': { mock: 'cardio-log', options: largeSheet },
   'training/split-library': { mock: 'split-library', options: largeSheet },
   'training/split-setup': { mock: 'split-setup', options: largeSheet },

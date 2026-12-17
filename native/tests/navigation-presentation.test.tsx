@@ -40,7 +40,7 @@ const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
   ['page-section', 'tiles/section', 0.252], ['tab-bar', 'tab-bar', 'fit'],
   ['workout-active', 'workout', 'push'], ['workout-detail', 'training/detail', 'push'], ['exercise-detail', 'training/exercise', 'push'],
   ['plan', 'training/plan', 'push'], ['exercise-picker', 'training/picker', 'large'], ['rest-timer', 'training/rest', 0.684],
-  ['cardio-log', 'training/cardio', 'large'],
+  ['rest-edit', 'training/rest-edit', 'fit'], ['cardio-log', 'training/cardio', 'large'],
   ['meal-detail', 'food/meal', 'push'], ['nutrition', 'food/nutrition', 'push'], ['log-meal', 'food/log', 'large'],
   ['food-item', 'food/item', 'large'], ['barcode', 'food/barcode', 'large'], ['quick-cal', 'food/quick', 0.679],
   ['saved-meals', 'food/saved', 'large'], ['copy-day', 'food/copy', 0.563], ['water', 'food/water', 'large'],
