@@ -23,6 +23,7 @@ import { SplitPickSheet, SplitSheet } from '../src/features/splits/split-sheets'
 import { SplitAddSheet, SplitSwapSheet } from '../src/features/splits/pickers';
 import { chooseNote, splitNotes } from '../src/features/splits/notes';
 import { SplitStrip } from '../src/features/splits/strip';
+import { weekdayOfToday } from '../src/features/splits/ui';
 import { SplitEditExtra } from '../src/features/splits/edit-extra';
 import { startSplitDay, swapSheet, todayActions } from '../src/features/splits/menu';
 import { actionSheet } from '../src/features/workout/action-sheet';
@@ -61,10 +62,10 @@ function Tile({ size, preview = false }: { size: TileSize; preview?: boolean }) 
     colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview };
   return <SplitTile {...p} />;
 }
-function Today({ size = 'L' }: { size?: TileSize }) {
+function Today({ size = 'L', motion = false }: { size?: TileSize; motion?: boolean }) {
   const { colors, mode } = useTheme(), f = FRAMES[size];
   const p: TileRenderProps = { page: 'training', id: 'session', size, style: 'A', options: {}, frame: f, body: { w: f.w - 32, h: f.h - 32 },
-    colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview: false };
+    colors, tint: colors.training, mode, reduceMotion: !motion, editing: false, preview: false };
   return <TodayCard {...p} />;
 }
 const fresh = () => { mockRepository = memoryRepository(); return new SplitStore(mockRepository as never); };
@@ -179,6 +180,24 @@ describe('the Today card', () => {
     }
     expect(screen.getByRole('button', { name: `Start ${day.name}` })).toBeTruthy();
     expect(screen.queryByText('Nothing in progress')).toBeNull();
+  });
+  test('a new day that lands on today, or a switch on the track, redraws the same card in place with motion on', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    const wd = weekdayOfToday(store.view()!.today);
+    store.setWeekday(wd, -1);
+    await render(<><Today motion /><SplitScreen /></>, { wrapper });
+    const card = screen.getByTestId('today-card');
+    expect(within(card).getByText('Rest day')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('split-add-day'));
+    if (store.view()!.def.week[wd] < 0) await act(() => { store.setWeekday(wd, store.view()!.days.length - 1); });
+    const added = store.view()!.days.at(-1)!;
+    expect(within(card).getByText(added.name)).toBeTruthy();
+    expect(screen.getByTestId('today-card')).toBe(card);
+    await act(() => { store.addExercises(added.routineId, ['Bench press']); });
+    await act(() => { store.trackPick(0); });
+    expect(screen.getByRole('button', { name: `Start ${store.view()!.days[0].name}` })).toBeTruthy();
+    expect(screen.getByTestId('today-card')).toBe(card);
   });
   test('a rest day says so, names the next day and offers it anyway, with no exercises listed', async () => {
     const store = await chooseUpperLower();
