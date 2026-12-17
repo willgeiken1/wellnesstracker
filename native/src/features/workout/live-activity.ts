@@ -75,6 +75,9 @@ export interface ActivitySet {
   /** Both sides in one set, from builds that sent a unilateral set whole (the widget counts the right side's own weight
    * and reps, else the left's). A unilateral set is now sent as one set per side, named by its side, without it. */
   uni?: true; rightWeight?: number; rightReps?: number;
+  /** One side of a unilateral set that leaves the other side to log: the widget logs it without counting a set, so the
+   * pair counts once, when the side that finishes it is logged. */
+  half?: true;
 }
 export interface ActivityColors {
   card: string; field: string; track: string; text: string; muted: string; training: string; onTraining: string;
@@ -85,8 +88,8 @@ export interface ActivityColors {
 export interface ActivityState {
   title: string; startedAt: number; phase: 'lift' | 'rest' | 'all' | 'fin';
   set: ActivitySet | null; plan: ActivitySet[]; more: boolean; restEnd: number | null; restLength: number;
-  /** Working sets logged and planned, counted as the widget counts them: each side of a unilateral set is one, since the
-   * widget adds one for every item with a set number it logs (ContentState.apply in WorkoutActivityAttributes.swift). */
+  /** Working sets logged and planned, counted as the widget counts them: a unilateral set is one, since the widget adds
+   * one for every item with a set number it logs that isn't half a pair (ContentState.apply in WorkoutActivityAttributes.swift). */
   sets: number; total: number; volume: number; unit: string; finishedAt: number | null;
   colors: ActivityColors; alert: { id: string; title: string; body: string } | null;
   /** The look picked in Settings, Appearance, Live Activity for the Home map as set. */
@@ -155,7 +158,10 @@ function pendingSets(store: WorkoutStore, session: Row, view: LoggerView): Activ
     // superset the rest waits for the round), the side that finishes the set rests as the set does.
     if (e.unilateral) {
       const sides = (['left', 'right'] as const).filter(side => !sideDone(s.draft, side));
-      sides.forEach((side, i) => out.push(activitySet(store, e, s, i < sides.length - 1 ? (rests && !group ? e.rest : 0) : rest, side)));
+      sides.forEach((side, i) => {
+        const last = i === sides.length - 1;
+        out.push({ ...activitySet(store, e, s, last ? rest : (rests && !group ? e.rest : 0), side), ...(last ? {} : { half: true as const }) });
+      });
       return;
     }
     out.push(activitySet(store, e, s, rest));
@@ -198,14 +204,14 @@ function activitySet(store: WorkoutStore, e: ExerciseView, s: SetView, rest: num
   };
 }
 
-/** Working sets logged and planned, with each side of a unilateral set counted on its own, as the widget's items are, so
- * a count the widget raised itself (both sides logged on the Lock Screen) still matches once the app catches up. */
+/** Working sets logged and planned, with a unilateral set counted once, when both its sides are logged, as the widget
+ * counts it, so a count the widget raised itself (both sides logged on the Lock Screen) still matches once the app catches up. */
 function activityCounts(view: LoggerView) {
   let sets = 0, total = 0;
   for (const e of view.exercises) for (const s of e.sets) {
     if (s.warm) continue;
-    total += e.unilateral ? 2 : 1;
-    sets += e.unilateral ? +s.left + +s.right : +s.done;
+    total += 1;
+    sets += e.unilateral ? +(s.left && s.right) : +s.done;
   }
   return { sets, total };
 }
