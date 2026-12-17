@@ -2,7 +2,7 @@
 // one up, the day it replaces waits on a ring and comes next, a tap on that ring puts it back, and the Today card follows
 // with the day's muscles and "X waits and comes next". Made-up sample data only.
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import type { PropsWithChildren } from 'react';
+import { useEffect, type PropsWithChildren } from 'react';
 import { ThemeProvider, useTheme } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
 import { FRAMES } from '../src/features/tiles/geometry';
@@ -10,6 +10,9 @@ import type { TileRenderProps, TileSize } from '../src/features/tiles/types';
 import { presetFor, SplitStore } from '../src/features/splits/store';
 import { unswapToday, swapToday, waitingIndex, splitToday, type SplitDef, type SplitState } from '../src/features/splits/model';
 import { SplitTile, splitTileLabel } from '../src/features/splits/tile';
+import { alpha } from '../src/components/kit-style';
+import { tilePage } from '../src/features/tiles/registry';
+import { TileFrame } from '../src/features/tiles/tile-frame';
 import { TodayCard } from '../src/features/workout/tiles/today-card';
 import { showToast } from '../src/features/shell/toast';
 import { TrainingData } from '../src/features/workout/training-data';
@@ -149,5 +152,24 @@ describe('the Today card after a switch', () => {
     await render(<Today />, { wrapper });
     expect(screen.getByText('Lower A')).toBeTruthy();
     expect(screen.getByText('Upper A waits and comes next')).toBeTruthy();
+  });
+});
+
+describe('the tile\'s colour', () => {
+  /** The Split tile as the page draws it, with a colour of its own picked under Colour (or none); `seen` keeps the theme. */
+  const seen: { colors: TileRenderProps['colors'] | null } = { colors: null };
+  function Framed({ tint }: { tint?: string }) {
+    const { colors, mode } = useTheme(), cfg = tilePage('training'), def = cfg.tiles.find(d => d.id === 'split')!;
+    useEffect(() => { seen.colors = colors; });
+    return <TileFrame cfg={cfg} def={def} entry={{ size: 'L', style: 'A', options: tint ? { tint } : {} }} colors={colors} mode={mode} reduceMotion />;
+  }
+  test('the Edit pill takes Training\'s colour, and the colour picked for the tile in its place', async () => {
+    upperLower();
+    const view = await render(<Framed />, { wrapper });
+    const training = alpha(seen.colors!.training, 0.14), water = alpha(seen.colors!.water, 0.14);
+    expect(training).not.toBe(water);
+    expect(screen.getByTestId('split-edit', { includeHiddenElements: true })).toHaveStyle({ backgroundColor: training });
+    await view.rerender(<Framed tint="water" />);
+    expect(screen.getByTestId('split-edit', { includeHiddenElements: true })).toHaveStyle({ backgroundColor: water });
   });
 });
