@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
-import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useAuth } from '@/auth/provider';
 import { Icon, type IconName } from '@/components/icon';
@@ -67,10 +67,18 @@ export function TodayCard(p: TileRenderProps) {
   const label = [...said, action].filter(Boolean).join(' ');
   const run = plan ? () => trainingNav.plan() : start;
   useEffect(() => { if (live) setSession(label, action, run); });
-  // A switched day eases in (`dsw-in`); the card's first draw doesn't.
+  // A switched day eases in (`dsw-in`); the card's first draw doesn't. An animated style on the same view, not a layout
+  // animation on a remounted one: the card is never torn down and rebuilt while it animates.
   const dayKey = rest ? 'rest' : next?.routineId ?? '';
-  const [shown, setShown] = useState({ key: dayKey, moved: false });
-  if (shown.key !== dayKey) setShown({ key: dayKey, moved: true });
+  const seen = useRef(dayKey), lift = useSharedValue(0);
+  useEffect(() => {
+    if (seen.current === dayKey) return;
+    seen.current = dayKey;
+    if (reduceMotion) return;
+    lift.set(1);
+    lift.set(withTiming(0, { duration: 420, easing: EASE }));
+  }, [dayKey, reduceMotion, lift]);
+  const eased = useAnimatedStyle(() => ({ opacity: 1 - 0.75 * lift.get(), transform: [{ translateY: 6 * lift.get() }] }));
 
   if (size !== 'L') {
     return <View style={{ flex: 1, justifyContent: 'space-between' }}>
@@ -85,7 +93,7 @@ export function TodayCard(p: TileRenderProps) {
     </View>;
   }
 
-  return <Animated.View key={dayKey} testID="today-card" entering={shown.moved && !reduceMotion ? switchedIn : undefined}>
+  return <Animated.View testID="today-card" style={eased}>
     <Wash w={frame.w} h={frame.h} color={tint} />
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 2 }}>
       <View style={{ width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
@@ -118,11 +126,6 @@ export function TodayCard(p: TileRenderProps) {
 
 /** A switched day easing in (`dsw-in`): from faint and 6 pt low to its place, 0.42 s. */
 const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
-const switchedIn: EntryExitAnimationFunction = () => {
-  'worklet';
-  return { initialValues: { opacity: 0.25, transform: [{ translateY: 6 }] },
-    animations: { opacity: withTiming(1, { duration: 420, easing: EASE }), transform: [{ translateY: withTiming(0, { duration: 420, easing: EASE }) }] } };
-};
 
 /** One exercise as VoiceOver reads it: "Bench press, last 185 by 8", or new. */
 function lastSaid(name: string, l: { weight: number; reps: number } | undefined, oneSide: boolean) {

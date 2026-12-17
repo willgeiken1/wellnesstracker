@@ -23,6 +23,7 @@ import { SplitPickSheet, SplitSheet } from '../src/features/splits/split-sheets'
 import { SplitAddSheet, SplitSwapSheet } from '../src/features/splits/pickers';
 import { chooseNote, splitNotes } from '../src/features/splits/notes';
 import { SplitStrip } from '../src/features/splits/strip';
+import { weekdayOfToday } from '../src/features/splits/ui';
 import { SplitEditExtra } from '../src/features/splits/edit-extra';
 import { startSplitDay, swapSheet, todayActions } from '../src/features/splits/menu';
 import { actionSheet } from '../src/features/workout/action-sheet';
@@ -61,10 +62,10 @@ function Tile({ size, preview = false }: { size: TileSize; preview?: boolean }) 
     colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview };
   return <SplitTile {...p} />;
 }
-function Today({ size = 'L' }: { size?: TileSize }) {
+function Today({ size = 'L', motion = false }: { size?: TileSize; motion?: boolean }) {
   const { colors, mode } = useTheme(), f = FRAMES[size];
   const p: TileRenderProps = { page: 'training', id: 'session', size, style: 'A', options: {}, frame: f, body: { w: f.w - 32, h: f.h - 32 },
-    colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview: false };
+    colors, tint: colors.training, mode, reduceMotion: !motion, editing: false, preview: false };
   return <TodayCard {...p} />;
 }
 const fresh = () => { mockRepository = memoryRepository(); return new SplitStore(mockRepository as never); };
@@ -179,6 +180,76 @@ describe('the Today card', () => {
     }
     expect(screen.getByRole('button', { name: `Start ${day.name}` })).toBeTruthy();
     expect(screen.queryByText('Nothing in progress')).toBeNull();
+  });
+  test('a new day that lands on today, or a switch on the track, redraws the same card in place with motion on', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    const wd = weekdayOfToday(store.view()!.today);
+    store.setWeekday(wd, -1);
+    await render(<><Today motion /><SplitScreen /></>, { wrapper });
+    const card = screen.getByTestId('today-card');
+    expect(within(card).getByText('Rest day')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('split-add-day'));
+    if (store.view()!.def.week[wd] < 0) await act(() => { store.setWeekday(wd, store.view()!.days.length - 1); });
+    const added = store.view()!.days.at(-1)!;
+    expect(within(card).getByText(added.name)).toBeTruthy();
+    expect(screen.getByTestId('today-card')).toBe(card);
+    await act(() => { store.addExercises(added.routineId, ['Bench press']); });
+    await act(() => { store.trackPick(0); });
+    expect(screen.getByRole('button', { name: `Start ${store.view()!.days[0].name}` })).toBeTruthy();
+    expect(screen.getByTestId('today-card')).toBe(card);
+  });
+  test('a name changed on its own saves when the page closes mid-edit: the split, a day, and the split sheet', async () => {
+    const store = await chooseUpperLower();
+    // Done or back while still typing never blurs the field.
+    let view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), 'Winter split');
+    expect(store.view()!.def.name).not.toBe('Winter split');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Winter split');
+    const routine = store.view()!.days[0].routineId;
+    view = await render(<SplitDayScreen routineId={routine} />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-day-name'), 'Chest and back');
+    await view.unmount();
+    expect(store.view()!.days[0].name).toBe('Chest and back');
+    view = await render(<SplitSheet />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-sheet-name'), 'Cut block');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Cut block');
+    // Nothing changed, nothing written: the same name and an emptied field keep the name.
+    view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), '   ');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Cut block');
+  });
+  test('a name typed mid-edit never lands on another split or day: one picked mid-edit, or a day removed mid-edit', async () => {
+    jest.useFakeTimers();
+    const store = await chooseUpperLower();
+    let view = await render(<SplitSheet start={{ t: 'new', step: 'tpl' }} />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-tpl-ppl'));
+    await fireEvent.press(screen.getByText('Use Push Pull Legs, 3 days'));
+    await view.unmount();
+    // Typing the split's name, then picking the other saved split: the one picked keeps its own name.
+    view = await render(<SplitSheet />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-sheet-name'), 'Cut block');
+    await fireEvent.press(screen.getByTestId('split-use-1'));
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Upper Lower');
+    expect(store.splits().map(x => x.name)).not.toContain('Cut block');
+    // The same on the split's page.
+    view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), 'Winter split');
+    await act(async () => { store.switchTo(store.splits()[1].id); });
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Push Pull Legs');
+    expect(store.splits().map(x => x.name)).not.toContain('Winter split');
+    // Typing a day's name, then Remove from split: the day that moves into its place keeps its name.
+    const before = store.view()!.days.map(d => d.name);
+    view = await render(<SplitDayScreen routineId={store.view()!.days[0].routineId} />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-day-name'), 'Chest and back');
+    await fireEvent.press(screen.getByTestId('split-remove-day'));
+    await view.unmount();
+    expect(store.view()!.days.map(d => d.name)).toEqual(before.slice(1));
   });
   test('a rest day says so, names the next day and offers it anyway, with no exercises listed', async () => {
     const store = await chooseUpperLower();
