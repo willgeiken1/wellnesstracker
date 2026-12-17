@@ -1,3 +1,4 @@
+/* global __dirname */
 const fs = require('node:fs');
 const path = require('node:path');
 const { withInfoPlist, withXcodeProject } = require('expo/config-plugins');
@@ -16,13 +17,14 @@ const TARGET = 'LiveActivity';
 const DEPLOYMENT_TARGET = '17.0';
 const GROUP = 'Embed Foundation Extensions';
 const MODULE = path.join(__dirname, '..', 'modules', 'insight-live-activity');
+// Expo fingerprints the pod directory. Keep extension sources inside it, below the pod's nonrecursive *.swift glob.
 const SWIFT = [
   path.join(MODULE, 'ios', 'WorkoutActivityAttributes.swift'),
-  path.join(MODULE, 'widget', 'WorkoutActivityViews.swift'),
-  path.join(MODULE, 'widget', 'WorkoutLooks.swift'),
-  path.join(MODULE, 'widget', 'WorkoutLiveActivity.swift'),
-  path.join(MODULE, 'widget', 'WorkoutButton.swift'),
-  path.join(MODULE, 'widget', 'WorkoutIntents.swift'),
+  path.join(MODULE, 'ios', 'widget', 'WorkoutActivityViews.swift'),
+  path.join(MODULE, 'ios', 'widget', 'WorkoutLooks.swift'),
+  path.join(MODULE, 'ios', 'widget', 'WorkoutLiveActivity.swift'),
+  path.join(MODULE, 'ios', 'widget', 'WorkoutButton.swift'),
+  path.join(MODULE, 'ios', 'widget', 'WorkoutIntents.swift'),
 ];
 /** Also compiled into the app, so the system can run the buttons there. */
 const APP_SWIFT = ['WorkoutIntents.swift'];

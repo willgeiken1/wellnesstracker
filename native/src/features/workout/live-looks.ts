@@ -7,7 +7,7 @@ import { loadSettingsPrefs, type PrefsStorage } from '@/features/settings/prefs-
  * The fifteen looks of the workout's Live Activity: five for each Home map setting, all with the same information and
  * controls. Which five are on offer follows Settings, Appearance, Home map (Ridgeline, Aurora, or Basic when the map is off);
  * each keeps its own pick, saved as `look.la` in the settings choices. The widget draws them in Swift
- * (modules/insight-live-activity/widget/WorkoutLooks.swift); Settings draws the same looks in its preview.
+ * (modules/insight-live-activity/ios/widget/WorkoutLooks.swift); Settings draws the same looks in its preview.
  */
 export type LookCase = 'ridge' | 'aurora' | 'basic';
 export const LOOK_CASES: readonly LookCase[] = ['ridge', 'aurora', 'basic'];
