@@ -173,21 +173,22 @@ function pickOnTrack(store: SplitStore, v: SplitView, i: number) {
 function Tracker(p: TileRenderProps & { store: SplitStore; v: SplitView }) {
   const { colors: c, mode, size, body, frame, v, editing, preview } = p;
   const live = !editing && !preview, dark = mode === 'dark', rotate = v.def.mode === 'rotate';
-  const accent = c.accent, fill = dark ? c['surface-2'] : mix(c.text, c.surface, 0.065);
+  // The tile's own colour (Training's, or the one picked under Colour), as the mockup draws `.spa-ic` and `.spa-edit`.
+  const accent = p.tint, fill = dark ? c['surface-2'] : mix(c.text, c.surface, 0.065);
   // Edit reads as the tile's action, but it is a label: the press belongs to the whole tile.
   const edit = <View testID="split-edit" importantForAccessibility="no-hide-descendants" style={{ height: 34, minWidth: 34, borderRadius: 999, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'center', gap: 6, paddingHorizontal: size === 'S' ? 0 : 14, backgroundColor: alpha(accent, 0.16) }}>
+    justifyContent: 'center', gap: 6, paddingHorizontal: size === 'S' ? 0 : 14, backgroundColor: alpha(accent, 0.14) }}>
     <Icon name="edit" size={15} color={accent} />
     {size === 'S' ? null : <T w={700} s={14} lh={1.2} c={accent}>{tr('saEdit')}</T>}
   </View>;
   const icon = <View style={{ width: size === 'S' ? 34 : 42, height: size === 'S' ? 34 : 42, borderRadius: size === 'S' ? 11 : 13, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: alpha(accent, 0.15) }}>
+    backgroundColor: alpha(accent, 0.14) }}>
     <AIcon name={rotate ? 'loop' : 'cal'} size={size === 'S' ? 17 : 20} color={accent} />
   </View>;
   const eyebrow = <T w={700} s={11.5} lh={1.3} tr={0.06} c={c['text-muted']} style={capitals}>{tr('saYourSplit')}</T>;
   const name = <T w={700} s={size === 'S' ? 16 : 19} lh={1.2} tr={-0.01} c={c.text} lines={size === 'S' ? 2 : 1}>{v.def.name}</T>;
   const run = <T w={600} s={13} lh={1.35} c={c['text-muted']} lines={size === 'L' ? 2 : 1}>{runLine(v.def)}</T>;
-  // The tile's wash (`.tile`): the accent faint at the top left, fading out by the middle.
+  // The tile's wash (`.tile`): its colour faint at the top left, fading out by the middle.
   const wash = <View pointerEvents="none" style={{ position: 'absolute', left: -16, top: -16, width: frame.w, height: frame.h }}>
     <Svg width={frame.w} height={frame.h}>
       <Defs><LinearGradient id="splitWash" x1="0.38" y1="0" x2="0.62" y2="1">
