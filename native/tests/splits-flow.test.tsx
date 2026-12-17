@@ -199,6 +199,29 @@ describe('the Today card', () => {
     expect(screen.getByRole('button', { name: `Start ${store.view()!.days[0].name}` })).toBeTruthy();
     expect(screen.getByTestId('today-card')).toBe(card);
   });
+  test('a name changed on its own saves when the page closes mid-edit: the split, a day, and the split sheet', async () => {
+    const store = await chooseUpperLower();
+    // Done or back while still typing never blurs the field.
+    let view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), 'Winter split');
+    expect(store.view()!.def.name).not.toBe('Winter split');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Winter split');
+    const routine = store.view()!.days[0].routineId;
+    view = await render(<SplitDayScreen routineId={routine} />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-day-name'), 'Chest and back');
+    await view.unmount();
+    expect(store.view()!.days[0].name).toBe('Chest and back');
+    view = await render(<SplitSheet />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-sheet-name'), 'Cut block');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Cut block');
+    // Nothing changed, nothing written: the same name and an emptied field keep the name.
+    view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), '   ');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Cut block');
+  });
   test('a rest day says so, names the next day and offers it anyway, with no exercises listed', async () => {
     const store = await chooseUpperLower();
     store.setRest(store.view()!.now.focus, true);

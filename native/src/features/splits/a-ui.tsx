@@ -111,6 +111,10 @@ export function NameField({ value, sub, label, onCommit, testID, editable = true
   // A rename elsewhere (Undo, another phone) shows here unless the name is being typed.
   if (value !== seen && !focus) { setSeen(value); setText(value); }
   const commit = () => { const t = text.trim(); if (t && t !== value) onCommit(t); else setText(value); };
+  // Leaving the page (Done, back, a swipe) while typing never blurs the field, so a name changed on its own saves then too.
+  const live = useRef({ text, value, onCommit });
+  useEffect(() => { live.current = { text, value, onCommit }; });
+  useEffect(() => () => { const { text: typed, value: was, onCommit: save } = live.current, t = typed.trim(); if (t && t !== was) save(t); }, []);
   const row = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 50 }}>
     {!editable ? <KitText weight={700} size={31} lineHeight={1.1} tracking={-0.02} accessibilityRole="header" testID={testID}
       style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); commit(); }} onSubmitEditing={commit}

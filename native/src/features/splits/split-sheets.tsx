@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Card } from '@/components/card';
@@ -35,11 +35,15 @@ const after = (reduceMotion: boolean, go: () => void) => { router.back(); setTim
 /** A name field (`.fld`) that saves when editing ends. */
 function NameField({ value, placeholder, onCommit, onChange, testID }: { value: string; placeholder?: string; onCommit?: (v: string) => void; onChange?: (v: string) => void; testID?: string }) {
   const k = useKit();
+  // What is typed is saved when editing ends, and also when the sheet closes mid-edit, which never ends the editing.
+  const typed = useRef<string | null>(null), live = useRef(onCommit);
+  useEffect(() => { live.current = onCommit; });
+  useEffect(() => () => { if (typed.current !== null) live.current?.(typed.current); }, []);
   return <View style={{ gap: 8 }}>
     <KitText weight={700} size={14} color="text-muted" style={{ marginHorizontal: 2, marginTop: 6 }}>{tr('sxName')}</KitText>
     <TextInput defaultValue={value} placeholder={placeholder} placeholderTextColor={k.c.ghost} accessibilityLabel={tr('sxName')} maxLength={60} returnKeyType="done"
-      autoComplete="off" autoCorrect={false} testID={testID} onChangeText={onChange}
-      onEndEditing={e => onCommit?.(e.nativeEvent.text)}
+      autoComplete="off" autoCorrect={false} testID={testID} onChangeText={text => { typed.current = text; onChange?.(text); }}
+      onEndEditing={e => { typed.current = null; onCommit?.(e.nativeEvent.text); }}
       style={[font(600, 17), { color: k.c.text, backgroundColor: k.cardBg, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 }]} />
   </View>;
 }
