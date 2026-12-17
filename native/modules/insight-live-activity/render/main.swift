@@ -150,6 +150,12 @@ func checkButtons() {
   own.set!.uni = true; own.set!.rightWeight = 45; own.set!.rightReps = 8
   _ = own.apply(.log, now: now)
   check(own.volume == lift.volume + 760, "the right side's own numbers, \(own.volume - lift.volume)")
+  // One side of a pair that leaves the other to log lifts its weight but counts no set; the side that finishes counts one.
+  var half = lift
+  half.set = set("Hammer curl · Left arm", "Hammer", 1, 3, 35, 10)
+  half.set!.half = true
+  _ = half.apply(.log, now: now)
+  check(half.sets == lift.sets && half.volume == lift.volume + 350, "half a pair counts no set, \(half.sets - lift.sets)")
   var plain = lift
   let logged = plain.apply(.log, now: now)
   check(logged.first?.length == 90 && plain.restLength == 90, "the log tells the app the rest it started")
