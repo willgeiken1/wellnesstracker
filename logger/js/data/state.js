@@ -425,25 +425,46 @@ app.wipeLogs = wipeLogs;
 
 /* Where this page's data is saved. When another tab has put a different account's data in the main
    copy, this page's account saves to its own kept copy, so neither overwrites the other. */
-function mainKey(requireOwnerRead = false) {
+function mainKey(forRestore = false) {
   try {
     const owner = localStorage.getItem(`${app.KEY}:owner`);
     const mine = app.state && app.state.ownerId;
-    if (requireOwnerRead) {
+    let key = app.KEY;
+    if (owner && mine !== owner) {
+      if (!mine) key = `${app.KEY}:guest`;
+      else if (app.accountKey) key = app.accountKey(mine);
+      else if (forRestore) return null;
+    }
+    if (forRestore) {
       // The copy and its owner marker are separate writes. Never replace on disagreement.
       if (mine && !owner) return null;
-      const raw = localStorage.getItem(app.KEY);
-      if (raw !== null && (JSON.parse(raw).ownerId || null) !== (owner || null)) return null;
-      if (owner && mine && owner !== mine && !app.accountKey) return null;
+      const main = readRestoreCopy(app.KEY);
+      if (main && (main.ownerId || null) !== (owner || null)) return null;
+      // Another tab may have changed the lock while the file picker or dialog was open.
+      const target = key === app.KEY ? main : readRestoreCopy(key);
+      if (target !== null) {
+        if ((target.ownerId || null) !== (mine || null)) return null;
+        const stored = target.appLock, local = app.state.appLock;
+        if ((stored?.updatedAt || 0) > (local?.updatedAt || 0)) return null;
+        if (stored?.enabled && (!local?.enabled || stored.method !== local.method)) return null;
+      }
     }
-    if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
-    if (owner && !mine) return `${app.KEY}:guest`;   // a guest page left open after another tab signed in
+    return key;
   } catch (e) {
-    if (requireOwnerRead) return null;
+    if (forRestore) return null;
   }
   return app.KEY;
 }
 app.mainKey = mainKey;
+
+// Only a missing key means there is no previous owner or lock to check.
+function readRestoreCopy(key) {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return null;
+  const copy = JSON.parse(raw);
+  if (!copy || typeof copy !== "object" || Array.isArray(copy)) throw new Error("Invalid local copy");
+  return copy;
+}
 
 /* Bumps correlationRev before writing. Replacing app.state or wiping logs without
    replaceState or wipeLogs serves the previous rows. */

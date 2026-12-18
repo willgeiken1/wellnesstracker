@@ -196,3 +196,66 @@ test("a signed-in tab cannot restore over a guest's main copy", async () => {
   assert.equal(events.length, 1);
   assert.match(events[0], /couldn't save/i);
 });
+
+for (const destination of ["main", "kept", "guest"]) {
+  test(`a newer lock in the ${destination} copy cancels a stale restore`, async () => {
+    const events = setup(), original = app.state;
+    if (destination === "main") store.set(app.ownerKey(), "A");
+    if (destination === "guest") {
+      app.session = null;
+      original.ownerId = null;
+    }
+    const key = destination === "main" ? app.KEY : destination === "guest" ? app.guestKey() : app.accountKey("A");
+    store.set(key, JSON.stringify(original));
+    let before;
+    app.ask = async () => {
+      const next = { ...original, appLock: { enabled: true, updatedAt: 100 } };
+      store.set(key, JSON.stringify(next));
+      before = new Map(store);
+      return true;
+    };
+    await pick();
+    assert.deepEqual(store, before);
+    assert.equal(app.state, original);
+    assert.deepEqual(app.ui.drafts, { pending: true });
+    assert.equal(events.length, 1);
+    assert.match(events[0], /couldn't save/i);
+  });
+}
+
+test("a kept copy with a different owner is never replaced", async () => {
+  const events = setup(), original = app.state;
+  store.set(app.accountKey("A"), JSON.stringify(copy("C", "other")));
+  const before = new Map(store);
+  await pick();
+  assert.deepEqual(store, before);
+  assert.equal(app.state, original);
+  assert.equal(events.length, 1);
+  assert.match(events[0], /couldn't save/i);
+});
+
+test("an unreadable kept copy is not treated as empty", async () => {
+  const events = setup(), original = app.state;
+  store.set(app.accountKey("A"), "null");
+  const before = new Map(store);
+  await pick();
+  assert.deepEqual(store, before);
+  assert.equal(app.state, original);
+  assert.equal(events.length, 1);
+  assert.match(events[0], /couldn't save/i);
+});
+
+test("a different account's lock does not prevent restoring into a matching kept copy", async () => {
+  const events = setup();
+  const other = JSON.stringify({ ...copy("B", "active"), appLock: { enabled: true, updatedAt: 200 } });
+  store.set(app.KEY, other);
+  const lock = { enabled: true, method: "platform", updatedAt: 100 };
+  app.state.appLock = lock;
+  store.set(app.accountKey("A"), JSON.stringify(app.state));
+  await pick();
+  assert.equal(store.get(app.KEY), other);
+  const saved = JSON.parse(store.get(app.accountKey("A")));
+  assert.deepEqual(saved.appLock, lock);
+  assert.equal(saved.sessions[0].id, "restored");
+  assert.equal(events.at(-1), "Backup restored.");
+});
