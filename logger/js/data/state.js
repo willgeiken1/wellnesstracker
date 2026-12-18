@@ -425,13 +425,22 @@ app.wipeLogs = wipeLogs;
 
 /* Where this page's data is saved. When another tab has put a different account's data in the main
    copy, this page's account saves to its own kept copy, so neither overwrites the other. */
-function mainKey() {
+function mainKey(requireOwnerRead = false) {
   try {
     const owner = localStorage.getItem(`${app.KEY}:owner`);
     const mine = app.state && app.state.ownerId;
+    if (requireOwnerRead) {
+      // The copy and its owner marker are separate writes. Never replace on disagreement.
+      if (mine && !owner) return null;
+      const raw = localStorage.getItem(app.KEY);
+      if (raw !== null && (JSON.parse(raw).ownerId || null) !== (owner || null)) return null;
+      if (owner && mine && owner !== mine && !app.accountKey) return null;
+    }
     if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
     if (owner && !mine) return `${app.KEY}:guest`;   // a guest page left open after another tab signed in
-  } catch (e) { /* the main copy */ }
+  } catch (e) {
+    if (requireOwnerRead) return null;
+  }
   return app.KEY;
 }
 app.mainKey = mainKey;
@@ -443,8 +452,15 @@ function save(opts) {
   stampEntryEdits(!!(opts && opts.replace === true));   // a restored backup is the newest copy of every entry
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
+  // A restore must be durable before it can replace a cloud copy.
+  const replacing = opts?.replace === true;
+  if (replacing && !writeLocal(opts)) {
+    app.toast("Couldn't save the backup on this phone. Restore cancelled.");
+    return false;
+  }
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  if (!writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  if (!replacing && !writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  if (replacing) return true;
 }
 
 /* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
@@ -453,8 +469,9 @@ function save(opts) {
 const WRITE_MARK = () => `${app.KEY}:written`;
 let lastMark = null;   // the mark this page left with its last write of the main copy
 function writeLocal(opts) {
-  const key = mainKey();
   const replace = !!(opts && opts.replace === true);
+  const key = mainKey(replace);
+  if (key === null) return false;
   let join = !replace && key !== app.KEY;
   if (!replace && key === app.KEY) {
     // Another tab of this account saved the main copy since this page last did: join its saves too.
@@ -479,6 +496,7 @@ function markMainWrite() {
 }
 app.markMainWrite = markMainWrite;
 app.writeLocal = writeLocal;
+save.confirmsRestore = true;
 app.save = save;
 
 let state = app.load();
