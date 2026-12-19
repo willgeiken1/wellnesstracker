@@ -241,16 +241,42 @@ app.$("#importFile").addEventListener("change", async (ev) => {
   const f = ev.target.files[0];
   ev.target.value = "";
   if (!f) return;
+  if (!app.save.confirmsRestore) {
+    app.toast("Reload Insight before restoring this backup.");
+    return;
+  }
+  const owner = app.state.ownerId || null;
+  const user = app.session?.user?.id || null;
+  const epoch = app.authEpoch;
+  function sameAccount() {
+    if (epoch === app.authEpoch && owner === (app.state.ownerId || null) &&
+        user === (app.session?.user?.id || null) && (!user || user === owner)) return true;
+    app.toast("Account changed. Choose the backup again after checking your account.");
+    return false;
+  }
   try {
-    const m = app.migrate(JSON.parse(await f.text()));
+    const text = await f.text();
+    if (!sameAccount()) return;
+    const m = app.migrate(JSON.parse(text));
     if (!m) throw new Error("bad file");
     if (!(await app.ask({ title: "Restore this backup?", body: `Everything on this phone will be replaced with the backup's ${app.pl(m.sessions.length, "workout")}.`, ok: "Restore", danger: true }))) return;
-    m.lastExport = app.state.lastExport;
+    if (!sameAccount()) return;
+    const previous = app.state;
+    m.lastExport = previous.lastExport;
     m.cloudRev = app.state.cloudRev || 0;   // the backup's own is stale
     m.restoreId = `${app.uid()}${Math.random().toString(36).slice(2, 8)}`; m.restoreSent = app.session ? null : m.restoreId;   // signed in: the next backup replaces the cloud's meals and cardio with these, once
-    if (app.state.ownerId) m.ownerId = app.state.ownerId;   // the backup replaces this account's copy, so it stays this account's
-    app.replaceState(m); app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false; app.applyTheme();
-    app.save({ replace: true }); app.render(); app.toast("Backup restored.");   // replaces a kept copy too, never joins it
+    m.ownerId = owner;
+    m.appLock = previous.appLock;
+    let saved = false;
+    try {
+      app.replaceState(m);
+      saved = app.save({ replace: true }) === true;
+    } finally {
+      if (!saved) app.replaceState(previous);
+    }
+    if (!saved) return;
+    app.ui.drafts = {}; app.ui.open = null; app.ui.detail = null; app.ui.workoutOpen = false; app.applyTheme();
+    app.render(); app.toast("Backup restored.");
   } catch (e) { app.toast("That file isn't a Insight backup. Choose a workouts-….json file."); }
 });
 
