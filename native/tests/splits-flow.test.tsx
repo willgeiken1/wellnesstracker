@@ -151,7 +151,14 @@ describe('the first-time picker', () => {
     await fireEvent.press(screen.getByTestId('split-new-days-less'));
     await fireEvent.changeText(screen.getByTestId('split-new-day-0'), 'Chest day');
     await fireEvent.press(screen.getAllByRole('button', { name: 'Chest' })[0]);
-    await fireEvent.press(screen.getByTestId('split-new-suggest'));
+    // Let the switch spring settle before submitting the form.
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByTestId('split-new-suggest'));
+      await act(async () => { jest.advanceTimersByTime(1000); });
+    } finally {
+      jest.useRealTimers();
+    }
     expect(screen.getByText('Each day starts with suggestions you can change.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Create split'));
     const v = new SplitStore(mockRepository as never).view()!;
@@ -932,7 +939,9 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     await fireEvent(row('Lower B'), 'accessibilityAction', { nativeEvent: { actionName: 'del' } });
     expect(store.view()!.days.map(d => d.name)).toEqual(['Lower A', 'Upper A', 'Upper B']);
     expect(toast).toHaveBeenLastCalledWith('Removed Lower B', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
-    toast.mock.calls.at(-1)![1].action.onAction();
+    expect(screen.queryByTestId('split-day-3')).toBeNull();
+    await act(async () => { toast.mock.calls.at(-1)![1].action.onAction(); });
+    expect(row('Lower B')).toBeTruthy();
     expect(store.view()!.days.map(d => d.name)).toEqual(['Lower A', 'Upper A', 'Upper B', 'Lower B']);
     // Sessions a week is a pace: removing days never changes it.
     expect(store.view()!.def.perWeek).toBe(4);
@@ -968,10 +977,12 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     expect(screen.getByTestId('split-miss-line').props.children).toMatch(/^Miss a day and it waits/);
     await fireEvent.press(screen.getByTestId('split-mode-weekdays'));
     expect(screen.getByTestId('split-miss-line').props.children).toMatch(/Your weekdays stay as you set them/);
-    store.setWeekday(6, 1);
+    await act(async () => { store.setWeekday(6, 1); });
     const week = store.def()!.week.slice();
-    store.setMode('rotate');
-    store.setMode('weekdays');
+    await act(async () => { store.setMode('rotate'); });
+    expect(screen.getByTestId('split-miss-line').props.children).toMatch(/^Miss a day and it waits/);
+    await act(async () => { store.setMode('weekdays'); });
+    expect(screen.getByTestId('split-miss-line').props.children).toMatch(/Your weekdays stay as you set them/);
     expect(store.def()!.week).toEqual(week);
     await view.unmount();
   });
