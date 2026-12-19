@@ -3,8 +3,8 @@ import { AccessibilityInfo } from 'react-native';
 import Svg from 'react-native-svg';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { DEFAULT_APPEARANCE, formatAppearance, parseAppearance, PRESET_IDS, PRESETS, presetOf } from '../src/design/looks';
-import { arcPath, RingArc } from '../src/components/ring-arc';
-import { sweepAt, sweepDuration } from '../src/components/use-sweep';
+import { arcPath, RingArc, sweptArcProps } from '../src/components/ring-arc';
+import { sweepAt, sweepDuration, sweepEase } from '../src/components/use-sweep';
 import { CalorieRing } from '../src/features/food/ring';
 import type { Repository } from '../src/data/repository';
 import type { Row } from '../src/data/rows';
@@ -68,9 +68,9 @@ describe('the sweep', () => {
     expect(sweepAt(0, 0.5, 1, 'lively', 3)).toBe(0.5);
     expect(sweepAt(0, 0.5, 0, 'lively', 3)).toBeCloseTo(0);
   });
-  test('a ring that appears with motion on starts empty and ends on its value', async () => {
+  test('a liquid ring that appears with motion on starts empty and ends on its value', async () => {
     jest.useFakeTimers();
-    const ring = (progress: number) => <Svg><RingArc look="contour" cx={50} cy={50} r={40} width={12} progress={progress} color="#112233" track="#000000" ink="#FFFFFF" dark motion="calm" /></Svg>;
+    const ring = (progress: number) => <Svg><RingArc look="liquid" cx={50} cy={50} r={40} width={12} progress={progress} color="#112233" track="#000000" ink="#FFFFFF" dark motion="calm" /></Svg>;
     const paths = () => JSON.stringify(screen.toJSON());
     const view = await render(ring(0.5));
     expect(paths()).not.toContain(arcPath(50, 50, 40, 0.5));
@@ -80,6 +80,26 @@ describe('the sweep', () => {
     expect(paths()).not.toContain(arcPath(50, 50, 40, 0.9));
     await act(async () => { jest.advanceTimersByTime(700); });
     expect(paths()).toContain(arcPath(50, 50, 40, 0.9));
+    jest.useRealTimers();
+  });
+  test('contour and glass sweep on the UI thread along the same curve', () => {
+    for (const motion of ['calm', 'lively'] as const) for (const strength of [1, 2, 3] as const) {
+      const ease = sweepEase(motion, strength);
+      for (const k of [0, 0.2, 0.5, 0.8, 1]) expect(0.2 + 0.6 * ease(k)).toBeCloseTo(sweepAt(0.2, 0.8, k, motion, strength), 10);
+    }
+  });
+  test('a swept arc is hidden while empty and draws its value once it has one', () => {
+    expect(sweptArcProps(50, 50, 40, 0).opacity).toBe(0);
+    expect(sweptArcProps(50, 50, 40, 0.5)).toEqual({ d: arcPath(50, 50, 40, 0.5), opacity: 1 });
+    expect(sweptArcProps(50, 50, 40, 1.2, 0.85).d).toBe(arcPath(50, 50, 40, 0.85));
+  });
+  test('with motion on, a contour ring draws its arc and both echoes as swept arcs; with it off, as still ones', async () => {
+    const ring = (motion: 'calm' | 'basic') => <Svg><RingArc look="contour" cx={50} cy={50} r={40} width={12} progress={0.5} color="#112233" track="#000000" ink="#FFFFFF" dark motion={motion} /></Svg>;
+    const view = await render(ring('calm'));
+    expect(screen.queryAllByTestId('ring-arc-swept')).toHaveLength(3);
+    await view.rerender(ring('basic'));
+    expect(screen.queryAllByTestId('ring-arc-swept')).toHaveLength(0);
+    expect(JSON.stringify(screen.toJSON())).toContain(arcPath(50, 50, 40, 0.5));
   });
 });
 
