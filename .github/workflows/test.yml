@@ -53,8 +53,13 @@ jobs:
         run: |
           set -euo pipefail
           export PG_BIN="$(echo /usr/lib/postgresql/*/bin)"
-          mapfile -t files < <(find tests -maxdepth 1 -name '*.test.mjs' ! -name 'quota.test.mjs' | sort)
+          # Keep the SQL suite's 2s statement limit intact, without other test files
+          # competing for CPU on the same runner. Quota still runs after schema setup.
+          timed=tests/daily-routines-merge-sql.test.mjs
+          mapfile -t files < <(find tests -maxdepth 1 -name '*.test.mjs' ! -name 'quota.test.mjs' ! -path "$timed" | sort)
+          [[ -f "$timed" && ${#files[@]} -gt 0 ]] || { echo "Missing Node test group" >&2; exit 1; }
           node --experimental-strip-types --test "${files[@]}"
+          node --experimental-strip-types --test "$timed"
 
       # The quota test calls psql against $QUOTA_DB. Supabase provides the API roles, auth.users,
       # auth.uid() and the storage tables; stub them, apply every migration in filename order,
