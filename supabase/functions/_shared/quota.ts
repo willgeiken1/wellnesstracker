@@ -35,5 +35,5 @@ export async function consumeQuota(userId: string, day: string, kind: string): P
 
 export async function releaseQuota(userId: string, day: string, kind: string): Promise<void> {
   const { error } = await admin.rpc("release_ai_quota", { p_user: userId, p_day: day, p_kind: kind });
-  if (error) console.error("release_ai_quota", error.message);
+  if (error) console.error("release_ai_quota failed");
 }
