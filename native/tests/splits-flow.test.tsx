@@ -23,7 +23,7 @@ import { SplitPickSheet, SplitSheet } from '../src/features/splits/split-sheets'
 import { SplitAddSheet, SplitSwapSheet } from '../src/features/splits/pickers';
 import { chooseNote, splitNotes } from '../src/features/splits/notes';
 import { SplitStrip } from '../src/features/splits/strip';
-import { weekdayOfToday } from '../src/features/splits/ui';
+import { dayMuscles, weekdayOfToday } from '../src/features/splits/ui';
 import { SplitEditExtra } from '../src/features/splits/edit-extra';
 import { startSplitDay, swapSheet, todayActions } from '../src/features/splits/menu';
 import { actionSheet } from '../src/features/workout/action-sheet';
@@ -889,6 +889,23 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     expect(close).toHaveBeenCalled();
     jest.advanceTimersByTime(400);
     expect(push).toHaveBeenLastCalledWith('/training/plan');
+    await fireEvent.press(screen.getByRole('button', { name: 'Change split' }));
+    jest.advanceTimersByTime(400);
+    expect(push).toHaveBeenLastCalledWith('/training/split-library');
+    jest.useRealTimers();
+  });
+  test('the day in progress carries Today in the Days list, and each day lists all its muscles capitalised (mockup v42)', async () => {
+    const store = await chooseUpperLower();
+    const day = store.view()!.days[2];
+    startSplitDay(store.workout.repo, day.routineId);
+    expect(store.view()!.now).toMatchObject({ kind: 'live', focus: 2 });
+    await render(<SplitScreen />, { wrapper });
+    expect(screen.getByTestId('split-day-2-today')).toBeTruthy();
+    expect(screen.queryByTestId('split-day-0-today')).toBeNull();
+    const muscles = dayMuscles(store, day.exercises.map(e => e.name));
+    // More than three, every one capitalised: the old line stopped at three and lowercased the rest.
+    expect(muscles.length).toBeGreaterThan(3);
+    expect(screen.getAllByText(muscles.join(', ')).length).toBeGreaterThan(0);
   });
 });
 
@@ -989,7 +1006,8 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     await fireEvent.press(btn());
     await fireEvent.press(screen.getByTestId('split-today-split'));
     await act(() => { jest.advanceTimersByTime(300); });
-    expect(push).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: '/training/split-sheet' }));
+    // Mockup v42: Change split opens the Change split library, not the split's own sheet.
+    expect(push).toHaveBeenLastCalledWith('/training/split-library');
     await view.unmount();
     jest.useRealTimers();
   });

@@ -28,7 +28,7 @@ export function SplitEditExtra({ close }: { close: () => void }) {
         </View>
       </Card>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-        <View style={{ flex: 1 }}><Button label={tr('splitChangeSplit')} variant="secondary" color="training" icon="swap" full onPress={then(() => trainingNav.splitSheet())} /></View>
+        <View style={{ flex: 1 }}><Button label={tr('splitChangeSplit')} variant="secondary" color="training" icon="swap" full onPress={then(() => trainingNav.splitLibrary())} /></View>
         <View style={{ flex: 1 }}><Button label={tr('splitEditDays')} variant="quiet" icon="edit" full onPress={then(() => trainingNav.plan())} /></View>
       </View>
     </>}

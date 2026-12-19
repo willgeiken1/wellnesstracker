@@ -125,7 +125,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
           <InlineTiles upright items={todayActions(store.repo, a.k.reduceMotion).map(x => ({ key: x.key, icon: x.icon, title: x.label, short: x.short,
             testID: `split-today-${x.key}`, onPress: () => tray.run(x.run) }))} />
         </View>
-        <InlineLinks items={[{ key: 'split', icon: 'sp-split', title: tr('splitChangeSplit'), testID: 'split-today-split', onPress: () => tray.run(() => trainingNav.splitSheet()) }]} />
+        <InlineLinks items={[{ key: 'split', icon: 'sp-split', title: tr('splitChangeSplit'), testID: 'split-today-split', onPress: () => tray.run(() => trainingNav.splitLibrary()) }]} />
       </InlineTray>
     </Grp> : null}
 
