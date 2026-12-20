@@ -24,6 +24,8 @@ const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
 export const TRAY_MS = { grow: 420, fadeIn: 260, fadeInDelay: 80, dropDelay: 40, fadeOut: 180, rise: 300, reduced: 200 } as const;
 /** How long after an action closes its tray the action runs, so the tray is seen to close first. */
 export const AFTER_MS = { motion: 260, reduced: 40 } as const;
+/** An open tray's bound before its pieces have been measured: more than any tray's height, so it holds nothing back. */
+const TRAY_UNMEASURED = 100000;
 
 /** Which tray is open (by key, one at a time), and the ways to change it. */
 export function useInlineTray<K extends string = string>() {
@@ -80,15 +82,18 @@ export function InlineTray({ open, children, tone = 'fill', gap = 0, style, test
       drop.value = withTiming(-6, { duration: TRAY_MS.rise, easing: EASE });
     }
   }, [open, reduceMotion, grow, shown, drop]);
-  const full = h + gap;
-  // Until its height is known an open tray takes its own height; a closed one takes none.
-  const box = useAnimatedStyle(() => (h ? { height: grow.value * full } : open ? {} : { height: 0 }), [h, full, open]);
+  // The tray grows by its maxHeight, never by height. On iPhone an animated style keeps a key it once set (Reanimated
+  // never unsets one, and the first style stays in the view's props), so the old `{}` for "not measured yet" left a closed
+  // tray's height of 0 in place: the ⋯ turned and nothing opened (Will, Dec 20). Until its height is known an open tray
+  // is unbounded, so its pieces lay out in the open and report their height; a closed one is held at 0. `gap` sits inside
+  // the measured box, as padding under the pieces, so it grows and shrinks with them.
+  const box = useAnimatedStyle(() => ({ maxHeight: h ? grow.value * h : open ? TRAY_UNMEASURED : 0 }), [h, open]);
   const items = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: drop.value }] }));
   const onLayout = (e: LayoutChangeEvent) => { const next = Math.round(e.nativeEvent.layout.height); if (next !== h) setH(next); };
   return <Animated.View testID={testID} pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open}
     importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} style={[{ overflow: 'hidden' }, box, style]}>
     {drawn ? <ToneContext.Provider value={tone}>
-      <Animated.View onLayout={onLayout} style={items}>{children}</Animated.View>
+      <Animated.View onLayout={onLayout} style={[items, gap ? { paddingBottom: gap } : null]}>{children}</Animated.View>
     </ToneContext.Provider> : null}
   </Animated.View>;
 }
