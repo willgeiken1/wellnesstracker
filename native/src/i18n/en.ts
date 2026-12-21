@@ -982,7 +982,7 @@ export const en = {
   shellAct_edit: 'Edit tiles', shellHint_edit: 'Move or resize', shellAct_add: 'Add a tile', shellHint_add: 'From the tray',
   shellAct_water: 'Log water', shellHint_water: 'Today', shellAct_meal: 'Log a meal', shellAct_start: 'Start workout', shellHint_start: 'From your plan',
   shellAct_weigh: 'Log weight', shellHint_weigh: 'Morning weigh-in', shellHintShort_weigh: 'Weigh-in', shellAct_empty: 'Start empty', shellHint_empty: 'Add as you go',
-  shellAct_cardio: 'Log cardio', shellHint_cardio: 'Run, ride or walk', shellHintShort_cardio: 'Run, ride, walk', shellAct_split: 'Change split', shellHint_split: 'Presets or your own', shellAct_plan: 'New plan', shellHint_plan: 'Build a workout', shellHintShort_plan: 'Build your own',
+  shellAct_cardio: 'Log cardio', shellHint_cardio: 'Run, ride or walk', shellHintShort_cardio: 'Run, ride, walk', shellAct_split: 'Change split', shellHint_split: 'Presets or your own', shellHintShort_split: 'Pick or build', shellAct_plan: 'New plan', shellHint_plan: 'Build a workout', shellHintShort_plan: 'Build your own',
   shellAct_timer: 'Rest timer', shellHint_timer: '90 seconds', shellAct_repeat: 'Repeat last', shellHint_repeat: 'Your last workout', shellHintShort_repeat: 'Last workout',
   shellAct_tiles: 'Edit tiles', shellHint_tiles: 'Move or resize', shellAct_scan: 'Scan barcode', shellHint_scan: 'Packaged food',
   shellAct_glass: 'Add water', shellHint_glass: 'One tap', shellAct_quick: 'Quick add', shellHint_quick: 'Just calories',

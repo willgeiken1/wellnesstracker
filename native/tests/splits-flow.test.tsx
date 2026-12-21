@@ -32,7 +32,8 @@ import { tilePage } from '../src/features/tiles/registry';
 import { exLabel } from '../src/features/workout/logger/model';
 import { defaultLayout } from '../src/features/tiles/model';
 import { PlanStore } from '../src/features/plans/store';
-import { TrainingData } from '../src/features/workout/training-data';
+import { TrainingData, nextPlanDay } from '../src/features/workout/training-data';
+import { startTraining } from '../src/features/workout/start-workout';
 import '../src/features/workout/tiles';
 import { memoryRepository } from './workout-repository';
 
@@ -78,6 +79,50 @@ async function chooseUpperLower() {
   return store;
 }
 beforeEach(() => { jest.clearAllMocks(); jest.useRealTimers(); });
+
+describe('one day for today: the split, the Today card, Home and the Plan days tile', () => {
+  // In Set weekdays a day with no weekday stays out of the plan store, yet today can be switched to it on the track. The
+  // Today card then named the plan's next day instead (CI, Dec 21: on a Monday the test above cleared Monday's day, Upper A,
+  // switched to it, and the card said Lower A). Every weekday, at a minute past midnight and a minute to, on the phone's
+  // own date: whatever the split says today is, the plan's next day is the same.
+  test('switching today to any day, on every weekday, at both ends of the day', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    for (let k = 0; k < 7; k++) for (const [h, m] of [[0, 1], [23, 59]]) {
+      const now = new Date(2026, 11, 21 + k, h, m);
+      const wd = weekdayOfToday(store.view(now)!.today);
+      // Today's weekday has nothing on it, so the day picked below has no weekday of its own today.
+      store.setWeekday(wd, -1);
+      for (let to = 0; to < store.view(now)!.days.length; to++) {
+        if (!store.trackPick(to, now)) continue;
+        const v = store.view(now)!, say = `${now.toString()} -> day ${to}`;
+        const id = v.now.kind === 'planned' || v.now.kind === 'rest' ? v.days[v.now.focus]?.routineId : undefined;
+        if (!id) continue;
+        expect([say, nextPlanDay(store.repo as never, now)?.routineId]).toEqual([say, id]);
+        expect([say, new TrainingData(store.repo as never, now.getTime()).plan().next?.routineId]).toEqual([say, id]);
+      }
+      store.setWeekday(wd, 0);
+    }
+  });
+  test('the day switched to, with no weekday of its own, starts as a split day and counts once finished', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    // Upper A loses its weekdays, so the plan no longer lists it, and today is switched to it.
+    const id = store.view()!.days[0].routineId;
+    store.view()!.def.week.forEach((d, wd) => { if (d === 0) store.setWeekday(wd, -1); });
+    const to = store.view()!.days.findIndex(d => d.routineId === id);
+    expect(store.view()!.def.week.includes(to)).toBe(false);
+    expect(store.trackPick(to)).not.toBeNull();
+    const next = new TrainingData(mockRepository as never).plan().next!;
+    expect(next.routineId).toBe(id);
+    const session = startTraining(mockRepository as never, next.routineId, () => {})!;
+    expect(mockRepository.localGet<number>(`plans:session:${session.id}`)).toBeGreaterThan(0);
+    mockRepository.save('sessions', { ...store.workout.active()!.data, finished_at: Date.now() }, session.id);
+    const after = store.view()!;
+    expect(after.now.kind).toBe('done');
+    expect(after.week.done).toBe(1);
+  });
+});
 
 describe('the first-time picker', () => {
   test('the Split tile is first on Training and joins saved layouts once', () => {

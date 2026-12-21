@@ -91,7 +91,9 @@ async function tabPage(name: string, foodYesterday = false) {
     await settle();
   };
   const measure = () => ({ commits: commits.n, ms: Math.round(commits.ms), reads: mockReads.n, views: shownViews(view.toJSON()) });
-  return { tab, reset, saveElsewhere, measure, view, repo };
+  /** How many views a page built fresh from the same data shows (in its own render, which is then taken down). */
+  const fresh = async () => { const v = await render(tree()); await settle(); await settle(); const n = shownViews(v.toJSON()); await v.unmount(); return n; };
+  return { tab, reset, saveElsewhere, measure, fresh, view, repo };
 }
 
 jest.setTimeout(60_000);
@@ -100,6 +102,7 @@ jest.setTimeout(60_000);
 describe.each(Object.keys(pages))('%s tab', name => {
   test('stays built while another tab is open, holds still for saves made there, and comes back with no tile built again and no Health reads', async () => {
     const page = await tabPage(name, name === 'progress');
+    const freshBefore = await page.fresh();
     const built = page.measure().views, tiles = mockBuilt.n, gone = mockBuilt.gone;
     expect(built).toBeGreaterThan(100);
     expect(tiles).toBeGreaterThan(3);
@@ -118,7 +121,10 @@ describe.each(Object.keys(pages))('%s tab', name => {
     // Nothing is built again: every tile is the one that was there, and the page shows what was saved meanwhile.
     expect(mockBuilt.gone).toBe(gone);
     expect(mockBuilt.n).toBeGreaterThanOrEqual(tiles);
-    expect(back.views).toBeGreaterThanOrEqual(built);
+    // The page changed by exactly what the saves change on a page built fresh, view for view. (It used to say "at least as
+    // many views as before the saves", but a save can swap an empty day for a filled one that draws fewer: Progress on a
+    // Monday went 513 to 511, Dec 21.)
+    expect(back.views - built).toBe(await page.fresh() - freshBefore);
     expect(back.reads).toBe(0);
   });
 });
