@@ -262,8 +262,10 @@ test("zod accepts a full describe reply and rejects a partial one", () => {
 test("the zod pin matches the edge import map and the AI SDK is not installed", () => {
   const pkg = JSON.parse(read("../package.json"));
   const deno = JSON.parse(read("../supabase/functions/deno.json"));
-  assert.equal(pkg.dependencies.zod, "3.25.76");
-  assert.equal(deno.imports.zod, "npm:zod@3.25.76");
+  assert.equal(pkg.dependencies.zod, "4.6.7");
+  assert.equal(deno.imports.zod, `npm:zod@${pkg.dependencies.zod}`);
+  const lock = JSON.parse(read("../package-lock.json"));
+  assert.equal(lock.packages["node_modules/zod"].version, pkg.dependencies.zod);
   assert.equal(pkg.dependencies.ai, undefined);
   assert.equal(pkg.devDependencies.ai, undefined);
   const output = read("../supabase/functions/_shared/food-output.js");
