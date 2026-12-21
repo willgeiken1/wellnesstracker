@@ -9,6 +9,7 @@ import { Repository, wipeAllOwners } from '../../src/data/repository';
 import { HEALTH_SCHEMA, moveHealthRows } from '../../src/data/health-store';
 import { importStart, importWeights, refreshWeights } from '../../src/features/health/weights';
 import { saveWeighIn } from '../../src/features/body/model';
+import { createAccountBackup } from '../../src/phone-only/backup';
 import { OWNER_A, OWNER_B } from '../../fixtures/sync';
 
 /* Review of #175: Health readings must not sit in the main database, which iOS backs up to iCloud. */
@@ -100,6 +101,37 @@ test('signing out or deleting the account erases that account\'s Health weigh-in
     expect(healthWeighIns(health.sqlite).map(r => r.owner_id)).toEqual([OWNER_B]);
     wipeAllOwners(main.db, health.db);
     expect(healthWeighIns(health.sqlite)).toEqual([]);
+  } finally { main.sqlite.close(); health.sqlite.close(); }
+});
+
+test('switching accounts before deletion keeps backups separate and leaves Health readings and caches on device', async () => {
+  const main = await localDatabase(), health = healthStore();
+  try {
+    const accounts = [OWNER_A, OWNER_B].map((owner, i) => {
+      const repo = new Repository(main.db, owner, main.repo.device, randomUUID, main.repo.syncFlags, health.db);
+      const typed = saveWeighIn(repo, 70 + i, 'kg', '2026-11-16');
+      const source = i === 0 ? 'healthkit' : 'health_connect';
+      const reading = repo.save('weigh_ins', {
+        day: '2026-11-15', weight_kg: 91.375 + i, entered_value: 91.375 + i, entered_unit: 'kg', source,
+      });
+      repo.localSave('draft:fixture', { owner });
+      repo.localSave('barcode:fixture', { value: 'fixture-barcode' });
+      repo.localSave('foodAi', { queue: [{ jpeg: 'fixture-photo' }] });
+      return { repo, typed, reading };
+    });
+    for (const { repo, typed, reading } of [accounts[0], accounts[1], accounts[0]]) {
+      const pending = repo.pending();
+      expect(pending.map(entry => entry.row.id)).toEqual([typed.id]);
+      expect(repo.list('weigh_ins')).toHaveLength(2);
+      const json = createAccountBackup(repo);
+      const backup = JSON.parse(json);
+      expect(backup.rows.weigh_ins).toEqual([typed]);
+      expect(backup.local).toEqual({ 'draft:fixture': { owner: repo.owner } });
+      expect(json).not.toContain(repo.owner === OWNER_A ? OWNER_B : OWNER_A);
+      expect(json).not.toMatch(/healthkit|health_connect|91\.375|92\.375|fixture-photo|fixture-barcode/);
+      expect(repo.get('weigh_ins', reading.id)).toEqual(reading);
+      expect(repo.pending()).toEqual(pending);
+    }
   } finally { main.sqlite.close(); health.sqlite.close(); }
 });
 
