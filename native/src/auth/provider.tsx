@@ -63,7 +63,7 @@ export interface AuthState {
   /** A side sign-in client (memory only) for proving who someone is without touching this phone's session: a reset
    * code, or the current password before a change. Null where accounts aren't set up. */
   passwordClient?(): SupabaseClient | null;
-  updatePassword?(password: string): Promise<{ code?: string; status?: number; message?: string } | null>;
+  updatePassword?(password: string, userId: string): Promise<{ code?: string; status?: number; message?: string } | null>;
   /** Continue with Google (not set up yet; see `signInWithGoogle`). */
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
@@ -286,8 +286,9 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },
     signInWithGoogle,
     passwordClient:()=>supplied===undefined?sideAuthClient():null,
-    updatePassword:async password=>{
-      if(!client||!activeSession.current||departingOwner.current||departureLocked.current)return {code:'no_session'};
+    updatePassword:async(password,userId)=>{
+      // Only for the account the screen proved, and only while this phone is still signed in as it.
+      if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return {code:'no_session'};
       const {error}=await client.auth.updateUser({password});
       return error?{code:(error as {code?:string}).code,status:error.status,message:error.message}:null;
     },

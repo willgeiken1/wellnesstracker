@@ -22,7 +22,7 @@ export const RESET_RESEND_WAIT_S = 60;
 
 export type PasswordProblem = Extract<MessageKey,
   'resetSendFailed' | 'resetCodeWrong' | 'resetCodeExpired' | 'resetCheckFailed' | 'resetSaveFailed' |
-  'passwordSame' | 'passwordWeak' | 'passwordCurrentWrong' | 'passwordChangeFailed' | 'accountsUnavailable'>;
+  'passwordSame' | 'passwordWeak' | 'passwordCurrentWrong' | 'passwordChangeFailed' | 'accountsUnavailable' | 'resetDoneSignIn'>;
 
 type AuthErrorLike = { code?: string; status?: number; name?: string; message?: string } | null | undefined;
 const codeOf = (error: AuthErrorLike) => error?.code ?? '';
@@ -35,8 +35,8 @@ function saveProblem(error: AuthErrorLike, otherwise: PasswordProblem): Password
   return otherwise;
 }
 
-/** Sends the reset email with its 6-digit code. Supabase answers the same for an email with no account, so this
- *  never tells anyone whether an email has one. */
+/** Sends the reset email with its 6-digit code. Supabase answers an email with no account the same as one with an
+ *  account, though its per-email wait between codes only applies to real accounts, so the screen waits that out itself. */
 export async function sendResetCode(client: SupabaseClient | null, email: string): Promise<PasswordProblem | null> {
   if (!client) return 'accountsUnavailable';
   try {
@@ -83,8 +83,10 @@ export async function saveResetPassword(side: SupabaseClient | null, password: s
 export async function checkCurrentPassword(side: SupabaseClient | null, email: string, password: string, keep = false): Promise<PasswordProblem | null> {
   if (!side) return 'accountsUnavailable';
   try {
+    // A session left from an earlier try is ended first, so only one is ever open.
+    await endSide(side);
     const { data, error } = await side.auth.signInWithPassword({ email: email.trim(), password });
-    if (error || !data?.session) return codeOf(error) === 'invalid_credentials' || error?.status === 400 ? 'passwordCurrentWrong' : 'passwordChangeFailed';
+    if (error || !data?.session) return codeOf(error) === 'invalid_credentials' ? 'passwordCurrentWrong' : 'passwordChangeFailed';
     if (!keep) await endSide(side);
     return null;
   } catch { return 'passwordChangeFailed'; }
@@ -92,31 +94,34 @@ export async function checkCurrentPassword(side: SupabaseClient | null, email: s
 
 /**
  * Saves a new password for the signed-in account with this phone's session, so this phone stays signed in.
- * `update` is the auth provider's updatePassword. Where the project asks for a recent sign-in first
- * (reauthentication_needed), the password is saved with a fresh side session instead and this phone signs in again
- * with it (`signInAgain`), so it still ends signed in. The side session is ended whatever happens.
+ * `update` is the auth provider's updatePassword, which refuses unless this phone is still signed in as `userId`.
+ * Where the project asks for a recent sign-in first (reauthentication_needed), the password is saved with a fresh side
+ * session instead, but only one that is the same account, and this phone signs in again with it (`signInAgain`). If
+ * that sign-in fails the password is saved but this phone will be signed out, so it says so (resetDoneSignIn).
+ * The side session is ended once the password is saved; after a failed try it is kept for another try, and the screen
+ * ends it when it closes.
  */
 export async function saveSignedInPassword(o: {
-  update: (password: string) => Promise<AuthErrorLike>;
-  side: SupabaseClient | null; email: string; password: string;
+  update: (password: string, userId: string) => Promise<AuthErrorLike>;
+  side: SupabaseClient | null; userId: string; email: string; password: string;
   /** Proves who it is on the side client when a fresh session is needed: the current password, or the reset code already checked. */
   fresh: () => Promise<PasswordProblem | null>;
   signInAgain: (email: string, password: string) => Promise<string | null>;
 }, otherwise: PasswordProblem): Promise<PasswordProblem | null> {
   try {
-    const error = await o.update(o.password);
-    if (!error) return null;
+    const error = await o.update(o.password, o.userId);
+    if (!error) { await endSide(o.side); return null; }
     if (codeOf(error) !== 'reauthentication_needed') return saveProblem(error, otherwise);
     const proved = await o.fresh();
     if (proved) return proved;
     if (!o.side) return otherwise;
+    const { data } = await o.side.auth.getSession();
+    if (data?.session?.user.id !== o.userId) return otherwise;
     const { error: sideError } = await o.side.auth.updateUser({ password: o.password });
     if (sideError) return saveProblem(sideError, otherwise);
     await endSide(o.side);
-    await o.signInAgain(o.email, o.password);
-    return null;
+    return (await o.signInAgain(o.email, o.password)) ? 'resetDoneSignIn' : null;
   } catch { return otherwise; }
-  finally { await endSide(o.side); }
 }
 
 /** Whether a signed-in account signs in with email and a password (it has no Sign in with Apple). */

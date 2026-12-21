@@ -134,15 +134,15 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState(start), [code, setCode] = useState(''), [password, setPassword] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false), [secs, setSecs] = useState(0);
-  const sentAt = useRef(0), alive = useRef(true), saved = useRef(false);
+  const sentAt = useRef(0), sentTo = useRef(''), alive = useRef(true), saved = useRef(false);
   const codeInput = useRef<TextInput>(null), newInput = useRef<TextInput>(null);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
   useEffect(() => {
-    if (step !== 'code' || secs <= 0) return;
+    if (secs <= 0) return;
     const id = setInterval(() => setSecs(s => Math.max(0, s - 1)), 1000);
     return () => clearInterval(id);
-  }, [step, secs > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- one timer per countdown, not one per second
+  }, [secs > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- one timer per countdown, not one per second
   // Each step puts the cursor in its field, as the mockup does (the email field focuses itself).
   useEffect(() => {
     const field = step === 'code' ? codeInput : step === 'new' ? newInput : null;
@@ -153,18 +153,21 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const send = async (again = false) => {
     if (busy) return;
     if (!EMAIL_RE.test(email.trim())) { setError('invalidEmail'); return; }
+    // Back to the same email while its code is still fresh: that code is on its way, so go straight back to it.
+    if (!again && secs > 0 && sentTo.current === email.trim().toLowerCase()) { setError(null); setCode(''); setStep('code'); return; }
     setBusy(!again); setError(null);
     const problem = await sendResetCode(client(), email.trim());
     if (!alive.current) return;
     setBusy(false);
     if (problem) { setError(problem); return; }
-    sentAt.current = Date.now(); setSecs(RESET_RESEND_WAIT_S); setCode('');
+    sentAt.current = Date.now(); sentTo.current = email.trim().toLowerCase(); setSecs(RESET_RESEND_WAIT_S); setCode('');
     if (again) showToast(fill('resetSentAgain', { email: email.trim() })); else setStep('code');
   };
   const verify = async (value: string) => {
     setBusy(true); setError(null);
     const problem = await verifyResetCode(client(), email.trim(), value, sentAt.current);
-    if (!alive.current) return;
+    // Closed while the code was checked: end the session it may have opened, since the closing couldn't.
+    if (!alive.current) { void endSide(client()); return; }
     setBusy(false);
     if (problem) { setCode(''); setError(problem); if (problem === 'resetCodeExpired') setSecs(0); setTimeout(() => codeInput.current?.focus(), 60); return; }
     go('new');
@@ -176,7 +179,7 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     let problem: PasswordProblem | null;
     if (from === 'settings') {
       problem = auth.updatePassword
-        ? await saveSignedInPassword({ update: auth.updatePassword, side: client(), email: email.trim(), password, fresh: async () => null, signInAgain: auth.signIn }, 'resetSaveFailed')
+        ? await saveSignedInPassword({ update: auth.updatePassword, side: client(), userId: auth.session?.user.id ?? '', email: email.trim(), password, fresh: async () => null, signInAgain: auth.signIn }, 'resetSaveFailed')
         : 'accountsUnavailable';
     } else problem = await saveResetPassword(client(), password);
     if (!alive.current) return;

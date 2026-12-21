@@ -3,7 +3,7 @@ import { TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, KitText, Tappable } from '@/components/kit';
 import { useAuth } from '@/auth/provider';
-import { checkCurrentPassword, endSide, saveSignedInPassword, type PasswordProblem } from '@/auth/password';
+import { checkCurrentPassword, endSide, saveSignedInPassword, signsInWithEmail, type PasswordProblem } from '@/auth/password';
 import { ErrorLine, Lede, PASSWORD_MIN, RuleLine, SecretField } from '@/features/onboarding/password-parts';
 import { showToast } from '@/features/shell/toast';
 import { t, type MessageKey } from '@/i18n/en';
@@ -17,7 +17,7 @@ import { SetPage } from './ui';
  */
 export function PasswordPage() {
   const auth = useAuth();
-  const email = auth.session?.user.email ?? '';
+  const email = auth.session?.user.email ?? '', userId = auth.session?.user.id ?? '';
   const [current, setCurrent] = useState(''), [next, setNext] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false);
   const nextInput = useRef<TextInput>(null);
@@ -32,7 +32,7 @@ export function PasswordPage() {
     if (!auth.updatePassword) { setError('accountsUnavailable'); return; }
     setBusy(true); setError(null);
     let problem: PasswordProblem | null = await checkCurrentPassword(side, email, current);
-    if (!problem) problem = await saveSignedInPassword({ update: auth.updatePassword, side: side, email, password: next,
+    if (!problem) problem = await saveSignedInPassword({ update: auth.updatePassword, side, userId, email, password: next,
       fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: auth.signIn }, 'passwordChangeFailed');
     if (!alive.current) return;
     setBusy(false);
@@ -41,6 +41,8 @@ export function PasswordPage() {
     router.back();
     showToast(t('passwordChanged'));
   };
+  // Only an account that signs in with email has a password here (Account and sync shows the row only then).
+  if (!auth.session || !signsInWithEmail(auth.session.user)) return <SetPage back={t('settingsAccountBack')} title={t('passwordTitle')} testID="settings-password">{null}</SetPage>;
   return <SetPage back={t('settingsAccountBack')} title={t('passwordTitle')} testID="settings-password">
     <View style={{ gap: 10 }}>
       <View style={{ marginTop: 4, marginHorizontal: 4, marginBottom: -2 }}><Lede text="passwordLede" email={email} /></View>

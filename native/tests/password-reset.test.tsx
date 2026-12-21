@@ -19,13 +19,14 @@ jest.mock('../src/features/shell/toast', () => ({ ...jest.requireActual('../src/
 
 type Reply = { data?: unknown; error?: { code?: string; status?: number } | null };
 /** A side sign-in client whose answers the test sets. */
-function sideClient(o: Partial<Record<'reset' | 'verify' | 'update' | 'signIn', Reply>> = {}) {
+function sideClient(o: Partial<Record<'reset' | 'verify' | 'update' | 'signIn', Reply>> & { sessionUser?: string | null } = {}) {
   const auth = {
     resetPasswordForEmail: jest.fn(async () => o.reset ?? { data: {}, error: null }),
     verifyOtp: jest.fn(async () => o.verify ?? { data: { session: { user: { id: 'u1' } } }, error: null }),
     updateUser: jest.fn(async () => o.update ?? { data: {}, error: null }),
     signInWithPassword: jest.fn(async () => o.signIn ?? { data: { session: { user: { id: 'u1' } } }, error: null }),
     signOut: jest.fn(async () => ({ error: null })),
+    getSession: jest.fn(async () => ({ data: { session: o.sessionUser === null ? null : { user: { id: o.sessionUser ?? 'u1' } } }, error: null })),
   };
   return { client: { auth } as unknown as SupabaseClient, auth };
 }
@@ -67,15 +68,31 @@ describe('the sign-in service calls', () => {
   });
   test('a signed-in save uses this phone\'s session, and falls back to a fresh side session where the project asks for one', async () => {
     const side = sideClient();
-    const update = jest.fn(async () => null), signInAgain = jest.fn(async () => null);
-    expect(await saveSignedInPassword({ update, side: side.client, email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain }, 'passwordChangeFailed')).toBeNull();
-    expect(update).toHaveBeenCalledWith('newpass123');
+    const update = jest.fn(async () => null), signInAgain = jest.fn(async (): Promise<string | null> => null);
+    expect(await saveSignedInPassword({ update, side: side.client, userId: 'u1', email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain }, 'passwordChangeFailed')).toBeNull();
+    expect(update).toHaveBeenCalledWith('newpass123', 'u1');
     expect(side.auth.updateUser).not.toHaveBeenCalled();
     expect(signInAgain).not.toHaveBeenCalled();
     const needsFresh = jest.fn(async () => ({ code: 'reauthentication_needed', status: 400 }));
-    expect(await saveSignedInPassword({ update: needsFresh, side: side.client, email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain }, 'passwordChangeFailed')).toBeNull();
+    expect(await saveSignedInPassword({ update: needsFresh, side: side.client, userId: 'u1', email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain }, 'passwordChangeFailed')).toBeNull();
     expect(side.auth.updateUser).toHaveBeenCalledWith({ password: 'newpass123' });
     expect(signInAgain).toHaveBeenCalledWith('maya@example.com', 'newpass123');
+    // Saved, but this phone couldn't sign in again with it: say so rather than "changed".
+    signInAgain.mockResolvedValueOnce('authFailed');
+    expect(await saveSignedInPassword({ update: needsFresh, side: side.client, userId: 'u1', email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain }, 'passwordChangeFailed')).toBe('resetDoneSignIn');
+  });
+  test('the fallback never saves for a different account than the one signed in here', async () => {
+    const other = sideClient({ sessionUser: 'someone-else' });
+    const needsFresh = jest.fn(async () => ({ code: 'reauthentication_needed', status: 400 })), signInAgain = jest.fn(async () => null);
+    expect(await saveSignedInPassword({ update: needsFresh, side: other.client, userId: 'u1', email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain }, 'passwordChangeFailed')).toBe('passwordChangeFailed');
+    expect(other.auth.updateUser).not.toHaveBeenCalled();
+    expect(signInAgain).not.toHaveBeenCalled();
+  });
+  test('a failed signed-in save keeps the side session for another try', async () => {
+    const side = sideClient();
+    const same = jest.fn(async () => ({ code: 'same_password', status: 422 }));
+    expect(await saveSignedInPassword({ update: same, side: side.client, userId: 'u1', email: 'maya@example.com', password: 'newpass123', fresh: async () => null, signInAgain: async () => null }, 'resetSaveFailed')).toBe('passwordSame');
+    expect(side.auth.signOut).not.toHaveBeenCalled();
   });
   test('only an account without Sign in with Apple has a password here', () => {
     expect(signsInWithEmail(signedIn.user)).toBe(true);
@@ -150,7 +167,7 @@ describe('Settings › Account and sync › Password', () => {
     await act(async () => { fireEvent.press(screen.getByTestId('password-change')); });
     await settle();
     expect(side.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'maya@example.com', password: 'oldpass123' });
-    expect(updatePassword).toHaveBeenCalledWith('newpass123');
+    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1');
     expect(router.back).toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith(t('passwordChanged'));
   });
@@ -185,7 +202,7 @@ describe('Settings › Account and sync › Password', () => {
     await fireEvent.changeText(screen.getByLabelText(t('resetNewLabel')), 'newpass123');
     await act(async () => { fireEvent.press(screen.getByTestId('reset-save')); });
     await settle();
-    expect(updatePassword).toHaveBeenCalledWith('newpass123');
+    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1');
     expect(side.auth.updateUser).not.toHaveBeenCalled();
     expect(router.dismiss).toHaveBeenCalledWith(2);
     expect(mockToast).toHaveBeenCalledWith(t('passwordChanged'));
