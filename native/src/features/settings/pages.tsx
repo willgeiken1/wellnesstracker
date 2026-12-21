@@ -312,7 +312,7 @@ export function AccountPage() {
       </View>
       <KitText weight={700} size={24} tracking={-0.03} style={{ marginTop: 12 }}>{who.name || who.signIn}</KitText>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 }}>
-        {auth.session ? <Icon name="apple-fill" size={14} color={k.c['text-muted']} /> : null}
+        {auth.session ? <Icon name={who.byEmail ? 'mail' : 'apple-fill'} size={14} color={k.c['text-muted']} /> : null}
         <KitText weight={600} size={13.5} color="text-muted">{who.name ? who.signIn : who.detail}</KitText>
       </View>
     </View>
@@ -320,7 +320,12 @@ export function AccountPage() {
       <H>{st('settingsProfileH')}</H>
       <Panel>
         <NameField repo={auth.repository} />
-        {auth.session ? <Cl><ListRow title={st('settingsSignIn')} sub={relay ? st('settingsHideMyEmail') : who.email || undefined} value="Apple"
+        {/* An email account says Email and has a Password row (mockup v41); a Sign in with Apple account has no password here. */}
+        {auth.session && who.byEmail ? <>
+          <Cl><ListRow testID="settings-sign-in" title={st('settingsSignIn')} sub={who.email || undefined} value={st('settingsSignInEmail')} chevron={false} /></Cl>
+          <Cl><ListRow testID="settings-password-row" title={st('passwordTitle')} onPress={() => router.push('/settings/password' as never)} /></Cl>
+        </> : null}
+        {auth.session && !who.byEmail ? <Cl><ListRow testID="settings-sign-in" title={st('settingsSignIn')} sub={relay ? st('settingsHideMyEmail') : who.email || undefined} value="Apple"
           onPress={() => actionSheet({ title: st('settingsSignedInApple'), message: st('settingsSignInMsg'), acts: [{ label: st('settingsOpenIosSettings'), onPress: () => { void Linking.openSettings().catch(() => {}); } }] })} /></Cl> : null}
       </Panel>
     </> : null}
