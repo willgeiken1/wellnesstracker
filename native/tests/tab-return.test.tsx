@@ -118,7 +118,10 @@ describe.each(Object.keys(pages))('%s tab', name => {
     // Nothing is built again: every tile is the one that was there, and the page shows what was saved meanwhile.
     expect(mockBuilt.gone).toBe(gone);
     expect(mockBuilt.n).toBeGreaterThanOrEqual(tiles);
-    expect(back.views).toBeGreaterThanOrEqual(built);
+    // The page is all there. Not "at least as many views as before": a save can swap an empty day for a filled one, which
+    // draws a couple fewer (Progress on a Monday: 513 then 511, Dec 21), and a page built again would count the same anyway,
+    // which is what mockBuilt above catches.
+    expect(back.views).toBeGreaterThan(built * 0.95);
     expect(back.reads).toBe(0);
   });
 });
