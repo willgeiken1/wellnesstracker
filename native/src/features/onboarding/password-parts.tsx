@@ -250,5 +250,5 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
         onPress={() => { void save(); }} style={{ marginTop: 8 }} />
     </>;
   }
-  return <Sheet testID={`reset-${step}`} header={header} gap={10}>{body}</Sheet>;
+  return <Sheet testID={`reset-step-${step}`} header={header} gap={10}>{body}</Sheet>;
 }
