@@ -90,6 +90,8 @@ export function RuleLine({ ok }: { ok: boolean }) {
 /**
  * Six boxes over one real field (`.pw-code`). The field is a one-time code field, so iOS offers the code from Mail or
  * Messages above the keyboard; it takes digits only. The box the next digit goes in is ringed while the field has focus.
+ * The field has no length limit of its own, so a pasted "123 456" keeps all six digits: the limit applies after the
+ * spaces are taken out.
  */
 export function CodeBoxes({ value, onChange, bad, busy, inputRef }: { value: string; onChange: (v: string) => void; bad: boolean; busy: boolean; inputRef: RefObject<InputRef | null> }) {
   const k = useKit();
@@ -104,7 +106,7 @@ export function CodeBoxes({ value, onChange, bad, busy, inputRef }: { value: str
     </View>
     <TextInput ref={inputRef} testID="reset-code" accessibilityLabel={t('resetCodeLabel')} value={value} editable={!busy}
       onChangeText={v => onChange(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code"
-      maxLength={6} caretHidden contextMenuHidden={false} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      caretHidden contextMenuHidden={false} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.02, color: 'transparent', fontSize: 16 }} />
   </View>;
 }
