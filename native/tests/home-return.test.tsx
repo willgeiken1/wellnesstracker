@@ -86,7 +86,12 @@ async function homeTab() {
     await settle();
   };
   const measure = () => ({ draws: mockDraws.n, builds: build.mock.calls.length, reads: mockReads.n });
-  return { tab, reset, saveElsewhere, measure, restore: () => build.mockRestore() };
+  /** Wait until nothing is being built or drawn any more (0.3 s with no change, 5 s at most). */
+  const quiet = async () => {
+    const count = () => build.mock.calls.length + mockDraws.n + mockReads.n;
+    for (let i = 0, was = -1; i < 50; i++) { const n = count(); if (n === was) break; was = n; await settle(300); }
+  };
+  return { tab, reset, saveElsewhere, measure, quiet, restore: () => build.mockRestore() };
 }
 
 test('Home stays as it is while another tab is open: saves and sync made there do not redraw it', async () => {
@@ -100,10 +105,15 @@ test('Home stays as it is while another tab is open: saves and sync made there d
 });
 
 test('coming back to Home soon after draws once for what changed there and reads Apple Health again not at all', async () => {
+  // One minute on the clock for the whole test: a minute passing on its own also rebuilds Home's tiles, which isn't what
+  // this counts. And the saves' own work must be over before counting starts: on GitHub's slower release machine a build
+  // from the saves landed after the count began (2 builds where 1 is meant, Dec 21).
+  const now = Date.now(), clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
   const home = await homeTab();
   await home.tab(1);
   await settle(400);
   for (let i = 0; i < 3; i++) await home.saveElsewhere();
+  await home.quiet();
   home.reset();
   await home.tab(0);
   await settle(500);
@@ -112,6 +122,7 @@ test('coming back to Home soon after draws once for what changed there and reads
   expect(back.builds).toBe(1);
   expect(back.draws).toBeGreaterThan(0);
   home.restore();
+  clock.mockRestore();
 });
 
 test('coming back after more than a minute reads Apple Health again once the tab has opened, not during it', async () => {
