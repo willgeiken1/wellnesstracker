@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { MessageKey } from '../i18n/en';
+import type { MessageKey } from '../../i18n/en';
 
 /*
  * Password reset and password change (mockup v41, pages/signin.js).

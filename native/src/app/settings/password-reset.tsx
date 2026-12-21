@@ -1,5 +1,5 @@
 import { useAuth } from '@/auth/provider';
-import { signsInWithEmail } from '@/auth/password';
+import { signsInWithEmail } from '@/features/onboarding/password';
 import { ResetSheet } from '@/features/onboarding/password-parts';
 
 /** Settings > Account and sync > Password > Forgot your current password: the reset, on the signed-in account's email.

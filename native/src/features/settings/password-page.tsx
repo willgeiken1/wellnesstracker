@@ -3,7 +3,7 @@ import { TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, KitText, Tappable } from '@/components/kit';
 import { useAuth } from '@/auth/provider';
-import { checkCurrentPassword, endSide, saveSignedInPassword, signsInWithEmail, type PasswordProblem } from '@/auth/password';
+import { checkCurrentPassword, endSide, saveSignedInPassword, signsInWithEmail, type PasswordProblem } from '@/features/onboarding/password';
 import { ErrorLine, Lede, PASSWORD_MIN, RuleLine, SecretField, type InputRef } from '@/features/onboarding/password-parts';
 import { showToast } from '@/features/shell/toast';
 import { t, type MessageKey } from '@/i18n/en';

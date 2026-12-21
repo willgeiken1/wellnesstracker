@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { router } from 'expo-router';
 import { AuthContext, type AuthState } from '../src/auth/provider';
-import { RESET_CODE_LIFETIME_MS, checkCurrentPassword, saveResetPassword, saveSignedInPassword, signsInWithEmail, verifyResetCode } from '../src/auth/password';
+import { RESET_CODE_LIFETIME_MS, checkCurrentPassword, saveResetPassword, saveSignedInPassword, signsInWithEmail, verifyResetCode } from '../src/features/onboarding/password';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { t } from '../src/i18n/en';
 import { EmailSheet } from '../src/features/onboarding/auth-form';

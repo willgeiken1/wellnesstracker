@@ -7,7 +7,7 @@ import { Icon } from '@/components/icon';
 import { Tappable } from '@/components/tappable';
 import { showToast } from '@/features/shell/toast';
 import { useAuth } from '../../auth/provider';
-import { RESET_RESEND_WAIT_S, endSide, saveResetPassword, saveSignedInPassword, sendResetCode, verifyResetCode, type PasswordProblem } from '../../auth/password';
+import { RESET_RESEND_WAIT_S, endSide, saveResetPassword, saveSignedInPassword, sendResetCode, verifyResetCode, type PasswordProblem } from './password';
 import { t, type MessageKey } from '../../i18n/en';
 
 /* The parts of email sign-in, password reset and password change (mockup v41, pages/signin.js): a password field with
