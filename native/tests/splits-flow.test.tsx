@@ -122,6 +122,25 @@ describe('one day for today: the split, the Today card, Home and the Plan days t
     expect(after.now.kind).toBe('done');
     expect(after.week.done).toBe(1);
   });
+  // Dec 21 (reported in a test setup): with no weekday set at all the plan lists no days, so the card fell back to the first
+  // template and Start began Upper A with Lower A picked for today. In both modes, every day picked is the day Start begins.
+  for (const mode of ['rotate', 'weekdays'] as const) test(`Start on the Today card begins the day picked, ${mode}, no weekdays set`, async () => {
+    for (let to = 0; to < 4; to++) {
+      const store = await chooseUpperLower();
+      store.setMode(mode);
+      store.view()!.def.week.forEach((d, wd) => { if (d >= 0) store.setWeekday(wd, -1); });
+      const day = store.view()!.days[to];
+      if (day.rest || !store.trackPick(to)) continue;
+      const view = await render(<Today />, { wrapper });
+      await fireEvent.press(screen.getByText(/^Start/));
+      const live = store.workout.active()!;
+      expect([day.name, live.data.routine_id]).toEqual([day.name, day.routineId]);
+      // It counts for the split: finished, today is done.
+      mockRepository.save('sessions', { ...live.data, finished_at: Date.now() }, live.id);
+      expect([day.name, store.view()!.now.kind]).toEqual([day.name, 'done']);
+      await view.unmount();
+    }
+  });
 });
 
 describe('the first-time picker', () => {
@@ -1114,3 +1133,4 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     for (const e of added) expect(rows).toContain(String(e.data.exercise));
   });
 });
+

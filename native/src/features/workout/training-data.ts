@@ -71,7 +71,6 @@ const sessionName = (s: Row, fallback: string) => String(s.data.name ?? '') || f
  */
 export function nextPlanDay(repo: Repository, now: Date, plans = new PlanStore(repo)): { index: number; routineId: string } | null {
   const p = plans.read();
-  if (!p.days.length) return null;
   const ids = p.days.map(d => d.routineId);
   const split = new SplitStore(repo).view(now);
   const splitNext = split ? split.days[split.now.kind === 'live' ? split.now.then[0] ?? -1 : split.now.focus]?.routineId : undefined;
@@ -79,9 +78,11 @@ export function nextPlanDay(repo: Repository, now: Date, plans = new PlanStore(r
     // The split decides, even for a day the plan doesn't list: in Set weekdays a day with no weekday stays out of the plan,
     // yet today can be switched to it (Pick a day, the track). Its index is then one past the plan's days, and the plan
     // shows it there, so the Today card, Home and the Plan days tile name the split's day and not the plan's next one.
+    // That holds with no weekday set at all, when the plan lists no days (Dec 21: Start began Upper A with Lower A picked).
     const at = ids.indexOf(splitNext);
     return { index: at >= 0 ? at : ids.length, routineId: splitNext };
   }
+  if (!ids.length) return null;
   const index = plans.nextIndex();
   return ids[index] === undefined ? null : { index, routineId: ids[index] };
 }
@@ -202,10 +203,12 @@ export class TrainingData {
       const p = this.plans.read(), live = this.live(), liveRow = live ? this.workout.active() : undefined;
       const templates = this.workout.templates();
       const ids = p.days.length ? p.days.map(d => d.routineId) : templates.map(r => r.id);
-      const up = p.days.length ? nextPlanDay(this.repo, new Date(this.now), this.plans) : null;
-      // Today's day from the split that the plan doesn't list (see nextPlanDay) joins the plan's days, last.
-      if (up && up.index === ids.length) ids.push(up.routineId);
-      let nextIndex = p.days.length ? up?.index ?? this.plans.nextIndex() : 0;
+      const up = nextPlanDay(this.repo, new Date(this.now), this.plans);
+      // Today's day from the split that the plan doesn't list (see nextPlanDay) joins the plan's days, last. With no plan
+      // days the templates stand in for them, and the split's day is found among those.
+      const at = up ? ids.indexOf(up.routineId) : -1;
+      if (up && at < 0) ids.push(up.routineId);
+      let nextIndex = up ? (at >= 0 ? at : ids.length - 1) : p.days.length ? this.plans.nextIndex() : 0;
       // While the plan's next day is the one running, the day after it is up next, so the plan still shows what comes after.
       const liveRoutine = liveRow?.data.routine_id;
       if (liveRoutine != null && ids.length > 1 && ids[nextIndex] === liveRoutine) nextIndex = (nextIndex + 1) % ids.length;
