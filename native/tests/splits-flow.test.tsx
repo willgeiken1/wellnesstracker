@@ -33,6 +33,7 @@ import { exLabel } from '../src/features/workout/logger/model';
 import { defaultLayout } from '../src/features/tiles/model';
 import { PlanStore } from '../src/features/plans/store';
 import { TrainingData, nextPlanDay } from '../src/features/workout/training-data';
+import { startTraining } from '../src/features/workout/start-workout';
 import '../src/features/workout/tiles';
 import { memoryRepository } from './workout-repository';
 
@@ -102,6 +103,24 @@ describe('one day for today: the split, the Today card, Home and the Plan days t
       }
       store.setWeekday(wd, 0);
     }
+  });
+  test('the day switched to, with no weekday of its own, starts as a split day and counts once finished', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    // Upper A loses its weekdays, so the plan no longer lists it, and today is switched to it.
+    const id = store.view()!.days[0].routineId;
+    store.view()!.def.week.forEach((d, wd) => { if (d === 0) store.setWeekday(wd, -1); });
+    const to = store.view()!.days.findIndex(d => d.routineId === id);
+    expect(store.view()!.def.week.includes(to)).toBe(false);
+    expect(store.trackPick(to)).not.toBeNull();
+    const next = new TrainingData(mockRepository as never).plan().next!;
+    expect(next.routineId).toBe(id);
+    const session = startTraining(mockRepository as never, next.routineId, () => {})!;
+    expect(mockRepository.localGet<number>(`plans:session:${session.id}`)).toBeGreaterThan(0);
+    mockRepository.save('sessions', { ...store.workout.active()!.data, finished_at: Date.now() }, session.id);
+    const after = store.view()!;
+    expect(after.now.kind).toBe('done');
+    expect(after.week.done).toBe(1);
   });
 });
 

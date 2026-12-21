@@ -3,6 +3,7 @@ import { WorkoutStore } from '@/data/workout/store';
 import { t } from '@/i18n/en';
 import { loadSettingsPrefs } from '../settings/prefs-model';
 import { PlanStore } from '../plans/store';
+import { SplitStore } from '../splits/store';
 import { actionSheet } from './action-sheet';
 import { trainingNav } from './nav';
 import { tr } from './tr';
@@ -20,8 +21,12 @@ export function startTraining(repo: Repository, routineId?: string, go: (session
       actions: [{ label: tr('trainingResumeName', { name }), run: () => go(live.id) }] });
     return null;
   }
-  const plans = new PlanStore(repo);
-  const session = routineId && plans.read().days.some(d => d.routineId === routineId) ? plans.startDay(routineId) : workout.start(routineId);
+  const plans = new PlanStore(repo), split = new SplitStore(repo);
+  // A plan day counts toward the rotation. So does a training day of the chosen split that the plan doesn't list (in Set
+  // weekdays, a day with no weekday that today was switched to): the split records it, so finishing it marks today done.
+  const session = routineId && plans.read().days.some(d => d.routineId === routineId) ? plans.startDay(routineId)
+    : routineId && split.def()?.days.some(d => d.routineId === routineId && !d.rest) ? split.startDay(routineId)
+    : workout.start(routineId);
   if (session.data.origin === 'template') suggestWarmups(repo, workout, session.id);
   go(session.id);
   return session;
