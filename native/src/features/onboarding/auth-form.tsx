@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { TextInput } from 'react-native';
 import { router } from 'expo-router';
 import { Button, KitText, Sheet, SheetHeader, TextField } from '@/components/kit';
 import { useAuth } from '../../auth/provider';
@@ -8,7 +7,7 @@ import { ageOn } from './model';
 import { Field, PreferenceFields, type FieldInput } from './fields';
 import { useDevicePreferences } from './device-preferences';
 import { Group, Heading, Notice, PrimaryButton, Shell } from './parts';
-import { BigTitle, ErrorLine, ResetSheet, SecretField } from './password-parts';
+import { BigTitle, ErrorLine, ResetSheet, SecretField, type InputRef } from './password-parts';
 
 // Problems the person fixes by typing something else. Everything else is a failed request, which gets Retry.
 const TYPED: readonly MessageKey[] = ['invalidEmail', 'shortPassword', 'requiredPassword', 'passwordMismatch', 'invalidProfile', 'confirmEmail', 'demoCarryUnavailable'];
@@ -88,7 +87,7 @@ export function EmailSheet() {
   useEffect(() => () => cancelFlow?.(), [cancelFlow]);
   const [email, setEmail] = useState(''), [password, setPassword] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false), [reset, setReset] = useState(false);
-  const passwordInput = useRef<TextInput>(null);
+  const passwordInput = useRef<InputRef>(null);
   const submit = async () => {
     if (busy) return;
     const problem = emailProblem(email, password);

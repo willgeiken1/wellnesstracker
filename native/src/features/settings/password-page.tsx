@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Button, KitText, Tappable } from '@/components/kit';
 import { useAuth } from '@/auth/provider';
 import { checkCurrentPassword, endSide, saveSignedInPassword, signsInWithEmail, type PasswordProblem } from '@/auth/password';
-import { ErrorLine, Lede, PASSWORD_MIN, RuleLine, SecretField } from '@/features/onboarding/password-parts';
+import { ErrorLine, Lede, PASSWORD_MIN, RuleLine, SecretField, type InputRef } from '@/features/onboarding/password-parts';
 import { showToast } from '@/features/shell/toast';
 import { t, type MessageKey } from '@/i18n/en';
 import { SetPage } from './ui';
@@ -20,7 +20,7 @@ export function PasswordPage() {
   const email = auth.session?.user.email ?? '', userId = auth.session?.user.id ?? '';
   const [current, setCurrent] = useState(''), [next, setNext] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false);
-  const nextInput = useRef<TextInput>(null);
+  const nextInput = useRef<InputRef>(null);
   const alive = useRef(true);
   const [side] = useState(() => auth.passwordClient?.() ?? null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; void endSide(side); }; }, [side]);

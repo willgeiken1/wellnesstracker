@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { ActivityIndicator, TextInput, View, type ReturnKeyTypeOptions } from 'react-native';
 import { router } from 'expo-router';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -14,6 +14,8 @@ import { t, type MessageKey } from '../../i18n/en';
  * an optional eye, the 8-character rule, an error line, the six code boxes and the reset steps themselves. */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** A text field's instance, for focusing it. */
+export type InputRef = ComponentRef<typeof TextInput>;
 export const PASSWORD_MIN = 8;
 const fill = (key: MessageKey, vars: Record<string, string>) => t(key).replace(/\{(\w+)\}/g, (m, n: string) => vars[n] ?? m);
 
@@ -46,7 +48,7 @@ export function ErrorLine({ text, testID = 'auth-error' }: { text: string | null
  */
 export function SecretField({ label, value, onChange, kind, placeholder, inputRef, onSubmit, returnKeyType = 'go', disabled = false, testID }: {
   label: string; value: string; onChange: (v: string) => void; kind: 'current' | 'new'; placeholder?: string;
-  inputRef?: RefObject<TextInput | null>; onSubmit?: () => void; returnKeyType?: ReturnKeyTypeOptions; disabled?: boolean; testID?: string;
+  inputRef?: RefObject<InputRef | null>; onSubmit?: () => void; returnKeyType?: ReturnKeyTypeOptions; disabled?: boolean; testID?: string;
 }) {
   const k = useKit();
   const [focused, setFocused] = useState(false), [shown, setShown] = useState(false);
@@ -89,7 +91,7 @@ export function RuleLine({ ok }: { ok: boolean }) {
  * Six boxes over one real field (`.pw-code`). The field is a one-time code field, so iOS offers the code from Mail or
  * Messages above the keyboard; it takes digits only. The box the next digit goes in is ringed while the field has focus.
  */
-export function CodeBoxes({ value, onChange, bad, busy, inputRef }: { value: string; onChange: (v: string) => void; bad: boolean; busy: boolean; inputRef: RefObject<TextInput | null> }) {
+export function CodeBoxes({ value, onChange, bad, busy, inputRef }: { value: string; onChange: (v: string) => void; bad: boolean; busy: boolean; inputRef: RefObject<InputRef | null> }) {
   const k = useKit();
   const [focused, setFocused] = useState(false);
   const at = Math.min(value.length, 5);
@@ -135,7 +137,7 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const [email, setEmail] = useState(start), [code, setCode] = useState(''), [password, setPassword] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false), [secs, setSecs] = useState(0);
   const sentAt = useRef(0), sentTo = useRef(''), alive = useRef(true), saved = useRef(false);
-  const codeInput = useRef<TextInput>(null), newInput = useRef<TextInput>(null);
+  const codeInput = useRef<InputRef>(null), newInput = useRef<InputRef>(null);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
   useEffect(() => {
