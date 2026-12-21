@@ -6,6 +6,7 @@ import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useAuth } from '@/auth/provider';
+import { signsInWithEmail } from '@/auth/password';
 import { useSyncState } from '@/core/sync-state';
 import { syncLineKey } from '@/data/sync-line';
 import { t } from '@/i18n/en';
@@ -73,9 +74,11 @@ export function useWho() {
   let name = '';
   try { name = auth.repository ? readProfile(auth.repository).name.trim() : ''; } catch { /* the card still says where data lives */ }
   const email = auth.session?.user.email ?? '';
-  const signIn = auth.demo ? st('settingsExample') : auth.phoneOnly ? st('settingsOnPhone') : auth.session ? st('settingsSignedInApple') : st('settingsNotSignedIn');
+  // An account that signs in with email shows its email (mockup v41), one with Sign in with Apple says so.
+  const byEmail = !!auth.session && signsInWithEmail(auth.session.user);
+  const signIn = auth.demo ? st('settingsExample') : auth.phoneOnly ? st('settingsOnPhone') : auth.session ? (byEmail ? email : st('settingsSignedInApple')) : st('settingsNotSignedIn');
   const detail = auth.demo ? st('settingsExampleBody') : auth.phoneOnly ? st('settingsOnPhoneBody') : '';
-  return { auth, name, email, signIn, detail };
+  return { auth, name, email, signIn, detail, byEmail };
 }
 
 /** The value at the end of each section's row (SUM in the mockup). */
@@ -138,7 +141,7 @@ export function SettingsHome() {
             <View style={{ flex: 1, minWidth: 0 }}>
               <KitText weight={700} size={20} lineHeight={1.2} tracking={-0.02}>{who.name || who.signIn}</KitText>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
-                {who.auth.session && who.name ? <Icon name="apple-fill" size={13} color={k.c['text-muted']} /> : null}
+                {who.auth.session && who.name ? <Icon name={who.byEmail ? 'mail' : 'apple-fill'} size={13} color={k.c['text-muted']} /> : null}
                 <KitText weight={600} size={13.5} color="text-muted">{line1}</KitText>
               </View>
               {line2 ? <KitText weight={500} size={12.5} color="ghost" style={{ marginTop: 2 }}>{line2}</KitText> : null}

@@ -52,3 +52,17 @@ export function getAuthClient() {
   client=createClient(config.url,config.key,{auth:{storage,storageKey:key,autoRefreshToken:true,persistSession:true,detectSessionInUrl:false,lock:processLock}});
   return client;
 }
+
+/**
+ * A second sign-in client that keeps its session in memory only and never refreshes it, for proving who someone is
+ * without touching the app's own session: a password reset code, or the current password before a change. What it
+ * signs in is signed out again by its caller and is never stored on this phone. Null where accounts aren't set up.
+ */
+export function sideAuthClient(): SupabaseClient | null {
+  const sessionStorage=getSessionStorage();
+  if(!sessionStorage)return null;
+  const memory=new Map<string,string>();
+  const storage={getItem:(k:string)=>memory.get(k) ?? null,setItem:(k:string,v:string)=>{memory.set(k,v);},removeItem:(k:string)=>{memory.delete(k);}};
+  const {config}=sessionStorage;
+  return createClient(config.url,config.key,{auth:{storage,storageKey:'insight-side-auth',autoRefreshToken:false,persistSession:false,detectSessionInUrl:false}});
+}

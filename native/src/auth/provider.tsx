@@ -5,7 +5,7 @@ import { Alert, AppState } from 'react-native';
 import { t } from '../i18n/en';
 import * as Network from 'expo-network';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { getAuthClient, clearLocalSession, storedSessionOwner } from './client';
+import { getAuthClient, clearLocalSession, sideAuthClient, storedSessionOwner } from './client';
 import { openLocalDatabase } from '../data/database';
 import type { Repository } from '../data/repository';
 import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
@@ -58,6 +58,12 @@ export interface AuthState {
   signInWithApple?(token: string, nonce: string): Promise<string | null>;
   /** Email and password with one path for new and returning people: signs in, or makes the account when there is none. */
   continueWithEmail?(email: string, password: string): Promise<string | null>;
+  /** Saves a new password for the signed-in account with this phone's own session, so this phone stays signed in
+   * (Supabase signs every other session out). Resolves with the sign-in service's error, or null once it is saved. */
+  /** A side sign-in client (memory only) for proving who someone is without touching this phone's session: a reset
+   * code, or the current password before a change. Null where accounts aren't set up. */
+  passwordClient?(): SupabaseClient | null;
+  updatePassword?(password: string): Promise<{ code?: string; status?: number; message?: string } | null>;
   /** Continue with Google (not set up yet; see `signInWithGoogle`). */
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
@@ -279,6 +285,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       return authenticate(email,password,undefined,false,undefined,true);
     },
     signInWithGoogle,
+    passwordClient:()=>supplied===undefined?sideAuthClient():null,
+    updatePassword:async password=>{
+      if(!client||!activeSession.current||departingOwner.current||departureLocked.current)return {code:'no_session'};
+      const {error}=await client.auth.updateUser({password});
+      return error?{code:(error as {code?:string}).code,status:error.status,message:error.message}:null;
+    },
     guest,
     continueAsGuest:()=>{
       if(!bootReady||departingOwner.current||departureLocked.current)return;

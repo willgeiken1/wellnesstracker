@@ -8,6 +8,7 @@ import { Group, NavRow, QuietCard, ToggleRow } from '@/features/settings/parts';
 import { LicenseNotice, Licenses, noticeTitle } from '@/features/settings/licenses/screen';
 import { AboutPage, AccountPage, ConnectionsPage, DataPage, DiagnosticsList, GoalsPage, PrivacyPage, RemindersPage, UnitsPage, WorkoutPage } from '@/features/settings/pages';
 import { DeleteAccountPage, PrivacyCenterPage } from '@/features/settings/more-pages';
+import { PasswordPage } from '@/features/settings/password-page';
 import { SetPage, useOptionalAuth } from '@/features/settings/ui';
 import { useDataActions } from '@/features/settings/data-actions';
 import { t } from '@/i18n/en';
@@ -49,6 +50,7 @@ export default function SettingsSection() {
     case 'goals': return <GoalsPage />;
     case 'connections': case 'health': return <ConnectionsPage limited={limited} />;
     case 'account': return <AccountPage />;
+    case 'password': return <PasswordPage />;
     case 'reminders': case 'notifications': return <RemindersPage limited={limited} />;
     // AI meal estimates are off for launch; their privacy controls only show once they are on.
     case 'privacy': return <PrivacyPage crash={<DiagnosticsList />} ai={AI_FEATURES_ENABLED ? <AiPrivacy /> : null} />;

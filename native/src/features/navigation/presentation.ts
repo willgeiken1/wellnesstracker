@@ -23,8 +23,11 @@ export const MEDIUM_SHARE = {
   'rest-timer': 0.684,
   'quick-cal': 0.679,
   'copy-day': 0.563,
-  // Welcome's two sheets (ob-email, ob-skip)
-  'ob-email': 0.501,
+  // Welcome's two sheets (ob-email, ob-skip). Continue with email keeps one height through sign-in and every reset step
+  // (mockup v41: min(500px, 72%)), so changing steps never moves the sheet.
+  'ob-email': 0.587,
+  // The reset from Settings > Account and sync > Password, the same height.
+  'pw-reset': 0.587,
   'ob-skip': 0.485,
 } as const;
 export type MediumSheet = keyof typeof MEDIUM_SHARE;
@@ -146,6 +149,7 @@ export const SETTINGS_ROUTES: Record<string, { mock: string; options: NativeStac
   'delete-range': { mock: 'settings-delete-range', options: largeSheet },
   'whats-new': { mock: 'settings-whats-new', options: largeSheet },
   feedback: { mock: 'settings-feedback', options: largeSheet },
+  'password-reset': { mock: 'pw-reset', options: mediumSheet('pw-reset') },
 };
 
 /** A route's options for `<Stack.Screen options>`, which takes a function of the route. `extra` adds a VoiceOver title. */

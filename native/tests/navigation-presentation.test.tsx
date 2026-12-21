@@ -130,8 +130,14 @@ test.each(SETTINGS_SHEETS)('Settings opens %s as a large sheet over the page tha
 test('Welcome\'s Continue with email and Skip for now open as medium sheets whose content fills them', async () => {
   mockScreens.length = 0;
   await render(<AuthLayout />);
-  expectOpens(resolve(mockScreens.find(s => s.name === 'email')!.options), 0.501);
+  expectOpens(resolve(mockScreens.find(s => s.name === 'email')!.options), 0.587);
   expectOpens(resolve(mockScreens.find(s => s.name === 'skip')!.options), 0.485);
+});
+
+test('the password reset from Settings opens as a medium sheet as tall as Continue with email', async () => {
+  mockScreens.length = 0;
+  await render(<ThemeProvider><SettingsLayout /></ThemeProvider>);
+  expectOpens(resolve(mockScreens.find(s => s.name === 'password-reset')!.options), 0.587);
 });
 
 test('no screen replaces a sheet\'s content style, which would take its bottom edge away and blank it again', () => {
