@@ -67,10 +67,13 @@ export async function endSide(side: SupabaseClient | null) {
   try { await side.auth.signOut({ scope: 'local' }); } catch { /* it only lived in memory */ }
 }
 
-/** Saves the new password with the reset's own session (signed out, from Welcome), then ends that session. */
-export async function saveResetPassword(side: SupabaseClient | null, password: string): Promise<PasswordProblem | null> {
+/** Saves the new password with the reset's own session (signed out, from Welcome), then ends that session. The session
+ *  must be the account of the email on screen, so a stale code check can never save for another account. */
+export async function saveResetPassword(side: SupabaseClient | null, password: string, email: string): Promise<PasswordProblem | null> {
   if (!side) return 'accountsUnavailable';
   try {
+    const { data } = await side.auth.getSession();
+    if (!data?.session || data.session.user.email?.trim().toLowerCase() !== email.trim().toLowerCase()) return 'resetSaveFailed';
     const { error } = await side.auth.updateUser({ password });
     if (error) return saveProblem(error, 'resetSaveFailed');
     await endSide(side);

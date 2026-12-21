@@ -26,7 +26,7 @@ function sideClient(o: Partial<Record<'reset' | 'verify' | 'update' | 'signIn', 
     updateUser: jest.fn(async () => o.update ?? { data: {}, error: null }),
     signInWithPassword: jest.fn(async () => o.signIn ?? { data: { session: { user: { id: 'u1' } } }, error: null }),
     signOut: jest.fn(async () => ({ error: null })),
-    getSession: jest.fn(async () => ({ data: { session: o.sessionUser === null ? null : { user: { id: o.sessionUser ?? 'u1' } } }, error: null })),
+    getSession: jest.fn(async () => ({ data: { session: o.sessionUser === null ? null : { user: { id: o.sessionUser ?? 'u1', email: 'maya@example.com' } } }, error: null })),
   };
   return { client: { auth } as unknown as SupabaseClient, auth };
 }
@@ -52,10 +52,14 @@ describe('the sign-in service calls', () => {
     expect(fine.auth.verifyOtp).toHaveBeenCalledWith({ email: 'maya@example.com', token: '123456', type: 'recovery' });
   });
   test('a reset save names the same or a weak password, and ends the reset session once saved', async () => {
-    expect(await saveResetPassword(sideClient({ update: { error: { code: 'same_password', status: 422 } } }).client, 'secret123')).toBe('passwordSame');
-    expect(await saveResetPassword(sideClient({ update: { error: { code: 'weak_password', status: 422 } } }).client, 'secret123')).toBe('passwordWeak');
+    expect(await saveResetPassword(sideClient({ update: { error: { code: 'same_password', status: 422 } } }).client, 'secret123', 'maya@example.com')).toBe('passwordSame');
+    expect(await saveResetPassword(sideClient({ update: { error: { code: 'weak_password', status: 422 } } }).client, 'secret123', 'maya@example.com')).toBe('passwordWeak');
+    // A reset session for another account than the email on screen never saves.
+    const other = sideClient();
+    expect(await saveResetPassword(other.client, 'secret123', 'someone@example.com')).toBe('resetSaveFailed');
+    expect(other.auth.updateUser).not.toHaveBeenCalled();
     const ok = sideClient();
-    expect(await saveResetPassword(ok.client, 'secret123')).toBeNull();
+    expect(await saveResetPassword(ok.client, 'secret123', 'Maya@example.com ')).toBeNull();
     expect(ok.auth.updateUser).toHaveBeenCalledWith({ password: 'secret123' });
     expect(ok.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
@@ -141,6 +145,20 @@ describe('reset from Welcome', () => {
     await settle();
     expect(screen.getByTestId('auth-error')).toHaveTextContent(t('resetCodeWrong'));
     expect(screen.getByTestId('reset-code').props.value).toBe('');
+  });
+  test('leaving the code step while a code is checked drops the answer and ends its session', async () => {
+    let finish: (v: unknown) => void = () => {};
+    const side = sideClient();
+    side.auth.verifyOtp.mockImplementationOnce(() => new Promise(r => { finish = r; }) as never);
+    await wrap(<ResetSheet email="maya@example.com" from="welcome" side={side.client} />, state());
+    await act(async () => { fireEvent.press(screen.getByTestId('reset-send')); });
+    await act(async () => { fireEvent.changeText(screen.getByTestId('reset-code'), '123456'); });
+    await fireEvent.press(screen.getByTestId('reset-head-left'));
+    await act(async () => { finish({ data: { session: { user: { id: 'u1' } } }, error: null }); });
+    await settle();
+    expect(screen.getByTestId('reset-email')).toBeTruthy();
+    expect(screen.queryByText(t('resetNewTitle'))).toBeNull();
+    expect(side.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
   test('an email that isn\'t one is caught before anything is sent', async () => {
     const side = sideClient();

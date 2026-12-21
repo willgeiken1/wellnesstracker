@@ -139,6 +139,9 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const [email, setEmail] = useState(start), [code, setCode] = useState(''), [password, setPassword] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false), [secs, setSecs] = useState(0);
   const sentAt = useRef(0), sentTo = useRef(''), alive = useRef(true), saved = useRef(false);
+  // Each code check is numbered; leaving the step makes any check still running stale, so its answer can't move the
+  // reset on (a code for one email must never open the new password step under another).
+  const run = useRef(0), lastCheck = useRef(0);
   const codeInput = useRef<InputRef>(null), newInput = useRef<InputRef>(null);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
@@ -153,7 +156,7 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     const id = setTimeout(() => field?.current?.focus(), 60);
     return () => clearTimeout(id);
   }, [step]);
-  const go = (next: Step) => { setError(null); setCode(''); setStep(next); };
+  const go = (next: Step) => { run.current++; setBusy(false); setError(null); setCode(''); setStep(next); };
   const send = async (again = false) => {
     if (busy) return;
     if (!EMAIL_RE.test(email.trim())) { setError('invalidEmail'); return; }
@@ -168,10 +171,12 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     if (again) showToast(fill('resetSentAgain', { email: email.trim() })); else setStep('code');
   };
   const verify = async (value: string) => {
+    const mine = ++run.current; lastCheck.current = mine;
     setBusy(true); setError(null);
     const problem = await verifyResetCode(client(), email.trim(), value, sentAt.current);
-    // Closed while the code was checked: end the session it may have opened, since the closing couldn't.
-    if (!alive.current) { void endSide(client()); return; }
+    // Closed or left while the code was checked: drop the answer, and end the session it opened unless a newer check
+    // has started since.
+    if (!alive.current || mine !== run.current) { if (!problem && lastCheck.current === mine) void endSide(client()); return; }
     setBusy(false);
     if (problem) { setCode(''); setError(problem); if (problem === 'resetCodeExpired') setSecs(0); setTimeout(() => codeInput.current?.focus(), 60); return; }
     go('new');
@@ -185,7 +190,7 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
       problem = auth.updatePassword
         ? await saveSignedInPassword({ update: auth.updatePassword, side: client(), userId: auth.session?.user.id ?? '', email: email.trim(), password, fresh: async () => null, signInAgain: auth.signIn }, 'resetSaveFailed')
         : 'accountsUnavailable';
-    } else problem = await saveResetPassword(client(), password);
+    } else problem = await saveResetPassword(client(), password, email.trim());
     if (!alive.current) return;
     if (problem) { setBusy(false); setError(problem); return; }
     saved.current = true;
