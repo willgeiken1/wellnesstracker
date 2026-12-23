@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { Keyboard, ScrollView, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { KIT, KitText, useKit } from '@/components/kit';
 import { Tappable } from '@/components/tappable';
@@ -50,6 +50,15 @@ export function botCheckMayLoad(url: string) {
 
 type Waiting = { resolve: (token: string) => void; reject: (error: BotCheckError) => void; timer: ReturnType<typeof setTimeout> | null };
 
+/** Scrolls a sheet to its end when the check card appears, so the card is in view on a short sheet. */
+export function useShowBotCheck(asking: boolean, scroll: RefObject<ComponentRef<typeof ScrollView> | null>) {
+  useEffect(() => {
+    if (!asking) return;
+    const id = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60);
+    return () => clearTimeout(id);
+  }, [asking, scroll]);
+}
+
 export function useBotCheck(siteKey: string = BOT_CHECK_SITE_KEY): { panel: ReactNode; asking: boolean } {
   const k = useKit();
   const [run, setRun] = useState(0), [asking, setAsking] = useState(false);
@@ -80,7 +89,8 @@ export function useBotCheck(siteKey: string = BOT_CHECK_SITE_KEY): { panel: Reac
       // The person is looking at it now: no clock, they finish it or press Cancel.
       const w = waiting.current;
       if (w?.timer) { clearTimeout(w.timer); w.timer = null; }
-      if (w) setAsking(true);
+      // The card takes the button's place: the keyboard goes down so the card and its box are in view.
+      if (w) { Keyboard.dismiss(); setAsking(true); }
     } else if (message.type === 'error') end(undefined, new BotCheckError('failed', String(message.code ?? '')));
   };
   if (!run) return { panel: null, asking: false };

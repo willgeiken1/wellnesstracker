@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import { ActivityIndicator, TextInput, View, type ReturnKeyTypeOptions } from 'react-native';
+import { ActivityIndicator, TextInput, View, type ReturnKeyTypeOptions, type ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Button, KIT, KitText, Sheet, SheetHeader, TextField, font, useKit } from '@/components/kit';
@@ -9,7 +9,7 @@ import { showToast } from '@/features/shell/toast';
 import { useAuth } from '../../auth/provider';
 import { RESET_RESEND_WAIT_S, endSide, saveResetPassword, saveSignedInPassword, sendResetCode, verifyResetCode, type PasswordProblem } from './password';
 import { t, type MessageKey } from '../../i18n/en';
-import { useBotCheck } from './bot-check-panel';
+import { useBotCheck, useShowBotCheck } from './bot-check-panel';
 
 /* The parts of email sign-in, password reset and password change (mockup v41, pages/signin.js): a password field with
  * an optional eye, the 8-character rule, an error line, the six code boxes and the reset steps themselves. */
@@ -145,7 +145,8 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const run = useRef(0), lastCheck = useRef(0);
   const codeInput = useRef<InputRef>(null), newInput = useRef<InputRef>(null);
   // The bot check before a reset email and before signing in with the new password (mockup v44).
-  const check = useBotCheck(), sending = useRef(false);
+  const check = useBotCheck(), sending = useRef(false), scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  useShowBotCheck(check.asking, scroll);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
   useEffect(() => {
@@ -263,5 +264,5 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
       {check.panel}
     </>;
   }
-  return <Sheet testID={`reset-step-${step}`} header={header} gap={10}>{body}</Sheet>;
+  return <Sheet testID={`reset-step-${step}`} header={header} gap={10} scrollRef={scroll}>{body}</Sheet>;
 }

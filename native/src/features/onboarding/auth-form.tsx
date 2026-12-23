@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import type { ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { Button, KitText, Sheet, SheetHeader, TextField } from '@/components/kit';
 import { useAuth } from '../../auth/provider';
@@ -8,7 +9,7 @@ import { Field, PreferenceFields, type FieldInput } from './fields';
 import { useDevicePreferences } from './device-preferences';
 import { Group, Heading, Notice, PrimaryButton, Shell } from './parts';
 import { BigTitle, ErrorLine, ResetSheet, SecretField, type InputRef } from './password-parts';
-import { useBotCheck } from './bot-check-panel';
+import { useBotCheck, useShowBotCheck } from './bot-check-panel';
 
 // Answers the auth provider gives that the form shows as they are; anything else is the general sign-in problem.
 const SHOWN: readonly string[] = ['authUnavailable', 'confirmEmail', 'invalidProfile', 'demoCarryUnavailable', 'botCheckFailed', 'botCheckCancelled'];
@@ -93,8 +94,9 @@ export function EmailSheet() {
   useEffect(() => () => cancelFlow?.(), [cancelFlow]);
   const [email, setEmail] = useState(''), [password, setPassword] = useState('');
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false), [reset, setReset] = useState(false);
-  const passwordInput = useRef<InputRef>(null);
+  const passwordInput = useRef<InputRef>(null), scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const check = useBotCheck();
+  useShowBotCheck(check.asking, scroll);
   const submit = async () => {
     if (busy) return;
     const problem = emailProblem(email, password);
@@ -110,7 +112,7 @@ export function EmailSheet() {
   if (reset) return <ResetSheet email={email.trim()} from="welcome"
     onBack={typed => { if (typed.trim()) setEmail(typed.trim()); setError(null); setReset(false); }}
     onSignInFailed={typed => { setEmail(typed); setPassword(''); setError('resetDoneSignIn'); setReset(false); }} />;
-  return <Sheet testID="email-sheet" header={<SheetHeader />} gap={10}>
+  return <Sheet testID="email-sheet" header={<SheetHeader />} gap={10} scrollRef={scroll}>
     <BigTitle>{t('obaEmail')}</BigTitle>
     <KitText weight={500} size={15} lineHeight={1.45} color="text-muted" style={{ marginBottom: 8 }}>{t('obaEmailLede')}</KitText>
     <TextField testID="email-sheet-email" label={t('obaEmailLabel')} placeholder={t('obaEmailPlaceholder')} value={email} onChangeText={v => { setEmail(v); if (error) setError(null); }} editable={!busy}

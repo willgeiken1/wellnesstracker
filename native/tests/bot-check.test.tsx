@@ -1,7 +1,7 @@
 // The quick bot check (mockup v44, pages/signin.js): off until its key is added; on, a fresh Turnstile token per request,
 // a card in the button's place only when the check wants a tap, and a plain failure when it can't finish.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { Keyboard, Text } from 'react-native';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { BOT_CHECK_ORIGIN, BOT_CHECK_SITE_KEY, BotCheckError, botCheckOn, botCheckToken, offerBotCheck } from '../src/features/onboarding/bot-check';
 import { BOT_CHECK_QUIET_MS, botCheckMayLoad, botCheckPage, useBotCheck } from '../src/features/onboarding/bot-check-panel';
@@ -45,7 +45,10 @@ describe('the check on a screen', () => {
     await show();
     let token!: Promise<string | undefined>;
     await act(async () => { token = botCheckToken(KEY); token.catch(() => {}); });
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
     await say({ type: 'interactive' });
+    // The keyboard goes down so the card is in view.
+    expect(dismiss).toHaveBeenCalled(); dismiss.mockRestore();
     expect(screen.queryByTestId('button')).toBeNull();
     expect(screen.getByText(t('botCheckTitle'))).toBeTruthy();
     expect(screen.getByText(t('botCheckBody'))).toBeTruthy();
