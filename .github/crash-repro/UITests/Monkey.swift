@@ -68,6 +68,25 @@ final class Monkey: XCTestCase {
     say("in: \(hits().map(\.id).filter { !$0.isEmpty }.prefix(60))")
   }
 
+  /** Waits for a control whose identifier or name passes, then taps it. */
+  func tapWhen(_ what: String, _ ok: (Hit) -> Bool) -> Bool {
+    for _ in 0..<12 { if let h = hits().last(where: ok) { note("tap \(h.id) \(h.label.prefix(50))"); at(mid(h)).tap(); sleep(2); return true }; sleep(1) }
+    say("MISSING \(what); on screen: \(hits().map { $0.id + ":" + $0.label.prefix(24) }.prefix(50))"); return false
+  }
+  func holdAndDrag(_ what: String, _ ok: (Hit) -> Bool) {
+    guard let h = hits().first(where: ok) else { say("MISSING \(what); on screen: \(hits().map { $0.id + ":" + $0.label.prefix(24) }.prefix(60))"); return }
+    let was = crashes; note("hold and drag \(what) \(h.id) at \(h.frame)")
+    at(CGPoint(x: h.frame.midX, y: h.frame.minY + 24)).press(forDuration: 0.8, thenDragTo: at(CGPoint(x: h.frame.midX, y: h.frame.minY + 150)), withVelocity: .slow, thenHoldForDuration: 0.6)
+    sleep(2); _ = alive("drag \(what)"); say("RESULT \(what): \(crashes > was ? "CRASHED" : "fine")")
+  }
+  func testDrag() {
+    enter()
+    _ = tapWhen("Training tab") { $0.id == "tab-workouts" }
+    if tapWhen("Edit split", { $0.label.hasPrefix("Edit Upper Lower") }) { holdAndDrag("a day in Edit split") { $0.id == "split-day-1" } }
+    if crashes > 0 { _ = tapWhen("Training tab") { $0.id == "tab-workouts" } } else { _ = tapWhen("Done") { $0.id == "split-done" } }
+    if tapWhen("Start", { $0.type == .button && $0.label.hasPrefix("Start ") }) { sleep(2); holdAndDrag("an exercise in a workout") { $0.id.hasPrefix("logger-held-") } }
+    say("DONE drag crashes \(crashes)"); XCTAssertEqual(crashes, 0)
+  }
   func testMonkey() {
     let seed = UInt64(env["SEED"] ?? "1") ?? 1, minutes = Double(env["MINUTES"] ?? "10") ?? 10, focus = env["FOCUS"] ?? ""
     rng = Seeded(s: seed &* 7919); say("seed \(seed) focus \(focus)")
