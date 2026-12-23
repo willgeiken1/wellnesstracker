@@ -893,3 +893,48 @@ test('sign-out with sync off uploads nothing and keeps the unsynced change queue
   expect(a.unsyncedCount()).toBe(1);
   await view.unmount();
 });
+
+describe('the bot check (mockup v44)', () => {
+  // The check is off in this build until its key is added; these turn it on by giving the token the screen's panel would.
+  const botCheck = require('../src/features/onboarding/bot-check') as typeof import('../src/features/onboarding/bot-check');
+  const spies: jest.SpyInstance[] = [];
+  const spyToken = () => { const spy = jest.spyOn(botCheck, 'botCheckToken'); spies.push(spy); return spy; };
+  afterEach(() => { spies.splice(0).forEach(spy => spy.mockRestore()); });
+  const signedOut = async () => {
+    const guest = fixtureRepo('guest'), fixture = clientFixture(null);
+    jest.mocked(openLocalDatabase).mockResolvedValue({ wipeAll: jest.fn(), forOwner: () => guest });
+    await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>); await waitFor(() => expect(observed.ready).toBe(true));
+    return fixture;
+  };
+  test('off: sign-in sends no token, as before', async () => {
+    const fixture = await signedOut();
+    await act(async () => { await observed.signIn('fixture@example.test', 'synthetic-password'); });
+    expect(fixture.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'fixture@example.test', password: 'synthetic-password' });
+  });
+  test('on: each email request gets its own token, so a sign-in that becomes a sign-up asks twice', async () => {
+    const fixture = await signedOut();
+    spyToken().mockResolvedValueOnce('token-1').mockResolvedValueOnce('token-2');
+    fixture.auth.signInWithPassword.mockImplementation(async () => ({ data: { session: null }, error: { code: 'invalid_credentials' } } as never));
+    await act(async () => { await observed.continueWithEmail?.('fixture@example.test', 'synthetic-password'); });
+    expect(fixture.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'fixture@example.test', password: 'synthetic-password', options: { captchaToken: 'token-1' } });
+    expect(fixture.auth.signUp).toHaveBeenCalledWith({ email: 'fixture@example.test', password: 'synthetic-password', options: { captchaToken: 'token-2' } });
+  });
+  test('a failed or cancelled check sends nothing, and never turns into a sign-up', async () => {
+    const fixture = await signedOut();
+    const token = spyToken().mockRejectedValueOnce(new botCheck.BotCheckError('failed', 'offline'));
+    let result: string | null = null;
+    await act(async () => { result = await observed.continueWithEmail?.('fixture@example.test', 'synthetic-password') ?? null; });
+    expect(result).toBe('botCheckFailed');
+    token.mockRejectedValueOnce(new botCheck.BotCheckError('cancelled'));
+    await act(async () => { result = await observed.signIn('fixture@example.test', 'synthetic-password'); });
+    expect(result).toBe('botCheckCancelled');
+    expect(fixture.auth.signInWithPassword).not.toHaveBeenCalled(); expect(fixture.auth.signUp).not.toHaveBeenCalled();
+  });
+  test('Supabase refusing the token is the check failing, not a wrong password', async () => {
+    const fixture = await signedOut();
+    fixture.auth.signInWithPassword.mockImplementation(async () => ({ data: { session: null }, error: { code: 'captcha_failed', status: 400 } } as never));
+    let result: string | null | undefined;
+    await act(async () => { result = await observed.continueWithEmail?.('fixture@example.test', 'synthetic-password'); });
+    expect(result).toBe('botCheckFailed'); expect(fixture.auth.signUp).not.toHaveBeenCalled();
+  });
+});

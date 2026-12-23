@@ -23,6 +23,7 @@ import { seedDemo } from '../../fixtures/demo';
 import { ageOn } from '../features/onboarding/model';
 import { assertDemoTransferSafe, promoteDemo } from '../features/onboarding/demo-transfer';
 import { loadSettingsPrefs } from '../features/settings/prefs';
+import { botCheckProblem, botCheckToken, isBotCheckRefusal } from '../features/onboarding/bot-check';
 // Clear the hint for every resumed departure phase, before recovery can wipe/remove its marker.
 const bootSignOutStorage: typeof signOutStorage={
   async read(){const marker=await signOutStorage.read();if(marker)await lastOwnerStorage.clear();return marker;},
@@ -224,8 +225,14 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     const request=++authRequest.current;authInFlight.current=true;setDemoTarget(null);setDemoTransferError(false);
     try {
       if(demo){const database=await openLocalDatabase();try{assertDemoTransferSafe(database.forOwner('demo'));}catch{return 'demoCarryUnavailable';}}
-      const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
+      // Supabase's bot check covers email sign-up and sign-in, not Sign in with Apple; each request needs its own token.
+      let captchaToken:string|undefined;
+      if(!apple){try{captchaToken=await botCheckToken();}catch(e){return request===authRequest.current?botCheckProblem(e):'authFailed';}}
       if(request!==authRequest.current)return 'authFailed';
+      const options=captchaToken?{options:{captchaToken}}:{};
+      const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password,...options}):await client.auth.signInWithPassword({email,password,...options});
+      if(request!==authRequest.current)return 'authFailed';
+      if(isBotCheckRefusal(error))return 'botCheckFailed';
       if(error)return 'authFailed';
       // Signing up an email that already has an account comes back with no identities: that was a wrong password.
       if(join&&Array.isArray(data?.user?.identities)&&data.user.identities.length===0)return 'authFailed';

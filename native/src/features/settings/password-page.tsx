@@ -5,6 +5,7 @@ import { Button, KitText, Tappable } from '@/components/kit';
 import { useAuth } from '@/auth/provider';
 import { checkCurrentPassword, endSide, saveSignedInPassword, signsInWithEmail, type PasswordProblem } from '@/features/onboarding/password';
 import { ErrorLine, Lede, PASSWORD_MIN, RuleLine, SecretField, type InputRef } from '@/features/onboarding/password-parts';
+import { useBotCheck } from '@/features/onboarding/bot-check-panel';
 import { showToast } from '@/features/shell/toast';
 import { t, type MessageKey } from '@/i18n/en';
 import { SetPage } from './ui';
@@ -22,6 +23,8 @@ export function PasswordPage() {
   const [error, setError] = useState<MessageKey | null>(null), [busy, setBusy] = useState(false);
   const nextInput = useRef<InputRef>(null);
   const alive = useRef(true);
+  // The bot check before the current password is checked (mockup v44).
+  const check = useBotCheck();
   const [side] = useState(() => auth.passwordClient?.() ?? null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; void endSide(side); }; }, [side]);
   const ready = !!current && next.length >= PASSWORD_MIN;
@@ -55,8 +58,9 @@ export function PasswordPage() {
         disabled={busy} inputRef={nextInput} onSubmit={() => { void change(); }} />
       <RuleLine ok={next.length >= PASSWORD_MIN} />
       <ErrorLine text={error ? t(error) : null} />
-      <Button testID="password-change" full label={t(busy ? 'passwordChanging' : 'passwordChange')} busy={busy} disabled={!ready}
-        onPress={() => { void change(); }} style={{ marginTop: 10 }} />
+      {check.asking ? null : <Button testID="password-change" full label={t(busy ? 'passwordChanging' : 'passwordChange')} busy={busy} disabled={!ready}
+        onPress={() => { void change(); }} style={{ marginTop: 10 }} />}
+      {check.panel}
       <Tappable dim="text" testID="password-forgot" accessibilityRole="button" onPress={() => router.push('/settings/password-reset' as never)}
         style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}>
         <KitText weight={600} size={15} color="accent">{t('passwordForgot')}</KitText>
