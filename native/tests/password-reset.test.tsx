@@ -226,3 +226,40 @@ describe('Settings › Account and sync › Password', () => {
     expect(mockToast).toHaveBeenCalledWith(t('passwordChanged'));
   });
 });
+
+describe('the bot check (mockup v44)', () => {
+  const botCheck = require('../src/features/onboarding/bot-check') as typeof import('../src/features/onboarding/bot-check');
+  const { sendResetCode } = require('../src/features/onboarding/password') as typeof import('../src/features/onboarding/password');
+  const spies: jest.SpyInstance[] = [];
+  const spyToken = () => { const spy = jest.spyOn(botCheck, 'botCheckToken'); spies.push(spy); return spy; };
+  afterEach(() => { spies.splice(0).forEach(spy => spy.mockRestore()); });
+  test('the reset email and the current-password check carry a fresh token when the check is on', async () => {
+    spyToken().mockResolvedValueOnce('token-1').mockResolvedValueOnce('token-2');
+    const side = sideClient();
+    expect(await sendResetCode(side.client, ' maya@example.com ')).toBeNull();
+    expect(side.auth.resetPasswordForEmail).toHaveBeenCalledWith('maya@example.com', { captchaToken: 'token-1' });
+    expect(await checkCurrentPassword(side.client, 'maya@example.com', 'secret123')).toBeNull();
+    expect(side.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'maya@example.com', password: 'secret123', options: { captchaToken: 'token-2' } });
+  });
+  test('a failed or cancelled check sends nothing; Supabase refusing the token is the check failing, not a wrong password', async () => {
+    spyToken().mockRejectedValueOnce(new botCheck.BotCheckError('failed')).mockRejectedValueOnce(new botCheck.BotCheckError('cancelled'));
+    const side = sideClient();
+    expect(await sendResetCode(side.client, 'maya@example.com')).toBe('botCheckFailed');
+    expect(await checkCurrentPassword(side.client, 'maya@example.com', 'secret123')).toBe('botCheckCancelled');
+    expect(side.auth.resetPasswordForEmail).not.toHaveBeenCalled(); expect(side.auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(await sendResetCode(sideClient({ reset: { error: { code: 'captcha_failed', status: 400 } } }).client, 'maya@example.com')).toBe('botCheckFailed');
+    expect(await checkCurrentPassword(sideClient({ signIn: { data: { session: null }, error: { code: 'captcha_failed', status: 400 } } }).client, 'maya@example.com', 'secret123')).toBe('botCheckFailed');
+  });
+  test('Continue with email shows a failed check plainly, and a cancelled one not at all', async () => {
+    const continueWithEmail = jest.fn(async () => 'botCheckFailed').mockResolvedValueOnce('botCheckFailed').mockResolvedValueOnce('botCheckCancelled');
+    await wrap(<EmailSheet />, state({ continueWithEmail }));
+    await fireEvent.changeText(screen.getByLabelText(t('obaEmailLabel')), 'maya@example.com');
+    await fireEvent.changeText(screen.getByTestId('email-sheet-password-input'), 'secret123');
+    await fireEvent.press(screen.getByTestId('email-sheet-continue')); await settle();
+    expect(screen.getByText(t('botCheckFailed'))).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('email-sheet-password-input'), 'secret123');
+    await fireEvent.press(screen.getByTestId('email-sheet-continue')); await settle();
+    expect(screen.queryByTestId('auth-error')).toBeNull();
+    expect(screen.queryByText(t('authFailed'))).toBeNull();
+  });
+});

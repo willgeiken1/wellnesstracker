@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageKey } from '../../i18n/en';
+import { botCheckProblem, botCheckToken, isBotCheckRefusal } from './bot-check';
 
 /*
  * Password reset and password change (mockup v41, pages/signin.js).
@@ -22,7 +23,14 @@ export const RESET_RESEND_WAIT_S = 60;
 
 export type PasswordProblem = Extract<MessageKey,
   'resetSendFailed' | 'resetCodeWrong' | 'resetCodeExpired' | 'resetCheckFailed' | 'resetSaveFailed' |
-  'passwordSame' | 'passwordWeak' | 'passwordCurrentWrong' | 'passwordChangeFailed' | 'accountsUnavailable' | 'resetDoneSignIn'>;
+  'passwordSame' | 'passwordWeak' | 'passwordCurrentWrong' | 'passwordChangeFailed' | 'accountsUnavailable' | 'resetDoneSignIn' |
+  'botCheckFailed' | 'botCheckCancelled'>;
+
+/** A fresh bot check token as request options (none while the check is off), or the problem that stopped it. */
+async function checked(): Promise<{ options: { captchaToken?: string } } | { problem: PasswordProblem }> {
+  try { const captchaToken = await botCheckToken(); return { options: captchaToken ? { captchaToken } : {} }; }
+  catch (error) { return { problem: botCheckProblem(error) }; }
+}
 
 type AuthErrorLike = { code?: string; status?: number; name?: string; message?: string } | null | undefined;
 const codeOf = (error: AuthErrorLike) => error?.code ?? '';
@@ -40,8 +48,12 @@ function saveProblem(error: AuthErrorLike, otherwise: PasswordProblem): Password
 export async function sendResetCode(client: SupabaseClient | null, email: string): Promise<PasswordProblem | null> {
   if (!client) return 'accountsUnavailable';
   try {
-    const { error } = await client.auth.resetPasswordForEmail(email.trim());
-    return error ? 'resetSendFailed' : null;
+    const check = await checked();
+    if ('problem' in check) return check.problem;
+    const { error } = check.options.captchaToken
+      ? await client.auth.resetPasswordForEmail(email.trim(), check.options)
+      : await client.auth.resetPasswordForEmail(email.trim());
+    return isBotCheckRefusal(error) ? 'botCheckFailed' : error ? 'resetSendFailed' : null;
   } catch { return 'resetSendFailed'; }
 }
 
@@ -88,7 +100,10 @@ export async function checkCurrentPassword(side: SupabaseClient | null, email: s
   try {
     // A session left from an earlier try is ended first, so only one is ever open.
     await endSide(side);
-    const { data, error } = await side.auth.signInWithPassword({ email: email.trim(), password });
+    const check = await checked();
+    if ('problem' in check) return check.problem;
+    const { data, error } = await side.auth.signInWithPassword({ email: email.trim(), password, ...(check.options.captchaToken ? { options: check.options } : {}) });
+    if (isBotCheckRefusal(error)) return 'botCheckFailed';
     if (error || !data?.session) return codeOf(error) === 'invalid_credentials' ? 'passwordCurrentWrong' : 'passwordChangeFailed';
     if (!keep) await endSide(side);
     return null;

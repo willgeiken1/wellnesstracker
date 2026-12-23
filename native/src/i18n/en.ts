@@ -1959,6 +1959,8 @@ export const en = {
   passwordTitle: 'Password', passwordLede: 'Change the password you use with {email}.', passwordCurrent: 'Current password',
   passwordChange: 'Change password', passwordChanging: 'Changing…', passwordForgot: 'Forgot your current password?',
   passwordFoot: 'You stay signed in on this iPhone. Your other devices will ask for the new password.',
+  botCheckTitle: 'One more step', botCheckBody: 'Tap the box to show you’re not a bot.', botCheckLabel: 'Quick check',
+  botCheckFailed: 'We couldn’t check that you’re a person. Check your connection and try again.', botCheckCancelled: '',
   passwordChanged: 'Password changed', settingsAccountBack: 'Account', settingsSignInEmail: 'Email',
   obaSkipLede: 'Look around without an account. Sign in any time from Settings.',
   obaGuest: 'Start as a guest', obaGuestBody: 'Set up the app for you. Your data stays on this iPhone.',

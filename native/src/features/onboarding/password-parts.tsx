@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import { ActivityIndicator, TextInput, View, type ReturnKeyTypeOptions } from 'react-native';
+import { ActivityIndicator, TextInput, View, type ReturnKeyTypeOptions, type ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Button, KIT, KitText, Sheet, SheetHeader, TextField, font, useKit } from '@/components/kit';
@@ -9,6 +9,7 @@ import { showToast } from '@/features/shell/toast';
 import { useAuth } from '../../auth/provider';
 import { RESET_RESEND_WAIT_S, endSide, saveResetPassword, saveSignedInPassword, sendResetCode, verifyResetCode, type PasswordProblem } from './password';
 import { t, type MessageKey } from '../../i18n/en';
+import { useBotCheck, useShowBotCheck } from './bot-check-panel';
 
 /* The parts of email sign-in, password reset and password change (mockup v41, pages/signin.js): a password field with
  * an optional eye, the 8-character rule, an error line, the six code boxes and the reset steps themselves. */
@@ -143,6 +144,9 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   // reset on (a code for one email must never open the new password step under another).
   const run = useRef(0), lastCheck = useRef(0);
   const codeInput = useRef<InputRef>(null), newInput = useRef<InputRef>(null);
+  // The bot check before a reset email and before signing in with the new password (mockup v44).
+  const check = useBotCheck(), sending = useRef(false), scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  useShowBotCheck(check.asking, scroll);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
   useEffect(() => {
@@ -162,8 +166,10 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     if (!EMAIL_RE.test(email.trim())) { setError('invalidEmail'); return; }
     // Back to the same email while its code is still fresh: that code is on its way, so go straight back to it.
     if (!again && secs > 0 && sentTo.current === email.trim().toLowerCase()) { setError(null); setCode(''); setStep('code'); return; }
-    setBusy(!again); setError(null);
+    if (sending.current) return;
+    sending.current = true; setBusy(!again); setError(null);
     const problem = await sendResetCode(client(), email.trim());
+    sending.current = false;
     if (!alive.current) return;
     setBusy(false);
     if (problem) { setError(problem); return; }
@@ -215,7 +221,8 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
           autoCapitalize="none" autoCorrect={false} returnKeyType="send" onSubmitEditing={() => { void send(); }} />
       </>}
       <ErrorLine text={error ? t(error) : null} />
-      <Button testID="reset-send" full label={t(busy ? 'resetSending' : 'resetSend')} busy={busy} onPress={() => { void send(); }} style={{ marginTop: 8 }} />
+      {check.asking ? null : <Button testID="reset-send" full label={t(busy ? 'resetSending' : 'resetSend')} busy={busy} onPress={() => { void send(); }} style={{ marginTop: 8 }} />}
+      {check.panel}
     </>;
   } else if (step === 'code') {
     header = <SheetHeader testID="reset-head" left={t('kitBack')} onLeft={() => go('email')} />;
@@ -238,6 +245,7 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
           <KitText weight={600} size={14} color="accent">{t('resetOtherEmail')}</KitText>
         </Tappable>}
       </View>
+      {check.panel}
     </>;
   } else {
     header = <SheetHeader testID="reset-head" />;
@@ -251,9 +259,10 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
         onChange={v => { setPassword(v); if (error) setError(null); }} inputRef={newInput} onSubmit={() => { void save(); }} />
       <RuleLine ok={password.length >= PASSWORD_MIN} />
       <ErrorLine text={error ? t(error) : null} />
-      <Button testID="reset-save" full label={t(busy ? 'resetSaving' : 'resetSave')} busy={busy} disabled={password.length < PASSWORD_MIN}
-        onPress={() => { void save(); }} style={{ marginTop: 8 }} />
+      {check.asking ? null : <Button testID="reset-save" full label={t(busy ? 'resetSaving' : 'resetSave')} busy={busy} disabled={password.length < PASSWORD_MIN}
+        onPress={() => { void save(); }} style={{ marginTop: 8 }} />}
+      {check.panel}
     </>;
   }
-  return <Sheet testID={`reset-step-${step}`} header={header} gap={10}>{body}</Sheet>;
+  return <Sheet testID={`reset-step-${step}`} header={header} gap={10} scrollRef={scroll}>{body}</Sheet>;
 }
