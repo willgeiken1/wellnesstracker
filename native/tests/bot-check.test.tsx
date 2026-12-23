@@ -13,14 +13,14 @@ function Screen({ siteKey = KEY }: { siteKey?: string }) {
   return <>{check.asking ? null : <Text testID="button">Continue</Text>}{check.panel}</>;
 }
 const show = (siteKey?: string) => render(<ThemeProvider><Screen siteKey={siteKey} /></ThemeProvider>);
-const say = (message: object) => act(async () => { screen.getByTestId('bot-check-widget').props.onMessage({ nativeEvent: { data: JSON.stringify(message) } }); });
+const say = (message: object) => act(async () => { screen.getByTestId('bot-check-widget', { includeHiddenElements: true }).props.onMessage({ nativeEvent: { data: JSON.stringify(message) } }); });
 
 describe('off until its key is added', () => {
   test('this build ships with the check off', () => { expect(BOT_CHECK_SITE_KEY).toBe(''); expect(botCheckOn()).toBe(false); });
   test('off, no token is asked for and nothing is drawn', async () => {
     await show('');
     await expect(botCheckToken('')).resolves.toBeUndefined();
-    expect(screen.queryByTestId('bot-check')).toBeNull();
+    expect(screen.queryByTestId('bot-check', { includeHiddenElements: true })).toBeNull();
   });
   test('on with no panel on screen fails plainly instead of sending nothing', async () => {
     await expect(botCheckToken(KEY)).rejects.toMatchObject({ end: 'failed' });
@@ -33,13 +33,13 @@ describe('the check on a screen', () => {
     let token: Promise<string | undefined>;
     await act(async () => { token = botCheckToken(KEY); token.catch(() => {}); });
     expect(screen.getByTestId('button')).toBeTruthy();
-    expect(screen.getByTestId('bot-check').props.pointerEvents).toBe('none');
-    const widget = screen.getByTestId('bot-check-widget');
+    expect(screen.getByTestId('bot-check', { includeHiddenElements: true }).props.pointerEvents).toBe('none');
+    const widget = screen.getByTestId('bot-check-widget', { includeHiddenElements: true });
     expect(widget.props.source.baseUrl).toBe(BOT_CHECK_ORIGIN);
     expect(widget.props.source.html).toContain(KEY);
     await say({ type: 'token', token: 'token-1' });
     await expect(token!).resolves.toBe('token-1');
-    expect(screen.queryByTestId('bot-check')).toBeNull();
+    expect(screen.queryByTestId('bot-check', { includeHiddenElements: true })).toBeNull();
   });
   test('when it wants a tap, the card takes the button\'s place; Cancel ends it with nothing sent', async () => {
     await show();
