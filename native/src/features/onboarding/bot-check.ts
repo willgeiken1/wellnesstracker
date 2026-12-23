@@ -15,8 +15,9 @@
 
 /** Cloudflare Turnstile site key for Insight. Empty keeps the check off. */
 export const BOT_CHECK_SITE_KEY: string = '';
-/** The page address the check runs as. The widget in Cloudflare lists this hostname; the app never loads anything from it. */
-export const BOT_CHECK_ORIGIN = 'https://willgeiken1.github.io/';
+/** The page address the check runs as. The widget in Cloudflare lists this hostname; the app never loads anything from it,
+ *  and the path is one that is never published, so nothing real could ever load in its place. */
+export const BOT_CHECK_ORIGIN = 'https://willgeiken1.github.io/insight-bot-check';
 
 export type BotCheckEnd = 'failed' | 'cancelled';
 /** Why a token couldn't be had: the check failed (no connection, refused, too slow) or the person pressed Cancel. */

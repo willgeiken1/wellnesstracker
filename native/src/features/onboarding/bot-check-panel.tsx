@@ -42,9 +42,10 @@ s.async=true;s.onerror=function(){send({type:'error',code:'offline'})};document.
 </script></body></html>`;
 }
 
-/** The widget page may load itself and Cloudflare's challenge frames; nothing else, so it can never open another page. */
+/** The widget page may load itself and Cloudflare's challenge frames; nothing else, so it can never open another page.
+ *  originWhitelist is '*' so every load comes here: a narrower list would hand refused addresses to iOS to open. */
 export function botCheckMayLoad(url: string) {
-  return url.startsWith('about:') || url === BOT_CHECK_ORIGIN || url === BOT_CHECK_ORIGIN.replace(/\/$/, '') || CHALLENGES.test(url);
+  return url.startsWith('about:') || url === BOT_CHECK_ORIGIN || CHALLENGES.test(url);
 }
 
 type Waiting = { resolve: (token: string) => void; reject: (error: BotCheckError) => void; timer: ReturnType<typeof setTimeout> | null };
@@ -85,7 +86,7 @@ export function useBotCheck(siteKey: string = BOT_CHECK_SITE_KEY): { panel: Reac
   if (!run) return { panel: null, asking: false };
   const widget = <WebView key={run} testID="bot-check-widget"
     source={{ html: botCheckPage(siteKey, k.dark ? 'dark' : 'light'), baseUrl: BOT_CHECK_ORIGIN }}
-    originWhitelist={['https://*', 'about:*']} onShouldStartLoadWithRequest={request => botCheckMayLoad(request.url)}
+    originWhitelist={['*']} onShouldStartLoadWithRequest={request => botCheckMayLoad(request.url)}
     onMessage={onMessage} onError={() => end(undefined, new BotCheckError('failed', 'load'))}
     onContentProcessDidTerminate={() => end(undefined, new BotCheckError('failed', 'ended'))}
     javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled setSupportMultipleWindows={false}

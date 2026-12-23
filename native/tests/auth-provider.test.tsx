@@ -938,3 +938,15 @@ describe('the bot check (mockup v44)', () => {
     expect(result).toBe('botCheckFailed'); expect(fixture.auth.signUp).not.toHaveBeenCalled();
   });
 });
+
+test('a Continue with email the person abandoned never turns into a sign-up', async () => {
+  const guest = fixtureRepo('guest'), fixture = clientFixture(null);
+  jest.mocked(openLocalDatabase).mockResolvedValue({ wipeAll: jest.fn(), forOwner: () => guest });
+  await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>); await waitFor(() => expect(observed.ready).toBe(true));
+  const answer = deferred<unknown>();
+  fixture.auth.signInWithPassword.mockImplementation(() => answer.promise as never);
+  let pending!: Promise<string | null> | undefined;
+  await act(async () => { pending = observed.continueWithEmail?.('fixture@example.test', 'synthetic-password'); });
+  await act(async () => { observed.cancelAuthFlow?.(); answer.resolve({ data: { session: null }, error: { code: 'invalid_credentials' } }); await pending; });
+  expect(fixture.auth.signUp).not.toHaveBeenCalled();
+});

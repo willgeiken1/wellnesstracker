@@ -286,9 +286,11 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     createAccount:(email,password,dob)=>authenticate(email,password,dob,true),
     signInWithApple:(token,nonce)=>authenticate('','',undefined,false,{token,nonce}),
     continueWithEmail:async(email,password)=>{
+      const before=authRequest.current;
       const failure=await authenticate(email,password);
       // No account with that email and password: make one (8 characters or more), which the server refuses for a taken email.
-      if(failure!=='authFailed'||password.length<8)return failure;
+      // Never for a sign-in that was abandoned or overtaken (the sheet closed, or a newer try began): that is no answer.
+      if(failure!=='authFailed'||password.length<8||authRequest.current!==before+1)return failure;
       return authenticate(email,password,undefined,false,undefined,true);
     },
     signInWithGoogle,
