@@ -1,0 +1,78 @@
+name: Crash repro
+# Temporary: builds the app as it runs on phones (Release) and uses it on a simulator until it crashes. Removed before merge.
+on:
+  push:
+    branches: [claude/project-thread-d0rv7l]
+    paths: ['.github/workflows/crash-repro.yml', '.github/crash-repro/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env: { EXPO_NO_TELEMETRY: '1', SENTRY_DISABLE_AUTO_UPLOAD: 'true' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: tools }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: app, ref: 9507305ac7a8f0af9b8aab6a819bcecfaabde01d }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: '24.21.0', cache: npm, cache-dependency-path: app/native/package-lock.json }
+      - run: npm ci
+        working-directory: app/native
+      - run: node ../../tools/.github/crash-repro/seed.js && npx tsc --noEmit
+        working-directory: app/native
+      - run: npx expo prebuild --platform ios --no-install --clean
+        working-directory: app/native
+      - run: pod install
+        working-directory: app/native/ios
+      - name: Build Release for the simulator
+        working-directory: app/native/ios
+        run: |
+          set -euo pipefail
+          plist="$(find . -name Expo.plist -path '*Supporting*' | head -1)"
+          /usr/libexec/PlistBuddy -c 'Set :EXUpdatesEnabled false' "$plist"
+          ws="$(ls -d *.xcworkspace | head -1)"; scheme="$(basename "$ws" .xcworkspace)"
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/dd" \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO build > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:|failed" "$RUNNER_TEMP/build.log" | head -40; tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
+          app="$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' | head -1)"; ls "$app" | head -40
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/app.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: app, path: '${{ runner.temp }}/app.zip', retention-days: 5 }
+  use:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { seed: 1, focus: workouts }
+          - { seed: 2, focus: index }
+          - { seed: 3, focus: workouts }
+          - { seed: 4, focus: '' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: tools }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: app, path: dl }
+      - name: Use the app
+        run: |
+          set -uo pipefail
+          ditto -x -k dl/app.zip app; app="$(ls -d app/*.app)"
+          brew install xcodegen >/dev/null
+          (cd tools/.github/crash-repro && xcodegen generate)
+          udid="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; c=[x for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and "Pro" in x["name"] and "Max" not in x["name"]]; print(c[0]["udid"])')"
+          xcrun simctl bootstatus "$udid" -b >/dev/null; xcrun simctl install "$udid" "$app"
+          mkdir -p out; xcrun simctl spawn "$udid" log stream --style compact --level debug --predicate 'process CONTAINS "Insight" AND (eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "worklet" OR subsystem == "com.facebook.react.log")' > out/device.log & 
+          xcrun simctl io "$udid" recordVideo --codec h264 out/video.mp4 & rec=$!
+          cd tools/.github/crash-repro
+          TEST_RUNNER_SEED=${{ matrix.seed }} TEST_RUNNER_FOCUS=${{ matrix.focus }} TEST_RUNNER_MINUTES=14 xcodebuild test -project Repro.xcodeproj -scheme Repro -destination "id=$udid" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "REPRO|error|Fail|passed" | tee ../../../out/monkey.log
+          cd ../../..; kill -INT $rec; sleep 4
+          cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null; ls out
+          grep -A1 CRASH out/monkey.log || echo "no crash"
+          for f in out/*.ips; do [ -f "$f" ] && python3 tools/.github/crash-repro/ips.py "$f"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: 'use-${{ matrix.seed }}', path: out, retention-days: 5 }
