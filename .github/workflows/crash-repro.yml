@@ -21,7 +21,7 @@ jobs:
         with: { node-version: '24.21.0', cache: npm, cache-dependency-path: app/native/package-lock.json }
       - run: npm ci
         working-directory: app/native
-      - run: node ../../tools/.github/crash-repro/seed.js && npx tsc --noEmit
+      - run: node ../../tools/.github/crash-repro/seed.cjs && npx tsc --noEmit
         working-directory: app/native
       - run: npx expo prebuild --platform ios --no-install --clean
         working-directory: app/native
