@@ -10,8 +10,10 @@ jest.mock('expo-file-system', () => ({ Paths: { cache: { uri: 'file:///fixture/L
 jest.mock('expo-crypto', () => ({ randomUUID: () => '20000000-0000-4000-8000-000000000001' }));
 
 /* The phone's SQLite runs a statement one step at a time and keeps it open while it still has a row to give.
-   The Health clean-up's checkpoint gives one, so it stayed open as a write: every later batch of saves was
-   refused, and single saves never reached the disk. The other data tests use a client that always reads to the end. */
+   On the first launch after an install, the Health clean-up's checkpoint gave one and stayed open as a write, so
+   until the app was closed every batch of saves was refused and single saves never reached the disk. Later
+   launches saved, but only because the device id read was left open too and blocked the checkpoint, so the
+   clean-up never finished. The other data tests use a client that always reads to the end. */
 const dir = mkdtempSync(join(tmpdir(), 'insight-first-launch-'));
 const path = join(dir, 'insight.db');
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

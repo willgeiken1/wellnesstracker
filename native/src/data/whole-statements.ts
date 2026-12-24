@@ -3,8 +3,8 @@ import type { SQLiteBindParams, SQLiteDatabase } from 'expo-sqlite';
 /** The client Drizzle gets: every statement is read to the end and closed as soon as it has run.
  *
  * On the phone, expo-sqlite runs a statement one step at a time and leaves it open while it still has a row to
- * give, and Drizzle never closes the statements it prepares. One open write is enough to stop every save:
- * `PRAGMA wal_checkpoint` answers with a row, so it stayed open, SQLite refused each later COMMIT ("SQL
+ * give, and Drizzle never closes the statements it prepares. One open write is enough to stop every save: on a
+ * new install `PRAGMA wal_checkpoint` answered with a row and stayed open, SQLite refused each later COMMIT ("SQL
  * statements in progress") and kept single writes off the disk. tests/server/first-launch-saves.test.ts holds this. */
 export function wholeStatements(sqlite: SQLiteDatabase): SQLiteDatabase {
   const runWhole = (query: string, params: SQLiteBindParams, raw: boolean) => {
