@@ -210,6 +210,18 @@ describe('the rest sheet for one exercise', () => {
     expect(clock()).toHaveTextContent('9:45');
   });
 
+  test('an accessibility increment cannot shorten a saved rest above the editor limit', async () => {
+    const { store, squat } = workout();
+    store.setRest('Squat', { seconds: 720, style: 'unwind' });
+    await sheet(squat.id);
+    expect(plus()).toBeDisabled();
+    expect(clock()).toHaveTextContent('12:00');
+    await fireEvent(clock(), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    expect(clock().props.accessibilityValue).toEqual({ text: '12:00' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(store.rest('Squat')).toEqual({ seconds: 720, style: 'unwind' });
+  });
+
   test('Done keeps the new rest for that exercise in every workout, closes and says so', async () => {
     const { store, squat } = workout();
     await sheet(squat.id);
