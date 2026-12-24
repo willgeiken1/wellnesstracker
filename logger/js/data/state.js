@@ -425,16 +425,46 @@ app.wipeLogs = wipeLogs;
 
 /* Where this page's data is saved. When another tab has put a different account's data in the main
    copy, this page's account saves to its own kept copy, so neither overwrites the other. */
-function mainKey() {
+function mainKey(forRestore = false) {
   try {
     const owner = localStorage.getItem(`${app.KEY}:owner`);
     const mine = app.state && app.state.ownerId;
-    if (owner && mine && owner !== mine && app.accountKey) return app.accountKey(mine);
-    if (owner && !mine) return `${app.KEY}:guest`;   // a guest page left open after another tab signed in
-  } catch (e) { /* the main copy */ }
+    let key = app.KEY;
+    if (owner && mine !== owner) {
+      if (!mine) key = `${app.KEY}:guest`;
+      else if (app.accountKey) key = app.accountKey(mine);
+      else if (forRestore) return null;
+    }
+    if (forRestore) {
+      // The copy and its owner marker are separate writes. Never replace on disagreement.
+      if (mine && !owner) return null;
+      const main = readRestoreCopy(app.KEY);
+      if (main && (main.ownerId || null) !== (owner || null)) return null;
+      // Another tab may have changed the lock while the file picker or dialog was open.
+      const target = key === app.KEY ? main : readRestoreCopy(key);
+      if (target !== null) {
+        if ((target.ownerId || null) !== (mine || null)) return null;
+        const stored = target.appLock, local = app.state.appLock;
+        if ((stored?.updatedAt || 0) > (local?.updatedAt || 0)) return null;
+        if (stored?.enabled && (!local?.enabled || stored.method !== local.method)) return null;
+      }
+    }
+    return key;
+  } catch (e) {
+    if (forRestore) return null;
+  }
   return app.KEY;
 }
 app.mainKey = mainKey;
+
+// Only a missing key means there is no previous owner or lock to check.
+function readRestoreCopy(key) {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return null;
+  const copy = JSON.parse(raw);
+  if (!copy || typeof copy !== "object" || Array.isArray(copy)) throw new Error("Invalid local copy");
+  return copy;
+}
 
 /* Bumps correlationRev before writing. Replacing app.state or wiping logs without
    replaceState or wipeLogs serves the previous rows. */
@@ -443,8 +473,15 @@ function save(opts) {
   stampEntryEdits(!!(opts && opts.replace === true));   // a restored backup is the newest copy of every entry
   app.state.updatedAt = Date.now();
   bumpCorrelationRev();
+  // A restore must be durable before it can replace a cloud copy.
+  const replacing = opts?.replace === true;
+  if (replacing && !writeLocal(opts)) {
+    app.toast("Couldn't save the backup on this phone. Restore cancelled.");
+    return false;
+  }
   try { app.schedulePush(); } catch (e) { /* cloud not ready yet */ }
-  if (!writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  if (!replacing && !writeLocal(opts)) app.toast("Couldn't save on this phone. Export a backup from Settings now.");
+  if (replacing) return true;
 }
 
 /* Writes this page's data where it belongs. A kept or guest copy may hold another tab's saves too,
@@ -453,8 +490,9 @@ function save(opts) {
 const WRITE_MARK = () => `${app.KEY}:written`;
 let lastMark = null;   // the mark this page left with its last write of the main copy
 function writeLocal(opts) {
-  const key = mainKey();
   const replace = !!(opts && opts.replace === true);
+  const key = mainKey(replace);
+  if (key === null) return false;
   let join = !replace && key !== app.KEY;
   if (!replace && key === app.KEY) {
     // Another tab of this account saved the main copy since this page last did: join its saves too.
@@ -479,6 +517,7 @@ function markMainWrite() {
 }
 app.markMainWrite = markMainWrite;
 app.writeLocal = writeLocal;
+save.confirmsRestore = true;
 app.save = save;
 
 let state = app.load();
