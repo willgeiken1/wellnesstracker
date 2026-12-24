@@ -20,12 +20,48 @@ export async function localDatabase(path = ':memory:', flags: SyncFlags = DEFAUL
 export function sqliteClient(sqlite: DatabaseSync) {
   return { prepareSync(query: string) {
     const statement = sqlite.prepare(query);
-    return { executeForRawResultSync(params: (string | number | null)[]) { return {getAllSync: () => statement.all(...params).map(r => Object.values(r))}; }, executeSync(params: (string | number | null)[]) {
+    return { executeForRawResultSync(params: (string | number | null)[]) { return {getAllSync: () => statement.all(...params).map(r => Object.values(r))}; }, finalizeSync() {}, executeSync(params: (string | number | null)[]) {
       const rows = statement.columns().length ? statement.all(...params) : [];
       const result = statement.columns().length ? { changes: 0, lastInsertRowid: 0 } : statement.run(...params);
       return { changes: Number(result.changes), lastInsertRowId: Number(result.lastInsertRowid), getAllSync: () => rows, getFirstSync: () => rows[0] ?? null };
     }};
   }} as unknown as SQLiteDatabase;
+}
+
+/** Like the phone, and unlike `sqliteClient`: running a statement takes one step, and a statement that has
+ * returned a row stays open until it is read to the end or finalized. Nothing else ever closes it. */
+export function steppingClient(sqlite: DatabaseSync) {
+  const open = new Set<Iterator<unknown>>();
+  const client = { prepareSync(query: string) {
+    const statement = sqlite.prepare(query), returnsRows = statement.columns().length > 0;
+    let cursor: Iterator<unknown> | undefined;
+    const close = () => { if (cursor) { cursor.return?.(); open.delete(cursor); cursor = undefined; } };
+    const run = (params: (string | number | null)[], shape: (row: Record<string, unknown>) => unknown) => {
+      close();
+      if (!returnsRows) {
+        const done = statement.run(...params);
+        return { changes: Number(done.changes), lastInsertRowId: Number(done.lastInsertRowid), getAllSync: () => [], getFirstSync: () => null };
+      }
+      const rows = cursor = statement.iterate(...params) as Iterator<Record<string, unknown>>;
+      open.add(rows);
+      const first = rows.next();
+      if (first.done) close();
+      return { changes: 0, lastInsertRowId: 0,
+        getFirstSync: () => first.done ? null : shape(first.value),
+        getAllSync: () => {
+          const all: unknown[] = [];
+          for (let next = first; !next.done; next = rows.next()) all.push(shape(next.value));
+          close();
+          return all;
+        } };
+    };
+    return {
+      executeSync: (params: (string | number | null)[]) => run(params, row => row),
+      executeForRawResultSync: (params: (string | number | null)[]) => run(params, row => Object.values(row)),
+      finalizeSync: close,
+    };
+  }, execSync: (query: string) => sqlite.exec(query), closeSync: () => sqlite.close() } as unknown as SQLiteDatabase;
+  return { client, open };
 }
 
 /** Reconstruct the pre-v1 schema for upgrade fixtures; never used in production. */
