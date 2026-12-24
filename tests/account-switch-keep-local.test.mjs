@@ -787,3 +787,46 @@ test("restoring a backup on a page left on an account replaces that account's ke
   const restore = actions.slice(actions.indexOf("Restore this backup?"), actions.indexOf("Backup restored."));
   assert.match(restore, /app\.save\(\{ replace: true \}\)/, "the restore saves with replace");
 });
+
+test("a failed backup restore in an older tab can be retried without replacing either other account's data", (t) => {
+  reset("account-a");
+  t.mock.method(app, "schedulePush", () => {});
+  const copy = (ownerId, id) => ({ ...app.migrate({ sessions: [] }), ownerId, sessions: [session(id)] });
+  const aKey = app.accountKey("account-a");
+  const cKey = app.accountKey("account-c");
+  const original = JSON.stringify(copy("account-a", "before"));
+  const active = JSON.stringify(copy("account-b", "b"));
+  const other = JSON.stringify(copy("account-c", "c"));
+  store[aKey] = original;
+  store[app.KEY] = active;
+  store[app.ownerKey()] = "account-b";
+  store[cKey] = other;
+
+  // A restores in the older tab while B owns the main copy and C is signed out.
+  app.replaceState(copy("account-a", "restored"));
+  full = aKey;
+  try {
+    app.save({ replace: true });
+    assert.match(toasts.at(-1), /couldn't save/i);
+    assert.equal(store[aKey], original);
+    assert.equal(store[app.KEY], active);
+    assert.equal(store[cKey], other);
+    assert.equal(store[app.ownerKey()], "account-b");
+  } finally { full = false; }
+
+  toasts.length = 0;
+  app.save({ replace: true });
+  assert.equal(toasts.length, 0);
+  assert.deepEqual(JSON.parse(store[aKey]).sessions.map((row) => row.id), ["s-restored"]);
+  assert.equal(store[app.KEY], active);
+  assert.equal(store[cKey], other);
+  assert.equal(store[app.ownerKey()], "account-b");
+
+  // Start from B's persisted copy so the assertions cannot pass using A's in-memory state.
+  app.replaceState(app.migrate(JSON.parse(store[app.KEY])));
+  for (const [owner, id] of [["account-c", "c"], ["account-a", "restored"], ["account-b", "b"]]) {
+    assert.equal(app.claimLocalFor(owner), true);
+    assert.equal(app.state.ownerId, owner);
+    assert.deepEqual(app.state.sessions.map((row) => row.id), ["s-" + id]);
+  }
+});
