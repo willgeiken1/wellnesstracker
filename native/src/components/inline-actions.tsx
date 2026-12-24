@@ -218,8 +218,10 @@ export function DoneButton({ open, icon, label, a11y, doneLabel, onPress, testID
     p.value = withTiming(open ? 1 : 0, { duration: 200, easing: Easing.linear });
     s.value = k.reduceMotion ? (open ? 1 : 0) : withTiming(open ? 1 : 0, { duration: 300, easing: EASE });
   }, [open, p, s, k.reduceMotion]);
-  const a = useAnimatedStyle(() => ({ opacity: 1 - p.value, transform: [{ scale: k.reduceMotion ? 1 : 1 - 0.2 * s.value }] }));
-  const b = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ scale: k.reduceMotion ? 1 : 0.8 + 0.2 * s.value }] }));
+  // Read once here so the styles below carry a true or false to the UI thread, not a copy of the whole kit.
+  const still = k.reduceMotion;
+  const a = useAnimatedStyle(() => ({ opacity: 1 - p.value, transform: [{ scale: still ? 1 : 1 - 0.2 * s.value }] }));
+  const b = useAnimatedStyle(() => ({ opacity: p.value, transform: [{ scale: still ? 1 : 0.8 + 0.2 * s.value }] }));
   return <Tappable dim="fill" testID={testID} accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ expanded: open }} onPress={onPress}
     style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', backgroundColor: k.fill }}>
     <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, a]}>
