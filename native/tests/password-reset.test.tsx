@@ -263,3 +263,51 @@ describe('the bot check (mockup v44)', () => {
     expect(screen.queryByText(t('authFailed'))).toBeNull();
   });
 });
+
+describe('a password change stays with the account that started it (reported by Cole, Dec 21)', () => {
+  const B = { user: { id: 'u2', email: 'sam@example.com', app_metadata: { providers: ['email'] }, identities: [{ provider: 'email' }] } };
+  test('a reset code proven for one account never saves another account\'s password', async () => {
+    const proofForU1 = sideClient({ sessionUser: 'u1' });
+    const update = jest.fn(async () => null), signInAgain = jest.fn(async () => null);
+    expect(await saveSignedInPassword({ update, side: proofForU1.client, userId: 'u2', email: 'sam@example.com', password: 'newpass123', proven: true,
+      fresh: async () => null, signInAgain, isSignedInAs: () => true } as Parameters<typeof saveSignedInPassword>[0], 'resetSaveFailed')).toBe('resetSaveFailed');
+    expect(update).not.toHaveBeenCalled(); expect(proofForU1.auth.updateUser).not.toHaveBeenCalled();
+  });
+  test('the fallback never signs an account back in after this phone signed out or switched', async () => {
+    const side = sideClient();
+    const needsFresh = jest.fn(async () => ({ code: 'reauthentication_needed', status: 400 })), signInAgain = jest.fn(async () => null);
+    expect(await saveSignedInPassword({ update: needsFresh, side: side.client, userId: 'u1', email: 'maya@example.com', password: 'newpass123',
+      fresh: async () => null, signInAgain, isSignedInAs: () => false } as Parameters<typeof saveSignedInPassword>[0], 'passwordChangeFailed')).toBe('resetDoneSignIn');
+    // The password is saved for the account that proved it, but nobody is signed back in over what this phone is now.
+    expect(side.auth.updateUser).toHaveBeenCalledWith({ password: 'newpass123' });
+    expect(signInAgain).not.toHaveBeenCalled(); expect(side.auth.signOut).toHaveBeenCalled();
+  });
+  test('the reset from Settings saves for the account it was opened for, even if the phone switched account meanwhile', async () => {
+    const side = sideClient({ sessionUser: 'u1' });
+    let current = 'u1';
+    // As the auth provider: it refuses unless this phone is signed in as the account named.
+    const updatePassword = jest.fn(async (_password: string, userId: string) => userId === current ? null : { code: 'no_session' });
+    const isSignedInAs = (userId: string) => userId === current;
+    const ui = <ResetSheet email="maya@example.com" locked from="settings" side={side.client} />;
+    const view = await wrap(ui, state({ session: signedIn as unknown as AuthState['session'], updatePassword, isSignedInAs } as Partial<AuthState>));
+    await act(async () => { fireEvent.press(screen.getByTestId('reset-send')); });
+    await act(async () => { fireEvent.changeText(screen.getByTestId('reset-code'), '123456'); });
+    await settle();
+    // The phone switches to another account while the new-password step is open.
+    current = 'u2';
+    await view.rerender(<AuthContext.Provider value={state({ session: B as unknown as AuthState['session'], updatePassword, isSignedInAs } as Partial<AuthState>)}><ThemeProvider>{ui}</ThemeProvider></AuthContext.Provider>);
+    await fireEvent.changeText(screen.getByLabelText(t('resetNewLabel')), 'newpass123');
+    await act(async () => { fireEvent.press(screen.getByTestId('reset-save')); });
+    await settle();
+    expect(updatePassword.mock.calls.some(([, userId]) => userId === 'u2')).toBe(false);
+    expect(side.auth.updateUser).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalledWith(t('passwordChanged'));
+    expect(screen.getByText(t('resetSaveFailed'))).toBeTruthy();
+  });
+  test('only an account that signs in with email has a password here, not one with Apple or nothing known', () => {
+    expect(signsInWithEmail(signedIn.user)).toBe(true);
+    expect(signsInWithEmail({ app_metadata: { providers: ['google'] }, identities: [{ provider: 'google' }] })).toBe(false);
+    expect(signsInWithEmail({})).toBe(false);
+    expect(signsInWithEmail({ app_metadata: { providers: ['email', 'apple'] }, identities: [{ provider: 'email' }, { provider: 'apple' }] })).toBe(false);
+  });
+});
