@@ -12,7 +12,7 @@ import { useClockUnit } from '@/features/settings/prefs';
 import type { ClockUnit } from '@/features/settings/clock';
 import { Gauge } from '@/features/progress/viz';
 import { Card, Cap, Foot, Page, Src, Txt } from '@/features/progress/screens/parts';
-import { readinessNow, sleepFacts, wakeSummary, SCORE_FULL_MIN, SCORE_ZERO_MIN, type ReadinessNow, type SleepFacts, type WakeSummary } from './sleep-facts';
+import { readinessNow, sleepFacts, wakeSummary, SCORE_ZERO_MIN, type ReadinessNow, type SleepFacts, type WakeSummary } from './sleep-facts';
 import { asleepHm, gapLong, goalHm, wakeLine } from './sleep-words';
 
 /*
@@ -42,11 +42,14 @@ export function goalLabelBelow(nightX: number | null, goalX: number, width: numb
   return nightX != null && Math.abs(trackLabelLeft(nightX, width) - trackLabelLeft(goalX, width)) < 0.14 * width;
 }
 
-/** How the score works, on a track from 3h to 9h: 0 up to 4h, rising to full at 7h, the goal marked on its own. */
+/**
+ * How the score works, on a track from 3h to 10h: 0 up to 4h, rising to full at the person's own goal (Will, Dec 16, 2026: each
+ * person sets their own sleep goal). The goal is the full point, so one mark says both: "Goal 8h" above it, "counts 100" below.
+ */
 function Track({ f }: { f: SleepFacts }) {
-  const k = useKit(), [w, setW] = useState(0), lo = 180, hi = 540;
+  const k = useKit(), [w, setW] = useState(0), lo = 180, hi = 600;
   const at = (m: number) => (Math.max(lo, Math.min(hi, m)) - lo) / (hi - lo) * w;
-  const g = at(f.goalMin), kn = f.minutes == null ? null : at(f.minutes), near = goalLabelBelow(kn, g, w);
+  const z = at(SCORE_ZERO_MIN), g = at(f.goalMin), kn = f.minutes == null ? null : at(f.minutes), near = goalLabelBelow(kn, g, w);
   // The goal's label drops below the bar when the two labels would touch.
   const lbl = (x: number) => trackLabelLeft(x, w);
   const goal = goalHm(f.goalMin), aria = f.minutes == null ? fill(t('sleepTrackAriaNone'), { goal })
@@ -60,8 +63,8 @@ function Track({ f }: { f: SleepFacts }) {
       {w ? <>
         <Svg width={w} height={10} style={{ position: 'absolute', left: 0, top: 0 }}>
           <Defs><LinearGradient id="sl-ramp" x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor={k.c.sleep} stopOpacity={0.08} /><Stop offset="1" stopColor={k.c.sleep} stopOpacity={0.55} /></LinearGradient></Defs>
-          <Rect x={at(SCORE_ZERO_MIN)} y={0} width={at(SCORE_FULL_MIN) - at(SCORE_ZERO_MIN)} height={10} rx={5} fill="url(#sl-ramp)" />
-          <Rect x={at(SCORE_FULL_MIN)} y={0} width={w - at(SCORE_FULL_MIN)} height={10} rx={5} fill={k.c.sleep} fillOpacity={0.55} />
+          <Rect x={z} y={0} width={g - z} height={10} rx={5} fill="url(#sl-ramp)" />
+          <Rect x={g} y={0} width={w - g} height={10} rx={5} fill={k.c.sleep} fillOpacity={0.55} />
         </Svg>
         <View style={{ position: 'absolute', top: -6, bottom: -6, width: 2, marginLeft: -1, left: g, borderRadius: 1, backgroundColor: k.c.text, opacity: 0.7 }} />
         {kn != null ? <View style={{ position: 'absolute', top: -5, width: 20, height: 20, marginLeft: -10, left: kn, borderRadius: 10, backgroundColor: k.c.sleep, borderWidth: 3, borderColor: k.c.surface }} /> : null}
@@ -69,8 +72,8 @@ function Track({ f }: { f: SleepFacts }) {
     </View>
     <View style={{ height: 16, marginTop: near ? 30 : 8 }} importantForAccessibility="no-hide-descendants">
       {w ? <>
-        <Text numberOfLines={1} style={[font(600, 11), { position: 'absolute', width: 84, left: lbl(at(SCORE_ZERO_MIN)), textAlign: 'center', color: k.c['text-muted'] }]}>{t('sleepTrackZero')}</Text>
-        <Text numberOfLines={1} style={[font(600, 11), { position: 'absolute', width: 84, left: lbl(at(SCORE_FULL_MIN)), textAlign: 'center', color: k.c['text-muted'] }]}>{t('sleepTrackFull')}</Text>
+        <Text numberOfLines={1} style={[font(600, 11), { position: 'absolute', width: 84, left: lbl(z), textAlign: 'center', color: k.c['text-muted'] }]}>{t('sleepTrackZero')}</Text>
+        <Text numberOfLines={1} style={[font(600, 11), { position: 'absolute', width: 84, left: lbl(g), textAlign: 'center', color: k.c['text-muted'] }]}>{t('sleepTrackFull')}</Text>
       </> : null}
     </View>
   </View>;
@@ -159,7 +162,7 @@ export function SleepPillarScreen() {
     <Card>
       <Track f={f} />
       <View style={{ gap: 10, marginTop: 16 }}>
-        {([['sleepHowScoreK', t('sleepHowScore')], ['sleepHowGoalK', fill(t('sleepHowGoal'), { goal: goalHm(f.goalMin) })], ['sleepHowNoneK', t('sleepHowNone')]] as const).map(([key, text]) =>
+        {([['sleepHowScoreK', fill(t('sleepHowScore'), { goal: goalHm(f.goalMin) })], ['sleepHowGoalK', t('sleepHowGoal')], ['sleepHowNoneK', t('sleepHowNone')]] as const).map(([key, text]) =>
           <View key={key} style={{ flexDirection: 'row', gap: 10 }}>
             <Text style={[font(700, 13.5, 1.4), { width: 58, color: k.c.text }]}>{t(key)}</Text>
             <Text style={[font(500, 13.5, 1.4), { flex: 1, color: k.c['text-muted'] }]}>{text}</Text>

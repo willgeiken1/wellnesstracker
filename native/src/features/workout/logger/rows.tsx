@@ -11,7 +11,7 @@ import type { WorkoutStore } from '@/data/workout/store';
 import type { Side } from '@/core/workout/sides';
 import { useTheme } from '@/design/theme-provider';
 import { clock, fmt } from '../training-data';
-import { tr, trCount } from '../tr';
+import { tr, trCount, trNames } from '../tr';
 import { boxValue, type PadState } from './keypad';
 import type { WkRest } from './look';
 import { setMark, sideName, type ExerciseView, type LoggerView, type SetField, type SetView } from './model';
@@ -183,7 +183,7 @@ export function TagMenu({ e, s, col, acts, inset = 40 }: { e: ExerciseView; s: S
 /** The card's quiet line: last time and rest, or its superset partners and rest. */
 export function cardLine(e: ExerciseView) {
   const rest = tr('trainingRestShort', { time: clock(e.rest * 1000) });
-  if (e.superset.length) return `${tr('trainingSupersetNames', { names: e.superset.join(` ${tr('trainingAnd')} `) })} · ${rest}`;
+  if (e.superset.length) return `${tr('trainingSupersetNames', { names: trNames(e.superset) })} · ${rest}`;
   const first = e.sets.find(s => !s.warm) ?? e.sets[0];
   const last = first && first.lastW != null && first.lastR != null ? { w: first.lastW, r: first.lastR } : e.prev;
   return last ? `${tr('trainingLastTime', { set: wr(last.w, last.r) })} · ${rest}` : rest.replace(/^./, ch => ch.toUpperCase());
@@ -231,20 +231,25 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
   </View>;
 }
 
+/** A folded exercise's quiet line (`foldLine`): its sets and best once done, how far along, or its sets and the plan. */
+export function foldLine(e: ExerciseView) {
+  const sets = trCount('trainingSetCount', e.total);
+  const first = e.sets.find(s => !s.warm) ?? e.sets[0];
+  const plan = first ? (first.lastW != null && first.lastR != null ? wr(first.lastW, first.lastR)
+    : first.weightHint && first.repsHint ? wr(Number(first.weightHint), Number(first.repsHint)) : '') : '';
+  return e.all && e.best ? tr('wkSetsBest', { sets, set: wr(e.best.w, e.best.r) })
+    : e.done ? (plan ? tr('wkSetsPart', { done: e.done, sets, set: plan }) : tr('wkSetsPartOnly', { done: e.done, sets }))
+      : plan ? tr('wkSetsLine', { sets, set: plan }) : sets;
+}
+
 /** An exercise folded to one line (`.fl`): its number or a check, sets and best, and a way in. */
 export function FoldLine({ e, ei, at = ei, next, col, onPress, onStep }: {
   e: ExerciseView; ei: number; /** Its place as shown (follows a drag live). */ at?: number; next?: boolean; col: LoggerColors; onPress: () => void;
   /** Move it one place earlier (-1) or later (1): VoiceOver's Move earlier and Move later, in a list that drags. */ onStep?: (d: -1 | 1) => void;
 }) {
-  const { c, go } = col, sets = trCount('trainingSetCount', e.total);
+  const { c, go } = col, line = foldLine(e);
   // In the one long list each exercise drags by its handle, right in the list (mockup v35, Will Dec 13): no Reorder mode.
   const inList = !!useDragRow() && !!onStep;
-  const first = e.sets.find(s => !s.warm) ?? e.sets[0];
-  const plan = first ? (first.lastW != null && first.lastR != null ? wr(first.lastW, first.lastR)
-    : first.weightHint && first.repsHint ? wr(Number(first.weightHint), Number(first.repsHint)) : '') : '';
-  const line = e.all && e.best ? tr('wkSetsBest', { sets, set: wr(e.best.w, e.best.r) })
-    : e.done ? (plan ? tr('wkSetsPart', { done: e.done, sets, set: plan }) : tr('wkSetsPartOnly', { done: e.done, sets }))
-      : plan ? tr('wkSetsLine', { sets, set: plan }) : sets;
   // The row opens the exercise, a chevron at its end (`.wl-fl`: `.wl-flm`, `.cv`; Swap is in the exercise's tray). In the
   // list its handle sits first (`.wl-grip`).
   return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 20, marginBottom: 8, paddingLeft: inList ? 2 : 0,

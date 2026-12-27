@@ -62,6 +62,8 @@ public struct WorkoutActivitySet: Codable, Hashable, Sendable {
   public var uni: Bool?
   public var rightWeight: Double?
   public var rightReps: Int?
+  /// One side of a unilateral set that leaves the other side to log: logging it adds no set, so the pair counts once.
+  public var half: Bool?
 }
 
 /// The person's palette, as hex colours, so the widget matches the app.
@@ -196,7 +198,7 @@ public struct WorkoutActivityAttributes: Codable, Hashable, Sendable {
       case .log:
         guard let s = set, phase == .lift || restOver(now), s.reps > 0 else { return [] }
         if s.num > 0 {
-          sets += 1
+          if s.half != true { sets += 1 }
           volume += WorkoutActivityMath.volume(s, to: unit)
         }
         var logged = WorkoutActivityEvent(type: "log", entryId: s.entryId, index: s.index, weight: s.weight, reps: s.reps, at: now)

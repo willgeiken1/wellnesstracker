@@ -4,10 +4,11 @@ import { dayMuscles, weekdayNames, weekdayOfToday } from './ui';
 
 /* The split editor's words for a split and its days (split-editor-final `runLine`, `daySub`, `whenTxt`). */
 
-/** The day marked Today: today's, or in Rotate in order the day that is up (a rest day too). Nothing while a workout is going. */
+/** The day marked Today: the one in progress, today's, or in Rotate in order the day that is up (a rest day too). A workout that
+ *  isn't a split day marks none (mockup `nowDay`). */
 export function upIndex(v: SplitView): number {
   const t = v.now;
-  if (t.kind === 'live') return -1;
+  if (t.kind === 'live') return t.focus;
   if (t.kind === 'rest') {
     if (v.def.mode !== 'rotate' || !v.days.length) return -1;
     const at = (v.state.carry ?? v.state.ptr) % v.days.length;
@@ -34,18 +35,18 @@ export function wdLine(v: SplitView, index: number): string {
   const abbr = tr('splitWeekdayAbbr').split(','), o = v.def.week.map((w, k) => w === index ? k : -1).filter(k => k >= 0);
   return o.length ? o.map(k => abbr[k]).join(', ') : tr('saNoWeekday');
 }
-/** A day's line in the list (`daySub`). */
+/** A day's line in the Days list (`daySub`): all its muscles, each capitalised (mockup `capLine`), or its exercise count. */
 export function dayLine(store: SplitStore, v: SplitView, d: SplitView['days'][number]): string {
   if (d.rest) return tr('sxRestAndRecover');
   const names = d.exercises.map(e => e.name);
-  const what = names.length ? musLine(store, names) || trCount('sxEx', names.length) : tr('sxNoExercisesYet');
+  const what = names.length ? dayMuscles(store, names).join(', ') || trCount('sxEx', names.length) : tr('sxNoExercisesYet');
   return v.def.mode === 'rotate' ? what : `${wdLine(v, d.index)} · ${what}`;
 }
 
 /** When a day comes (the v35 day page's line): Today, its number in the order (Day 4), or its weekdays (Monday, Thursday). */
 export function whenLine(v: SplitView, index: number): string {
   if (v.def.mode === 'rotate') {
-    const L = v.days.length, up = upIndex(v), u = up >= 0 ? up : v.state.ptr % (L || 1);
+    const L = v.days.length, up = upIndex(v), u = up >= 0 || v.now.kind === 'live' ? up : v.state.ptr % (L || 1);
     if (index === u) return tr('saToday');
     return tr('saDayN', { n: v.days.slice(0, index + 1).filter(d => !d.rest).length });
   }

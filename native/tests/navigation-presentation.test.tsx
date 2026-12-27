@@ -40,7 +40,7 @@ const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
   ['page-section', 'tiles/section', 0.252], ['tab-bar', 'tab-bar', 'fit'],
   ['workout-active', 'workout', 'push'], ['workout-detail', 'training/detail', 'push'], ['exercise-detail', 'training/exercise', 'push'],
   ['plan', 'training/plan', 'push'], ['exercise-picker', 'training/picker', 'large'], ['rest-timer', 'training/rest', 0.684],
-  ['cardio-log', 'training/cardio', 'large'],
+  ['rest-edit', 'training/rest-edit', 'fit'], ['cardio-log', 'training/cardio', 'large'],
   ['meal-detail', 'food/meal', 'push'], ['nutrition', 'food/nutrition', 'push'], ['log-meal', 'food/log', 'large'],
   ['food-item', 'food/item', 'large'], ['barcode', 'food/barcode', 'large'], ['quick-cal', 'food/quick', 0.679],
   ['saved-meals', 'food/saved', 'large'], ['copy-day', 'food/copy', 0.563], ['water', 'food/water', 'large'],
@@ -130,8 +130,14 @@ test.each(SETTINGS_SHEETS)('Settings opens %s as a large sheet over the page tha
 test('Welcome\'s Continue with email and Skip for now open as medium sheets whose content fills them', async () => {
   mockScreens.length = 0;
   await render(<AuthLayout />);
-  expectOpens(resolve(mockScreens.find(s => s.name === 'email')!.options), 0.501);
+  expectOpens(resolve(mockScreens.find(s => s.name === 'email')!.options), 0.587);
   expectOpens(resolve(mockScreens.find(s => s.name === 'skip')!.options), 0.485);
+});
+
+test('the password reset from Settings opens as a medium sheet as tall as Continue with email', async () => {
+  mockScreens.length = 0;
+  await render(<ThemeProvider><SettingsLayout /></ThemeProvider>);
+  expectOpens(resolve(mockScreens.find(s => s.name === 'password-reset')!.options), 0.587);
 });
 
 test('no screen replaces a sheet\'s content style, which would take its bottom edge away and blank it again', () => {

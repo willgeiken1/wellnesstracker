@@ -63,8 +63,10 @@ type Value = { get: () => number; set: (v: number) => void };
 export const SWIPE_MOTION = { settle: SETTLE, slide: SLIDE, close: CLOSE };
 /** Delete's motion: the row slides off (260 ms), then closes up from its height to nothing (280 ms), and only then `done`
  * (which changes the data). Never cut short by Reduce Motion. */
-export function slideOffThenClose(x: Value, h: Value, gone: Value, width: number, done: () => void, timing: typeof withTiming = withTiming) {
+export function slideOffThenClose(x: Value, h: Value, gone: Value, width: number, done: () => void, animate?: typeof withTiming) {
   'worklet';
+  // Not a parameter default: those can't read what a worklet captures (see edgeSpeed in drag-order.ts).
+  const timing = animate ?? withTiming;
   // Both callbacks run on the UI thread when their animation ends, so each is a worklet of its own (the worklets plugin only
   // makes them so by itself inside a call it can see is withTiming).
   x.set(timing(-width, SLIDE, finished => {

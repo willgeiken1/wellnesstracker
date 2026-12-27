@@ -115,7 +115,7 @@ function DayBody({ store, v, day, nav }: { store: SplitStore; v: SplitView; day:
     reveal={reveal} focus={swapping && sheet?.t === 'swap' ? `ex:${sheet.index}` : undefined}
     opener={sheet?.t === 'swap' ? `ex:${sheet.index}` : sheet?.t === 'add' ? 'add' : undefined}>
     <NameField value={name} sub={sub} label={tr('saDayName')} testID="split-day-name" editable={own}
-      onCommit={x => safely(() => store.renameDay(index, x))} />
+      onCommit={x => { const at = store.dayIndex(routineId); if (at >= 0) safely(() => store.renameDay(at, x)); }} />
     {day.rest ? <View style={{ marginTop: 24 }}><Grp>
       <View style={{ alignItems: 'center', gap: 6, paddingTop: 28, paddingHorizontal: 22, paddingBottom: 22 }} testID="split-rest-art">
         <View style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 6, backgroundColor: alpha(a.accent, 0.13) }}>

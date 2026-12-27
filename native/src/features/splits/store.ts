@@ -7,7 +7,7 @@ import type { Plan } from '../plans/schedule';
 import { MUSCLE_GROUPS, muscleGroup, type MuscleGroup } from '../workout/training-data';
 import {
   cleanState, dayFocus, estimateMin, finishDay, freshState, mondayOf, perWeekOf, plusDays, reconcile, sequence, sessionCells,
-  skipToday, splitToday, swapNext, swapToday, timesPerWeek, trainToday, weekdayCells, weeklySets,
+  skipToday, splitToday, swapNext, swapToday, timesPerWeek, trainToday, trainingIndex, unswapToday, waitingIndex, weekdayCells, weeklySets,
   type Coverage, type ExerciseMuscles, type FinishedSplit, type SplitDayDef, type SplitDef, type SplitMode, type SplitState, type SplitToday, type WeekCell,
 } from './model';
 import { defaultWeek, splitPreset, suggestFor, type SplitPreset } from './presets';
@@ -44,6 +44,8 @@ export interface SplitView {
   /** Rotate in order: sessions this week against the target. Set weekdays: split days done against the weekdays set. */
   week: { done: number; target: number; cells: WeekCell[] };
   coverage: Coverage[];
+  /** The day a change left waiting, which comes next (model.waitingIndex): -1 when none. */
+  waits: number;
 }
 /** Takes a change back. False when it can't: what it changed has been changed again since, and that newer change stays. */
 export type Undo = () => void | false;
@@ -154,7 +156,7 @@ export class SplitStore {
     const training = days.filter(d => !d.rest).length;
     const times = def.mode === 'rotate' ? days.map(d => d.rest || !training ? 0 : def.perWeek / training) : timesPerWeek(def, days.length);
     const coverage = weeklySets(days.map(d => d.exercises), times, this.muscles);
-    return { def, state, today, days, now: t, live, week, coverage };
+    return { def, state, today, days, now: t, live, week, coverage, waits: waitingIndex(def, state, t, today) };
   }
   /** The split days still to come, in order, starting with the one front and centre (seven at most). */
   private upcoming(def: SplitDef, s: SplitState, t: SplitToday, today: string): number[] {
@@ -331,6 +333,30 @@ export class SplitStore {
     if (v?.days[to]?.rest) return () => {};
     if (v && (v.now.kind === 'live' || v.now.kind === 'done')) return this.change((_def, s) => swapNext(s, to), now);
     return this.change((def, s, today) => swapToday(def, s, today, to), now);
+  }
+  /**
+   * The Split tile's track (Insight Mockup v40, Will Dec 17 "Tap the track"): the day tapped is the one up, and the day it
+   * replaces waits and comes next. A tap on the day that waits puts it back. While today's is done it changes the next
+   * session the same way. Null when nothing changes (a workout going, a rest day, the day already up).
+   */
+  trackPick(to: number, now = new Date()): { undo: Undo; back: boolean; waits: number } | null {
+    const def = this.def(), v = this.view(now);
+    if (!def || !v || !v.days[to] || v.days[to].rest || v.now.kind === 'live') return null;
+    const today = localDay(now), s = v.state;
+    if (v.now.kind === 'done') {
+      const own = sequence(def, { ...s, carry: null }, plusDays(today, 1), 1)[0] ?? -1;
+      if (to === v.now.focus) return null;
+      if (to === own) return { undo: this.change((_d, st) => ({ ...st, carry: null }), now), back: true, waits: -1 };
+      return { undo: this.change((_d, st) => swapNext(st, to), now), back: false, waits: own };
+    }
+    if (v.now.kind === 'skipped') {
+      const cur = trainingIndex(def, s, today);
+      return { undo: this.change((d, st, t) => swapToday(d, st, t, to), now), back: false, waits: cur !== to ? cur : -1 };
+    }
+    if (v.now.kind === 'planned' && to === v.now.focus) return null;
+    const own = trainingIndex(def, unswapToday(def, s, today), today);
+    if (to === own) return { undo: this.change((d, st, t) => unswapToday(d, st, t), now), back: true, waits: -1 };
+    return { undo: this.change((d, st, t) => swapToday(d, unswapToday(d, st, t), t, to), now), back: false, waits: own };
   }
   /** Pick the day to train: in Rotate in order the order carries on from it; with set weekdays it is today's only. */
   pickDay(to: number, now = new Date()) {

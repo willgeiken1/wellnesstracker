@@ -41,6 +41,8 @@ export interface ScoreDaysInput {
   now?: Date;
   /** The daily training goal in minutes from Settings › Goals; read from the saved choices when left out. */
   trainGoalMin?: number | null;
+  /** The sleep goal in minutes from Settings › Goals, where a night scores full marks; read from the saved choices when left out. */
+  sleepGoalMin?: number | null;
 }
 /** The default daily training goal, as in Settings › Goals. */
 const TRAIN_GOAL_MIN = 60;
@@ -48,6 +50,11 @@ const goalOf = (repo: Repository, given: number | null | undefined) => {
   let v: unknown = given;
   if (v == null) { try { v = loadSettingsPrefs(repo).goals.train; } catch { v = null; } }
   return finite(v) && v > 0 ? v : TRAIN_GOAL_MIN;
+};
+/** The sleep goal in minutes: as given, else the saved choice, else null (the default). */
+const sleepGoalOf = (repo: Repository, given: number | null | undefined): number | null => {
+  if (finite(given) && given > 0) return given;
+  try { const v = loadSettingsPrefs(repo).goals.sleep; return finite(v) && v > 0 ? v : null; } catch { return null; }
 };
 /** A workout still going on `today` with none finished that day: its minutes so far (rounded, as Progress and Home show
  * them) over the daily training goal. Null when there is none, so a workout only counts in full once it is finished. */
@@ -64,7 +71,7 @@ function goingShare(store: ScoreDaysInput['store'], today: string | undefined, f
  * The one place Home's hero and Progress get a day's score from, so both always show the same number for a day.
  * Saves nothing.
  */
-export function scoreDays({ store, days, steps, sleepHours, foods, now = new Date(), trainGoalMin }: ScoreDaysInput): DayPillars[] {
+export function scoreDays({ store, days, steps, sleepHours, foods, now = new Date(), trainGoalMin, sleepGoalMin }: ScoreDaysInput): DayPillars[] {
   const today = days[days.length - 1];
   const sessions = store.trainingHistory(), active = store.active();
   // Logged cardio is training too, so a cardio day counts as a training day, never as a rest day.
@@ -78,13 +85,14 @@ export function scoreDays({ store, days, steps, sleepHours, foods, now = new Dat
   const firstDay = [...trainedDays].sort()[0] ?? (active ? today : null);
   const perWeek = weeklyTarget(store.repo as Repository);
   const food = foods ?? foodDays(store.repo as Repository, days);
+  const sleepGoal = sleepGoalOf(store.repo as Repository, sleepGoalMin);
   const at = (list: ScoreDaysInput['steps'], i: number) => { const v = list?.[i]; return finite(v) ? v : null; };
   return days.map((day, i) => {
     let week = 0;
     for (let b = 0; b < 7; b++) if (trained.has(back(day, b))) week++;
     const goingToday = day === today && going != null;
     return dayPillars({ trained: !goingToday && trained.has(day), going: goingToday ? going : null, weekWorkouts: week, perWeek, steps: at(steps, i), food: food[i],
-      sleepHours: at(sleepHours, i), logsTraining: !!firstDay && day >= firstDay });
+      sleepHours: at(sleepHours, i), sleepGoalMin: sleepGoal, logsTraining: !!firstDay && day >= firstDay });
   });
 }
 

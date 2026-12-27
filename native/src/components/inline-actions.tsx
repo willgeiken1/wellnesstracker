@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { Icon, type IconName } from './icon';
 import { alpha, font, mix, tabular, useKit } from './kit-style';
@@ -12,13 +12,11 @@ import { Tappable } from './tappable';
  * in place of a stack of pills over a dimmed screen. One tray for every such menu: the split editor's Today card
  * (Change today) and the logger's exercise ⋯.
  *
- * The tray grows from nothing to its height and the card grows with it, so what is under it moves down; its items fade in
- * and drop 6 pt into place a beat later. Every change runs from where it is, so a second tap mid-open turns it straight
- * round. Closed, it is hidden from VoiceOver and takes no touches. Reduce Motion: the height snaps and the items fade.
+ * The tray opens inside the card and the card grows with it, so what is under it moves down; its items fade in and drop
+ * 6 pt into place. Closed, it is hidden from VoiceOver and takes no touches. Reduce Motion: the items only fade.
  * `useInlineTray` holds which tray is open: a second tap on its button closes it, and an action closes it first, then runs.
  */
 
-const EASE_PUSH = Easing.bezier(0.32, 0.72, 0, 1);
 const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
 /** The tray's timings (inline.js `.mo-x`, `.mo-xi`). */
 export const TRAY_MS = { grow: 420, fadeIn: 260, fadeInDelay: 80, dropDelay: 40, fadeOut: 180, rise: 300, reduced: 200 } as const;
@@ -54,43 +52,48 @@ function useInlineColors() {
   };
 }
 
-/** The tray. `gap` is the space it keeps under itself while open, which grows and shrinks with it. */
+/** The tray. `gap` is the space it keeps under its pieces while open.
+ *
+ * The tray never sizes itself. Two tries at growing it with an animated height, then an animated maxHeight (PR 343), left
+ * it stuck a few points tall on iPhone with the sets drawn over it (Will's TestFlight screenshots, Dec 20), and Reanimated's
+ * entering animations take a view out of the flow in the browser. So the pieces sit in the card's normal flow at their own
+ * height and push what is under them down; only their opacity and a 6 pt drop are animated, which change no layout. Closing
+ * fades them out, then takes them away. */
 export function InlineTray({ open, children, tone = 'fill', gap = 0, style, testID }: {
   open: boolean; children: ReactNode; tone?: Tone; gap?: number; style?: StyleProp<ViewStyle>; testID?: string;
 }) {
   const { reduceMotion } = useKit();
-  // Drawn the first time it opens, then kept, so closing can animate.
+  // Drawn while open, and for its fade after it closes.
   const [drawn, setDrawn] = useState(open);
   if (open && !drawn) setDrawn(true);
-  const [h, setH] = useState(0);
-  const grow = useSharedValue(open ? 1 : 0), shown = useSharedValue(open ? 1 : 0), drop = useSharedValue(open ? 0 : -6);
   useEffect(() => {
-    const to = open ? 1 : 0;
-    if (reduceMotion) {
-      grow.value = to; drop.value = 0;
-      shown.value = withTiming(to, { duration: TRAY_MS.reduced, easing: Easing.linear });
-      return;
-    }
-    grow.value = withTiming(to, { duration: TRAY_MS.grow, easing: EASE_PUSH });
+    if (open || !drawn) return;
+    const t = setTimeout(() => setDrawn(false), reduceMotion ? TRAY_MS.reduced : TRAY_MS.fadeOut);
+    return () => clearTimeout(t);
+  }, [open, drawn, reduceMotion]);
+  return <View testID={testID} pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open}
+    importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} style={style}>
+    {drawn ? <TrayPieces open={open} gap={gap} tone={tone}>{children}</TrayPieces> : null}
+  </View>;
+}
+
+/** The open tray's pieces, in the flow: they fade in and drop 6 pt into place a beat after the tap, and fade out. */
+function TrayPieces({ open, gap, tone, children }: { open: boolean; gap: number; tone: Tone; children: ReactNode }) {
+  const { reduceMotion } = useKit();
+  const shown = useSharedValue(0), drop = useSharedValue(reduceMotion ? 0 : -6);
+  useEffect(() => {
+    if (reduceMotion) { drop.value = 0; shown.value = withTiming(open ? 1 : 0, { duration: TRAY_MS.reduced, easing: Easing.linear }); return; }
     if (open) {
       shown.value = withDelay(TRAY_MS.fadeInDelay, withTiming(1, { duration: TRAY_MS.fadeIn, easing: Easing.linear }));
       drop.value = withDelay(TRAY_MS.dropDelay, withTiming(0, { duration: TRAY_MS.grow, easing: EASE }));
     } else {
       shown.value = withTiming(0, { duration: TRAY_MS.fadeOut, easing: Easing.linear });
-      drop.value = withTiming(-6, { duration: TRAY_MS.rise, easing: EASE });
     }
-  }, [open, reduceMotion, grow, shown, drop]);
-  const full = h + gap;
-  // Until its height is known an open tray takes its own height; a closed one takes none.
-  const box = useAnimatedStyle(() => (h ? { height: grow.value * full } : open ? {} : { height: 0 }), [h, full, open]);
-  const items = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: drop.value }] }));
-  const onLayout = (e: LayoutChangeEvent) => { const next = Math.round(e.nativeEvent.layout.height); if (next !== h) setH(next); };
-  return <Animated.View testID={testID} pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open}
-    importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} style={[{ overflow: 'hidden' }, box, style]}>
-    {drawn ? <ToneContext.Provider value={tone}>
-      <Animated.View onLayout={onLayout} style={items}>{children}</Animated.View>
-    </ToneContext.Provider> : null}
-  </Animated.View>;
+  }, [open, reduceMotion, shown, drop]);
+  const look = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: drop.value }] }));
+  return <View style={gap ? { paddingBottom: gap } : null}>
+    <Animated.View style={look}><ToneContext.Provider value={tone}>{children}</ToneContext.Provider></Animated.View>
+  </View>;
 }
 
 /** One action in a tray. */
@@ -99,6 +102,7 @@ export interface InlineItem {
   /** A shorter title where it sits on a tile or a pill. */ short?: string;
   hint?: string; value?: string; nav?: boolean; danger?: boolean;
   /** What VoiceOver says, where the title shown is shorter than the action. */ label?: string;
+  /** A row that opens more rows in the tray (Superset's partners): whether they are showing, for VoiceOver. */ expanded?: boolean;
   testID?: string; onPress: () => void;
 }
 /** A switch in a tray's rows: the whole row flips it, and the tray stays open. */
@@ -147,9 +151,32 @@ export function InlineRows({ items }: { items: (InlineItem | InlineSwitch)[] }) 
       // A switch's row flips it too; VoiceOver reaches the switch itself, which says its title and state.
       return sw ? <Tappable key={it.key} dim="none" accessible={false} onPress={() => it.onChange(!it.value)} style={row}>{inner}</Tappable>
         : <Tappable key={it.key} dim="row" testID={it.testID} accessibilityRole="button" accessibilityLabel={it.label ?? [it.title, it.value].filter(Boolean).join(', ')}
+          accessibilityHint={it.expanded && it.hint ? it.hint : undefined} accessibilityState={it.expanded == null ? undefined : { expanded: it.expanded }}
           onPress={it.onPress} style={row}>{inner}</Tappable>;
     })}
   </View>;
+}
+
+/** How more rows open under the row that asked for them (`.mo-sub`): a fade and a 6 pt drop, 320 ms. */
+export const SUB_MS = 320;
+
+/**
+ * More rows opened inside a tray by a row above them (`.mo-sub`, mockup v36: Superset's partners), with a short muted lead.
+ * They fade in and drop 6 pt into place as they appear; with Reduce Motion they are simply there.
+ */
+export function InlineSub({ lead, children, testID }: { lead?: string; children: ReactNode; testID?: string }) {
+  const { c, k } = useInlineColors(), reduce = k.reduceMotion;
+  const shown = useSharedValue(reduce ? 1 : 0), drop = useSharedValue(reduce ? 0 : -6);
+  useEffect(() => {
+    if (reduce) { shown.value = 1; drop.value = 0; return; }
+    shown.value = withTiming(1, { duration: SUB_MS, easing: EASE });
+    drop.value = withTiming(0, { duration: SUB_MS, easing: EASE });
+  }, [reduce, shown, drop]);
+  const style = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: drop.value }] }));
+  return <Animated.View testID={testID} style={style}>
+    {lead ? <Text style={[font(500, 12.5, 1.35), { color: c['text-muted'], marginHorizontal: 4, marginBottom: 8 }]}>{lead}</Text> : null}
+    {children}
+  </Animated.View>;
 }
 
 /** Links under tiles (`.mo-links`): a hairline above, then plain rows with an icon and a chevron. */

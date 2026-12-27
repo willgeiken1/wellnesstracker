@@ -1,11 +1,12 @@
-import { SLEEP_FLOOR, SLEEP_FULL, sleepScore } from './model';
+import { SLEEP_FLOOR, sleepGoalMinOf, sleepScore } from './model';
 
 /*
  * The Sleep pillar, said plainly (Cole's plan, Will picked it Dec 10, 2026). Pure functions only: numbers in, numbers out.
  * The words are in ./sleep-words.ts.
  *
- * Score      unchanged: 0 at SLEEP_FLOOR hours asleep, full at SLEEP_FULL, a straight line between (model.ts sleepScore).
- * Goal       a separate fact against the sleep goal from Settings. It never changes the score.
+ * Score      0 at SLEEP_FLOOR hours asleep, full at the person's own sleep goal from Settings, a straight line between
+ *            (model.ts sleepScore; Will, Dec 16, 2026: each person sets their own sleep goal).
+ * Goal       the night against that same goal: how far below or over it.
  * Wake time  a description only, never in any score: last night's wake time against the middle of the nights before it.
  * Readiness  Oura's own number, on its own, with the day it is for. Never in the Insight Score or the day score.
  */
@@ -34,14 +35,14 @@ export interface SleepFacts {
 
 /** Last night's Sleep pillar and how it compares with the goal. `hours` is last night's hours asleep, null with no night. */
 export function sleepFacts(hours: number | null | undefined, goalMin: number): SleepFacts {
-  const goal = ok(goalMin) && goalMin > 0 ? Math.round(goalMin) : 480;
+  const goal = sleepGoalMinOf(goalMin);
   if (!ok(hours) || hours <= 0) return { minutes: null, score: null, goalMin: goal, gapMin: null, atGoal: false };
   const minutes = Math.round(hours * 60), gapMin = minutes - goal;
-  return { minutes, score: Math.round(100 * sleepScore(hours)), goalMin: goal, gapMin, atGoal: Math.abs(gapMin) <= GOAL_NEAR_MIN };
+  return { minutes, score: Math.round(100 * sleepScore(hours, goal)), goalMin: goal, gapMin, atGoal: Math.abs(gapMin) <= GOAL_NEAR_MIN };
 }
 
-/** Where the score's two bends sit, in minutes asleep, for drawing how the score works. */
-export const SCORE_ZERO_MIN = SLEEP_FLOOR * 60, SCORE_FULL_MIN = SLEEP_FULL * 60;
+/** Where the score starts to rise, in minutes asleep, for drawing how the score works. It reaches full at the goal (SleepFacts.goalMin). */
+export const SCORE_ZERO_MIN = SLEEP_FLOOR * 60;
 
 /* A wake time is kept as minutes after midnight on the morning it ends (−360 is 6 PM the evening before, 720 is noon), the
    window the app reads a night in (health/days.ts nightOf). Counting from the evening keeps a 11:50 PM and a 12:10 AM wake

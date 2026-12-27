@@ -139,7 +139,7 @@ export function plannedIndex(def: SplitDef, s: SplitState, day: string): number 
 }
 
 /** Today's planned training day, or -1 for a rest day (a rest day in the order never waits or comes next). */
-const trainingIndex = (def: SplitDef, s: SplitState, day: string) => { const i = plannedIndex(def, s, day); return i >= 0 && !isRestDay(def, i) ? i : -1; };
+export const trainingIndex = (def: SplitDef, s: SplitState, day: string) => { const i = plannedIndex(def, s, day); return i >= 0 && !isRestDay(def, i) ? i : -1; };
 
 /** The sessions that come in order from `from` (a day), up to n of them, as day indexes. */
 export function sequence(def: SplitDef, s: SplitState, from: string, n: number): number[] {
@@ -220,6 +220,25 @@ export function splitToday(def: SplitDef, s: SplitState, input: TodayInput, then
 export function swapToday(def: SplitDef, s: SplitState, today: string, to: number): SplitState {
   const cur = trainingIndex(def, s, today);
   return { ...s, day: today, swap: to, skipped: false, carry: cur >= 0 && cur !== to ? cur : s.carry === to ? null : s.carry };
+}
+/** Take today's swap back: the day it left waiting is today's again, and waits no longer when the order has it up anyway. */
+export function unswapToday(def: SplitDef, s: SplitState, today: string): SplitState {
+  if (s.day !== today || s.swap === null) return s;
+  const own = def.mode === 'rotate' ? (def.days.length ? s.ptr % def.days.length : -1) : def.week[weekdayOf(today)] ?? -1;
+  return { ...s, swap: null, carry: s.carry !== null && s.carry === own ? null : s.carry };
+}
+/** The day a change left waiting (the track's ring): the one today's swap replaced, or, once today's is done, the one a
+ * changed next session moved back. -1 when none. */
+export function waitingIndex(def: SplitDef, s: SplitState, t: SplitToday, today: string): number {
+  if (t.kind === 'planned' && s.day === today && s.swap !== null) {
+    const own = trainingIndex(def, unswapToday(def, s, today), today);
+    return own !== s.swap ? own : -1;
+  }
+  if (t.kind === 'done' && s.carry !== null) {
+    const own = sequence(def, { ...s, carry: null }, plusDays(today, 1), 1)[0] ?? -1;
+    return own !== s.carry ? own : -1;
+  }
+  return -1;
 }
 /** Change the next session (while today's is going or done): `to` comes next, the day it replaces after it. */
 export function swapNext(s: SplitState, to: number): SplitState { return { ...s, carry: to }; }

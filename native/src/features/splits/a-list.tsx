@@ -77,8 +77,10 @@ function Row({ item, info, inset, open, anyOpen, onOpen, onClose, onCloseAll, on
     return { id: act.id, label: act.label, icon: act.icon, color, ink, run: act.run, removes: act.kind === 'del' };
   });
 
-  return <View testID={item.testID}
-    style={[{ backgroundColor: a.card }, dragging ? { borderRadius: 16, overflow: 'hidden', boxShadow: a.lift } : null]}>
+  // The shadow and the rounded clipping go on two views, both always there. On one view, iOS moves everything inside it
+  // into a new view the moment it gets both, which takes the finger off the row: it was dropped as soon as it lifted.
+  return <View testID={item.testID} style={[{ backgroundColor: a.card }, dragging ? { borderRadius: 16, boxShadow: a.lift } : null]}>
+   <View collapsable={false} style={dragging ? { borderRadius: 16, overflow: 'hidden' } : null}>
     {!first && !anyDragging ? <Hair left={inset} /> : null}
     <SwipeRow actions={actions} open={open} onOpenChange={on => (on ? onOpen() : onClose())} onPress={item.onPress} anyOpen={anyOpen} onCloseAll={onCloseAll}
       enabled={n > 0 && !anyDragging} race={drag?.hold} tapMs={HOLD_MS} actionTestID={item.testID}
@@ -105,6 +107,7 @@ function Row({ item, info, inset, open, anyOpen, onOpen, onClose, onCloseAll, on
     {item.below ? <Animated.View entering={rm ? undefined : FadeIn.duration(260)} style={{ backgroundColor: fill }}>{item.below}</Animated.View> : null}
     {item.expanded && !item.selected ? <View pointerEvents="none" testID={item.testID ? `${item.testID}-open` : undefined}
       style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: a.go, zIndex: 4 }} /> : null}
+   </View>
   </View>;
 }
 

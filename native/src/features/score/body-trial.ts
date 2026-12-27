@@ -34,27 +34,27 @@ export interface BodyMorning {
 
 /** The last morning's trial score. Each series is one value a day, oldest first, the last being this morning; null for a day
  * with no reading. Only the 60 days before this morning count toward the usual. */
-export function bodyMorning(hrv: readonly (number | null)[], rhr: readonly (number | null)[], sleepHours: readonly (number | null)[]): BodyMorning {
+export function bodyMorning(hrv: readonly (number | null)[], rhr: readonly (number | null)[], sleepHours: readonly (number | null)[], sleepGoalMin: number | null = null): BodyMorning {
   const last = <T,>(a: readonly T[]) => a[a.length - 1];
   const before = (a: readonly (number | null)[]) => a.slice(Math.max(0, a.length - 1 - BODY_USUAL_DAYS), -1).filter(ok);
   const h = last(hrv), r = last(rhr), s = last(sleepHours);
   const hb = before(hrv), rb = before(rhr), sb = before(sleepHours);
-  const sleepOnly = ok(s) ? Math.round(100 * sleepScore(s)) : null;
+  const sleepOnly = ok(s) ? Math.round(100 * sleepScore(s, sleepGoalMin)) : null;
   if (!ok(h) || !ok(r) || hb.length < BODY_MIN_READINGS || rb.length < BODY_MIN_READINGS) {
     return { value: sleepOnly, basis: sleepOnly == null ? null : 'sleep', parts: { hrv: null, rhr: null, sleep: sleepOnly } };
   }
   const hrvPart = clamp(BODY_AT_USUAL + BODY_PER_SD * zOf(Math.log(h), hb.map(Math.log)));
   const rhrPart = clamp(BODY_AT_USUAL - BODY_PER_SD * zOf(r, rb));
   // Sleep against their own usual needs some history too; without it, the night's own score stands in for that part.
-  const sleepPart = ok(s) ? (sb.length >= BODY_MIN_READINGS ? clamp(BODY_AT_USUAL + BODY_PER_SD * zOf(s, sb)) : 100 * sleepScore(s)) : null;
+  const sleepPart = ok(s) ? (sb.length >= BODY_MIN_READINGS ? clamp(BODY_AT_USUAL + BODY_PER_SD * zOf(s, sb)) : 100 * sleepScore(s, sleepGoalMin)) : null;
   const w = BODY_WEIGHTS, total = w.hrv + w.rhr + (sleepPart == null ? 0 : w.sleep);
   const value = (w.hrv * hrvPart + w.rhr * rhrPart + (sleepPart == null ? 0 : w.sleep * sleepPart)) / total;
   return { value: Math.round(value), basis: 'body', parts: { hrv: Math.round(hrvPart), rhr: Math.round(rhrPart), sleep: sleepPart == null ? null : Math.round(sleepPart) } };
 }
 
 /** Every morning's trial score over the series, oldest first: for checking it against how the person felt on real nights. */
-export function bodyMornings(hrv: readonly (number | null)[], rhr: readonly (number | null)[], sleepHours: readonly (number | null)[]): BodyMorning[] {
+export function bodyMornings(hrv: readonly (number | null)[], rhr: readonly (number | null)[], sleepHours: readonly (number | null)[], sleepGoalMin: number | null = null): BodyMorning[] {
   const n = Math.max(hrv.length, rhr.length, sleepHours.length), pad = (a: readonly (number | null)[]) => [...Array(n - a.length).fill(null), ...a];
   const H = pad(hrv), R = pad(rhr), S = pad(sleepHours);
-  return Array.from({ length: n }, (_, i) => bodyMorning(H.slice(0, i + 1), R.slice(0, i + 1), S.slice(0, i + 1)));
+  return Array.from({ length: n }, (_, i) => bodyMorning(H.slice(0, i + 1), R.slice(0, i + 1), S.slice(0, i + 1), sleepGoalMin));
 }

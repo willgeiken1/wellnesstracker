@@ -311,14 +311,15 @@ describe('logger screen', () => {
   test('two exercises can be made a superset from the exercise tray, shown on the open card, and unlinked', async () => {
     const { store, squat, lunge } = sample();
     const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions');
-    const pick = (label: string) => sheet.mockImplementationOnce((o, cb) => cb(o.options.indexOf(label)));
     try {
       await render(<TrainingLogger />, { wrapper });
       await act(async () => {});
-      pick('Dumbbell walking lunge');
       await options();
+      // The partners open right in the tray (mockup v36), not in a sheet.
       await fireEvent.press(screen.getByRole('button', { name: 'Superset with another exercise' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Superset with Dumbbell walking lunge' }));
       await settle();
+      expect(sheet).not.toHaveBeenCalled();
       const group = store.supersetGroup(store.repo.get('entries', squat.id)!);
       expect(group).not.toBeNull();
       expect(store.supersetGroup(store.repo.get('entries', lunge.id)!)).toBe(group);

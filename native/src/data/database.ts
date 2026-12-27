@@ -7,6 +7,7 @@ import migrations from './migrations';
 import { DEFAULT_SYNC_FLAGS, syncTables, type SyncFlags } from './sync/flags';
 import { Repository, deviceId, wipeAllOwners } from './repository';
 import { Paths } from 'expo-file-system';
+import { wholeStatements } from './whole-statements';
 import { HEALTH_DB, HEALTH_SCHEMA, moveHealthRows } from './health-store';
 
 /** The Health store, in the Caches folder so it is never backed up. If that file cannot be opened, Health
@@ -15,7 +16,7 @@ import { HEALTH_DB, HEALTH_SCHEMA, moveHealthRows } from './health-store';
 function openHealthStore() {
   for (const [open, onDisk] of [[() => openDatabaseSync(HEALTH_DB, undefined, Paths.cache.uri), true], [() => openDatabaseSync(':memory:'), false]] as const) {
     let sqlite: ReturnType<typeof openDatabaseSync> | undefined;
-    try { sqlite = open(); sqlite.execSync(`PRAGMA journal_mode = WAL; ${HEALTH_SCHEMA};`); return { health: drizzle(sqlite), onDisk }; }
+    try { sqlite = open(); sqlite.execSync(`PRAGMA journal_mode = WAL; ${HEALTH_SCHEMA};`); return { health: drizzle(wholeStatements(sqlite)), onDisk }; }
     catch { try { sqlite?.closeSync(); } catch { /* Try the next place. */ } }
   }
   throw new Error('Health store unavailable.');
@@ -29,7 +30,7 @@ export function openLocalDatabase(flags: SyncFlags = DEFAULT_SYNC_FLAGS) {
     try {
       sqlite = openDatabaseSync('insight.db');
       sqlite.execSync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-      const db = drizzle(sqlite);
+      const db = drizzle(wholeStatements(sqlite));
       stage = 'DatabaseMigrationError';
       await migrate(db,migrations);
       stage = 'DatabaseOpenError';

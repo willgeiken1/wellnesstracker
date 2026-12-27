@@ -234,7 +234,7 @@ export function weekReport(d: ProgressData): WeekReport {
     workouts: t.sessions, volPct: t.lastWeekVolumeKg > 0 ? Math.round((t.weekVolumeKg / t.lastWeekVolumeKg - 1) * 100) : null,
     sleepAvg: avg(sleep), kcalAvg: avg(food) == null ? null : Math.round(avg(food)!), onTarget, logged: loggedFood.length,
     wDeltaKg: finite(wa) && finite(wb) && w.indexOf(wa) !== lastIndex(w) ? wb - wa : null,
-    shortNights: sleep.map((h, i) => finite(h) && h < 7 ? weekday(days[i]) : null).filter((x): x is string => !!x),
+    shortNights: sleep.map((h, i) => finite(h) && h * 60 < d.sleepGoalMin ? weekday(days[i]) : null).filter((x): x is string => !!x),
     lowSteps: steps.filter(s => finite(s) && s < d.stepGoal).length, stepsAvg: avg(d.days.steps.slice(-7)),
     prs: t.records.filter(r => r.day >= days[0]), minutes: sum(d.days.training.slice(-7)), from: days[0], to: days[6],
     usual: d.usualScore != null && d.weekPillars.every(p => dayScore(p) == null || sameMix(p, d.weekPillars[6])) ? d.usualScore : null,

@@ -440,7 +440,8 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
   const actions = editing
     ? [{ name: 'activate', label: t('tilesCustomize') }, { name: 'earlier', label: t('tilesMoveEarlier') }, { name: 'later', label: t('tilesMoveLater') },
       { name: 'resize', label: t('tilesResizeAction') }, { name: 'remove', label: t('tilesRemoveAction') }]
-    : [{ name: 'activate', label: covered ? t('tilesShowNumbers') : openName }, { name: 'longpress', label: t(cfg.variant === 'home' ? 'tilesEditHome' : 'tilesEditPage') }];
+    : [{ name: 'activate', label: covered ? t('tilesShowNumbers') : openName }, ...(covered ? [] : live?.more?.() ?? []),
+      { name: 'longpress', label: t(cfg.variant === 'home' ? 'tilesEditHome' : 'tilesEditPage') }];
   const onAction = (e: AccessibilityActionEvent) => {
     switch (e.nativeEvent.actionName) {
       case 'activate': if (editing) p.onCustomize(id); else p.onOpen(id); break;
@@ -449,6 +450,7 @@ const GridTile = memo(function GridTile(p: GridTileProps) {
       case 'later': p.onMove(id, 1); break;
       case 'resize': onCycle(id); break;
       case 'remove': p.onRemove(id); break;
+      default: if (!editing) live?.run?.(e.nativeEvent.actionName);
     }
   };
   const hideCtl = isLifted || !!lifted;

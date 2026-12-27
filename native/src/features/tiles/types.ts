@@ -70,6 +70,10 @@ export interface TileLiveLabel {
   whole?: boolean;
   /** A short name for the tap's VoiceOver action, when the label itself is long. */
   action?: () => string;
+  /** More VoiceOver actions for controls inside the tile, which the tile's one button hides (the Split tile's track). */
+  more?: () => { name: string; label: string }[];
+  /** Runs one of `more`'s actions by its name. */
+  run?: (name: string) => void;
 }
 export interface TileDef {
   id: string;

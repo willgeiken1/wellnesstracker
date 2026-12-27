@@ -62,8 +62,12 @@ export function previewOrder(keys: readonly string[], from: number, to: number):
 /** Auto-scroll: points per frame to scroll for a finger at `y` (window points) in a viewport from `top` to `bottom`.
  * It starts `edge` points from either end and speeds up to `max` at the very end. */
 export const AUTO_SCROLL = { edge: 72, max: 14 };
-export function edgeSpeed(y: number, top: number, bottom: number, edge = AUTO_SCROLL.edge, max = AUTO_SCROLL.max): number {
+export function edgeSpeed(y: number, top: number, bottom: number): number {
   'worklet';
+  // Read in the body, never as parameter defaults: a worklet unpacks what it captures at the top of its body, after its
+  // defaults have run, so a default that reads a captured value throws on the UI thread and closes the app
+  // (tests/worklet-scope.test.ts keeps every worklet free of these).
+  const { edge, max } = AUTO_SCROLL;
   if (bottom - top < edge * 2.5) return 0;
   if (y < top + edge) return -max * Math.min(1, (top + edge - y) / edge);
   if (y > bottom - edge) return max * Math.min(1, (y - (bottom - edge)) / edge);

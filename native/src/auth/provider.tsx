@@ -5,7 +5,7 @@ import { Alert, AppState } from 'react-native';
 import { t } from '../i18n/en';
 import * as Network from 'expo-network';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { getAuthClient, clearLocalSession, storedSessionOwner } from './client';
+import { getAuthClient, clearLocalSession, sideAuthClient, storedSessionOwner } from './client';
 import { openLocalDatabase } from '../data/database';
 import type { Repository } from '../data/repository';
 import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
@@ -23,6 +23,7 @@ import { seedDemo } from '../../fixtures/demo';
 import { ageOn } from '../features/onboarding/model';
 import { assertDemoTransferSafe, promoteDemo } from '../features/onboarding/demo-transfer';
 import { loadSettingsPrefs } from '../features/settings/prefs';
+import { botCheckProblem, botCheckToken, isBotCheckRefusal } from '../features/onboarding/bot-check';
 // Clear the hint for every resumed departure phase, before recovery can wipe/remove its marker.
 const bootSignOutStorage: typeof signOutStorage={
   async read(){const marker=await signOutStorage.read();if(marker)await lastOwnerStorage.clear();return marker;},
@@ -58,6 +59,14 @@ export interface AuthState {
   signInWithApple?(token: string, nonce: string): Promise<string | null>;
   /** Email and password with one path for new and returning people: signs in, or makes the account when there is none. */
   continueWithEmail?(email: string, password: string): Promise<string | null>;
+  /** Saves a new password for the signed-in account with this phone's own session, so this phone stays signed in
+   * (Supabase signs every other session out). Resolves with the sign-in service's error, or null once it is saved. */
+  /** A side sign-in client (memory only) for proving who someone is without touching this phone's session: a reset
+   * code, or the current password before a change. Null where accounts aren't set up. */
+  passwordClient?(): SupabaseClient | null;
+  updatePassword?(password: string, userId: string): Promise<{ code?: string; status?: number; message?: string } | null>;
+  /** Whether this phone is signed in as that account right now (not leaving it). */
+  isSignedInAs?(userId: string): boolean;
   /** Continue with Google (not set up yet; see `signInWithGoogle`). */
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
@@ -218,8 +227,14 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     const request=++authRequest.current;authInFlight.current=true;setDemoTarget(null);setDemoTransferError(false);
     try {
       if(demo){const database=await openLocalDatabase();try{assertDemoTransferSafe(database.forOwner('demo'));}catch{return 'demoCarryUnavailable';}}
-      const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
+      // Supabase's bot check covers email sign-up and sign-in, not Sign in with Apple; each request needs its own token.
+      let captchaToken:string|undefined;
+      if(!apple){try{captchaToken=await botCheckToken();}catch(e){return request===authRequest.current?botCheckProblem(e):'authFailed';}}
       if(request!==authRequest.current)return 'authFailed';
+      const options=captchaToken?{options:{captchaToken}}:{};
+      const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password,...options}):await client.auth.signInWithPassword({email,password,...options});
+      if(request!==authRequest.current)return 'authFailed';
+      if(isBotCheckRefusal(error))return 'botCheckFailed';
       if(error)return 'authFailed';
       // Signing up an email that already has an account comes back with no identities: that was a wrong password.
       if(join&&Array.isArray(data?.user?.identities)&&data.user.identities.length===0)return 'authFailed';
@@ -273,12 +288,22 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     createAccount:(email,password,dob)=>authenticate(email,password,dob,true),
     signInWithApple:(token,nonce)=>authenticate('','',undefined,false,{token,nonce}),
     continueWithEmail:async(email,password)=>{
+      const before=authRequest.current;
       const failure=await authenticate(email,password);
       // No account with that email and password: make one (8 characters or more), which the server refuses for a taken email.
-      if(failure!=='authFailed'||password.length<8)return failure;
+      // Never for a sign-in that was abandoned or overtaken (the sheet closed, or a newer try began): that is no answer.
+      if(failure!=='authFailed'||password.length<8||authRequest.current!==before+1)return failure;
       return authenticate(email,password,undefined,false,undefined,true);
     },
     signInWithGoogle,
+    passwordClient:()=>supplied===undefined?sideAuthClient():null,
+    isSignedInAs:userId=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current,
+    updatePassword:async(password,userId)=>{
+      // Only for the account the screen proved, and only while this phone is still signed in as it.
+      if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return {code:'no_session'};
+      const {error}=await client.auth.updateUser({password});
+      return error?{code:(error as {code?:string}).code,status:error.status,message:error.message}:null;
+    },
     guest,
     continueAsGuest:()=>{
       if(!bootReady||departingOwner.current||departureLocked.current)return;
@@ -311,7 +336,11 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       }
       // Noted before the request goes out, so a kill before the reply is settled on the next launch (see the launch check below).
       let device:Repository;
-      try {device=(await openLocalDatabase()).forOwner('device');noteDeletionPending(device,owner);}
+      try {device=(await openLocalDatabase()).forOwner('device');}
+      catch {throw new AccountDeletionFailed();}
+      // The delete request goes out with whoever is signed in when it is sent, so it must still be the account confirmed.
+      if(activeSession.current?.user.id!==owner||departingOwner.current||departureLocked.current)throw new AccountDeletionFailed();
+      try {noteDeletionPending(device,owner);}
       catch {throw new AccountDeletionFailed();}
       let confirmed=false;
       try {

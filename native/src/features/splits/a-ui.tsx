@@ -111,9 +111,14 @@ export function NameField({ value, sub, label, onCommit, testID, editable = true
   // A rename elsewhere (Undo, another phone) shows here unless the name is being typed.
   if (value !== seen && !focus) { setSeen(value); setText(value); }
   const commit = () => { const t = text.trim(); if (t && t !== value) onCommit(t); else setText(value); };
+  // Leaving the page (Done, back, a swipe) while typing never blurs the field, so a name changed on its own saves then too,
+  // through the save as it stood when it was typed: by then the page may be showing another split or day.
+  const typed = useRef<{ text: string; value: string; onCommit: (name: string) => void } | null>(null);
+  useEffect(() => () => { const x = typed.current, t = x?.text.trim(); if (x && t && t !== x.value) x.onCommit(t); }, []);
   const row = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 50 }}>
     {!editable ? <KitText weight={700} size={31} lineHeight={1.1} tracking={-0.02} accessibilityRole="header" testID={testID}
-      style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); commit(); }} onSubmitEditing={commit}
+      style={{ flex: 1, minWidth: 0, paddingVertical: 7 }}>{value}</KitText> : <TextInput ref={input} value={text} onChangeText={t => { typed.current = { text: t, value, onCommit }; setText(t); }} onFocus={() => setFocus(true)}
+      onBlur={() => { typed.current = null; setFocus(false); commit(); }} onSubmitEditing={() => { typed.current = null; commit(); }}
       accessibilityLabel={label} maxLength={40} returnKeyType="done" autoCorrect={false} autoComplete="off" spellCheck={false} testID={testID}
       style={[font(700, 31, 1.1, -0.02), { flex: 1, minWidth: 0, height: 50, padding: 0, color: a.text, borderBottomWidth: 2, borderBottomColor: focus ? a.accent : 'transparent' }]} />}
     {editable ? <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>

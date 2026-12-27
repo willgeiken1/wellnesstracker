@@ -105,7 +105,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
     reveal={reveal} focus={sh.open && open?.t === 'wday' ? `wd:${open.wd}` : undefined}
     opener={open?.t === 'wday' ? `wd:${open.wd}` : open?.t === 'new' ? 'new' : undefined}>
     <NameField value={v.def.name} sub={runLine(v.def)} label={tr('saSplitName')} testID="split-name"
-      onCommit={name => safely(() => store.rename(name))} />
+      onCommit={name => { if (store.def()?.id === v.def.id) safely(() => store.rename(name)); }} />
     {/* Today's day, and Change today (mockup v35, Will Dec 13: inline). Its actions open inside this card: what today can
         become as tiles, then Change split; the button reads Done while they are open. Always there once the split has days
         (`.tdr`): a weekday with no day on it reads Today, Rest day, and Change today still offers the rest-day actions. */}
@@ -125,7 +125,7 @@ function SplitBody({ store, v, nav }: { store: SplitStore; v: SplitView; nav: Re
           <InlineTiles upright items={todayActions(store.repo, a.k.reduceMotion).map(x => ({ key: x.key, icon: x.icon, title: x.label, short: x.short,
             testID: `split-today-${x.key}`, onPress: () => tray.run(x.run) }))} />
         </View>
-        <InlineLinks items={[{ key: 'split', icon: 'sp-split', title: tr('splitChangeSplit'), testID: 'split-today-split', onPress: () => tray.run(() => trainingNav.splitSheet()) }]} />
+        <InlineLinks items={[{ key: 'split', icon: 'sp-split', title: tr('splitChangeSplit'), testID: 'split-today-split', onPress: () => tray.run(() => trainingNav.splitLibrary()) }]} />
       </InlineTray>
     </Grp> : null}
 

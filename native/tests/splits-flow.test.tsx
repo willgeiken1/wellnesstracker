@@ -23,6 +23,7 @@ import { SplitPickSheet, SplitSheet } from '../src/features/splits/split-sheets'
 import { SplitAddSheet, SplitSwapSheet } from '../src/features/splits/pickers';
 import { chooseNote, splitNotes } from '../src/features/splits/notes';
 import { SplitStrip } from '../src/features/splits/strip';
+import { dayMuscles, weekdayOfToday } from '../src/features/splits/ui';
 import { SplitEditExtra } from '../src/features/splits/edit-extra';
 import { startSplitDay, swapSheet, todayActions } from '../src/features/splits/menu';
 import { actionSheet } from '../src/features/workout/action-sheet';
@@ -31,7 +32,8 @@ import { tilePage } from '../src/features/tiles/registry';
 import { exLabel } from '../src/features/workout/logger/model';
 import { defaultLayout } from '../src/features/tiles/model';
 import { PlanStore } from '../src/features/plans/store';
-import { TrainingData } from '../src/features/workout/training-data';
+import { TrainingData, nextPlanDay } from '../src/features/workout/training-data';
+import { startTraining } from '../src/features/workout/start-workout';
 import '../src/features/workout/tiles';
 import { memoryRepository } from './workout-repository';
 
@@ -61,10 +63,10 @@ function Tile({ size, preview = false }: { size: TileSize; preview?: boolean }) 
     colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview };
   return <SplitTile {...p} />;
 }
-function Today({ size = 'L' }: { size?: TileSize }) {
+function Today({ size = 'L', motion = false }: { size?: TileSize; motion?: boolean }) {
   const { colors, mode } = useTheme(), f = FRAMES[size];
   const p: TileRenderProps = { page: 'training', id: 'session', size, style: 'A', options: {}, frame: f, body: { w: f.w - 32, h: f.h - 32 },
-    colors, tint: colors.training, mode, reduceMotion: true, editing: false, preview: false };
+    colors, tint: colors.training, mode, reduceMotion: !motion, editing: false, preview: false };
   return <TodayCard {...p} />;
 }
 const fresh = () => { mockRepository = memoryRepository(); return new SplitStore(mockRepository as never); };
@@ -77,6 +79,69 @@ async function chooseUpperLower() {
   return store;
 }
 beforeEach(() => { jest.clearAllMocks(); jest.useRealTimers(); });
+
+describe('one day for today: the split, the Today card, Home and the Plan days tile', () => {
+  // In Set weekdays a day with no weekday stays out of the plan store, yet today can be switched to it on the track. The
+  // Today card then named the plan's next day instead (CI, Dec 21: on a Monday the test above cleared Monday's day, Upper A,
+  // switched to it, and the card said Lower A). Every weekday, at a minute past midnight and a minute to, on the phone's
+  // own date: whatever the split says today is, the plan's next day is the same.
+  test('switching today to any day, on every weekday, at both ends of the day', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    for (let k = 0; k < 7; k++) for (const [h, m] of [[0, 1], [23, 59]]) {
+      const now = new Date(2026, 11, 21 + k, h, m);
+      const wd = weekdayOfToday(store.view(now)!.today);
+      // Today's weekday has nothing on it, so the day picked below has no weekday of its own today.
+      store.setWeekday(wd, -1);
+      for (let to = 0; to < store.view(now)!.days.length; to++) {
+        if (!store.trackPick(to, now)) continue;
+        const v = store.view(now)!, say = `${now.toString()} -> day ${to}`;
+        const id = v.now.kind === 'planned' || v.now.kind === 'rest' ? v.days[v.now.focus]?.routineId : undefined;
+        if (!id) continue;
+        expect([say, nextPlanDay(store.repo as never, now)?.routineId]).toEqual([say, id]);
+        expect([say, new TrainingData(store.repo as never, now.getTime()).plan().next?.routineId]).toEqual([say, id]);
+      }
+      store.setWeekday(wd, 0);
+    }
+  });
+  test('the day switched to, with no weekday of its own, starts as a split day and counts once finished', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    // Upper A loses its weekdays, so the plan no longer lists it, and today is switched to it.
+    const id = store.view()!.days[0].routineId;
+    store.view()!.def.week.forEach((d, wd) => { if (d === 0) store.setWeekday(wd, -1); });
+    const to = store.view()!.days.findIndex(d => d.routineId === id);
+    expect(store.view()!.def.week.includes(to)).toBe(false);
+    expect(store.trackPick(to)).not.toBeNull();
+    const next = new TrainingData(mockRepository as never).plan().next!;
+    expect(next.routineId).toBe(id);
+    const session = startTraining(mockRepository as never, next.routineId, () => {})!;
+    expect(mockRepository.localGet<number>(`plans:session:${session.id}`)).toBeGreaterThan(0);
+    mockRepository.save('sessions', { ...store.workout.active()!.data, finished_at: Date.now() }, session.id);
+    const after = store.view()!;
+    expect(after.now.kind).toBe('done');
+    expect(after.week.done).toBe(1);
+  });
+  // Dec 21 (reported in a test setup): with no weekday set at all the plan lists no days, so the card fell back to the first
+  // template and Start began Upper A with Lower A picked for today. In both modes, every day picked is the day Start begins.
+  for (const mode of ['rotate', 'weekdays'] as const) test(`Start on the Today card begins the day picked, ${mode}, no weekdays set`, async () => {
+    for (let to = 0; to < 4; to++) {
+      const store = await chooseUpperLower();
+      store.setMode(mode);
+      store.view()!.def.week.forEach((d, wd) => { if (d >= 0) store.setWeekday(wd, -1); });
+      const day = store.view()!.days[to];
+      if (day.rest || !store.trackPick(to)) continue;
+      const view = await render(<Today />, { wrapper });
+      await fireEvent.press(screen.getByText(/^Start/));
+      const live = store.workout.active()!;
+      expect([day.name, live.data.routine_id]).toEqual([day.name, day.routineId]);
+      // It counts for the split: finished, today is done.
+      mockRepository.save('sessions', { ...live.data, finished_at: Date.now() }, live.id);
+      expect([day.name, store.view()!.now.kind]).toEqual([day.name, 'done']);
+      await view.unmount();
+    }
+  });
+});
 
 describe('the first-time picker', () => {
   test('the Split tile is first on Training and joins saved layouts once', () => {
@@ -180,6 +245,76 @@ describe('the Today card', () => {
     expect(screen.getByRole('button', { name: `Start ${day.name}` })).toBeTruthy();
     expect(screen.queryByText('Nothing in progress')).toBeNull();
   });
+  test('a new day that lands on today, or a switch on the track, redraws the same card in place with motion on', async () => {
+    const store = await chooseUpperLower();
+    store.setMode('weekdays');
+    const wd = weekdayOfToday(store.view()!.today);
+    store.setWeekday(wd, -1);
+    await render(<><Today motion /><SplitScreen /></>, { wrapper });
+    const card = screen.getByTestId('today-card');
+    expect(within(card).getByText('Rest day')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('split-add-day'));
+    if (store.view()!.def.week[wd] < 0) await act(() => { store.setWeekday(wd, store.view()!.days.length - 1); });
+    const added = store.view()!.days.at(-1)!;
+    expect(within(card).getByText(added.name)).toBeTruthy();
+    expect(screen.getByTestId('today-card')).toBe(card);
+    await act(() => { store.addExercises(added.routineId, ['Bench press']); });
+    await act(() => { store.trackPick(0); });
+    expect(screen.getByRole('button', { name: `Start ${store.view()!.days[0].name}` })).toBeTruthy();
+    expect(screen.getByTestId('today-card')).toBe(card);
+  });
+  test('a name changed on its own saves when the page closes mid-edit: the split, a day, and the split sheet', async () => {
+    const store = await chooseUpperLower();
+    // Done or back while still typing never blurs the field.
+    let view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), 'Winter split');
+    expect(store.view()!.def.name).not.toBe('Winter split');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Winter split');
+    const routine = store.view()!.days[0].routineId;
+    view = await render(<SplitDayScreen routineId={routine} />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-day-name'), 'Chest and back');
+    await view.unmount();
+    expect(store.view()!.days[0].name).toBe('Chest and back');
+    view = await render(<SplitSheet />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-sheet-name'), 'Cut block');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Cut block');
+    // Nothing changed, nothing written: the same name and an emptied field keep the name.
+    view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), '   ');
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Cut block');
+  });
+  test('a name typed mid-edit never lands on another split or day: one picked mid-edit, or a day removed mid-edit', async () => {
+    jest.useFakeTimers();
+    const store = await chooseUpperLower();
+    let view = await render(<SplitSheet start={{ t: 'new', step: 'tpl' }} />, { wrapper });
+    await fireEvent.press(screen.getByTestId('split-tpl-ppl'));
+    await fireEvent.press(screen.getByText('Use Push Pull Legs, 3 days'));
+    await view.unmount();
+    // Typing the split's name, then picking the other saved split: the one picked keeps its own name.
+    view = await render(<SplitSheet />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-sheet-name'), 'Cut block');
+    await fireEvent.press(screen.getByTestId('split-use-1'));
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Upper Lower');
+    expect(store.splits().map(x => x.name)).not.toContain('Cut block');
+    // The same on the split's page.
+    view = await render(<SplitScreen />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-name'), 'Winter split');
+    await act(async () => { store.switchTo(store.splits()[1].id); });
+    await view.unmount();
+    expect(store.view()!.def.name).toBe('Push Pull Legs');
+    expect(store.splits().map(x => x.name)).not.toContain('Winter split');
+    // Typing a day's name, then Remove from split: the day that moves into its place keeps its name.
+    const before = store.view()!.days.map(d => d.name);
+    view = await render(<SplitDayScreen routineId={store.view()!.days[0].routineId} />, { wrapper });
+    await fireEvent.changeText(screen.getByTestId('split-day-name'), 'Chest and back');
+    await fireEvent.press(screen.getByTestId('split-remove-day'));
+    await view.unmount();
+    expect(store.view()!.days.map(d => d.name)).toEqual(before.slice(1));
+  });
   test('a rest day says so, names the next day and offers it anyway, with no exercises listed', async () => {
     const store = await chooseUpperLower();
     store.setRest(store.view()!.now.focus, true);
@@ -197,7 +332,7 @@ describe('the Today card', () => {
     const v = store.view()!, day = v.days[v.now.focus], n = day.exercises.length;
     await render(<Today />, { wrapper });
     const said = day.exercises.slice(0, 3).map(e => `${exLabel(e.name)}, new`).join('; ');
-    expect(sessionTileLabel.get()).toBe(`Today, ${day.name}, ${n} exercises, about ${new TrainingData(mockRepository as never).estimate(new TrainingData(mockRepository as never).plan().next!)} minutes. ${said}.${n > 3 ? ` and ${n - 3} more.` : ''} Start ${day.name}`);
+    expect(sessionTileLabel.get()).toBe(`Today, ${day.name}, ${n} exercises, about ${new TrainingData(mockRepository as never).estimate(new TrainingData(mockRepository as never).plan().next!)} minutes. Chest, back, shoulders. ${said}.${n > 3 ? ` and ${n - 3} more.` : ''} Start ${day.name}`);
     expect(sessionTileLabel.whole).toBe(true);
     expect(sessionTileLabel.action!()).toBe(`Start ${day.name}`);
     push.mockClear();
@@ -260,7 +395,8 @@ describe('the tracker', () => {
     // Rotate in order never names a weekday, and nothing here plans sets or reps.
     expect(screen.queryByText(/Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday/)).toBeNull();
     expect(screen.queryByText(/\bsets?\b|\breps?\b|\d+\s*×\s*\d+/i)).toBeNull();
-    // The tile is one button (the host's): nothing inside takes a press of its own, and Edit is its label.
+    // VoiceOver reads the tile as one button (the host's): the track's days switch by touch and by the tile's actions
+    // (splits-track.test), never as buttons of their own, and Edit is its label.
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByText('Edit', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.queryByText('Change today')).toBeNull();
@@ -817,6 +953,23 @@ describe('the Split editor: the Training page, a day, its sheets and the exercis
     expect(close).toHaveBeenCalled();
     jest.advanceTimersByTime(400);
     expect(push).toHaveBeenLastCalledWith('/training/plan');
+    await fireEvent.press(screen.getByRole('button', { name: 'Change split' }));
+    jest.advanceTimersByTime(400);
+    expect(push).toHaveBeenLastCalledWith('/training/split-library');
+    jest.useRealTimers();
+  });
+  test('the day in progress carries Today in the Days list, and each day lists all its muscles capitalised (mockup v42)', async () => {
+    const store = await chooseUpperLower();
+    const day = store.view()!.days[2];
+    startSplitDay(store.workout.repo, day.routineId);
+    expect(store.view()!.now).toMatchObject({ kind: 'live', focus: 2 });
+    await render(<SplitScreen />, { wrapper });
+    expect(screen.getByTestId('split-day-2-today')).toBeTruthy();
+    expect(screen.queryByTestId('split-day-0-today')).toBeNull();
+    const muscles = dayMuscles(store, day.exercises.map(e => e.name));
+    // More than three, every one capitalised: the old line stopped at three and lowercased the rest.
+    expect(muscles.length).toBeGreaterThan(3);
+    expect(screen.getAllByText(muscles.join(', ')).length).toBeGreaterThan(0);
   });
 });
 
@@ -917,7 +1070,8 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     await fireEvent.press(btn());
     await fireEvent.press(screen.getByTestId('split-today-split'));
     await act(() => { jest.advanceTimersByTime(300); });
-    expect(push).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: '/training/split-sheet' }));
+    // Mockup v42: Change split opens the Change split library, not the split's own sheet.
+    expect(push).toHaveBeenLastCalledWith('/training/split-library');
     await view.unmount();
     jest.useRealTimers();
   });
@@ -979,3 +1133,4 @@ describe('the review: actions without gestures, how it runs, and the batch line'
     for (const e of added) expect(rows).toContain(String(e.data.exercise));
   });
 });
+
