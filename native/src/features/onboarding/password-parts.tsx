@@ -146,6 +146,9 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const codeInput = useRef<InputRef>(null), newInput = useRef<InputRef>(null);
   // The bot check before a reset email and before signing in with the new password (mockup v44).
   const check = useBotCheck(), sending = useRef(false), scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // From Settings, the account the reset was opened for. Everything it saves is for this account, even if the phone
+  // switches account while the sheet is open.
+  const owner = useRef(auth.session?.user.id ?? '');
   useShowBotCheck(check.asking, scroll);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
@@ -194,7 +197,8 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     let problem: PasswordProblem | null;
     if (from === 'settings') {
       problem = auth.updatePassword
-        ? await saveSignedInPassword({ update: auth.updatePassword, side: client(), userId: auth.session?.user.id ?? '', email: email.trim(), password, fresh: async () => null, signInAgain: auth.signIn }, 'resetSaveFailed')
+        ? await saveSignedInPassword({ update: auth.updatePassword, side: client(), userId: owner.current, email: email.trim(), password, proven: true,
+          fresh: async () => null, signInAgain: auth.signIn, isSignedInAs: auth.isSignedInAs ?? (() => false) }, 'resetSaveFailed')
         : 'accountsUnavailable';
     } else problem = await saveResetPassword(client(), password, email.trim());
     if (!alive.current) return;
