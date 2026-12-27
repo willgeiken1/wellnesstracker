@@ -36,7 +36,7 @@ export function PasswordPage() {
     setBusy(true); setError(null);
     let problem: PasswordProblem | null = await checkCurrentPassword(side, email, current);
     if (!problem) problem = await saveSignedInPassword({ update: auth.updatePassword, side, userId, email, password: next,
-      fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: auth.signIn }, 'passwordChangeFailed');
+      fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: auth.signIn, isSignedInAs: auth.isSignedInAs ?? (() => false) }, 'passwordChangeFailed');
     if (!alive.current) return;
     setBusy(false);
     if (problem) { setError(problem); return; }

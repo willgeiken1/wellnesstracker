@@ -65,6 +65,8 @@ export interface AuthState {
    * code, or the current password before a change. Null where accounts aren't set up. */
   passwordClient?(): SupabaseClient | null;
   updatePassword?(password: string, userId: string): Promise<{ code?: string; status?: number; message?: string } | null>;
+  /** Whether this phone is signed in as that account right now (not leaving it). */
+  isSignedInAs?(userId: string): boolean;
   /** Continue with Google (not set up yet; see `signInWithGoogle`). */
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
@@ -295,6 +297,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },
     signInWithGoogle,
     passwordClient:()=>supplied===undefined?sideAuthClient():null,
+    isSignedInAs:userId=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current,
     updatePassword:async(password,userId)=>{
       // Only for the account the screen proved, and only while this phone is still signed in as it.
       if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return {code:'no_session'};
@@ -333,7 +336,11 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       }
       // Noted before the request goes out, so a kill before the reply is settled on the next launch (see the launch check below).
       let device:Repository;
-      try {device=(await openLocalDatabase()).forOwner('device');noteDeletionPending(device,owner);}
+      try {device=(await openLocalDatabase()).forOwner('device');}
+      catch {throw new AccountDeletionFailed();}
+      // The delete request goes out with whoever is signed in when it is sent, so it must still be the account confirmed.
+      if(activeSession.current?.user.id!==owner||departingOwner.current||departureLocked.current)throw new AccountDeletionFailed();
+      try {noteDeletionPending(device,owner);}
       catch {throw new AccountDeletionFailed();}
       let confirmed=false;
       try {

@@ -121,12 +121,24 @@ export async function checkCurrentPassword(side: SupabaseClient | null, email: s
  */
 export async function saveSignedInPassword(o: {
   update: (password: string, userId: string) => Promise<AuthErrorLike>;
-  side: SupabaseClient | null; userId: string; email: string; password: string;
+  side: SupabaseClient | null;
+  /** The account the screen was opened for and proved, never whoever happens to be signed in when Save is pressed. */
+  userId: string; email: string; password: string;
+  /** The side client already holds the proof (a checked reset code): it must be this same account before anything is saved. */
+  proven?: boolean;
   /** Proves who it is on the side client when a fresh session is needed: the current password, or the reset code already checked. */
   fresh: () => Promise<PasswordProblem | null>;
   signInAgain: (email: string, password: string) => Promise<string | null>;
+  /** Whether this phone is still signed in as that account right now (the auth provider's isSignedInAs). */
+  isSignedInAs: (userId: string) => boolean;
 }, otherwise: PasswordProblem): Promise<PasswordProblem | null> {
   try {
+    if (!o.userId) return otherwise;
+    // A reset code proves one account: if it isn't the account being saved for, nothing is saved anywhere.
+    if (o.proven) {
+      const { data } = o.side ? await o.side.auth.getSession() : { data: null };
+      if (!data?.session || data.session.user.id !== o.userId) return otherwise;
+    }
     const error = await o.update(o.password, o.userId);
     if (!error) { await endSide(o.side); return null; }
     if (codeOf(error) !== 'reauthentication_needed') return saveProblem(error, otherwise);
@@ -138,6 +150,9 @@ export async function saveSignedInPassword(o: {
     const { error: sideError } = await o.side.auth.updateUser({ password: o.password });
     if (sideError) return saveProblem(sideError, otherwise);
     await endSide(o.side);
+    // Saved for the account that proved it. Sign this phone back in only if it is still that account: never over a
+    // sign-out or another account that took its place while the password was being saved.
+    if (!o.isSignedInAs(o.userId)) return 'resetDoneSignIn';
     return (await o.signInAgain(o.email, o.password)) ? 'resetDoneSignIn' : null;
   } catch { return otherwise; }
 }
@@ -145,7 +160,8 @@ export async function saveSignedInPassword(o: {
 /** Whether a signed-in account signs in with email and a password (it has no Sign in with Apple). */
 export function signsInWithEmail(user: { app_metadata?: { providers?: unknown }; identities?: { provider: string }[] | null } | null | undefined): boolean {
   if (!user) return false;
-  const providers = user.app_metadata?.providers;
-  const apple = (Array.isArray(providers) && providers.includes('apple')) || !!user.identities?.some(i => i.provider === 'apple');
-  return !apple;
+  const providers = Array.isArray(user.app_metadata?.providers) ? user.app_metadata.providers as unknown[] : [];
+  const has = (name: string) => providers.includes(name) || !!user.identities?.some(i => i.provider === name);
+  // Only an account that has an email sign-in, and no Sign in with Apple (which keeps its own sign-in and no password here).
+  return has('email') && !has('apple');
 }
