@@ -34,7 +34,7 @@ Only if you turn on Share usage analytics. A short list of feature-use events, s
 
 ## Who handles your data
 
-Supabase stores accounts and synced data in the United States (Ohio). Open Food Facts handles barcode lookups. Sentry receives crash reports and PostHog receives usage analytics, in the United States. Oura supplies your ring data when you connect it.
+Supabase stores accounts and synced data in the United States (Ohio). Resend sends our account emails, such as sign-up confirmations and password reset codes, so it handles your email address and those messages in the United States. Open Food Facts handles barcode lookups. Sentry receives crash reports and PostHog receives usage analytics, in the United States. Oura supplies your ring data when you connect it.
 
 ## What we don't do
 
@@ -46,7 +46,7 @@ You can edit or delete anything you log, delete a date range, export your data, 
 
 ## How long we keep data
 
-Until you delete it or delete your account. Crash reports already sent to Sentry and usage events already sent to PostHog aren't removed when you delete your account. Sentry keeps crash reports for 30 days and PostHog keeps usage events for one year.
+Until you delete it or delete your account. Crash reports already sent to Sentry and usage events already sent to PostHog aren't removed when you delete your account. Sentry keeps crash reports for 30 days and PostHog keeps usage events for one year. Resend keeps the account emails it sends for 30 days.
 
 ## Children
 
