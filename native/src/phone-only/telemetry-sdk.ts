@@ -6,4 +6,7 @@ export function applyTelemetry(_prefs:DevicePreferences,_keys?:TelemetryKeys){}
 export function setTelemetryUser(_id:string|undefined){}
 export function track(_name:string,_props?:Record<string,unknown>){}
 export function reportCrash(_error:unknown){}
+export function crashReportState(_keys?:TelemetryKeys):'on'|'off'|'missing'{return 'missing';}
+export function sendTestError(){}
+export function sendTestCrash(){}
 export function resetTelemetryForTests(){}

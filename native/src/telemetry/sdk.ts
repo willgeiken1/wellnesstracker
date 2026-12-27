@@ -93,4 +93,19 @@ export function reportCrash(error:unknown){
   Sentry.captureException(error);
 }
 
+/** Whether a report would leave this phone now: on, off (the switch), or missing (this build has no DSN). */
+export function crashReportState(keys:TelemetryKeys=telemetryKeys()):'on'|'off'|'missing'{return !keys.sentryDsn?'missing':crashOn?'on':'off';}
+
+/** The two reports behind the hidden test in Settings, About. Fixed text only. The message is made of words the
+ * scrubber keeps, so the report is easy to find in Sentry. */
+export function sendTestError(){
+  const error=new Error('Error from sendTestError');error.name='InsightTestError';
+  reportCrash(error);
+}
+/** Closes the app. The native SDK writes this report and sends it the next time the app opens; beforeSend above never sees it. */
+export function sendTestCrash(){
+  if(!crashOn||!sentryStarted)return;
+  Sentry.nativeCrash();
+}
+
 export function resetTelemetryForTests(){crashOn=false;sentryStarted=false;posthog=null;analyticsOn=false;user=undefined;posthogUser=undefined;}
