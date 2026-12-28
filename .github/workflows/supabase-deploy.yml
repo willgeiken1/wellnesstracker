@@ -340,3 +340,18 @@ jobs:
           fi
 
           supabase "${args[@]}"
+
+      - name: Read back the delete-account contract
+        # A request with no sign-in changes nothing and gets 401. The header says which contract is live, so an app
+        # update that relies on it waits until this step has passed.
+        run: |
+          set -euo pipefail
+          headers=$(curl -sS -o /dev/null -D - --max-time 30 -X POST -H 'Content-Type: application/json' --data '{}' \
+            "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/delete-account")
+          status=$(printf '%s\n' "$headers" | awk 'toupper($1) ~ /^HTTP/ {code=$2} END {print code}')
+          contract=$(printf '%s\n' "$headers" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-insight-delete-contract" {print $2}')
+          echo "delete-account answered ${status} with contract '${contract:-none}'."
+          if [ "$status" != "401" ] || [ "$contract" != "2" ]; then
+            echo "::error::delete-account is not on contract 2; hold the app update."
+            exit 1
+          fi
