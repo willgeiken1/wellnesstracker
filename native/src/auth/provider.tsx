@@ -65,6 +65,11 @@ export interface AuthState {
    * code, or the current password before a change. Null where accounts aren't set up. */
   passwordClient?(): SupabaseClient | null;
   updatePassword?(password: string, userId: string, turn?: number): Promise<{ code?: string; status?: number; message?: string } | null>;
+  /** Signs this phone back in as `userId` after its password was saved with a fresh sign-in (which signs this phone's
+   * session out on the server). The sign-in is made apart from this phone's session and only takes its place if it is
+   * that account and this phone is still signed in as it under the same sign-in (`turn`), so it can never replace a
+   * newer sign-in or bring back one that was signed out. Resolves with the problem, or null once signed in again. */
+  signInAgainAs?(email: string, password: string, userId: string, turn?: number): Promise<string | null>;
   /** Whether this phone is signed in as that account right now (not leaving it), and, given `turn`, still under the
    * same sign-in as when the step started (see `authTurn`). */
   isSignedInAs?(userId: string, turn?: number): boolean;
@@ -86,7 +91,21 @@ export interface AuthState {
 export const AuthContext = AccountContext as Context<AuthState | null>;
 
 export function useAuth() { const value=useContext(AuthContext);if(!value)throw new Error('AuthProvider is required.');return value; }
-export function AuthProvider({children, client: supplied}: PropsWithChildren<{client?: SupabaseClient | null}>) {
+/** Saves a password with exactly this access token (Supabase PUT /user), so the request can't go out with another
+ * account's session. Resolves with the server's error, or null once saved for `userId`. */
+async function savePassword(client:SupabaseClient,token:string,password:string,userId:string):Promise<{code?:string;status?:number;message?:string}|null>{
+  const auth=client.auth as unknown as {url?:string;headers?:Record<string,string>};
+  if(!auth.url)return {code:'no_session'};
+  try {
+    const response=await fetch(`${auth.url}/user`,{method:'PUT',headers:{...auth.headers,'Content-Type':'application/json','X-Supabase-Api-Version':'2024-01-01',Authorization:`Bearer ${token}`},body:JSON.stringify({password})});
+    const body=await response.json().catch(()=>null) as {id?:string;code?:unknown;error_code?:string;msg?:string;message?:string}|null;
+    if(!response.ok)return {code:typeof body?.code==='string'?body.code:body?.error_code,status:response.status,message:body?.message??body?.msg};
+    return body?.id===userId?null:{code:'wrong_account'};
+  } catch {return {code:'network'};}
+}
+
+export function AuthProvider({children, client: supplied, sideClient}: PropsWithChildren<{client?: SupabaseClient | null; sideClient?: () => SupabaseClient | null}>) {
+  const makeSide=()=>sideClient?sideClient():supplied===undefined?sideAuthClient():null;
   const [clientState,setClientState]=useState<{client:SupabaseClient|null;error:string|null}>({client:null,error:null});
   const [bootReady,setBootReady]=useState(false),[departurePending,setDeparturePending]=useState(false);
   const [recovery,setRecovery]=useState<AuthState['recovery']>(),[recoveryFailed,setRecoveryFailed]=useState(false);
@@ -310,16 +329,39 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       return authenticate(email,password,undefined,false,undefined,true);
     },
     signInWithGoogle,
-    passwordClient:()=>supplied===undefined?sideAuthClient():null,
+    passwordClient:makeSide,
     authTurn:()=>sessionTurn.current,
     isSignedInAs:(userId,turn)=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current),
     updatePassword:async(password,userId,turn)=>{
       // Only for the account the screen proved, and only while this phone is still signed in as it, under the same sign-in.
-      if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current||(turn!==undefined&&turn!==sessionTurn.current))return {code:'no_session'};
-      const {data,error}=await client.auth.updateUser({password});
-      if(error)return {code:(error as {code?:string}).code,status:error.status,message:error.message};
-      // The request carries whatever session the client holds when it goes out, so the answer must name the same account.
-      return data?.user?.id===userId?null:{code:'wrong_account'};
+      const still=()=>!!client&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current);
+      if(!client||!still())return {code:'no_session'};
+      const {data:{session:current}}=await client.auth.getSession();
+      // The request goes out with this token, read and checked here, never with whatever the client holds by then.
+      if(!current?.access_token||current.user.id!==userId||!still())return {code:'no_session'};
+      return savePassword(client,current.access_token,password,userId);
+    },
+    signInAgainAs:async(email,password,userId,turn)=>{
+      const still=()=>!!client&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current);
+      const apart=makeSide();
+      if(!client||!apart||!still())return 'authFailed';
+      try {
+        let captchaToken:string|undefined;
+        try {captchaToken=await botCheckToken();} catch(e) {return botCheckProblem(e);}
+        const {data,error}=await apart.auth.signInWithPassword({email,password,...(captchaToken?{options:{captchaToken}}:{})});
+        if(isBotCheckRefusal(error))return 'botCheckFailed';
+        const fresh=data?.session;
+        if(error||!fresh||fresh.user.id!==userId||!still())return 'authFailed';
+        // The new session becomes this phone's; the side client is dropped without signing it out, since that would end it.
+        const {error:setError}=await client.auth.setSession({access_token:fresh.access_token,refresh_token:fresh.refresh_token});
+        if(setError)return 'authFailed';
+        if(!still()){
+          // A sign-out landed while the session was being set: it must not outlast it.
+          if(activeSession.current?.user.id===userId||!activeSession.current)await client.auth.signOut({scope:'local'}).catch(()=>{});
+          return 'authFailed';
+        }
+        return null;
+      } catch {return 'authFailed';}
     },
     guest,
     continueAsGuest:()=>{

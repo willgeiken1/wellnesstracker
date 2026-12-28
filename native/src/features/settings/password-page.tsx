@@ -38,7 +38,7 @@ export function PasswordPage() {
     const started = auth.authTurn?.(), update = auth.updatePassword;
     let problem: PasswordProblem | null = await checkCurrentPassword(side, email, current);
     if (!problem) problem = await saveSignedInPassword({ update: (password, id) => update(password, id, started), side, userId, email, password: next,
-      fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: auth.signIn, isSignedInAs: id => auth.isSignedInAs?.(id, started) ?? false }, 'passwordChangeFailed');
+      fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: (address, password) => auth.signInAgainAs ? auth.signInAgainAs(address, password, userId, started) : Promise.resolve('authFailed'), isSignedInAs: id => auth.isSignedInAs?.(id, started) ?? false }, 'passwordChangeFailed');
     if (!alive.current) return;
     setBusy(false);
     if (problem) { setError(problem); return; }

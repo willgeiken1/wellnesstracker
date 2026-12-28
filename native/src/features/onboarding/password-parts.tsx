@@ -200,7 +200,7 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     if (from === 'settings') {
       problem = auth.updatePassword
         ? await saveSignedInPassword({ update: (next, userId) => auth.updatePassword!(next, userId, turn.current), side: client(), userId: owner.current, email: email.trim(), password, proven: true,
-          fresh: async () => null, signInAgain: auth.signIn, isSignedInAs: userId => auth.isSignedInAs?.(userId, turn.current) ?? false }, 'resetSaveFailed')
+          fresh: async () => null, signInAgain: (address, next) => auth.signInAgainAs ? auth.signInAgainAs(address, next, owner.current, turn.current) : Promise.resolve('authFailed'), isSignedInAs: userId => auth.isSignedInAs?.(userId, turn.current) ?? false }, 'resetSaveFailed')
         : 'accountsUnavailable';
     } else problem = await saveResetPassword(client(), password, email.trim());
     if (!alive.current) return;
