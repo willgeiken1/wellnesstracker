@@ -127,7 +127,11 @@ export function AuthProvider({children, client: supplied, sideClient}: PropsWith
   const adopt=(fresh:Session,request:number,guard:()=>boolean=()=>true)=>exclusive(async()=>{
     if(!client||request!==authRequest.current||departingOwner.current||departureLocked.current||!guard())return false;
     const {error}=await client.auth.setSession({access_token:fresh.access_token,refresh_token:fresh.refresh_token});
-    return !error;
+    if(error)return false;
+    // A newer sign-in or a sign-out began while it was being set: it is stale, so it goes again before the newer one,
+    // which waits for this lock, can take its place. Nothing newer has been stored yet, so only this session ends.
+    if(request!==authRequest.current){await client.auth.signOut({scope:'local'}).catch(()=>{});return false;}
+    return true;
   });
   const [session,setSession]=useState<Session|null>(null), [demo,setDemo]=useState(false), [authReady,setAuthReady]=useState(false);
   // Guest use is remembered on this phone (the device space), so a guest reopens straight into the app.

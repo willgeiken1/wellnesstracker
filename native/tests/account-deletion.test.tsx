@@ -422,6 +422,7 @@ describe('sign-ins taken in one at a time, newest wins (Cole, C-20261227-021)',(
     const auth=fixture.auth as unknown as {setSession:jest.Mock;signOut:jest.Mock};
     const held=deferred<void>();const order:string[]=[];
     auth.setSession.mockImplementation(async({access_token}:{access_token:string})=>{const owner=access_token.slice(6);order.push(`start ${owner}`);if(owner===B)await held.promise;emitAuth('SIGNED_IN',session(owner));order.push(`end ${owner}`);return {data:{},error:null};});
+    auth.signOut.mockImplementation(async()=>{order.push('signOut');emitAuth('SIGNED_OUT',null);return {error:null};});
     let older:Promise<string|null>=Promise.resolve(null),newer:Promise<string|null>=Promise.resolve(null);
     await act(async()=>{older=observed.signIn!('b@example.test','synthetic-b');});
     await waitFor(()=>expect(order).toEqual([`start ${B}`]));
@@ -430,9 +431,10 @@ describe('sign-ins taken in one at a time, newest wins (Cole, C-20261227-021)',(
     await waitFor(()=>expect(made[1].auth.signInWithPassword).toHaveBeenCalled());
     expect(order).toEqual([`start ${B}`]);
     await act(async()=>{held.resolve();await older;await newer;});
-    expect(order).toEqual([`start ${B}`,`end ${B}`,`start ${C}`,`end ${C}`]);
-    expect(await newer).toBeNull();expect(observed.session?.user.id).toBe(C);
-    expect(auth.signOut).not.toHaveBeenCalled();
+    // The older one ends itself before the newer one, which waited, is set: nothing ever signs the newer one out.
+    expect(order).toEqual([`start ${B}`,`end ${B}`,'signOut',`start ${C}`,`end ${C}`]);
+    expect(await older).toBe('authFailed');expect(await newer).toBeNull();expect(observed.session?.user.id).toBe(C);
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
     expect(made.every(c=>c.auth.signOut.mock.calls.length===0)).toBe(true);
   });
   test('an older sign-in that comes back after a newer one finished is dropped, never stored',async()=>{
@@ -472,6 +474,7 @@ describe('sign-ins taken in one at a time, newest wins (Cole, C-20261227-021)',(
     await act(async()=>{signingOut=observed.signOut!();});
     await act(async()=>{held.resolve();await signingIn;await signingOut.catch(()=>{});});
     expect(order[0]).toBe('set');expect(order).toContain('signOut');expect(order.indexOf('signOut')).toBeGreaterThan(0);
+    expect(await signingIn).toBe('authFailed');expect(observed.session).toBeNull();
   });
   test('a sign-in that can\'t be taken in is reported as failed',async()=>{
     const {factory}=apartClients([signedInAs(B)]);
