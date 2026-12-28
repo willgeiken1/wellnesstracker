@@ -116,6 +116,15 @@ test('F3 checks all 23 tables with admin exact HEAD counts after hard delete, in
     assert.ok(!calls.some(c=>c[0]==='delete'&&rowSyncTables.includes(c[1])));
   }
 });
+test('delete-account refuses, before erasing anything, a request for an account other than the signed-in one',async()=>{
+  const {admin,calls}=mockAdmin();const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
+  const response=await handle({confirm:'DELETE',expectedUserId:'00000000-0000-4000-8000-0000000000bb'});
+  assert.equal(response.status,409);assert.deepEqual(await response.json(),{error:'wrong_account'});
+  assert.ok(!calls.some(c=>['delete','deleteUser','admin-rpc','remove','list'].includes(c[0])),JSON.stringify(calls.map(c=>c[0])));
+  for(const body of [{confirm:'DELETE',expectedUserId:A},{confirm:'DELETE'}]){
+    const {admin:ok}=mockAdmin();assert.equal((await endpoint('../../../supabase/functions/delete-account/index.ts',ok,{})(body)).status,200);
+  }
+});
 test('F3 fails closed on remaining rows, missing counts or count errors',async()=>{
   for(const options of [{count:1},{countError:true},{count:undefined}]) {
     const {admin}=mockAdmin(options);

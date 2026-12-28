@@ -185,7 +185,7 @@ describe('Settings › Account and sync › Password', () => {
     await act(async () => { fireEvent.press(screen.getByTestId('password-change')); });
     await settle();
     expect(side.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'maya@example.com', password: 'oldpass123' });
-    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1');
+    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1', undefined);
     expect(router.back).toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith(t('passwordChanged'));
   });
@@ -220,7 +220,7 @@ describe('Settings › Account and sync › Password', () => {
     await fireEvent.changeText(screen.getByLabelText(t('resetNewLabel')), 'newpass123');
     await act(async () => { fireEvent.press(screen.getByTestId('reset-save')); });
     await settle();
-    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1');
+    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1', undefined);
     expect(side.auth.updateUser).not.toHaveBeenCalled();
     expect(router.dismiss).toHaveBeenCalledWith(2);
     expect(mockToast).toHaveBeenCalledWith(t('passwordChanged'));
@@ -300,6 +300,26 @@ describe('a password change stays with the account that started it (reported by 
     await act(async () => { fireEvent.press(screen.getByTestId('reset-save')); });
     await settle();
     expect(updatePassword.mock.calls.some(([, userId]) => userId === 'u2')).toBe(false);
+    expect(side.auth.updateUser).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalledWith(t('passwordChanged'));
+    expect(screen.getByText(t('resetSaveFailed'))).toBeTruthy();
+  });
+  test('the reset from Settings saves nothing after this phone signed out and back in as the same account', async () => {
+    const side = sideClient({ sessionUser: 'u1' });
+    let turn = 1;
+    // As the auth provider: a step started under an earlier sign-in is refused, even for the same account.
+    const updatePassword = jest.fn(async (_password: string, userId: string, started?: number) => userId === 'u1' && started === turn ? null : { code: 'no_session' });
+    const isSignedInAs = (userId: string, started?: number) => userId === 'u1' && (started === undefined || started === turn);
+    const ui = <ResetSheet email="maya@example.com" locked from="settings" side={side.client} />;
+    await wrap(ui, state({ session: signedIn as unknown as AuthState['session'], updatePassword, isSignedInAs, authTurn: () => turn }));
+    await act(async () => { fireEvent.press(screen.getByTestId('reset-send')); });
+    await act(async () => { fireEvent.changeText(screen.getByTestId('reset-code'), '123456'); });
+    await settle();
+    turn = 3; // signed out, then back in as u1
+    await fireEvent.changeText(screen.getByLabelText(t('resetNewLabel')), 'newpass123');
+    await act(async () => { fireEvent.press(screen.getByTestId('reset-save')); });
+    await settle();
+    expect(updatePassword).toHaveBeenCalledWith('newpass123', 'u1', 1);
     expect(side.auth.updateUser).not.toHaveBeenCalled();
     expect(mockToast).not.toHaveBeenCalledWith(t('passwordChanged'));
     expect(screen.getByText(t('resetSaveFailed'))).toBeTruthy();

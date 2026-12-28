@@ -51,11 +51,13 @@ function fixtureRepo(owner:string){
 }
 function clientFixture(invoke:jest.Mock,getUser:jest.Mock=jest.fn(async()=>{throw new Error('offline fixture');})){
   const auth={getUser,getSession:jest.fn(async():Promise<{data:{session:Session|null};error:null}>=>({data:{session:session(OWNER_A)},error:null})),
-    onAuthStateChange:jest.fn(()=>({data:{subscription:{unsubscribe:jest.fn()}}})),
+    onAuthStateChange:jest.fn((listener:(event:string,next:Session|null)=>void)=>{emitAuth=listener;return {data:{subscription:{unsubscribe:jest.fn()}}};}),
+    updateUser:jest.fn(async()=>({data:{user:{id:OWNER_A}},error:null})),signInWithPassword:jest.fn(),
     startAutoRefresh:jest.fn(),stopAutoRefresh:jest.fn(),signOut:jest.fn(async()=>({error:null}))};
   return {client:{auth,functions:{invoke}} as unknown as SupabaseClient,auth};
 }
 let observed:AuthState;
+let emitAuth:(event:string,next:Session|null)=>void=()=>{};
 function Probe(){observed=useAuth();return null;}
 beforeEach(()=>{mockApple=false;mockFiles.clear();mockStuck.clear();mockFiles.add(PHOTO);jest.clearAllMocks();jest.spyOn(AppState,'addEventListener').mockImplementation(()=>({remove:jest.fn()}));jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);});
 async function mountProvider(invoke:jest.Mock,getUser?:jest.Mock){
@@ -71,7 +73,7 @@ test('deleteAccount calls the server with the DELETE confirmation, then erases t
   const invoke=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
   const {a,guest,fixture,view}=await mountProvider(invoke);
   await act(async()=>{await observed.deleteAccount!();});
-  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',expectedUserId:OWNER_A}});
   expect(invoke).toHaveBeenCalledTimes(1);
   await waitFor(()=>expect(observed.repository).toBe(guest));
   expect(a.wipe).toHaveBeenCalledTimes(1);expect(observed.session).toBeNull();
@@ -116,14 +118,14 @@ test('an account that signs in with Apple sends a fresh Apple code with the dele
   const {a,guest,view}=await mountProvider(invoke);
   await act(async()=>{await observed.deleteAccount!();});
   expect(appleRevokeCode).toHaveBeenCalledTimes(1);
-  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',appleAuthorizationCode:'c.fixture'}});
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',appleAuthorizationCode:'c.fixture',expectedUserId:OWNER_A}});
   await waitFor(()=>expect(observed.repository).toBe(guest));expect(a.wipe).toHaveBeenCalledTimes(1);
   await view.unmount();
   mockApple=false;jest.mocked(appleRevokeCode).mockClear();
   const plain=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
   const second=await mountProvider(plain);
   await act(async()=>{await observed.deleteAccount!();});
-  expect(appleRevokeCode).not.toHaveBeenCalled();expect(plain).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  expect(appleRevokeCode).not.toHaveBeenCalled();expect(plain).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',expectedUserId:OWNER_A}});
   await second.view.unmount();
 });
 test('without an Apple code the account is still deleted',async()=>{
@@ -131,7 +133,7 @@ test('without an Apple code the account is still deleted',async()=>{
   mockApple=true;jest.mocked(appleRevokeCode).mockResolvedValueOnce(null);
   const {a,guest,view}=await mountProvider(invoke);
   await act(async()=>{await observed.deleteAccount!();});
-  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE'}});
+  expect(invoke).toHaveBeenCalledWith('delete-account',{body:{confirm:'DELETE',expectedUserId:OWNER_A}});
   await waitFor(()=>expect(observed.repository).toBe(guest));expect(a.wipe).toHaveBeenCalledTimes(1);
   await view.unmount();
 });
@@ -324,4 +326,51 @@ test('a deletion the server says it refused, or that cannot be confirmed, keeps 
   expect(waiting(phone.forOwner('device'))).toEqual([OWNER_A]);
   expect(phone.forOwner(OWNER_A).wipe).not.toHaveBeenCalled();
   await unsure.view.unmount();
+});
+
+describe('a sign-in step stays with the sign-in it started under (Cole, Dec 27)',()=>{
+  test('signing out and back in as the same account ends a step started before, and a token refresh does not',async()=>{
+    await mountProvider(jest.fn() as jest.Mock);
+    const before=observed.authTurn!();
+    expect(observed.isSignedInAs!(OWNER_A,before)).toBe(true);
+    await act(async()=>{emitAuth('TOKEN_REFRESHED',session(OWNER_A));});
+    expect(observed.isSignedInAs!(OWNER_A,before)).toBe(true);
+    await act(async()=>{emitAuth('SIGNED_OUT',null);});
+    await act(async()=>{emitAuth('SIGNED_IN',session(OWNER_A));});
+    expect(observed.isSignedInAs!(OWNER_A)).toBe(true);
+    expect(observed.isSignedInAs!(OWNER_A,before)).toBe(false);
+    expect(observed.isSignedInAs!(OWNER_A,observed.authTurn!())).toBe(true);
+  });
+  test('a password save started before a sign-out and back in is refused before anything goes to the server',async()=>{
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock);
+    const before=observed.authTurn!();
+    await act(async()=>{emitAuth('SIGNED_OUT',null);});
+    await act(async()=>{emitAuth('SIGNED_IN',session(OWNER_A));});
+    expect(await observed.updatePassword!('newpass123',OWNER_A,before)).toEqual({code:'no_session'});
+    expect((fixture.auth as unknown as {updateUser:jest.Mock}).updateUser).not.toHaveBeenCalled();
+  });
+  test('a password save the server answers for another account is never called saved',async()=>{
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock);
+    (fixture.auth as unknown as {updateUser:jest.Mock}).updateUser.mockResolvedValueOnce({data:{user:{id:'someone-else'}},error:null});
+    expect(await observed.updatePassword!('newpass123',OWNER_A,observed.authTurn!())).toEqual({code:'wrong_account'});
+  });
+  test('a sign-in whose answer comes back after a sign-out leaves no session behind',async()=>{
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock);
+    const auth=fixture.auth as unknown as {signInWithPassword:jest.Mock;signOut:jest.Mock};
+    let answer:(value:unknown)=>void=()=>{};
+    auth.signInWithPassword.mockImplementationOnce(()=>new Promise(resolve=>{answer=resolve;}));
+    let signedIn:Promise<string|null>=Promise.resolve(null);
+    await act(async()=>{signedIn=observed.signIn!('fixture@example.test','newpass123');});
+    await act(async()=>{await observed.signOut!();});
+    auth.signOut.mockClear();
+    await act(async()=>{answer({data:{session:session(OWNER_A),user:session(OWNER_A).user},error:null});await signedIn;});
+    expect(await signedIn).toBe('authFailed');
+    expect(auth.signOut).toHaveBeenCalledWith({scope:'local'});
+  });
+  test('the delete request names the account that was confirmed, so the server can refuse any other',async()=>{
+    const invoke=jest.fn(async()=>({data:{ok:true},error:null})) as jest.Mock;
+    await mountProvider(invoke);
+    await act(async()=>{await observed.deleteAccount!();});
+    expect(invoke.mock.calls[0][1].body.expectedUserId).toBe(OWNER_A);
+  });
 });
