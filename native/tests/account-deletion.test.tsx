@@ -40,7 +40,7 @@ jest.mock('expo-file-system',()=>{
 });
 const PHOTO='file:///docs/profile-photo/fixture-1.jpg';
 let mockApple=false;
-function session(owner:string){return {user:{id:owner,email:'fixture@example.test',...(mockApple?{app_metadata:{provider:'apple',providers:['apple']},identities:[{provider:'apple',id:'apple-fixture'}]}:{})}} as Session;}
+function session(owner:string){return {access_token:`token-${owner}`,refresh_token:`refresh-${owner}`,user:{id:owner,email:'fixture@example.test',...(mockApple?{app_metadata:{provider:'apple',providers:['apple']},identities:[{provider:'apple',id:'apple-fixture'}]}:{})}} as Session;}
 function fixtureRepo(owner:string){
   // One unsynced row: deletion must not be blocked by it.
   let pending=owner===OWNER_A?[{row:syntheticRow(),revision:'100:fixture'}]:[];
@@ -52,7 +52,7 @@ function fixtureRepo(owner:string){
 function clientFixture(invoke:jest.Mock,getUser:jest.Mock=jest.fn(async()=>{throw new Error('offline fixture');})){
   const auth={getUser,getSession:jest.fn(async():Promise<{data:{session:Session|null};error:null}>=>({data:{session:session(OWNER_A)},error:null})),
     onAuthStateChange:jest.fn((listener:(event:string,next:Session|null)=>void)=>{emitAuth=listener;return {data:{subscription:{unsubscribe:jest.fn()}}};}),
-    updateUser:jest.fn(async()=>({data:{user:{id:OWNER_A}},error:null})),signInWithPassword:jest.fn(),
+    url:'https://fixture.supabase.test/auth/v1',headers:{apikey:'fixture-public'},setSession:jest.fn(async()=>({data:{},error:null})),signInWithPassword:jest.fn(),
     startAutoRefresh:jest.fn(),stopAutoRefresh:jest.fn(),signOut:jest.fn(async()=>({error:null}))};
   return {client:{auth,functions:{invoke}} as unknown as SupabaseClient,auth};
 }
@@ -60,11 +60,11 @@ let observed:AuthState;
 let emitAuth:(event:string,next:Session|null)=>void=()=>{};
 function Probe(){observed=useAuth();return null;}
 beforeEach(()=>{mockApple=false;mockFiles.clear();mockStuck.clear();mockFiles.add(PHOTO);jest.clearAllMocks();jest.spyOn(AppState,'addEventListener').mockImplementation(()=>({remove:jest.fn()}));jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);});
-async function mountProvider(invoke:jest.Mock,getUser?:jest.Mock){
+async function mountProvider(invoke:jest.Mock,getUser?:jest.Mock,sideClient?:()=>SupabaseClient|null){
   const a=fixtureRepo(OWNER_A),guest=fixtureRepo('guest');
   jest.mocked(openLocalDatabase).mockResolvedValue({wipeAll:jest.fn(),forOwner:(owner:string)=>owner===OWNER_A?a:owner==='guest'?guest:fixtureRepo(owner)} as never);
   const fixture=clientFixture(invoke,getUser);
-  const view=await render(<AuthProvider client={fixture.client}><Probe/></AuthProvider>);
+  const view=await render(<AuthProvider client={fixture.client} sideClient={sideClient}><Probe/></AuthProvider>);
   await waitFor(()=>expect(observed.repository).toBe(a));
   return {a,guest,fixture,view};
 }
@@ -342,17 +342,48 @@ describe('a sign-in step stays with the sign-in it started under (Cole, Dec 27)'
     expect(observed.isSignedInAs!(OWNER_A,observed.authTurn!())).toBe(true);
   });
   test('a password save started before a sign-out and back in is refused before anything goes to the server',async()=>{
-    const {fixture}=await mountProvider(jest.fn() as jest.Mock);
+    const save=jest.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({id:OWNER_A}),{status:200}));
+    await mountProvider(jest.fn() as jest.Mock);
     const before=observed.authTurn!();
     await act(async()=>{emitAuth('SIGNED_OUT',null);});
     await act(async()=>{emitAuth('SIGNED_IN',session(OWNER_A));});
     expect(await observed.updatePassword!('newpass123',OWNER_A,before)).toEqual({code:'no_session'});
-    expect((fixture.auth as unknown as {updateUser:jest.Mock}).updateUser).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();save.mockRestore();
   });
-  test('a password save the server answers for another account is never called saved',async()=>{
-    const {fixture}=await mountProvider(jest.fn() as jest.Mock);
-    (fixture.auth as unknown as {updateUser:jest.Mock}).updateUser.mockResolvedValueOnce({data:{user:{id:'someone-else'}},error:null});
+  test('a password save goes out with the token of the account checked, and an answer for another account is never called saved',async()=>{
+    const save=jest.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({id:OWNER_A}),{status:200}));
+    await mountProvider(jest.fn() as jest.Mock);
+    expect(await observed.updatePassword!('newpass123',OWNER_A,observed.authTurn!())).toBeNull();
+    const [url,init]=save.mock.calls[0] as [string,RequestInit];
+    expect(url).toBe('https://fixture.supabase.test/auth/v1/user');expect(init.method).toBe('PUT');
+    expect((init.headers as Record<string,string>).Authorization).toBe(`Bearer token-${OWNER_A}`);
+    save.mockResolvedValueOnce(new Response(JSON.stringify({id:'someone-else'}),{status:200}));
     expect(await observed.updatePassword!('newpass123',OWNER_A,observed.authTurn!())).toEqual({code:'wrong_account'});
+    save.mockResolvedValueOnce(new Response(JSON.stringify({code:'reauthentication_needed',message:'synthetic'}),{status:400}));
+    expect(await observed.updatePassword!('newpass123',OWNER_A,observed.authTurn!())).toEqual({code:'reauthentication_needed',status:400,message:'synthetic'});
+    save.mockRestore();
+  });
+  test('signing back in after a password change never replaces a newer sign-in',async()=>{
+    const apart={auth:{signInWithPassword:jest.fn(async()=>({data:{session:session(OWNER_A)},error:null})),signOut:jest.fn()}};
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,()=>apart as unknown as SupabaseClient);
+    const auth=fixture.auth as unknown as {setSession:jest.Mock};
+    const before=observed.authTurn!();
+    // Another account signs in on this phone while the password was being saved.
+    await act(async()=>{emitAuth('SIGNED_IN',session('00000000-0000-4000-8000-0000000000bb'));});
+    expect(await observed.signInAgainAs!('fixture@example.test','newpass123',OWNER_A,before)).toBe('authFailed');
+    expect(auth.setSession).not.toHaveBeenCalled();expect(observed.session?.user.id).toBe('00000000-0000-4000-8000-0000000000bb');
+  });
+  test('signing back in takes this phone\'s place only for the same account, without ending the new session',async()=>{
+    const apart={auth:{signInWithPassword:jest.fn(async()=>({data:{session:session(OWNER_A)},error:null})),signOut:jest.fn()}};
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,()=>apart as unknown as SupabaseClient);
+    const auth=fixture.auth as unknown as {setSession:jest.Mock};
+    expect(await observed.signInAgainAs!('fixture@example.test','newpass123',OWNER_A,observed.authTurn!())).toBeNull();
+    expect(auth.setSession).toHaveBeenCalledWith({access_token:`token-${OWNER_A}`,refresh_token:`refresh-${OWNER_A}`});
+    expect(apart.auth.signOut).not.toHaveBeenCalled();
+    apart.auth.signInWithPassword.mockResolvedValueOnce({data:{session:session('00000000-0000-4000-8000-0000000000bb')},error:null});
+    auth.setSession.mockClear();
+    expect(await observed.signInAgainAs!('fixture@example.test','newpass123',OWNER_A,observed.authTurn!())).toBe('authFailed');
+    expect(auth.setSession).not.toHaveBeenCalled();
   });
   test('a sign-in whose answer comes back after a sign-out leaves no session behind',async()=>{
     const {fixture}=await mountProvider(jest.fn() as jest.Mock);
