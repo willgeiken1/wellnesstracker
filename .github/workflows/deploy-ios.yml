@@ -141,7 +141,7 @@ jobs:
     # Limited to main, and its EXPO_PUBLISH_TOKEN is the only token that can publish.
     environment: expo-release
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: native
@@ -168,6 +168,13 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           NOTHING: Nothing was published or built.
         run: bash scripts/check-release-env.sh
+
+      # The app relies on the server refusing a delete for any account but the one it confirmed, so nothing is published
+      # or built until the live delete-account function is on that contract. A Supabase deploy still queued or running
+      # from the same merge gets up to 20 minutes; a failed deploy or an old function stops here in red.
+      - name: Check the live delete-account contract
+        working-directory: .
+        run: bash scripts/check-delete-contract.sh
 
       - name: Install Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
