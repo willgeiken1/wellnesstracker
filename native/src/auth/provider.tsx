@@ -64,9 +64,13 @@ export interface AuthState {
   /** A side sign-in client (memory only) for proving who someone is without touching this phone's session: a reset
    * code, or the current password before a change. Null where accounts aren't set up. */
   passwordClient?(): SupabaseClient | null;
-  updatePassword?(password: string, userId: string): Promise<{ code?: string; status?: number; message?: string } | null>;
-  /** Whether this phone is signed in as that account right now (not leaving it). */
-  isSignedInAs?(userId: string): boolean;
+  updatePassword?(password: string, userId: string, turn?: number): Promise<{ code?: string; status?: number; message?: string } | null>;
+  /** Whether this phone is signed in as that account right now (not leaving it), and, given `turn`, still under the
+   * same sign-in as when the step started (see `authTurn`). */
+  isSignedInAs?(userId: string, turn?: number): boolean;
+  /** Counts sign-ins and sign-outs on this phone. A step that acts for the signed-in account notes it when it starts,
+   * so a sign-out, a switch, or signing out and back in as the same account stops it. A token refresh doesn't count. */
+  authTurn?(): number;
   /** Continue with Google (not set up yet; see `signInWithGoogle`). */
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
@@ -106,6 +110,11 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   const [demoTarget,setDemoTarget]=useState<string|null>(null),[demoTransferError,setDemoTransferError]=useState(false);
   const [transferAttempt,setTransferAttempt]=useState(0);
   const activeSession=useRef<Session|null>(null);
+  // Moves on every sign-in, sign-out and switch (never on a token refresh), so a step can tell it is still under the
+  // sign-in it started with: see authTurn.
+  const sessionTurn=useRef(0);
+  const signOutRequest=useRef(-1);
+  const setActive=(next:Session|null)=>{if((activeSession.current?.user.id??null)!==(next?.user.id??null))sessionTurn.current++;activeSession.current=next;};
   // Bumped to ask the sign-in service again about a deletion that is not settled yet.
   const [deletionCheck,setDeletionCheck]=useState(0);
   const bootOwner=useRef<string|null>(null);
@@ -153,8 +162,8 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     let active=true, received=false;
     if(!bootReady||!client)return;
     const remember=(next:Session|null)=>{void lastOwnerStorage.write(next?.user.id).catch(()=>{/* Keep authentication available if the optional hint cannot be saved. */});};
-    const {data:{subscription}}=client.auth.onAuthStateChange((_event,next)=>{received=true;if(next?.user.id===departingOwner.current || (departureLocked.current&&!departingOwner.current))return;if(active){activeSession.current=next;remember(next);setSession(next);setAuthReady(true);if(next)setDemo(false);}});
-    void client.auth.getSession().then(({data,error})=>{if(active&&!received){activeSession.current=error?null:data.session;remember(activeSession.current);setSession(activeSession.current);setAuthReady(true);}}).catch(()=>{if(active)setAuthReady(true);});
+    const {data:{subscription}}=client.auth.onAuthStateChange((_event,next)=>{received=true;if(next?.user.id===departingOwner.current || (departureLocked.current&&!departingOwner.current))return;if(active){setActive(next);remember(next);setSession(next);setAuthReady(true);if(next)setDemo(false);}});
+    void client.auth.getSession().then(({data,error})=>{if(active&&!received){setActive(error?null:data.session);remember(activeSession.current);setSession(activeSession.current);setAuthReady(true);}}).catch(()=>{if(active)setAuthReady(true);});
     const refresh=(state:string)=>{if(state==='active'&&!departingOwner.current&&!departureLocked.current)client.auth.startAutoRefresh();else client.auth.stopAutoRefresh();};
     refresh(AppState.currentState ?? 'background');
     const listener=AppState.addEventListener('change',refresh);
@@ -233,7 +242,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       if(request!==authRequest.current)return 'authFailed';
       const options=captchaToken?{options:{captchaToken}}:{};
       const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password,...options}):await client.auth.signInWithPassword({email,password,...options});
-      if(request!==authRequest.current)return 'authFailed';
+      if(request!==authRequest.current){
+        // Signed out while this sign-in was on its way: the session it brought back was already saved, so end it here
+        // too, or it outlasts the sign-out. Only after a sign-out, never over a newer sign-in that took this one's place.
+        if(data?.session&&signOutRequest.current===authRequest.current)await client.auth.signOut({scope:'local'}).catch(()=>{});
+        return 'authFailed';
+      }
       if(isBotCheckRefusal(error))return 'botCheckFailed';
       if(error)return 'authFailed';
       // Signing up an email that already has an account comes back with no identities: that was a wrong password.
@@ -276,7 +290,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         await lastOwnerStorage.clear();
         await escapeSignOut(database,signOutStorage,()=>clearLocalSession(true));
         // Boot auth only after the session is cleared and the marker removed. Never restore the pre-escape session.
-        setSession(null);activeSession.current=null;setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
+        setSession(null);setActive(null);setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
         let next:SupabaseClient|null=null,error:string|null=null;
         try {next=supplied===undefined?getAuthClient():supplied;}catch {error='Invalid sign-in configuration.';}
         setClientState({client:next,error});setBootReady(true);if(!next)setAuthReady(true);
@@ -297,12 +311,15 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },
     signInWithGoogle,
     passwordClient:()=>supplied===undefined?sideAuthClient():null,
-    isSignedInAs:userId=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current,
-    updatePassword:async(password,userId)=>{
-      // Only for the account the screen proved, and only while this phone is still signed in as it.
-      if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return {code:'no_session'};
-      const {error}=await client.auth.updateUser({password});
-      return error?{code:(error as {code?:string}).code,status:error.status,message:error.message}:null;
+    authTurn:()=>sessionTurn.current,
+    isSignedInAs:(userId,turn)=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current),
+    updatePassword:async(password,userId,turn)=>{
+      // Only for the account the screen proved, and only while this phone is still signed in as it, under the same sign-in.
+      if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current||(turn!==undefined&&turn!==sessionTurn.current))return {code:'no_session'};
+      const {data,error}=await client.auth.updateUser({password});
+      if(error)return {code:(error as {code?:string}).code,status:error.status,message:error.message};
+      // The request carries whatever session the client holds when it goes out, so the answer must name the same account.
+      return data?.user?.id===userId?null:{code:'wrong_account'};
     },
     guest,
     continueAsGuest:()=>{
@@ -311,7 +328,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },
     exitGuest:()=>{setGuest(false);void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',false)).catch(()=>{/* Only a hint. */});},
     signOut:async()=>{
-      authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
+      signOutRequest.current=++authRequest.current;sessionTurn.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
       if(departurePending&&retryDeparture.current)return retryDeparture.current();
       const prepared=preparedSync.current;preparedSync.current=null;
       // A last try to upload. Anything still waiting stays queued on this phone under this account and goes up the
@@ -344,8 +361,9 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       catch {throw new AccountDeletionFailed();}
       let confirmed=false;
       try {
-        // The server deletes stored files, every row and the sign-in, then checks nothing is left.
-        const {data,error}=await client.functions.invoke('delete-account',{body:appleAuthorizationCode?{confirm:'DELETE',appleAuthorizationCode}:{confirm:'DELETE'}});
+        // The server deletes stored files, every row and the sign-in, then checks nothing is left. It refuses (409) if the
+        // request's sign-in isn't the account confirmed here, before it erases anything.
+        const {data,error}=await client.functions.invoke('delete-account',{body:appleAuthorizationCode?{confirm:'DELETE',appleAuthorizationCode,expectedUserId:owner}:{confirm:'DELETE',expectedUserId:owner}});
         confirmed=!error&&data?.ok===true;
       } catch {confirmed=false;}
       // The erase is owed from the moment the server confirms, with nothing awaited in between: a kill after this line
@@ -377,7 +395,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       // Retain the original repository/session even if auth emits SIGNED_OUT before cleanup fails.
       const leave=async()=>{
         if(departingOwner.current)throw new Error('Sign-out recovery required.');
-        departingOwner.current=currentRepo.owner;departureLocked.current=true;setDeparturePending(true);
+        departingOwner.current=currentRepo.owner;departureLocked.current=true;sessionTurn.current++;setDeparturePending(true);
         // Anything held in memory for this owner goes first, so it cannot outlast a sign-out that fails part way.
         clearSessionMemory();
         engine?.close();
@@ -402,7 +420,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         if(device){try {clearEraseOwed(device,currentRepo.owner);} catch {/* A stale note only repeats an erase already done. */}}
         retryDeparture.current=null;departingOwner.current=null;departureLocked.current=false;setDeparturePending(false);setRecovery(undefined);setDataError(false);
         setDemo(false);
-        if(activeSession.current?.user.id===session?.user.id)activeSession.current=null;
+        if(activeSession.current?.user.id===session?.user.id)setActive(null);
         setSession(current => current?.user.id === session?.user.id ? null : current);
       };
       await leave();
