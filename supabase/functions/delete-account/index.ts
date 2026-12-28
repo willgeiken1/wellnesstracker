@@ -1,5 +1,9 @@
 // delete-account: permanently deletes the signed-in user.
-// Body: { "confirm": "DELETE", "appleAuthorizationCode"?: string }
+// Body: { "confirm": "DELETE", "expectedUserId": string, "appleAuthorizationCode"?: string }
+// expectedUserId is the account the app confirmed. It must be the signed-in user, or nothing is erased (409). An app
+// too old to send it is refused (426) and asked to update. Every answer carries x-insight-delete-contract: 2, so the
+// deployed version can be read back with a request that has no sign-in and changes nothing. With the
+// DELETE_ACCOUNT_PAUSED secret set to "true" every delete is refused (503) before anything is read or changed.
 // An account that signs in with Apple sends a fresh authorization code, and Insight's Sign in with Apple access is
 // revoked first (_shared/apple-revoke.js). That step never blocks the deletion; its outcome comes back as appleRevoke.
 // owner_id row-sync tables are removed only by auth.users ON DELETE CASCADE
@@ -61,15 +65,32 @@ async function deleteKnown(userId: string) {
   return errors;
 }
 
-Deno.serve(async (req) => {
+/** Every answer says which contract this deployment follows (see the top of this file). */
+const CONTRACT = "2";
+function contract(response: Response): Response {
+  response.headers.set("x-insight-delete-contract", CONTRACT);
+  return response;
+}
+
+Deno.serve(async (req) => contract(await handle(req)));
+
+async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only." }, 405);
   try {
+    // The off switch: the DELETE_ACCOUNT_PAUSED secret set to "true" refuses every delete (503) before anything is
+    // read or changed, with no code deploy. For pausing deletion if something is wrong; never revert to an older
+    // version of this function, which would drop the account check below.
+    if (Deno.env.get("DELETE_ACCOUNT_PAUSED") === "true") return json({ error: "deletion_paused" }, 503);
     const user = await requireUser(req);
     if (!user) return json({ error: "Sign in to delete your account." }, 401);
 
     const body = await req.json().catch(() => ({}));
     if (!body || typeof body !== "object" || body.confirm !== "DELETE") return json({ error: "Type DELETE to confirm." }, 400);
+    // The app names the account it confirmed. The request's sign-in is whatever the app held when it went out, so if
+    // that is any other account, nothing is erased. An app too old to name it is refused and asked to update.
+    if (typeof body.expectedUserId !== "string" || !body.expectedUserId) return json({ error: "update_app" }, 426);
+    if (body.expectedUserId !== user.id) return json({ error: "wrong_account" }, 409);
 
     // While the sign-in still exists and the code is minutes old. Whatever Apple answers, the deletion goes on.
     const appleRevoke = await revokeAppleSignIn(user, body.appleAuthorizationCode, { env: (name: string) => Deno.env.get(name) });
@@ -117,4 +138,4 @@ Deno.serve(async (req) => {
   } catch {
     return json({ error: "Couldn't delete the account. Try again." }, 500);
   }
-});
+}

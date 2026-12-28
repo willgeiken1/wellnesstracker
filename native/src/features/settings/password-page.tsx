@@ -34,9 +34,11 @@ export function PasswordPage() {
     if (next === current) { setError('passwordSame'); return; }
     if (!auth.updatePassword) { setError('accountsUnavailable'); return; }
     setBusy(true); setError(null);
+    // The sign-in this change started under: a sign-out, a switch, or out and back in as the same account stops the save.
+    const started = auth.authTurn?.(), update = auth.updatePassword;
     let problem: PasswordProblem | null = await checkCurrentPassword(side, email, current);
-    if (!problem) problem = await saveSignedInPassword({ update: auth.updatePassword, side, userId, email, password: next,
-      fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: auth.signIn, isSignedInAs: auth.isSignedInAs ?? (() => false) }, 'passwordChangeFailed');
+    if (!problem) problem = await saveSignedInPassword({ update: (password, id) => update(password, id, started), side, userId, email, password: next,
+      fresh: () => checkCurrentPassword(side, email, current, true), signInAgain: (address, password) => auth.signInAgainAs ? auth.signInAgainAs(address, password, userId, started) : Promise.resolve('authFailed'), isSignedInAs: id => auth.isSignedInAs?.(id, started) ?? false }, 'passwordChangeFailed');
     if (!alive.current) return;
     setBusy(false);
     if (problem) { setError(problem); return; }

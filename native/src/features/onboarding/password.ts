@@ -129,7 +129,7 @@ export async function saveSignedInPassword(o: {
   /** Proves who it is on the side client when a fresh session is needed: the current password, or the reset code already checked. */
   fresh: () => Promise<PasswordProblem | null>;
   signInAgain: (email: string, password: string) => Promise<string | null>;
-  /** Whether this phone is still signed in as that account right now (the auth provider's isSignedInAs). */
+  /** Whether this phone is still signed in as that account, under the sign-in the step started with (the auth provider's isSignedInAs). */
   isSignedInAs: (userId: string) => boolean;
 }, otherwise: PasswordProblem): Promise<PasswordProblem | null> {
   try {
