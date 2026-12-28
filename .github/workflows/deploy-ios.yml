@@ -171,7 +171,8 @@ jobs:
 
       # The app relies on the server refusing a delete for any account but the one it confirmed, so nothing is published
       # or built until the live delete-account function is on that contract. A Supabase deploy still queued or running
-      # from the same merge gets up to 20 minutes; a failed deploy or an old function stops here in red.
+      # from the same merge gets about 20 minutes (26.5 at most, with slow answers); a failed deploy, an old function or a
+      # timeout stops here in red, and nothing is published or built.
       - name: Check the live delete-account contract
         working-directory: .
         run: bash scripts/check-delete-contract.sh

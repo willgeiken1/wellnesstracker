@@ -61,7 +61,7 @@ function endpoint(path, admin, native, options={}) {
     '../_shared/range.ts':{deleteRange},
     '../_shared/row-sync.ts': requireTsRowSync(),
     '../_shared/apple-revoke.js': {revokeAppleSignIn:async(user,code)=>{(options.appleCalls??[]).push([user.id,code,admin.calls?.length]);return options.appleRevoke??'not_apple';}},
-  }, {Deno:{env:{get:name=>{assert.equal(name,'ROW_SYNC_ENABLED');return 'flag' in options ? options.flag : 'true';}},serve:fn=>{handler=fn;}}});
+  }, {Deno:{env:{get:name=>{if(name==='DELETE_ACCOUNT_PAUSED')return options.paused;assert.equal(name,'ROW_SYNC_ENABLED');return 'flag' in options ? options.flag : 'true';}},serve:fn=>{handler=fn;}}});
   return data=>handler(new Request('http://localhost/',{method:'POST',headers:{Authorization:'Bearer synthetic','Content-Type':'application/json'},body:JSON.stringify(data)}));
 }
 function requireTsRowSync() {return load('../../../supabase/functions/_shared/row-sync.ts',{});}
@@ -127,6 +127,17 @@ test('delete-account erases nothing unless the request names the signed-in accou
   }
   const {admin}=mockAdmin();const ok=await endpoint(fn,admin,{})({confirm:'DELETE',expectedUserId:A});
   assert.equal(ok.status,200);assert.equal(ok.headers.get('x-insight-delete-contract'),'2');
+});
+test('the off switch refuses every delete before anything is read or changed, and only when exactly true',async()=>{
+  const fn='../../../supabase/functions/delete-account/index.ts';
+  const {admin,calls}=mockAdmin();const appleCalls=[];
+  const response=await endpoint(fn,admin,{},{paused:'true',appleCalls})({confirm:'DELETE',expectedUserId:A});
+  assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'deletion_paused'});
+  assert.equal(response.headers.get('x-insight-delete-contract'),'2');
+  assert.deepEqual(calls,[]);assert.deepEqual(appleCalls,[]);
+  for(const paused of [undefined,'false','1','TRUE']){
+    const {admin:on}=mockAdmin();assert.equal((await endpoint(fn,on,{},{paused})({confirm:'DELETE',expectedUserId:A})).status,200);
+  }
 });
 test('F3 fails closed on remaining rows, missing counts or count errors',async()=>{
   for(const options of [{count:1},{countError:true},{count:undefined}]) {

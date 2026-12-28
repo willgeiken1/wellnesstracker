@@ -355,3 +355,5 @@ jobs:
             echo "::error::delete-account is not on contract 2; hold the app update."
             exit 1
           fi
+          # Which version is live, for the release record: the function list shows its version and when it was deployed.
+          supabase functions list --project-ref "$SUPABASE_PROJECT_REF" | grep -E 'NAME|delete-account' || true

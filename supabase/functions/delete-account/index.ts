@@ -2,7 +2,8 @@
 // Body: { "confirm": "DELETE", "expectedUserId": string, "appleAuthorizationCode"?: string }
 // expectedUserId is the account the app confirmed. It must be the signed-in user, or nothing is erased (409). An app
 // too old to send it is refused (426) and asked to update. Every answer carries x-insight-delete-contract: 2, so the
-// deployed version can be read back with a request that has no sign-in and changes nothing.
+// deployed version can be read back with a request that has no sign-in and changes nothing. With the
+// DELETE_ACCOUNT_PAUSED secret set to "true" every delete is refused (503) before anything is read or changed.
 // An account that signs in with Apple sends a fresh authorization code, and Insight's Sign in with Apple access is
 // revoked first (_shared/apple-revoke.js). That step never blocks the deletion; its outcome comes back as appleRevoke.
 // owner_id row-sync tables are removed only by auth.users ON DELETE CASCADE
@@ -77,6 +78,10 @@ async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only." }, 405);
   try {
+    // The off switch: the DELETE_ACCOUNT_PAUSED secret set to "true" refuses every delete (503) before anything is
+    // read or changed, with no code deploy. For pausing deletion if something is wrong; never revert to an older
+    // version of this function, which would drop the account check below.
+    if (Deno.env.get("DELETE_ACCOUNT_PAUSED") === "true") return json({ error: "deletion_paused" }, 503);
     const user = await requireUser(req);
     if (!user) return json({ error: "Sign in to delete your account." }, 401);
 
