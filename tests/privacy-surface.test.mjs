@@ -159,7 +159,9 @@ test("delete account requires DELETE and removes the known tables", () => {
   assert.match(edge, /body\.confirm !== "DELETE"/);
   assert.match(privacy, /typed !== "DELETE"/);
   assert.match(privacy, /Type DELETE in capital letters to confirm/);
-  assert.match(privacy, /invoke\("delete-account", \{ body: \{ confirm: "DELETE" \}, headers: app\.authHeaders\(stamp\) \}\)/);
+  assert.match(privacy, /invoke\("delete-account", \{ body: \{ confirm: "DELETE", expectedUserId: stamp\.uid \}, headers: app\.authHeaders\(stamp\) \}\)/);
+  // The server erases nothing unless the request names the signed-in account.
+  assert.match(edge, /body\.expectedUserId !== user\.id\) return json\(\{ error: "wrong_account" \}, 409\)/);
   assert.match(privacy, /const stamp = app\.authStamp\(\);\s*if \(!stamp\) \{   \/\/ never delete an account this page isn't showing/);
 });
 
