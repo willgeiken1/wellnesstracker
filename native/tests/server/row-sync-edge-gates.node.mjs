@@ -258,7 +258,7 @@ test('delete-account hands the Apple code to the revoke before deleting, and del
   for(const appleRevoke of ['revoked','failed','not_set_up','no_code']) {
     const {admin,calls}=mockAdmin();const appleCalls=[];admin.calls=calls;warned.length=0;
     const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{}, {appleCalls,appleRevoke});
-    const response=await handle({confirm:'DELETE',appleAuthorizationCode:'c.synthetic'});
+    const response=await handle({confirm:'DELETE',appleAuthorizationCode:'c.synthetic',expectedUserId:A});
     assert.equal(response.status,200);
     const reply=await response.json();assert.equal(reply.ok,true);assert.equal(reply.appleRevoke,appleRevoke);
     assert.deepEqual(appleCalls,[[A,'c.synthetic',0]]);

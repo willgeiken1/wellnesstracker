@@ -483,7 +483,8 @@ async function deleteAccount() {
         if (btn) { btn.disabled = false; btn.textContent = "Delete my account"; }
         return;
       }
-      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE" }, headers: app.authHeaders(stamp) });
+      // The account this page shows: the server refuses the delete if the request's sign-in is any other.
+      const { error } = await app.sb.functions.invoke("delete-account", { body: { confirm: "DELETE", expectedUserId: stamp.uid }, headers: app.authHeaders(stamp) });
       if (error) {
         let gone = false;
         try {
