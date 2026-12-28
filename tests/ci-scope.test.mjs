@@ -112,3 +112,34 @@ test('an unknown mode fails', () => {
   const r = spawnSync('bash', [script, 'other'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
   assert.equal(r.status, 2);
 });
+
+test('web: moving a served file out of logger/ still runs the browser jobs (both sides of a rename count)', () => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'ci-scope-repo-'));
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  try {
+    git('init', '-q');
+    git('config', 'user.name', 'test');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'diff.renames', 'true');
+    spawnSync('mkdir', ['-p', path.join(repo, 'logger'), path.join(repo, 'docs')]);
+    writeFileSync(path.join(repo, 'logger/example.js'), 'export const a = 1;\n'.repeat(20));
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    git('mv', 'logger/example.js', 'docs/example.js');
+    git('commit', '-qm', 'move');
+    const out = path.join(repo, '.out');
+    writeFileSync(out, '');
+    const r = spawnSync('bash', [script, 'web'], {
+      cwd: repo,
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, EVENT: 'pull_request' },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(readFileSync(out, 'utf8'), /^web=true$/m);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

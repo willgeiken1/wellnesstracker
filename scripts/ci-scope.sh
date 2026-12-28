@@ -47,7 +47,7 @@ esac
 if [ -n "${CHANGED_FILES_FILE:-}" ]; then
   files=$(cat "$CHANGED_FILES_FILE") || run_all "could not read the file list"
 else
-  files=$(git diff --name-only 'HEAD^1' HEAD) || run_all "git diff failed"
+  files=$(git diff --no-renames --name-only 'HEAD^1' HEAD) || run_all "git diff failed"
 fi
 
 [ -n "$files" ] || run_all "no changed files listed"
