@@ -52,7 +52,7 @@ function fixtureRepo(owner:string){
 function clientFixture(invoke:jest.Mock,getUser:jest.Mock=jest.fn(async()=>{throw new Error('offline fixture');})){
   const auth={getUser,getSession:jest.fn(async():Promise<{data:{session:Session|null};error:null}>=>({data:{session:session(OWNER_A)},error:null})),
     onAuthStateChange:jest.fn((listener:(event:string,next:Session|null)=>void)=>{emitAuth=listener;return {data:{subscription:{unsubscribe:jest.fn()}}};}),
-    url:'https://fixture.supabase.test/auth/v1',headers:{apikey:'fixture-public'},setSession:jest.fn(async()=>({data:{},error:null})),signInWithPassword:jest.fn(),
+    url:'https://fixture.supabase.test/auth/v1',headers:{apikey:'fixture-public'},setSession:jest.fn(async({access_token}:{access_token:string})=>{emitAuth('SIGNED_IN',session(access_token.slice(6)));return {data:{},error:null};}),signInWithPassword:jest.fn(),
     startAutoRefresh:jest.fn(),stopAutoRefresh:jest.fn(),signOut:jest.fn(async()=>({error:null}))};
   return {client:{auth,functions:{invoke}} as unknown as SupabaseClient,auth};
 }
@@ -403,5 +403,87 @@ describe('a sign-in step stays with the sign-in it started under (Cole, Dec 27)'
     await mountProvider(invoke);
     await act(async()=>{await observed.deleteAccount!();});
     expect(invoke.mock.calls[0][1].body.expectedUserId).toBe(OWNER_A);
+  });
+});
+
+describe('sign-ins taken in one at a time, newest wins (Cole, C-20261227-021)',()=>{
+  const B='00000000-0000-4000-8000-0000000000bb',C='00000000-0000-4000-8000-0000000000cc';
+  function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(r=>{resolve=r;});return {promise,resolve};}
+  // Each sign-in signs in on its own memory-only client; `answers` holds what each one's sign-in returns, in order.
+  function apartClients(answers:(()=>Promise<unknown>)[]){
+    const made:{auth:{signInWithPassword:jest.Mock;signOut:jest.Mock}}[]=[];
+    const factory=()=>{const answer=answers.shift()??(async()=>({data:{session:null},error:{status:400}}));const c={auth:{signInWithPassword:jest.fn(answer),signOut:jest.fn()}};made.push(c);return c as unknown as SupabaseClient;};
+    return {factory,made};
+  }
+  const signedInAs=(owner:string)=>async()=>({data:{session:session(owner),user:session(owner).user},error:null});
+  test('a newer sign-in that finishes while an older one is being taken in waits, then is the one that stays',async()=>{
+    const {factory,made}=apartClients([signedInAs(B),signedInAs(C)]);
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,factory);
+    const auth=fixture.auth as unknown as {setSession:jest.Mock;signOut:jest.Mock};
+    const held=deferred<void>();const order:string[]=[];
+    auth.setSession.mockImplementation(async({access_token}:{access_token:string})=>{const owner=access_token.slice(6);order.push(`start ${owner}`);if(owner===B)await held.promise;emitAuth('SIGNED_IN',session(owner));order.push(`end ${owner}`);return {data:{},error:null};});
+    let older:Promise<string|null>=Promise.resolve(null),newer:Promise<string|null>=Promise.resolve(null);
+    await act(async()=>{older=observed.signIn!('b@example.test','synthetic-b');});
+    await waitFor(()=>expect(order).toEqual([`start ${B}`]));
+    // The newer sign-in finishes on its own client while the older one is still being set: it must wait its turn.
+    await act(async()=>{newer=observed.signIn!('c@example.test','synthetic-c');});
+    await waitFor(()=>expect(made[1].auth.signInWithPassword).toHaveBeenCalled());
+    expect(order).toEqual([`start ${B}`]);
+    await act(async()=>{held.resolve();await older;await newer;});
+    expect(order).toEqual([`start ${B}`,`end ${B}`,`start ${C}`,`end ${C}`]);
+    expect(await newer).toBeNull();expect(observed.session?.user.id).toBe(C);
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(made.every(c=>c.auth.signOut.mock.calls.length===0)).toBe(true);
+  });
+  test('an older sign-in that comes back after a newer one finished is dropped, never stored',async()=>{
+    const slow=deferred<unknown>();
+    const {factory}=apartClients([()=>slow.promise,signedInAs(C)]);
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,factory);
+    const auth=fixture.auth as unknown as {setSession:jest.Mock};
+    let older:Promise<string|null>=Promise.resolve(null);
+    await act(async()=>{older=observed.signIn!('b@example.test','synthetic-b');});
+    await act(async()=>{expect(await observed.signIn!('c@example.test','synthetic-c')).toBeNull();});
+    await act(async()=>{slow.resolve({data:{session:session(B),user:session(B).user},error:null});await older;});
+    expect(await older).toBe('authFailed');
+    expect(auth.setSession).toHaveBeenCalledTimes(1);expect(auth.setSession.mock.calls[0][0].access_token).toBe(`token-${C}`);
+    expect(observed.session?.user.id).toBe(C);
+  });
+  test('a sign-in from before a sign-out is never taken in after it',async()=>{
+    const slow=deferred<unknown>();
+    const {factory}=apartClients([()=>slow.promise]);
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,factory);
+    const auth=fixture.auth as unknown as {setSession:jest.Mock};
+    let older:Promise<string|null>=Promise.resolve(null);
+    await act(async()=>{older=observed.signIn!('b@example.test','synthetic-b');});
+    await act(async()=>{await observed.signOut!();});
+    await act(async()=>{slow.resolve({data:{session:session(B),user:session(B).user},error:null});await older;});
+    expect(await older).toBe('authFailed');expect(auth.setSession).not.toHaveBeenCalled();expect(observed.session).toBeNull();
+  });
+  test('a sign-out pressed while a sign-in is being taken in signs out after it, so nothing outlasts the sign-out',async()=>{
+    const {factory}=apartClients([signedInAs(B)]);
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,factory);
+    const auth=fixture.auth as unknown as {setSession:jest.Mock;signOut:jest.Mock};
+    const held=deferred<void>();const order:string[]=[];
+    auth.setSession.mockImplementation(async()=>{await held.promise;emitAuth('SIGNED_IN',session(B));order.push('set');return {data:{},error:null};});
+    auth.signOut.mockImplementation(async()=>{order.push('signOut');emitAuth('SIGNED_OUT',null);return {error:null};});
+    let signingIn:Promise<string|null>=Promise.resolve(null),signingOut:Promise<void>=Promise.resolve();
+    await act(async()=>{signingIn=observed.signIn!('b@example.test','synthetic-b');});
+    await waitFor(()=>expect(auth.setSession).toHaveBeenCalled());
+    await act(async()=>{signingOut=observed.signOut!();});
+    await act(async()=>{held.resolve();await signingIn;await signingOut.catch(()=>{});});
+    expect(order[0]).toBe('set');expect(order).toContain('signOut');expect(order.indexOf('signOut')).toBeGreaterThan(0);
+  });
+  test('a sign-in that can\'t be taken in is reported as failed',async()=>{
+    const {factory}=apartClients([signedInAs(B)]);
+    const {fixture}=await mountProvider(jest.fn() as jest.Mock,undefined,factory);
+    (fixture.auth as unknown as {setSession:jest.Mock}).setSession.mockResolvedValueOnce({data:{},error:{status:500}});
+    await act(async()=>{expect(await observed.signIn!('b@example.test','synthetic-b')).toBe('authFailed');});
+    expect(observed.session?.user.id).toBe(OWNER_A);
+  });
+  test('a new sign-in as the same account ends a step started before it',async()=>{
+    await mountProvider(jest.fn() as jest.Mock);
+    const before=observed.authTurn!();
+    await act(async()=>{emitAuth('SIGNED_IN',session(OWNER_A));});
+    expect(observed.isSignedInAs!(OWNER_A,before)).toBe(false);
   });
 });

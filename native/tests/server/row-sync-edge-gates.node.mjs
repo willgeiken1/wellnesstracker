@@ -107,7 +107,7 @@ test('purge rejects invalid contract before side effects and requires verified u
 test('F3 checks all 23 tables with admin exact HEAD counts after hard delete, including not-found retries',async()=>{
   for(const alreadyDeleted of [false,true]) {
     const {admin,calls}=mockAdmin({alreadyDeleted});const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
-    assert.equal((await handle({confirm:'DELETE'})).status,200);
+    assert.equal((await handle({confirm:'DELETE',expectedUserId:A})).status,200);
     const selects=calls.filter(c=>c[0]==='select');assert.equal(selects.length,23);
     const {rowSyncTables}=requireTsRowSync();assert.deepEqual(selects.map(c=>c[1]),Array.from(rowSyncTables));
     for(const c of selects){assert.equal(c[2],'id');assert.equal(c[3].count,'exact');assert.equal(c[3].head,true);}
@@ -116,21 +116,24 @@ test('F3 checks all 23 tables with admin exact HEAD counts after hard delete, in
     assert.ok(!calls.some(c=>c[0]==='delete'&&rowSyncTables.includes(c[1])));
   }
 });
-test('delete-account refuses, before erasing anything, a request for an account other than the signed-in one',async()=>{
-  const {admin,calls}=mockAdmin();const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
-  const response=await handle({confirm:'DELETE',expectedUserId:'00000000-0000-4000-8000-0000000000bb'});
-  assert.equal(response.status,409);assert.deepEqual(await response.json(),{error:'wrong_account'});
-  assert.ok(!calls.some(c=>['delete','deleteUser','admin-rpc','remove','list'].includes(c[0])),JSON.stringify(calls.map(c=>c[0])));
-  for(const body of [{confirm:'DELETE',expectedUserId:A},{confirm:'DELETE'}]){
-    const {admin:ok}=mockAdmin();assert.equal((await endpoint('../../../supabase/functions/delete-account/index.ts',ok,{})(body)).status,200);
+test('delete-account erases nothing unless the request names the signed-in account, and says its contract',async()=>{
+  const fn='../../../supabase/functions/delete-account/index.ts';
+  for(const [body,status,error] of [[{confirm:'DELETE',expectedUserId:'00000000-0000-4000-8000-0000000000bb'},409,'wrong_account'],[{confirm:'DELETE'},426,'update_app'],[{confirm:'DELETE',expectedUserId:''},426,'update_app']]){
+    const {admin,calls}=mockAdmin();const response=await endpoint(fn,admin,{})(body);
+    assert.equal(response.status,status);assert.deepEqual(await response.json(),{error});
+    assert.equal(response.headers.get('x-insight-delete-contract'),'2');
+    // Nothing before the check: no Apple revoke (no fetch), no storage, no rows, no sign-in removed.
+    assert.ok(!calls.some(c=>['delete','deleteUser','admin-rpc','remove','list','select','upsert'].includes(c[0])),JSON.stringify(calls.map(c=>c[0])));
   }
+  const {admin}=mockAdmin();const ok=await endpoint(fn,admin,{})({confirm:'DELETE',expectedUserId:A});
+  assert.equal(ok.status,200);assert.equal(ok.headers.get('x-insight-delete-contract'),'2');
 });
 test('F3 fails closed on remaining rows, missing counts or count errors',async()=>{
   for(const options of [{count:1},{countError:true},{count:undefined}]) {
     const {admin}=mockAdmin(options);
     if(options.count===undefined&&!options.countError) admin.from=()=>({select(){return this;},delete(){return this;},eq(){return Promise.resolve({count:null,error:null});}});
     const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
-    const response=await handle({confirm:'DELETE'});assert.equal(response.status,500);
+    const response=await handle({confirm:'DELETE',expectedUserId:A});assert.equal(response.status,500);
     assert.deepEqual(await response.json(),{error:'Account deletion verification failed.'});
   }
 });
@@ -175,7 +178,7 @@ test('row sync is disabled unless the server flag is exactly true', async()=>{
     for (const path of ['purge-range', 'delete-account']) {
       const {admin,calls}=mockAdmin();
       const handle=endpoint(`../../../supabase/functions/${path}/index.ts`,admin,{rpc:async()=>{throw Error('native RPC must not run');}},{flag});
-      const response=await handle(path==='purge-range'?body:{confirm:'DELETE'});
+      const response=await handle(path==='purge-range'?body:{confirm:'DELETE',expectedUserId:A});
       assert.equal(response.status,200);assert.equal((await response.json()).rowSync,'disabled');
       assert.ok(!calls.some(c=>c[0]==='select' && c[3]?.head));
       if(path==='purge-range') assert.ok(calls.some(c=>c[0]==='upsert'));
@@ -196,7 +199,7 @@ test('missing row tables after auth deletion return not_set_up',async()=>{
   for(const code of ['42883','42P01','PGRST202','PGRST205']) {
     const {admin,calls}=mockAdmin({schemaError:{code,message:'private'}});
     const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
-    const response=await handle({confirm:'DELETE'});assert.equal(response.status,200);
+    const response=await handle({confirm:'DELETE',expectedUserId:A});assert.equal(response.status,200);
     assert.deepEqual(await response.json(),{ok:true,rowSync:'not_set_up',cleanupErrors:0,appleRevoke:'not_apple'});
     assert.ok(calls.some(c=>c[0]==='deleteUser'));
   }
@@ -204,7 +207,7 @@ test('missing row tables after auth deletion return not_set_up',async()=>{
 test('available row schema reports complete for both endpoints',async()=>{
   for(const path of ['purge-range','delete-account']) {
     const {admin}=mockAdmin();const handle=endpoint(`../../../supabase/functions/${path}/index.ts`,admin,{rpc:async()=>({error:null})});
-    const response=await handle(path==='purge-range'?body:{confirm:'DELETE'});
+    const response=await handle(path==='purge-range'?body:{confirm:'DELETE',expectedUserId:A});
     assert.equal(response.status,200);assert.equal((await response.json()).rowSync,'complete');
   }
 });
@@ -221,7 +224,7 @@ test('legacy from/to payload defaults cutoff to server now',async()=>{
 test('cleanup errors are reported only as a numeric aggregate',async()=>{
   for(const cleanupError of [false,true]) {
     const {admin}=mockAdmin({cleanupError});const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
-    const response=await handle({confirm:'DELETE'});assert.equal(response.status,200);
+    const response=await handle({confirm:'DELETE',expectedUserId:A});assert.equal(response.status,200);
     assert.deepEqual(await response.json(),{ok:true,rowSync:'complete',cleanupErrors:cleanupError?34:0,appleRevoke:'not_apple'});
   }
 });
@@ -239,7 +242,7 @@ test('missing tables do not skip verification of tables that exist',async()=>{
   for(const result of [{count:1,error:null},{count:null,error:{code:'42501',message:'private'}}]) {
     const {admin,calls}=mockAdmin({selectResult:table=>table==='purges'?result:{count:null,error:{code:'42P01',message:'private'}}});
     const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
-    const response=await handle({confirm:'DELETE'});assert.equal(response.status,500);
+    const response=await handle({confirm:'DELETE',expectedUserId:A});assert.equal(response.status,500);
     assert.deepEqual(await response.json(),{error:'Account deletion verification failed.'});
     assert.equal(calls.filter(c=>c[0]==='select').length,23);
   }
