@@ -2,7 +2,7 @@ import path from 'node:path';
 import { crashEvent, scrubText, usageEvent, sanitizeCapture, type CrashEvent } from '../src/telemetry/scrub';
 import { ROUTINE_SENTINELS, routineFixtureRows } from '../fixtures/routines';
 
-const mockSentry={init:jest.fn(),close:jest.fn(()=>Promise.resolve()),setUser:jest.fn(),captureException:jest.fn()};
+const mockSentry={init:jest.fn(),close:jest.fn(()=>Promise.resolve()),setUser:jest.fn(),captureException:jest.fn(),nativeCrash:jest.fn()};
 const mockPh={identify:jest.fn(),reset:jest.fn(),capture:jest.fn(),optIn:jest.fn(()=>Promise.resolve()),optOut:jest.fn(()=>Promise.resolve())};
 const mockPostHogCtor=jest.fn(()=>mockPh);
 jest.mock('@sentry/react-native',()=>mockSentry);
@@ -180,4 +180,37 @@ test('a crash a screen caught is sent only while crash reports are on, and goes 
   sdk.applyTelemetry({crashReports:false,analytics:false},keys);
   sdk.reportCrash(error);
   expect(mockSentry.captureException).toHaveBeenCalledTimes(1);
+});
+
+describe('the hidden test reports',()=>{
+  test('nothing is sent and no crash happens while crash reports are off or not set up',()=>{
+    expect(sdk.crashReportState({})).toBe('missing');expect(sdk.crashReportState(keys)).toBe('off');
+    sdk.sendTestError();sdk.sendTestCrash();
+    sdk.applyTelemetry({crashReports:true,analytics:false},{});
+    sdk.sendTestError();sdk.sendTestCrash();
+    sdk.applyTelemetry({crashReports:true,analytics:false},keys);
+    expect(sdk.crashReportState(keys)).toBe('on');
+    sdk.applyTelemetry({crashReports:false,analytics:false},keys);
+    expect(sdk.crashReportState(keys)).toBe('off');
+    sdk.sendTestError();sdk.sendTestCrash();
+    expect(mockSentry.captureException).not.toHaveBeenCalled();expect(mockSentry.nativeCrash).not.toHaveBeenCalled();
+  });
+  test('the test error keeps its name and text through the scrubbing, and the test crash is a real native crash',()=>{
+    sdk.applyTelemetry({crashReports:true,analytics:false},keys);
+    sdk.sendTestError();
+    expect(mockSentry.captureException).toHaveBeenCalledTimes(1);
+    const error=mockSentry.captureException.mock.calls[0][0] as Error;
+    const out=crashEvent({exception:{values:[{type:error.name,value:error.message}]}});
+    expect(out.exception?.values?.[0]).toEqual({type:'InsightTestError',value:'Error from sendTestError'});
+    expect(mockSentry.nativeCrash).not.toHaveBeenCalled();
+    sdk.sendTestCrash();expect(mockSentry.nativeCrash).toHaveBeenCalledTimes(1);
+  });
+  test('the phone-only build says reports are not set up and sends nothing',()=>{
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const phone=require('../src/phone-only/telemetry-sdk') as typeof import('../src/telemetry/sdk');
+    expect(Object.keys(phone).sort()).toEqual(Object.keys(sdk).filter(k=>k!=='POSTHOG_HOST').sort());
+    expect(phone.crashReportState(keys)).toBe('missing');
+    phone.sendTestError();phone.sendTestCrash();
+    expect(mockSentry.captureException).not.toHaveBeenCalled();expect(mockSentry.nativeCrash).not.toHaveBeenCalled();
+  });
 });

@@ -39,6 +39,7 @@ import { actionSheet } from './sheet-actions';
 import { Cl, Gap, H, Hero, ListRow, Panel, PickRow, RowStepper, SetPage, TimeStepper, useOptionalAuth } from './ui';
 import { backupWhen } from './data-actions';
 import { rateInsight } from './rate';
+import { onVersionTap } from './test-report';
 import { switchLock } from '@/features/privacy-lock/turn-on';
 import { useLockAvailable } from '@/features/privacy-lock/cover';
 import { OURA_ALERT_AVAILABLE, isReminderSwitch, remindersOn } from '@/features/reminders/plan';
@@ -657,7 +658,7 @@ export function AboutPage() {
     {failed && <KitText testID="settings-about-link-failed" weight={500} size={13} color="danger" accessibilityRole="alert" style={{ marginTop: 8, marginHorizontal: 16 }}>{st('linkFailed')}</KitText>}
     <Gap />
     <List footer={st('settingsFreeAtLaunch')}>
-      <ListRow title={st('settingsVersion')} value={APP_VERSION} chevron={false} />
+      <View testID="settings-version" onTouchEnd={onVersionTap}><ListRow title={st('settingsVersion')} value={APP_VERSION} chevron={false} /></View>
       {APP_UPDATE ? <ListRow title={st('settingsUpdate')} value={APP_UPDATE} chevron={false} testID="settings-update" /> : null}
     </List>
     <ListFooter>{st('aboutDisclaimer')}</ListFooter>
