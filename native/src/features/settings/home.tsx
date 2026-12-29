@@ -23,11 +23,16 @@ import { AvatarPhoto, useProfilePhoto } from './avatar-photo';
 import { GROUPS, SECTIONS, searchSettings, type SectionId } from './sections';
 import { remindersOn } from '@/features/reminders/plan';
 
-/** The version the way iOS shows it, "1.0 (1)": a zero patch number is left off ("1.0.0" reads 1.0), any other stays. */
-export function versionLabel(version: string | undefined, build: string | undefined) {
-  return `${(version || '1.0').replace(/^(\d+\.\d+)\.0$/, '$1')} (${build || '1'})`;
+/** The version the way iOS shows it, "1.0 (10)": a zero patch number is left off ("1.0.0" reads 1.0), any other stays. A
+ * build number that isn't known is left out. */
+export function versionLabel(version: string | null | undefined, build: string | null | undefined) {
+  return `${(version || '1.0').replace(/^(\d+\.\d+)\.0$/, '$1')}${build ? ` (${build})` : ''}`;
 }
-export const APP_VERSION = versionLabel(Constants.expoConfig?.version, Constants.expoConfig?.ios?.buildNumber);
+type InstalledApp = { nativeApplicationVersion?: string | null; nativeBuildVersion?: string | null };
+/** Asks the installed app itself: EAS counts the builds, so the app's config, and any update to it, doesn't know the number. */
+function loadInstalled() { try { return require('expo-application') as InstalledApp; } catch { return null; } }
+const installed = loadInstalled();
+export const APP_VERSION = versionLabel(installed?.nativeApplicationVersion ?? Constants.expoConfig?.version, installed?.nativeBuildVersion);
 /** When the running app came from an over-the-air update, the day and time that update was published ("Nov 27, 9:02 PM"),
  * so a person can tell which update their phone is on. Empty for the code the build shipped with, or where updates are off. */
 export function updateLabel(u: { isEnabled?: boolean; isEmbeddedLaunch?: boolean; createdAt?: Date | null } | null): string {
