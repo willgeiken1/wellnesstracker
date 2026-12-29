@@ -146,6 +146,11 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
   const codeInput = useRef<InputRef>(null), newInput = useRef<InputRef>(null);
   // The bot check before a reset email and before signing in with the new password (mockup v44).
   const check = useBotCheck(), sending = useRef(false), scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // From Settings, the account the reset was opened for. Everything it saves is for this account, even if the phone
+  // switches account while the sheet is open.
+  const owner = useRef(auth.session?.user.id ?? '');
+  // The sign-in the sheet opened under: a sign-out, a switch, or out and back in as the same account stops the save.
+  const turn = useRef(auth.authTurn?.());
   useShowBotCheck(check.asking, scroll);
   // Leaving the reset before a password is saved ends the session the code opened.
   useEffect(() => { alive.current = true; return () => { alive.current = false; if (!saved.current) void endSide(side.current ?? null); }; }, []);
@@ -194,7 +199,8 @@ export function ResetSheet({ email: start = '', locked = false, from, onBack, on
     let problem: PasswordProblem | null;
     if (from === 'settings') {
       problem = auth.updatePassword
-        ? await saveSignedInPassword({ update: auth.updatePassword, side: client(), userId: auth.session?.user.id ?? '', email: email.trim(), password, fresh: async () => null, signInAgain: auth.signIn }, 'resetSaveFailed')
+        ? await saveSignedInPassword({ update: (next, userId) => auth.updatePassword!(next, userId, turn.current), side: client(), userId: owner.current, email: email.trim(), password, proven: true,
+          fresh: async () => null, signInAgain: (address, next) => auth.signInAgainAs ? auth.signInAgainAs(address, next, owner.current, turn.current) : Promise.resolve('authFailed'), isSignedInAs: userId => auth.isSignedInAs?.(userId, turn.current) ?? false }, 'resetSaveFailed')
         : 'accountsUnavailable';
     } else problem = await saveResetPassword(client(), password, email.trim());
     if (!alive.current) return;
