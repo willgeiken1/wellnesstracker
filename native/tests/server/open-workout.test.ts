@@ -252,8 +252,10 @@ describe('two phones', () => {
       expect(p.reopen().history().filter(s => s.id === id)).toHaveLength(how === 'finished' ? 1 : 0);
     }
   });
-  test('a weight fixed on one days later is not a new set on the other', async () => {
+  // Before ids held their time, the set still at its own time, five minutes in, is the last one the other phone can be sure of.
+  test.each([['now', 10], ['before the update', 5]])('a weight fixed days later is not a new set on the other phone, for sets logged %s', async (when, min) => {
     const a = await phone(), b = await phone(DEVICE_B);
+    if (when !== 'now') jest.spyOn(a.repo, 'idAt').mockImplementation(() => `f${randomUUID().slice(1)}`);
     const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
     open.push(one, two);
     const { id, entry } = train(a.store);
@@ -262,9 +264,8 @@ describe('two phones', () => {
     expect(b.store.sets(entry)).toHaveLength(2);
     expect(b.store.active()).toBeUndefined(); expect(b.store.leftOpen()?.id).toBe(id);
     b.store.finishAtLastSet(id);
-    // The set still at its own time, five minutes in, is the last one this phone can be sure of.
-    expect(b.repo.get('sessions', id)!.data).toMatchObject({ started_at: START, duration_ms: expect.any(Number) });
-    expect(Number(b.repo.get('sessions', id)!.data.duration_ms)).toBeLessThanOrEqual(10 * MIN + 1000);
+    expect(b.repo.get('sessions', id)!.data.started_at).toBe(START);
+    expect(Math.round(Number(b.repo.get('sessions', id)!.data.duration_ms) / MIN)).toBe(min);
     discardSession(b.store, id); await two.sync();
   });
   test.each([['unlogged', 0], ['edited', 1]])('a long workout whose earlier sets were %s keeps its last set on the other', async (_how, edits) => {
@@ -298,6 +299,24 @@ describe('two phones', () => {
     expect(b.repo.list('sets', true).filter(r => r.deleted_at !== null).length).toBeGreaterThan(0);
     expect(b.store.wasLeftOpen(id)).toBe(true); expect(b.store.lastSetAt(id)).toBeLessThan(START + HOUR);
     discardSession(b.store, id); discardSession(b.store, older.id); await two.sync();
+  });
+  test('a skipped set and one removed from another workout do not turn a fixed weight into a new set', async () => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    const older = a.store.start(undefined, START - 48 * HOUR), row = a.store.addExercise(older.id, 'Row', 1);
+    a.store.editDraft(row.id, 0, { weight: '60', reps: '8' }); a.store.toggleDone(row.id, 0, START - 48 * HOUR + MIN);
+    a.store.finish(older.id, { startedAt: START - 48 * HOUR, finishedAt: START - 47 * HOUR, notes: '' });
+    now = START;
+    const s = a.store.start(undefined, START), e = a.store.addExercise(s.id, 'Squat', 3);
+    for (const [i, m] of [[0, 5], [2, 10]]) { now = START + m * MIN; a.store.editDraft(e.id, i, { weight: '100', reps: '8' }); a.store.toggleDone(e.id, i, now); }
+    now = START + 5 * HOUR; a.store.editDraft(e.id, 2, { weight: '105' });
+    now += MIN; a.store.toggleDone(row.id, 0, now);
+    await one.sync(); await two.sync();
+    now += MIN;
+    expect(b.store.active()).toBeUndefined(); expect(b.store.wasLeftOpen(s.id)).toBe(true);
+    expect(Math.round((b.store.lastSetAt(s.id)! - START) / MIN)).toBe(10);
+    discardSession(b.store, s.id); discardSession(b.store, older.id); await two.sync();
   });
   test('a long workout carried on on one keeps its length on the other', async () => {
     const a = await phone(), b = await phone(DEVICE_B);

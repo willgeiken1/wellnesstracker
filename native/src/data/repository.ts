@@ -356,6 +356,8 @@ export class Repository {
   hasUnsynced() {
     return this.safe(() => !!this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges' LIMIT 1`));
   }
+  /** A new row's id that starts with its time, to the second. Unlike `updated_at` it never changes, on any phone. */
+  idAt(at: number) { return Math.floor(at / 1000).toString(16).padStart(8, '0') + this.uuid().slice(8); }
   save(table: Table, data: Row['data'], id = this.uuid(), now = Date.now()): Row {
     const stamp = this.safe(() => Math.max(now, Number(this.state('clock') ?? 0) + 1));
     const row: Row = {table, owner_id:this.owner, device_id:this.device, id, updated_at:stamp, deleted_at:null, data};

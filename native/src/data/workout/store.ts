@@ -36,9 +36,15 @@ export interface Draft {
    * both sides are); a finished workout keeps it as a row with only that side's columns. */
   half?: Side;
   /** When it was logged. The set's row can't say: it changes again with every edit, and one logged on the Lock Screen is
-   * saved only once the app runs. A set from another phone, or from before this was kept, takes its row's time. */
+   * saved only once the app runs. A set from another phone takes the time in its id ({@link idTime}), or else its row's. */
   loggedAt?: number;
 }
+/** When a set was logged, from its id ({@link Repository.idAt}). Undefined for one logged before ids held it: those are
+ * random, so what they read as falls outside the month before the row was last saved in all but about 1 of 1,600. */
+const idTime = (set: Row) => {
+  const at = parseInt(set.id.slice(0, 8), 16) * 1000;
+  return at <= set.updated_at && set.updated_at - at < 30 * 86_400_000 ? at : undefined;
+};
 /** Whether one side of a set is logged: both are once the set is, unless only one side was. */
 export const sideDone = (d: Pick<Draft, 'setId' | 'half'>, side: Side) => d.half ? d.half === side : !!d.setId;
 /** A half set still kept only on this phone: one side logged while the workout is going, with no row yet. */
@@ -404,35 +410,21 @@ export class WorkoutStore {
   /** When the workout's last set was logged, on this phone or another; undefined with none logged. */
   lastSetAt(id: string, now = Date.now()): number | undefined {
     const s = this.repo.get('sessions', id);
-    const planned = this.entries(id).flatMap(e => this.drafts(e.id)), logged = planned.filter(holdsWork);
+    const logged = this.entries(id).flatMap(e => this.drafts(e.id)).filter(holdsWork);
     if (!s || !logged.length) return undefined;
-    const started = this.startedAt(s), elsewhere = (table: 'sessions' | 'sets', rowId?: string) => !!rowId && this.repo.get(table, rowId)?.device_id !== this.repo.device;
+    const started = this.startedAt(s), row = (d: Draft) => d.setId ? this.repo.get('sets', d.setId) : undefined;
     // Keep going moves the start on so that the time trained ends at that moment: the last set then counts from there, until
     // a newer one. Another phone's Keep going is when it saved the workout's row, which nothing else saves before the end.
-    const known = [started, this.repo.localGet<number>(keptKey(id)) ?? 0, elsewhere('sessions', id) ? s.updated_at : 0];
-    const others: { at: number; empty: number }[] = [];
-    // A half set from before its time was kept has none.
-    let empty = 0;
-    for (const d of planned) {
-      if (!holdsWork(d)) empty++;
-      else if (elsewhere('sets', d.setId)) others.push({ at: d.loggedAt ?? started, empty });
-      else known.push(d.loggedAt ?? started);
+    const known = [started, this.repo.localGet<number>(keptKey(id)) ?? 0, s.device_id !== this.repo.device ? s.updated_at : 0];
+    const unsure: number[] = [];
+    for (const d of logged) {
+      const r = row(d), sure = !r || r.device_id === this.repo.device || idTime(r) !== undefined;
+      // A half set from before its time was kept has none.
+      (sure ? known : unsure).push(d.loggedAt ?? started);
     }
-    // Another phone's set only has its row's time, which an edit there moves. A set logged after this long would have moved
-    // the workout's start on, so a time this far after every other one is an edit, and doesn't count. Unless what came
-    // between was itself unlogged or edited soon after it: each of those can stand for one more stretch of the workout. A
-    // removed row doesn't say which workout it was in, so no more of them count than this one has sets left empty before it.
-    others.sort((x, y) => x.at - y.at);
-    for (const { at, empty: before } of others) {
-      const gap = at - Math.max(...known);
-      if (gap >= LEFT_OPEN_AFTER_MS) {
-        const soon = (time: number) => time > at && time - at < LEFT_OPEN_AFTER_MS;
-        const removed = before && this.repo.list('sets', true).filter(r => r.deleted_at !== null && soon(r.updated_at)).length;
-        const moved = others.filter(o => soon(o.at)).length + Math.min(before, removed);
-        if (gap >= LEFT_OPEN_AFTER_MS * (1 + moved)) continue;
-      }
-      known.push(at);
-    }
+    // A set another phone logged before ids held their time only has its row's, which an edit there moves. One logged after
+    // this long would have moved the workout's start on, so a time this far after every other is an edit, and doesn't count.
+    for (const at of unsure.sort((x, y) => x - y)) if (at - Math.max(...known) < LEFT_OPEN_AFTER_MS) known.push(at);
     return Math.min(now, Math.max(...known));
   }
   /** When a workout being finished now ended: now, or at its last set when it was left open. */
@@ -576,7 +568,7 @@ export class WorkoutStore {
         ...result[i],
         setId: s.id,
         half,
-        loggedAt: result[i].setId === s.id ? result[i].loggedAt ?? s.updated_at : s.updated_at,
+        loggedAt: (result[i].setId === s.id ? result[i].loggedAt : undefined) ?? idTime(s) ?? s.updated_at,
         ...(half !== 'right' ? {
           weight: String(displayWeight(Number(s.data.left_weight_kg ?? s.data.weight_kg), unit)),
           reps: String(s.data.left_reps ?? s.data.reps),
@@ -733,7 +725,7 @@ export class WorkoutStore {
         d.half = undefined;
         if (!validateSet(d.weight, d.reps, this.unit(entryId)).valid) throw Error('Invalid set.');
         this.logging(String(this.repo.get('entries', entryId)?.data.session_id), now);
-        d.setId = this.writeSet(entryId, index, d, d.setId).id; d.loggedAt = now;
+        d.setId = this.writeSet(entryId, index, d, d.setId ?? this.repo.idAt(now)).id; d.loggedAt = now;
         const entry = this.repo.get('entries', entryId)!;
         if (!this.pastMode(String(entry.data.session_id))) {
           this.persistTimerRest();
@@ -781,11 +773,11 @@ export class WorkoutStore {
         if (this.timer()?.setId === halfId) this.persistTimerRest();
         if (sideDone(d, other)) {
           d.half = undefined;
-          d.setId = this.writeSet(entryId, index, d, d.setId).id;
+          d.setId = this.writeSet(entryId, index, d, d.setId ?? this.repo.idAt(now)).id;
           if (!finished) { this.persistTimerRest(); this.startRest(entry, index, d.setId, now); }
         } else {
           d.half = side;
-          if (finished) d.setId = this.writeSet(entryId, index, d, d.setId).id;
+          if (finished) d.setId = this.writeSet(entryId, index, d, d.setId ?? this.repo.idAt(now)).id;
           else { this.persistTimerRest(); this.startRest(entry, index, halfId, now, true); }
         }
         d.loggedAt = now;
