@@ -26,7 +26,7 @@ const markLong = (s: SetView) => s.warm ? tr('wkWarmUp') : s.failure ? tr('wkFai
  * The timeline (`.body.rail`): the session as one line, top to bottom. Each exercise is a node on the line; the one in
  * focus opens up with its sets as small rows, and the set to do next as a card with big boxes and a wide Log button.
  */
-export function RailNav({ view, focus, col, onFocus, onBackground, footer, bottom, scroll, onScrollY, reveal, rail }: NavProps) {
+export function RailNav({ view, focus, col, onFocus, onClose, onBackground, footer, bottom, scroll, onScrollY, reveal, rail }: NavProps) {
   const { c, go } = col, ys = useRef<Record<string, number>>({}), { reduceMotion } = useTheme();
   const id = view.exercises[focus]?.entry.id;
   useEffect(() => {
@@ -50,7 +50,7 @@ export function RailNav({ view, focus, col, onFocus, onBackground, footer, botto
         <View>
           <View pointerEvents="none" style={{ position: 'absolute', left: 13, top: 14, bottom: 30, width: 2, borderRadius: 1, backgroundColor: c['hair-2'] }} />
           {view.exercises.map((e, ei) => <View key={e.entry.id} onLayout={ev => { ys.current[e.entry.id] = ev.nativeEvent.layout.y; }} style={{ paddingBottom: 18 }}>
-            <RailHead e={e} ei={ei} act={ei === focus} target={ei === focus ? rail.target : -1} col={col} open={ei === focus && rail.acts.trayOpen(e)} onPress={() => onFocus(ei)} onMore={() => rail.acts.more(e)} />
+            <RailHead e={e} ei={ei} act={ei === focus} target={ei === focus ? rail.target : -1} col={col} open={ei === focus && rail.acts.trayOpen(e)} onPress={() => ei === focus ? onClose() : onFocus(ei)} onMore={() => rail.acts.more(e)} />
             {/* The exercise's actions open as a tray under its name (mockup v35, inline). */}
             {ei === focus && <InlineTray open={rail.acts.trayOpen(e)} gap={8} style={{ marginLeft: 40, marginTop: 8 }} testID={`tray-${ei}`}>{rail.acts.tray(e)}</InlineTray>}
             {ei === focus && <RailSets e={e} ei={ei} col={col} ctx={rail} />}
@@ -78,8 +78,8 @@ function RailHead({ e, ei, act, target, col, open, onPress, onMore }: { e: Exerc
     : act && target >= 0 ? tr('wkRailSet', { n: target + 1, total: e.sets.length, time: clock(e.rest * 1000) })
       : first ? tr('wkSetsLine', { sets, set: shown(first) }) : sets;
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-    <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityState={{ selected: act }} accessibilityLabel={`${e.label}, ${sub}`}
-      accessibilityHint={act ? undefined : tr('wkGoTo', { name: e.label })} onPress={onPress}
+    <Tappable dim="row" testID={`exercise-${ei}`} accessibilityRole="button" accessibilityState={{ selected: act, expanded: act }} accessibilityLabel={`${e.label}, ${sub}`}
+      accessibilityHint={act ? tr('wkClose', { name: e.label }) : tr('wkGoTo', { name: e.label })} onPress={onPress}
       style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 36 }}>
       <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
         backgroundColor: e.all ? go : act ? c.text : c.bg,
@@ -101,7 +101,7 @@ function RailSets({ e, ei, col, ctx }: { e: ExerciseView; ei: number; col: Logge
   const open = (s: SetView) => ctx.tagOpen === `${e.entry.id}:${s.index}`;
   return <View style={{ paddingLeft: 40, marginTop: 6 }}>
     {ctx.strip(ei)}
-    {e.note != null && <NoteField value={e.note} name={e.label} col={col} onSave={text => acts.note(e, text)} />}
+    {e.note != null && <NoteField value={e.note} name={e.label} col={col} onSave={text => acts.note(e, text)} onLeave={text => acts.noteLeft(e, text)} />}
     <View style={{ gap: 2 }}>
       {e.sets.map(s => s.index === ctx.target
         ? <View key={s.index}>

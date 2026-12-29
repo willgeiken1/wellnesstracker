@@ -406,10 +406,10 @@ export class WorkoutStore {
     const s = this.repo.get('sessions', id), logged = this.entries(id).flatMap(e => this.drafts(e.id)).filter(holdsWork);
     if (!s || !logged.length) return undefined;
     // A half set from before this was kept has no time of its own.
-    const started = this.startedAt(s), last = Math.max(...logged.map(d => d.loggedAt ?? started));
-    // Every set is older than the start only once Keep going moved the start on: the last set then sits where it was carried
-    // on from (saved with the workout's row, for another phone).
-    return Math.min(now, Math.max(started, last < started ? this.repo.localGet<number>(keptKey(id)) ?? s.updated_at : last));
+    // Keep going moves the start on so that the time trained ends at that moment: the last set then counts from there, until
+    // a newer one. Another phone can't see when that was, but with every set older than the start, the workout's row says it.
+    const started = this.startedAt(s), kept = this.repo.localGet<number>(keptKey(id)) ?? 0, last = Math.max(kept, ...logged.map(d => d.loggedAt ?? started));
+    return Math.min(now, Math.max(started, last < started ? s.updated_at : last));
   }
   /** When a workout being finished now ended: now, or at its last set when it was left open. */
   endTime(id: string, now = Date.now()) {

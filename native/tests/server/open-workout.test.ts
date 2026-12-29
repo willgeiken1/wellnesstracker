@@ -147,6 +147,17 @@ describe('what the person chooses', () => {
     store.finish(id, { startedAt: Number(repo.get('sessions', id)!.data.started_at), finishedAt: store.endTime(id), notes: '' });
     expect(Number(repo.get('sessions', id)!.data.duration_ms)).toBeGreaterThanOrEqual(10 * MIN);
   });
+  test('a workout longer than the time away keeps its whole length when it is left open again', async () => {
+    const { store, repo } = await phone(), s = store.start(undefined, START), e = store.addExercise(s.id, 'Squat', 4);
+    // Six hours of sets, four hours away, then carried on: the moved start is before the last set.
+    for (const [i, h] of [2, 4, 6].entries()) { now = START + h * HOUR; store.editDraft(e.id, i, { weight: '100', reps: '8' }); store.toggleDone(e.id, i, now); }
+    now = START + 10 * HOUR; store.keepGoing(s.id);
+    expect(repo.get('sessions', s.id)!.data.started_at).toBe(START + 4 * HOUR);
+    now = START + 20 * HOUR;
+    expect(store.leftOpen()?.id).toBe(s.id);
+    store.finishAtLastSet(s.id);
+    expect(repo.get('sessions', s.id)!.data.duration_ms).toBe(6 * HOUR);
+  });
   test('logging a set in it carries it on the same way', async () => {
     const { store } = await phone(), { id, entry } = train(store);
     now = LATER;

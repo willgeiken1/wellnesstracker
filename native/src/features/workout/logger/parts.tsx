@@ -1,5 +1,5 @@
 import { t } from '@/i18n/en';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Icon } from '@/components/icon';
 import { alpha, font, mix, tabular, useKit } from '@/components/kit-style';
@@ -77,8 +77,12 @@ export function PrBadge({ col, edge }: { col: LoggerColors; edge?: string }) {
 }
 
 /** The note field under an exercise header. */
-export function NoteField({ value, name, col, onSave }: { value: string; name: string; col: LoggerColors; onSave: (v: string) => void }) {
+export function NoteField({ value, name, col, onSave, onLeave }: { value: string; name: string; col: LoggerColors; onSave: (v: string) => void; /** Taken off the screen with words not saved yet. */ onLeave: (v: string) => void }) {
   const [text, setText] = useState(value);
+  // Its exercise can close with the keyboard still up, before the field says it was left.
+  const latest = useRef({ text, value, onLeave });
+  useEffect(() => { latest.current = { text, value, onLeave }; });
+  useEffect(() => () => { const l = latest.current; if (l.text !== l.value) l.onLeave(l.text); }, []);
   return <View style={{ marginBottom: 10, flexDirection: 'row', gap: 8, alignItems: 'flex-start', paddingVertical: 10, paddingHorizontal: 12,
     borderRadius: 14, backgroundColor: col.field }}>
     <View style={{ marginTop: 2 }}><Icon name="note" size={16} color={col.c['text-muted']} /></View>
