@@ -6,7 +6,7 @@ import migrations from '../../src/data/migrations';
 import { Repository } from '../../src/data/repository';
 import { createPhoneBackup } from '../../src/phone-only/backup';
 import { commitImport, commitPendingAccountImport, nativeBackup, nativeBackupPlan, previewImport, restoreNativeLocal } from '../../src/features/importer/local';
-import { DEVICE_A } from '../../fixtures/sync';
+import { DEVICE_A, OWNER_A, OWNER_B } from '../../fixtures/sync';
 import { createLocalRoutinesStore, readStoredRoutines } from '../../src/features/routines/store';
 
 /** Photo files are kept in their own test; this restore holds no photo addresses. */
@@ -90,6 +90,50 @@ test('a backup restored while signed out follows the first account with its cust
     // It goes once.
     expect(guest.localGet('pwaPendingAccountPlan')).toBeNull();
     expect(commitPendingAccountImport(guest, account)).toBeNull();
+  } finally { sqlite.close(); }
+});
+
+test('an interrupted signed-out restore rolls back, retries once and leaves the next account alone', async () => {
+  const backup = await backupOf(r => r.save('sessions', { name: 'Fixture workout' }, ids.session), { timer: { seconds: 90 } });
+  const { sqlite, repo: guest } = await setup();
+  try {
+    const db = drizzle(sqliteClient(sqlite));
+    let n = 500;
+    const nextId = () => `30000000-0000-4000-8000-000000000${n++}`;
+    const first = new Repository(db, OWNER_A, DEVICE_A, nextId);
+    const other = new Repository(db, OWNER_B, DEVICE_A, nextId);
+    other.save('sessions', { name: 'Other workout' }, ids.session);
+    other.localSave('timer', { seconds: 30 });
+    const otherQueue = other.pending();
+    expect(otherQueue.map(p => p.row.id)).toEqual([ids.session]);
+    commitImport(guest, previewImport(guest, nativeBackupPlan(backup), 'merge', true), true);
+    restoreNativeLocal(guest, backup, new Set(), 'merge', noPhotos);
+
+    // Interrupt the last cleanup write, after the account rows and local details have been staged.
+    const save = guest.localSave.bind(guest);
+    let interrupted = false;
+    const cleanup = jest.spyOn(guest, 'localSave').mockImplementation((key, value) => {
+      save(key, value);
+      if (key === 'pwaPendingAccountLocal' && value === null) {
+        interrupted = true;
+        throw new Error('Synthetic interruption');
+      }
+    });
+    try { expect(() => commitPendingAccountImport(guest, first)).toThrow(); }
+    finally { cleanup.mockRestore(); }
+    expect(interrupted).toBe(true);
+    expect(first.list('sessions', true)).toEqual([]);
+    expect(first.localGet('timer')).toBeUndefined();
+    expect(first.pending()).toEqual([]);
+
+    expect(commitPendingAccountImport(guest, first)).toBe(1);
+    expect(first.get('sessions', ids.session)?.data.name).toBe('Fixture workout');
+    expect(first.pending().map(p => [p.row.owner_id, p.row.id])).toEqual([[OWNER_A, ids.session]]);
+    expect(first.localGet('timer')).toEqual({ seconds: 90 });
+    expect(commitPendingAccountImport(guest, other)).toBeNull();
+    expect(other.get('sessions', ids.session)?.data.name).toBe('Other workout');
+    expect(other.localGet('timer')).toEqual({ seconds: 30 });
+    expect(other.pending()).toEqual(otherQueue);
   } finally { sqlite.close(); }
 });
 
