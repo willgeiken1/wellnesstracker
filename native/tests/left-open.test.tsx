@@ -55,6 +55,11 @@ function leftOpen(logged = 3) {
 }
 const mount = () => render(<LeftOpenPrompt repository={mockRepository} access />, { wrapper });
 
+function Tile({ size }: { size: TileSize }) {
+  const { colors, mode } = useTheme(), f = FRAMES[size];
+  return <SessionTile page="training" id="session" size={size} style="A" options={{}} frame={f} body={{ w: f.w - 32, h: f.h - 32 }} colors={colors} tint={colors.training} mode={mode} reduceMotion editing={false} preview={false} />;
+}
+
 beforeEach(() => {
   jest.useFakeTimers(); jest.clearAllMocks(); mockPath = '/'; onApp = []; setCovered(false);
   sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
@@ -111,6 +116,20 @@ describe('Insight asks when it opens', () => {
     expect(sheet).toHaveBeenCalledTimes(1);
     await wait(LEFT_OPEN_AFTER_MS); await act(async () => { onApp.forEach(f => f('active')); }); await wait();
     expect(sheet).toHaveBeenCalledTimes(2);
+  });
+  test('a workout from days before the update stays whole until Discard workout is tapped twice', async () => {
+    const { store, id } = leftOpen(2);
+    const rows = () => JSON.stringify((['sessions', 'entries', 'sets'] as const).map(table => mockRepository.list(table, true)));
+    const before = rows(); expect(JSON.parse(before)[2]).toHaveLength(2);
+    // Opening Insight, drawing its tile, coming back days later, and every way out of the question but the second Discard.
+    await mount(); await render(<Tile size="M" />, { wrapper }); await wait(); expect(sheet).toHaveBeenCalledTimes(1); expect(rows()).toBe(before);
+    await tap('Not now'); expect(rows()).toBe(before);
+    await wait(72 * 60 * MIN); await act(async () => { onApp.forEach(f => f('active')); }); await wait();
+    expect(sheet).toHaveBeenCalledTimes(2); expect(rows()).toBe(before);
+    await tap('Discard workout'); await wait(300); expect(rows()).toBe(before);
+    await tap('Keep it'); await wait(); expect(rows()).toBe(before); expect(store.leftOpen()?.id).toBe(id);
+    askLeftOpen(); await tap('Discard workout'); await wait(300); await tap('Discard workout');
+    expect(rows()).not.toBe(before); expect(store.unfinishedSessions()).toHaveLength(0);
   });
   test('opening Insight again asks again', async () => {
     leftOpen(); const first = await mount(); await wait(); await first.unmount();
@@ -177,10 +196,6 @@ describe('Insight asks when it opens', () => {
 });
 
 describe('the workout tile', () => {
-  function Tile({ size }: { size: TileSize }) {
-    const { colors, mode } = useTheme(), f = FRAMES[size];
-    return <SessionTile page="training" id="session" size={size} style="A" options={{}} frame={f} body={{ w: f.w - 32, h: f.h - 32 }} colors={colors} tint={colors.training} mode={mode} reduceMotion editing={false} preview={false} />;
-  }
   test.each(['S', 'M', 'L'] as const)('%s shows the day and the sets, with no clock, and asks', async size => {
     leftOpen(); await mount(); await wait();
     await render(<Tile size={size} />, { wrapper });
