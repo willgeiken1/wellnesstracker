@@ -1340,7 +1340,7 @@ export const en = {
   foodOfTarget: 'of {g} g target', foodOfG: 'of {g} g', foodThatDay: 'that day', foodMealsAt40Of: '{n} of {of} meals at 40 g', foodCloseGapTo: 'Close the gap, adds to {meal}',
   foodNoCloser: 'Foods you log with protein show here.', foodOneServing: '1 serving', foodShowDetails: 'Show details',
   foodAddTo: 'Add {food} to {meal}', foodMealsLogged: 'meals logged', foodUpNext: 'Up next', foodProteinLeft: '{g} g protein left', foodGoalReached: 'Goal reached',
-  foodAddMealNamed: 'Add {meal}', foodNothingLoggedAdd: 'nothing logged. Add food', foodNotLoggedCap: 'Not logged', foodNothingYet: 'Nothing logged yet', foodNothingYetLower: 'nothing logged yet',
+  foodAddMealNamed: 'Add {meal}', foodNothingLoggedAdd: 'nothing logged. Add food', foodNotLoggedCap: 'Not logged', foodNothingYet: 'Nothing logged yet', foodNothingThatDay: 'Nothing logged', foodNothingYetLower: 'nothing logged yet',
   foodAddFoodTo: 'Add food to {meal}', foodCopyYesterday: 'Copy yesterday', foodCopyDay: 'Copy {day}', foodCopyFromDay: 'Copy {day}', foodForDay: 'For {date}', foodAlreadyLogged: 'Already logged', foodSavedMeals: 'Saved meals',
   foodAddContainer: 'Add {name}, {size}', foodWaterSoFar: '{v} of {goal} so far', foodWaterToGo: '{v} to go', foodDrinksToday: '{n} today', foodDrink: 'drink', foodDrinks: 'drinks',
   foodWeekAverage: 'Week average', foodWaterByDay: 'Water by day, goal {goal}', foodSoFar: 'so far', foodWeekBefore: 'week before', foodWeekBeforeCap: 'Week before',

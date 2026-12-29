@@ -258,7 +258,7 @@ const Meals: TileBody = ({ p, repo, d }) => {
   }
   return <View style={col}>
     <View>{v.meals.map((m, i) => {
-      const none = m.empty, sub = none ? t(d.isToday ? 'foodNothingYet' : 'foodNothingLogged') : foodsLine(m.items);
+      const none = m.empty, sub = none ? t(d.isToday ? 'foodNothingYet' : 'foodNothingThatDay') : foodsLine(m.items);
       return <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderTopWidth: i ? 1 : 0, borderTopColor: k.c.hair }}>
         <Tappable dim="row" accessibilityRole="button" onPress={() => open(m)}
           accessibilityLabel={`${m.name}${none ? `, ${t('foodNothingYetLower')}` : pv ? `, ${tx('foodGramsProtein', { g: roundOr(m.p) })}` : `, ${EN(d, m.kcal)} ${EL(d)}`}`}

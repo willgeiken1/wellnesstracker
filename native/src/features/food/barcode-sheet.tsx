@@ -73,7 +73,8 @@ export function BarcodeSheet({ repo, meal: asked }: { repo: Repository; meal?: s
   const hint = found ? t('foodBarcodeFound') : phase === 'busy' ? t('barcodeLoading') : t('foodLineUp');
 
   return <FoodSheet testID="food-barcode-sheet" bg="bg" header={<SheetHeader title={t('foodTileScan')} left={t('cancel')} onLeft={() => closeSheet()} />}>
-    <DayNote day={day} isToday={isToday} testID="food-barcode-day" />
+    {/* The header here is a band of its own, so the note stands a little clear of it. */}
+    {isToday ? null : <View style={{ paddingTop: 10 }}><DayNote day={day} isToday={isToday} testID="food-barcode-day" /></View>}
     <View accessible accessibilityRole="image" accessibilityLabel={found ? t('foodBarcodeFound') : t('foodCameraA11y')}
       style={{ height: CAM_H, marginHorizontal: -16, overflow: 'hidden', backgroundColor: k.c.bg }}>
       <Backdrop torch={torch} />
