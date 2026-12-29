@@ -29,7 +29,7 @@ const lower = (s: string) => s.toLowerCase();
 export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: string }) {
   const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
-  const { day, today, isToday } = useOpenFoodDay();
+  const { day, today, isToday } = useOpenFoodDay({ shortcut: true });
   const mealList = fresh(() => meals(repo), revision);
   const [first] = useState(() => asked && mealList.some(m => m.id === asked) ? asked : nextMealId(dayView(repo, day, { today })));
   const [q, setQ] = useState(''), [tab, setTab] = useState<Tab>('recent');

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { subscribeMinute } from '../shell/minute';
 import { useAwayStore } from '../shell/scene-away';
 import { attributedDay } from './model';
@@ -60,23 +60,32 @@ const read = (snapshot: string, held?: string) => {
 export function useFoodDay() { return read(useAwayStore(subscribe, shown)); }
 
 /* ---------- the day an open sheet or screen is for ---------- */
-const open: { day: string }[] = [];
+interface Hold { day: string; /** Moves this sheet to another day, for the one sheet a shortcut can land on while it is open. */ move?: (day: string) => void }
+const open: Hold[] = [];
 let anew = false;
 /** Logging opened from outside the Food tab (Home, a shortcut) is for today: a day picked earlier in Food's strip, or a
- * Food screen still open under the new one, must not quietly take the food. Food's own entry points keep its day. */
-export const logForToday = () => { pickFoodDay(null); anew = true; };
+ * Food screen still open under the new one, must not quietly take the food. Food's own entry points keep its day. When Log
+ * food is already in front, the shortcut lands on that same sheet, so it moves to today itself. */
+export function logForToday() {
+  pickFoodDay(null);
+  const front = open[open.length - 1];
+  if (front?.move) front.move(foodToday()); else anew = true;
+}
 const opensOn = () => (anew ? undefined : open[open.length - 1]?.day) ?? foodDay();
 /**
  * The day a Food sheet or pushed screen works on: the one shown when it opened, kept until it closes. The strip's day can
  * change underneath (today rolls over at 4 AM), and food must still land on the day the sheet has been showing. A sheet
- * opened from another one is for the same day.
+ * opened from another one is for the same day. `shortcut` is for Log food, which a shortcut can ask for while it is open.
  */
-export function useOpenFoodDay() {
-  const [day] = useState(opensOn);
+export function useOpenFoodDay({ shortcut = false }: { shortcut?: boolean } = {}) {
+  const [day, setDay] = useState(opensOn), hold = useRef<Hold>({ day });
+  useEffect(() => { hold.current.day = day; }, [day]);
   useEffect(() => {
-    const mine = { day }; open.push(mine); anew = false;
+    const mine = hold.current;
+    mine.move = shortcut ? setDay : undefined;
+    open.push(mine); anew = false;
     return () => { const i = open.indexOf(mine); if (i >= 0) open.splice(i, 1); };
-  }, [day]);
+  }, [shortcut]);
   return read(useAwayStore(subscribe, shown), day);
 }
 /** For tests: back to today with nothing burned. */

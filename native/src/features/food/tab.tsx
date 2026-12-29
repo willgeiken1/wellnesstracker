@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -108,7 +108,7 @@ export function FoodTab({ repo }: { repo: Repository }) {
     </StackGapContext.Provider>
     <DayStrip repo={repo} day={sel.day} today={sel.today} goal={todayView.goal} revision={revision} />
     {sel.isToday ? null : <DayBar day={sel.day} />}
-    <DayFade day={sel.day}>
+    <DayFade day={sel.day} still={!focused}>
       {/* The tiles' headers say the day, the meals logged and what is next: they are worked out again when those change. */}
       <TileGrid refresh={`${sel.day}|${sel.isToday}|${shown.logged}|${next}|${shown.left ?? ''}`} page="food" scrollRef={scrollRef} />
     </DayFade>
@@ -134,16 +134,17 @@ function DayBar({ day }: { day: string }) {
   </Animated.View>;
 }
 
-/** The tiles, which fade up again when the day they show changes. */
-function DayFade({ day, children }: { day: string; children: ReactNode }) {
+/** The tiles, which fade up again when the day they show changes. `still` while Food isn't in front: it goes back to today as
+ * another tab opens, and shouldn't blink on its way out. */
+function DayFade({ day, still, children }: { day: string; still: boolean; children: ReactNode }) {
   const { reduceMotion } = useKit(), seen = useRef(day), opacity = useSharedValue(1);
   useEffect(() => {
     if (seen.current === day) return;
     seen.current = day;
-    if (reduceMotion) return;
+    if (reduceMotion || still) return;
     opacity.set(0.35);
     opacity.set(withTiming(1, { duration: FADE_MS, easing: Easing.out(Easing.quad) }));
-  }, [day, opacity, reduceMotion]);
+  }, [day, still, opacity, reduceMotion]);
   const style = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return <Animated.View style={style}>{children}</Animated.View>;
 }
@@ -187,16 +188,20 @@ function DayStrip({ repo, day, today, goal, revision }: { repo: Repository; day:
   const wk = useSettingsPrefs()[0].units.week, days = useMemo(() => stripDays(today, wk), [today, wk]);
   const sums = daySums(repo, days.map(d => d.day), revision);
   const at = days.findIndex(d => d.day === day), week = at >= 0 && at < 7 ? 0 : 1, cell = (width - 32) / 7;
-  const strip = useRef<ComponentRef<typeof ScrollView>>(null), shownWeek = useRef(week);
-  // The day can change to one in the other week without a tap here (Back to today, a tapped column in a tile).
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null), was = useRef(day), shownWeek = useRef(week);
+  // The day can change without a tap here (Back to today, a tapped column in a tile), also after the strip was swiped to the
+  // other week: bring the week of the new day in view.
   useEffect(() => {
-    if (shownWeek.current === week) return;
     shownWeek.current = week;
+    if (was.current === day) return;
+    was.current = day;
     strip.current?.scrollTo({ x: week * width, animated: !reduceMotion });
-  }, [week, width, reduceMotion]);
-  // contentOffset opens on that week on iOS; the web ignores it, so the first layout scrolls there too.
+  }, [day, week, width, reduceMotion]);
+  // contentOffset opens on that week on iOS, and stays as it was: a new one would jump there and leave nothing to slide. The
+  // web ignores it, so the first layout scrolls there too.
+  const [opensAt] = useState(() => ({ x: week * width, y: 0 }));
   return <ScrollView ref={strip} horizontal pagingEnabled showsHorizontalScrollIndicator={false} accessibilityRole="none" accessibilityLabel={t('foodStripLabel')}
-    contentOffset={{ x: week * width, y: 0 }} onLayout={() => strip.current?.scrollTo({ x: shownWeek.current * width, animated: false })}
+    contentOffset={opensAt} onLayout={() => strip.current?.scrollTo({ x: shownWeek.current * width, animated: false })}
     style={{ flexGrow: 0, marginTop: -6, marginHorizontal: -16, marginBottom: 14 }}>
     {[0, 1].map(w => <View key={w} style={{ width, flexDirection: 'row', gap: 2, paddingHorizontal: 10 }}>
       <DayPill at={week === w ? at - w * 7 : -1} step={cell + 2} width={cell} />

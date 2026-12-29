@@ -461,13 +461,15 @@ function Timeline({ d, w, h, mh, mw = 6, target, ticks }: { d: Data; w: number; 
 const Timing: TileBody = ({ p, repo, d }) => {
   // The window is first meal to last meal, today too (the design's 7h 40m); the band on the line still runs on to now.
   const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : W.last! - W.first;
+  // Food with no times has no length to give; 0h would read as a window that was measured.
+  const length = W.first == null && d.view.items.length ? '–' : dur(span);
   const close = tg && W.first != null ? W.first + tg : null;
   const note = W.first == null ? W.none : tg ? W.live ? <>{t('foodWindowCloses')} <B>{hm(close!, d.ck)}</B></> : span <= tg ? tx('foodInsideWindow', { n: tg }) : tx('foodPastWindow', { d: dur(span - tg), n: tg })
     : <>{t('foodLastMeal')} <B>{hm(W.last!, d.ck)}</B></>;
-  if (p.size === 'S') return <View style={col}><Num v={dur(span)} fs={28} /><Sub style={{ marginTop: 4 }}>{W.first == null ? t(d.view.items.length ? 'foodNoWindow' : 'foodNoMealsYet') : `${W.live ? t('foodSoFarSince') : t('foodFrom')} ${hm(W.first, d.ck)}`}</Sub>
+  if (p.size === 'S') return <View style={col}><Num v={length} fs={28} /><Sub style={{ marginTop: 4 }}>{W.first == null ? t(d.view.items.length ? 'foodNoWindow' : 'foodNoMealsYet') : `${W.live ? t('foodSoFarSince') : t('foodFrom')} ${hm(W.first, d.ck)}`}</Sub>
     <View style={{ marginTop: 'auto' }}><Timeline d={d} w={p.body.w} h={26} mh={20} mw={5} target={tg} /><Sub style={{ marginTop: 8 }}>{note}</Sub></View></View>;
   const stats = <View style={{ alignItems: 'flex-end' }}><Sub>{t('foodFirst')} <B>{W.first != null ? hm(W.first, d.ck) : t('foodNone')}</B></Sub><Sub style={{ marginTop: 3 }}>{t('foodLast')} <B>{W.last != null ? hm(W.last, d.ck) : t('foodNone')}</B></Sub></View>;
-  const top = <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}><View style={{ flex: 1 }}><Num v={dur(span)} unit={W.live ? t('foodSoFar') : t('foodWindowWord')} fs={28} /><Sub style={{ marginTop: 4 }}>{note}</Sub></View>{stats}</View>;
+  const top = <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}><View style={{ flex: 1 }}><Num v={length} unit={W.live ? t('foodSoFar') : t('foodWindowWord')} fs={28} /><Sub style={{ marginTop: 4 }}>{note}</Sub></View>{stats}</View>;
   if (p.size === 'M') return <View style={col}>{top}<View style={{ marginTop: 'auto' }}><Timeline d={d} w={p.body.w} h={32} mh={26} mw={7} target={tg} ticks /></View></View>;
   const days = weekDays(d.day, d.wk), gw = p.body.w - 22, liveI = days.indexOf(d.today);
   const rows = days.slice(0, liveI >= 0 ? liveI : 7).map(day => { const items = repo.list('food_entries').filter(r => r.data.day === day && duringDay(r.updated_at, day)).map(r => hours(r.updated_at)); return items.length ? [Math.min(...items), Math.max(...items)] as const : null; });
