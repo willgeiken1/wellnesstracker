@@ -6,6 +6,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { DEVICE_A, OWNER_A } from '../../fixtures/sync';
 import { localDay } from '../../src/core/workout/rules';
 import { Repository } from '../../src/data/repository';
+import { timeInId, validateRow } from '../../src/data/rows';
 import { SyncEngine } from '../../src/data/sync/engine';
 import { saveProfileUnit } from '../../src/features/onboarding/model';
 import { LEFT_OPEN_AFTER_MS, WorkoutStore } from '../../src/data/workout/store';
@@ -253,9 +254,10 @@ describe('two phones', () => {
     }
   });
   // Before ids held their time, the set still at its own time, five minutes in, is the last one the other phone can be sure of.
-  test.each([['now', 10], ['before the update', 5]])('a weight fixed days later is not a new set on the other phone, for sets logged %s', async (when, min) => {
+  test.each([['now', 10], ['before the update', 5], ['before the update with an id that looks like a time', 5]])('a weight fixed days later is not a new set on the other phone, for sets logged %s', async (when, min) => {
     const a = await phone(), b = await phone(DEVICE_B);
-    if (when !== 'now') jest.spyOn(a.repo, 'idAt').mockImplementation(() => `f${randomUUID().slice(1)}`);
+    const looks = Math.floor((START + 290 * MIN) / 1000).toString(16);
+    if (when !== 'now') jest.spyOn(a.repo, 'idAt').mockImplementation(() => when === 'before the update' ? randomUUID() : `${looks}${randomUUID().slice(8)}`);
     const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
     open.push(one, two);
     const { id, entry } = train(a.store);
@@ -299,6 +301,21 @@ describe('two phones', () => {
     expect(b.repo.list('sets', true).filter(r => r.deleted_at !== null).length).toBeGreaterThan(0);
     expect(b.store.wasLeftOpen(id)).toBe(true); expect(b.store.lastSetAt(id)).toBeLessThan(START + HOUR);
     discardSession(b.store, id); discardSession(b.store, older.id); await two.sync();
+  });
+  test('the time in the id wins over one kept wrongly on the phone, also when the edit came 40 days later', async () => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    const { id, entry } = train(a.store);
+    now = START + 40 * 24 * HOUR; a.store.editDraft(entry, 1, { weight: '105' });
+    await one.sync(); await two.sync();
+    b.repo.localSave(`draft:${entry}`, b.store.drafts(entry).map(d => d.setId ? { ...d, loggedAt: now } : d));
+    now += MIN;
+    expect(b.store.wasLeftOpen(id)).toBe(true); expect(Math.round((b.store.lastSetAt(id)! - START) / MIN)).toBe(10);
+    // Ids made this way pass the same checks as any other, and nothing else is read as one.
+    const set = b.store.sets(entry)[1]!; expect(timeInId(set.id)).toBe(START + 10 * MIN); expect(() => validateRow(set)).not.toThrow();
+    expect(timeInId(randomUUID())).toBeUndefined();
+    discardSession(b.store, id); await two.sync();
   });
   test('a skipped set and one removed from another workout do not turn a fixed weight into a new set', async () => {
     const a = await phone(), b = await phone(DEVICE_B);

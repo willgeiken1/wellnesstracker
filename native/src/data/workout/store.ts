@@ -4,7 +4,7 @@ import { WorkoutOptions, type ExerciseOptions } from './options';
 import { t } from '../../i18n/en';
 import { Repository } from '../repository';
 import type { Row } from '../rows';
-import { compareRows } from '../rows';
+import { compareRows, timeInId } from '../rows';
 // Preference storage still lives under features; moving it into data is a separate layering cleanup.
 import { WorkoutPreferences } from '../../features/workout/preferences';
 import { attribute, cardKey, detectPR, displayWeight, fromKg, localDay, shouldShowCard, suggestion, toKg, validateDate, validateSet, weekOf, type Unit, type WorkingSet } from '../../core/workout/rules';
@@ -36,15 +36,14 @@ export interface Draft {
    * both sides are); a finished workout keeps it as a row with only that side's columns. */
   half?: Side;
   /** When it was logged. The set's row can't say: it changes again with every edit, and one logged on the Lock Screen is
-   * saved only once the app runs. A set from another phone takes the time in its id ({@link idTime}), or else its row's. */
+   * saved only once the app runs. A set from another phone takes the time in its id ({@link timeInId}), or else its row's. */
   loggedAt?: number;
 }
-/** When a set was logged, from its id ({@link Repository.idAt}). Undefined for one logged before ids held it: those are
- * random, so what they read as falls outside the month before the row was last saved in all but about 1 of 1,600. */
-const idTime = (set: Row) => {
-  const at = parseInt(set.id.slice(0, 8), 16) * 1000;
-  return at <= set.updated_at && set.updated_at - at < 30 * 86_400_000 ? at : undefined;
-};
+/** When a set was logged: the time in its id, or the one kept here where that is the same second; without either, its row's. */
+function loggedTime(set: Row, kept?: number) {
+  const at = timeInId(set.id);
+  return at === undefined ? kept ?? set.updated_at : kept !== undefined && Math.floor(kept / 1000) * 1000 === at ? kept : at;
+}
 /** Whether one side of a set is logged: both are once the set is, unless only one side was. */
 export const sideDone = (d: Pick<Draft, 'setId' | 'half'>, side: Side) => d.half ? d.half === side : !!d.setId;
 /** A half set still kept only on this phone: one side logged while the workout is going, with no row yet. */
@@ -418,7 +417,7 @@ export class WorkoutStore {
     const known = [started, this.repo.localGet<number>(keptKey(id)) ?? 0, s.device_id !== this.repo.device ? s.updated_at : 0];
     const unsure: number[] = [];
     for (const d of logged) {
-      const r = row(d), sure = !r || r.device_id === this.repo.device || idTime(r) !== undefined;
+      const r = row(d), sure = !r || r.device_id === this.repo.device || timeInId(r.id) !== undefined;
       // A half set from before its time was kept has none.
       (sure ? known : unsure).push(d.loggedAt ?? started);
     }
@@ -568,7 +567,7 @@ export class WorkoutStore {
         ...result[i],
         setId: s.id,
         half,
-        loggedAt: (result[i].setId === s.id ? result[i].loggedAt : undefined) ?? idTime(s) ?? s.updated_at,
+        loggedAt: loggedTime(s, result[i].setId === s.id ? result[i].loggedAt : undefined),
         ...(half !== 'right' ? {
           weight: String(displayWeight(Number(s.data.left_weight_kg ?? s.data.weight_kg), unit)),
           reps: String(s.data.left_reps ?? s.data.reps),
