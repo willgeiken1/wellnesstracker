@@ -282,6 +282,23 @@ describe('two phones', () => {
     expect(min).toBeGreaterThanOrEqual(5 * 60); expect(min).toBeLessThan(5 * 60 + 3);
     discardSession(b.store, s.id); await two.sync();
   });
+  test('a set removed from another workout does not turn a fixed weight into a new set', async () => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    const older = a.store.start(undefined, START - 48 * HOUR), row = a.store.addExercise(older.id, 'Row', 1);
+    a.store.editDraft(row.id, 0, { weight: '60', reps: '8' }); a.store.toggleDone(row.id, 0, START - 48 * HOUR + MIN);
+    a.store.finish(older.id, { startedAt: START - 48 * HOUR, finishedAt: START - 47 * HOUR, notes: '' });
+    now = START;
+    const { id, entry } = train(a.store);
+    now = START + 5 * HOUR; a.store.editDraft(entry, 1, { weight: '105' });
+    now += MIN; a.store.toggleDone(row.id, 0, now);
+    await one.sync(); await two.sync();
+    now += MIN;
+    expect(b.repo.list('sets', true).filter(r => r.deleted_at !== null).length).toBeGreaterThan(0);
+    expect(b.store.wasLeftOpen(id)).toBe(true); expect(b.store.lastSetAt(id)).toBeLessThan(START + HOUR);
+    discardSession(b.store, id); discardSession(b.store, older.id); await two.sync();
+  });
   test('a long workout carried on on one keeps its length on the other', async () => {
     const a = await phone(), b = await phone(DEVICE_B);
     const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));

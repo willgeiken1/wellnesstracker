@@ -404,24 +404,31 @@ export class WorkoutStore {
   /** When the workout's last set was logged, on this phone or another; undefined with none logged. */
   lastSetAt(id: string, now = Date.now()): number | undefined {
     const s = this.repo.get('sessions', id);
-    const logged = this.entries(id).flatMap(e => this.drafts(e.id)).filter(holdsWork);
+    const planned = this.entries(id).flatMap(e => this.drafts(e.id)), logged = planned.filter(holdsWork);
     if (!s || !logged.length) return undefined;
     const started = this.startedAt(s), elsewhere = (table: 'sessions' | 'sets', rowId?: string) => !!rowId && this.repo.get(table, rowId)?.device_id !== this.repo.device;
     // Keep going moves the start on so that the time trained ends at that moment: the last set then counts from there, until
     // a newer one. Another phone's Keep going is when it saved the workout's row, which nothing else saves before the end.
     const known = [started, this.repo.localGet<number>(keptKey(id)) ?? 0, elsewhere('sessions', id) ? s.updated_at : 0];
-    const others: number[] = [];
+    const others: { at: number; empty: number }[] = [];
     // A half set from before its time was kept has none.
-    for (const d of logged) (elsewhere('sets', d.setId) ? others : known).push(d.loggedAt ?? started);
+    let empty = 0;
+    for (const d of planned) {
+      if (!holdsWork(d)) empty++;
+      else if (elsewhere('sets', d.setId)) others.push({ at: d.loggedAt ?? started, empty });
+      else known.push(d.loggedAt ?? started);
+    }
     // Another phone's set only has its row's time, which an edit there moves. A set logged after this long would have moved
     // the workout's start on, so a time this far after every other one is an edit, and doesn't count. Unless what came
-    // between was itself unlogged or edited soon after it: each of those can stand for one more stretch of the workout.
-    others.sort((x, y) => x - y);
-    for (const at of others) {
+    // between was itself unlogged or edited soon after it: each of those can stand for one more stretch of the workout. A
+    // removed row doesn't say which workout it was in, so no more of them count than this one has sets left empty before it.
+    others.sort((x, y) => x.at - y.at);
+    for (const { at, empty: before } of others) {
       const gap = at - Math.max(...known);
       if (gap >= LEFT_OPEN_AFTER_MS) {
         const soon = (time: number) => time > at && time - at < LEFT_OPEN_AFTER_MS;
-        const moved = others.filter(soon).length + this.repo.list('sets', true).filter(r => r.deleted_at !== null && soon(r.updated_at)).length;
+        const removed = before && this.repo.list('sets', true).filter(r => r.deleted_at !== null && soon(r.updated_at)).length;
+        const moved = others.filter(o => soon(o.at)).length + Math.min(before, removed);
         if (gap >= LEFT_OPEN_AFTER_MS * (1 + moved)) continue;
       }
       known.push(at);
