@@ -744,6 +744,19 @@ describe('closing the open exercise (Mockup v46)', () => {
     await fireEvent.press(screen.getByTestId('exercise-0'));
     expect(screen.getByDisplayValue('Belt on the last set')).toBeTruthy();
   });
+  test('a note changed on another phone shows here, and closing never puts the old one back', async () => {
+    const { squat } = sample(), note = () => mockRepository.get('entries', squat.id)!.data.notes;
+    const synced = (notes: string) => act(async () => { mockRepository.save('entries', { ...squat.data, notes }, squat.id); });
+    await synced('Belt'); await open(); await synced('No belt');
+    expect(screen.getByDisplayValue('No belt')).toBeTruthy();
+    await fireEvent(screen.getByLabelText('Note for Squat'), 'blur'); expect(note()).toBe('No belt');
+    await fireEvent.press(screen.getByTestId('close-0')); expect(note()).toBe('No belt');
+    // The same once a note typed here was saved.
+    await fireEvent.press(screen.getByTestId('exercise-0'));
+    await fireEvent.changeText(screen.getByLabelText('Note for Squat'), 'Slow down '); await fireEvent(screen.getByLabelText('Note for Squat'), 'blur');
+    expect(note()).toBe('Slow down'); await synced('Slow up'); expect(screen.getByDisplayValue('Slow up')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('close-0')); expect(note()).toBe('Slow up');
+  });
   test('nothing opens by itself while it is closed, also when sets are logged elsewhere or an exercise is added', async () => {
     const { store, session, squat } = sample(); await open();
     await fireEvent.press(screen.getByTestId('close-0'));
