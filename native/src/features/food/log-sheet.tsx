@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Button, Chip, Chips, EmptyState, Icon, KitText, List, SearchField, SheetHeader, Tappable, useKit } from '@/components/kit';
 import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { addMany, comboKcal, comboProtein, mealName } from './actions';
-import { addToCart, cartItem, cartTotals, closeCart, inCart, openCart, removeCartAt, removeFromCart, setCartMeal, useCart } from './cart';
+import { addToCart, cartItem, cartTotals, currentCart, openCart, removeCartAt, removeFromCart, setCartMeal, useCart } from './cart';
 import { nextMealId, dayView, fullDate, num, plural, weekdayName } from './day';
 import { combos, meals, recentFoods, shiftDay, type Combo, type Food } from './model';
 import { foodRoutes } from './nav';
 import { searchableFoods } from './search';
-import { useOpenFoodDay } from './selection';
+import { foodToday, useOpenFoodDay } from './selection';
 import { ActionTile, closeSheet, foodAmount, foodKcal, foodKey, FoodRow, FoodSheet, foodSub, LinkRow } from './sheet';
 import { DayNote, MealSeg, SectionLabel } from './ui';
 import { fresh, useFoodRevision } from './use-food-revision';
@@ -29,22 +29,31 @@ const lower = (s: string) => s.toLowerCase();
 export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: string }) {
   const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
-  const { day, today, isToday } = useOpenFoodDay({ shortcut: true });
+  // A link to Log food while this sheet is in front: an empty sheet starts over on today, as a new one would. Food in the tray
+  // stays on the day and in the meal it was picked for, and the tray offers the move instead.
+  const [offered, setOffered] = useState(false), pickedMeal = useRef(false);
+  const { day, today, isToday, toToday } = useOpenFoodDay({ onLink: () => {
+    const now = foodToday();
+    if (day === now) return;
+    if (currentCart()?.items.length) { setOffered(true); return; }
+    toToday();
+    if (!pickedMeal.current) setCartMeal(nextMealId(dayView(repo, now, { today: now })));
+  } });
   const mealList = fresh(() => meals(repo), revision);
   const [first] = useState(() => asked && mealList.some(m => m.id === asked) ? asked : nextMealId(dayView(repo, day, { today })));
   const [q, setQ] = useState(''), [tab, setTab] = useState<Tab>('recent');
-  useEffect(() => { openCart(first); return () => closeCart(); }, [first]);
-  const cart = useCart(), meal = cart?.meal ?? first, items = cart?.items ?? [];
+  useEffect(() => openCart(first), [first]);
+  const cart = useCart(), meal = cart?.meal ?? first, items = cart?.items ?? [], has = (key: string) => items.some(i => i.key === key);
 
-  const recent = useMemo(() => recentFoods(repo).slice(0, 8), [repo, cart]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recent = fresh(() => recentFoods(repo).slice(0, 8), revision);
   const saved = fresh(() => combos(repo), revision), mine = fresh(() => repo.list('saved_foods'), revision).map((r): Food => ({ ...r.data, saved_food_id: r.id, amount_g: r.data.serving_g ?? null }));
   const query = q.trim(), results = searchableFoods(repo, meal).filter(f => !query || lower(String(f.name ?? '')).includes(lower(query))).slice(0, 12);
 
-  const toggle = (food: Food) => { const key = foodKey(food); if (inCart(key)) removeFromCart(key); else addToCart([cartItem(key, food)]); };
-  const toggleSaved = (c: Combo) => { const key = savedKey(c); if (inCart(key)) removeFromCart(key); else addToCart(c.foods.map(f => cartItem(key, f))); };
+  const toggle = (food: Food) => { const key = foodKey(food); if (has(key)) removeFromCart(key); else addToCart([cartItem(key, food)]); };
+  const toggleSaved = (c: Combo) => { const key = savedKey(c); if (has(key)) removeFromCart(key); else addToCart(c.foods.map(f => cartItem(key, f))); };
   const open = (food: Food, mineFood = false) => foodRoutes.item({ food, meal, day, source: mineFood || food.saved_food_id ? 'mine' : 'log' });
   const foodRow = (food: Food, i: number, mineFood = false) => {
-    const name = String(food.name ?? ''), kcal = foodKcal(food), on = inCart(foodKey(food)), amount = foodAmount(food, unit);
+    const name = String(food.name ?? ''), kcal = foodKcal(food), on = has(foodKey(food)), amount = foodAmount(food, unit);
     return <FoodRow key={`${foodKey(food)}-${i}`} first={i === 0} title={name} sub={foodSub(food, mineFood, unit)} kcal={kcal} on={on}
       openLabel={`${name}${amount ? `, ${amount}` : ''}${kcal == null ? '' : `, ${enAmt(kcal, u)}`}. ${t('foodShowDetails')}`} onOpen={() => open(food, mineFood)} onAdd={() => toggle(food)} />;
   };
@@ -58,7 +67,7 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
     : <EmptyState icon="clock" color="food" title={t('foodNothingRecent')} description={t('foodNothingRecentHint')} />;
   else if (tab === 'saved') body = <><SectionLabel title={t('foodSavedMeals')} /><List>
     {saved.slice(0, 5).map((c, i) => {
-      const kcal = comboKcal(c), on = inCart(savedKey(c)), foods = plural(c.foods.length, t('foodFood'), t('foodFoods'));
+      const kcal = comboKcal(c), on = has(savedKey(c)), foods = plural(c.foods.length, t('foodFood'), t('foodFoods'));
       return <FoodRow key={c.name} first={i === 0} title={c.name} sub={`${foods} · ${proteinNum(comboProtein(c))} g ${t('foodProteinLower')}`} kcal={kcal} on={on}
         openLabel={`${c.name}, ${foods}, ${enAmt(kcal, u)}`} onOpen={() => foodRoutes.saved(meal, c.name)} onAdd={() => toggleSaved(c)} />;
     })}
@@ -74,7 +83,9 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
         action={{ label: fill(t('foodEnterQ'), { q: query }), variant: 'secondary', onPress: () => foodRoutes.quick(meal, { name: query }) }} /></View>;
 
   const totals = cartTotals(items);
+  // The offer stands right over Log, where it shows however far the foods above are scrolled.
   const tray = items.length ? <>
+    {offered ? <DayNote day={day} isToday={isToday} testID="food-log-offer" onMove={toToday} /> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 10 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16 }}
       accessibilityLabel={t('foodToLog')}>
       {items.map((it, i) => <View key={`${it.key}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 220, minHeight: 36, paddingLeft: 12, paddingRight: 2, borderRadius: 999, backgroundColor: k.tint(k.c.food, 0.14) }}>
@@ -97,7 +108,7 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
 
   return <FoodSheet testID="food-log-sheet" header={<SheetHeader title={t('foodLogFood')} left={t('cancel')} onLeft={() => closeSheet()} />} footer={tray}>
     <DayNote day={day} isToday={isToday} testID="food-log-day" />
-    <View style={{ marginBottom: 12 }}><MealSeg label={t('foodMealLabel')} meals={mealList} value={meal} onChange={setCartMeal} /></View>
+    <View style={{ marginBottom: 12 }}><MealSeg label={t('foodMealLabel')} meals={mealList} value={meal} onChange={id => { pickedMeal.current = true; setCartMeal(id); }} /></View>
     <View style={{ marginBottom: 12 }}><SearchField placeholder={t('foodSearchFoods')} accessibilityLabel={t('foodSearchFoods')} value={q}
       onChangeText={v => { setQ(v); setTab(v.trim() ? 'results' : 'recent'); }} returnKeyType="search" testID="food-log-search" /></View>
     <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>

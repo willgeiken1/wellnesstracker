@@ -60,33 +60,36 @@ const read = (snapshot: string, held?: string) => {
 export function useFoodDay() { return read(useAwayStore(subscribe, shown)); }
 
 /* ---------- the day an open sheet or screen is for ---------- */
-interface Hold { day: string; /** Moves this sheet to another day, for the one sheet a shortcut can land on while it is open. */ move?: (day: string) => void }
+interface Hold { day: string; /** What this sheet does when a link asks for Log food while it is in front. */ onLink?: () => void }
 const open: Hold[] = [];
 let anew = false;
 /** Logging opened from outside the Food tab (Home, a shortcut) is for today: a day picked earlier in Food's strip, or a
- * Food screen still open under the new one, must not quietly take the food. Food's own entry points keep its day. When Log
- * food is already in front, the shortcut lands on that same sheet, so it moves to today itself. */
-export function logForToday() {
-  pickFoodDay(null);
+ * Food screen still open under the new one, must not quietly take the food. Food's own entry points keep its day. */
+export const logForToday = () => { pickFoodDay(null); anew = true; };
+/** The same for a link that opens Log food. When Log food is already in front, the link brings no new sheet but lands on that
+ * one, so the sheet decides: food waiting in its tray was picked for the day it shows, and never changes day on its own. */
+export function linkForToday() {
   const front = open[open.length - 1];
-  if (front?.move) front.move(foodToday()); else anew = true;
+  if (!front?.onLink) { logForToday(); return; }
+  pickFoodDay(null); front.onLink();
 }
 const opensOn = () => (anew ? undefined : open[open.length - 1]?.day) ?? foodDay();
 /**
  * The day a Food sheet or pushed screen works on: the one shown when it opened, kept until it closes. The strip's day can
  * change underneath (today rolls over at 4 AM), and food must still land on the day the sheet has been showing. A sheet
- * opened from another one is for the same day. `shortcut` is for Log food, which a shortcut can ask for while it is open.
+ * opened from another one is for the same day. `onLink` is for Log food, which a link can ask for while it is open; the sheet
+ * then goes to today with `toToday`, or asks first.
  */
-export function useOpenFoodDay({ shortcut = false }: { shortcut?: boolean } = {}) {
+export function useOpenFoodDay({ onLink }: { onLink?: () => void } = {}) {
   const [day, setDay] = useState(opensOn), hold = useRef<Hold>({ day });
+  useEffect(() => { hold.current.onLink = onLink; }, [onLink]);
   useEffect(() => { hold.current.day = day; }, [day]);
   useEffect(() => {
     const mine = hold.current;
-    mine.move = shortcut ? setDay : undefined;
     open.push(mine); anew = false;
     return () => { const i = open.indexOf(mine); if (i >= 0) open.splice(i, 1); };
-  }, [shortcut]);
-  return read(useAwayStore(subscribe, shown), day);
+  }, []);
+  return { ...read(useAwayStore(subscribe, shown), day), toToday: () => setDay(foodToday()) };
 }
 /** For tests: back to today with nothing burned. */
 export function resetFoodDay() { picked = null; burned = {}; open.length = 0; anew = false; clock = { at: '', day: '' }; version++; emit(); }

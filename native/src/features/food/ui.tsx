@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Line, Path } from 'react-native-svg';
-import { Icon, KitText, SegmentedControl, Tappable, alpha, mix, slopFor, useKit, useSelectionHaptic } from '@/components/kit';
+import { Button, Icon, KitText, SegmentedControl, Tappable, alpha, mix, slopFor, useKit, useSelectionHaptic } from '@/components/kit';
 import type { WaterIconName } from './water';
 import { capitals } from '@/components/kit-style';
 import { t } from '@/i18n/en';
@@ -157,13 +157,18 @@ export function MacroRings({ size, values }: { size: number; values: { frac: num
 
 /**
  * Which day a Food sheet writes to, shown only when it isn't today (Cole's menus audit, Nov 27: on an earlier day the
- * sheets showed the meal more clearly than the date). Today needs no note: it is what every sheet assumes.
+ * sheets showed the meal more clearly than the date). Today needs no note: it is what every sheet assumes. `onMove`
+ * puts Move to today at its end, for Log food when a link asked for today and the tray holds food for the day shown.
  */
-export function DayNote({ day, isToday, testID }: { day: string; isToday: boolean; testID?: string }) {
+export function DayNote({ day, isToday, testID, onMove }: { day: string; isToday: boolean; testID?: string; onMove?: () => void }) {
   const k = useKit();
   if (isToday) return null;
-  return <View testID={testID} accessible accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: 4, marginBottom: 12 }}>
+  const note = <View testID={testID} accessible accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: 4, ...onMove ? { flex: 1, minWidth: 0 } : { marginBottom: 12 } }}>
     <Icon name="cal" size={15} color={k.c.food} />
     <KitText weight={600} size={13.5} lineHeight={1.3} style={{ color: k.c.food, flexShrink: 1 }}>{fill(t('foodForDay'), { date: fullDate(day) })}</KitText>
+  </View>;
+  if (!onMove) return note;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+    {note}<Button variant="secondary" size="sm" color="food" label={t('foodMoveToToday')} onPress={onMove} />
   </View>;
 }
