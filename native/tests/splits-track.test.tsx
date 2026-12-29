@@ -1,7 +1,7 @@
 // The Split tile's track switches the day (Insight Mockup v40, Will Dec 17 "Tap the track"): a tap on a day makes it the
 // one up, the day it replaces waits on a ring and comes next, a tap on that ring puts it back, and the Today card follows
 // with the day's muscles and "X waits and comes next". Made-up sample data only.
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useEffect, type PropsWithChildren } from 'react';
 import { ThemeProvider, useTheme } from '../src/design/theme-provider';
 import { WorkoutStore } from '../src/data/workout/store';
@@ -87,7 +87,9 @@ describe('the track on the Split tile', () => {
     expect(v.now.then.slice(0, 2)).toEqual([0, 1]);
     expect(new TrainingData(mockRepository as never).plan().next?.name).toBe('Upper B');
     // Undo puts it back.
-    lastToast().undo!();
+    expect(screen.getByTestId('split-station-waits')).toBeTruthy();
+    await act(async () => { lastToast().undo!(); });
+    expect(screen.queryByTestId('split-station-waits')).toBeNull();
     expect(store.view()!.now).toMatchObject({ kind: 'planned', focus: 0 });
     expect(store.view()!.waits).toBe(-1);
   });
@@ -114,7 +116,8 @@ describe('the track on the Split tile', () => {
     const store = upperLower();
     await render(<Tile />, { wrapper });
     expect(splitTileLabel.more!().map(a => a.label)).toEqual(['Switch to Lower A', 'Switch to Upper B', 'Switch to Lower B']);
-    splitTileLabel.run!('track-1');
+    await act(async () => { splitTileLabel.run!('track-1'); });
+    expect(within(screen.getByTestId('split-station-0')).getByTestId('split-station-waits')).toBeTruthy();
     expect(store.view()!.now.focus).toBe(1);
   });
   test('a rest day takes no tap, and with a workout going the track is the tile\'s picture again', async () => {
@@ -148,8 +151,7 @@ describe('the Today card after a switch', () => {
     await render(<Today />, { wrapper });
     expect(screen.getByText('Chest, back, shoulders')).toBeTruthy();
     expect(screen.queryByTestId('today-card-waits')).toBeNull();
-    store.trackPick(1);
-    await render(<Today />, { wrapper });
+    await act(async () => { store.trackPick(1); });
     expect(screen.getByText('Lower A')).toBeTruthy();
     expect(screen.getByText('Upper A waits and comes next')).toBeTruthy();
   });
