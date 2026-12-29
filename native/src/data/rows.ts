@@ -12,6 +12,13 @@ export function supportsPurgeTimezone(tz: unknown): tz is string {
   try { new Intl.DateTimeFormat('en-US', {timeZone:tz}).format(0); return true; }
   catch { return false; }
 }
+/** The mark of an id that holds a time, version 1. It fixes 28 bits that are random in any other id, so none reads as one by
+ * chance (1 in 268 million), and leaves it a valid version 4 UUID for the server and for older versions of the app. */
+const TIMED = '-10f0-4001-';
+/** An id made from `random` that starts with a time, to the second. Unlike `updated_at` it never changes, on any phone. */
+export const timedId = (at: number, random: string) => Math.floor(at / 1000).toString(16).padStart(8, '0') + TIMED + random.slice(19);
+/** The time an id holds; undefined for every id without the mark. */
+export const timeInId = (id: string) => id.slice(8, 19) === TIMED ? parseInt(id.slice(0, 8), 16) * 1000 : undefined;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function compareRows(a: Row, b: Row): number {
   return a.updated_at === b.updated_at ? (a.device_id < b.device_id ? -1 : a.device_id > b.device_id ? 1 : 0) : a.updated_at < b.updated_at ? -1 : 1;

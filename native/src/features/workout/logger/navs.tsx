@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -27,12 +27,13 @@ export interface RailCtx {
 /** What every way of moving between exercises is handed: the session, which exercise has focus, how to draw a card or a
  * folded line, and the screen's own pieces (the buttons under the exercises, the bottom padding). */
 export interface NavProps {
-  view: LoggerView; focus: number; col: LoggerColors;
-  card: (ei: number, opts?: { eyebrow?: string; solo?: boolean }) => React.ReactNode;
+  view: LoggerView; /** The open exercise, or -1 with every one closed. */ focus: number; col: LoggerColors;
+  card: (ei: number, opts?: { eyebrow?: string; solo?: boolean; closes?: boolean }) => React.ReactNode;
   /** `at`: its place as shown right now, which follows a drag live (defaults to `ei`). */
   fold: (ei: number, next: boolean, at?: number) => React.ReactNode;
   /** The exercise after the focused one that still has sets to do, or -1. */ next: number;
   onFocus: (ei: number) => void;
+  /** Closes the open exercise, leaving every one a line (the list and the timeline). */ onClose: () => void;
   /** A tap on nothing in particular: tucks the number pad away. */ onBackground: () => void;
   footer: React.ReactNode; bottom: number;
   scroll: React.RefObject<Scroller | null>; onScrollY: (y: number) => void;
@@ -54,8 +55,8 @@ function Back({ onPress, children }: { onPress: () => void; children: React.Reac
 /** One long list (`.body` of `nav-list`): the summary strip, the focused exercise as a card and every other one folded to a
  * line, the next one ringed. Hold any exercise to drag it to another place, right in the list (components/drag-list). */
 export function ListNav(p: NavProps) {
-  const { view, focus, col, card, fold, next, onBackground, footer, bottom, scroll, reveal, onMove } = p;
-  const { reduceMotion } = useTheme(), host = useDragScrollHost();
+  const { view, focus, col, card, fold, next, onBackground, footer, bottom, scroll, onScrollY, reveal, onMove } = p;
+  const { reduceMotion } = useTheme(), host = useDragScrollHost(), settle = useSettle(scroll, reduceMotion);
   // Where each exercise sits: the list's own top plus the heights above it, as the rows are drawn in slots.
   const listY = useRef(0), hs = useRef<Record<string, number>>({});
   const id = view.exercises[focus]?.entry.id;
@@ -65,7 +66,8 @@ export function ListNav(p: NavProps) {
     const t = setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, yOf(id) - 8), animated: !reduceMotion }), 80);
     return () => clearTimeout(t);
   }, [reveal, id, scroll, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Animated.ScrollView ref={useMergedRef(scroll, host.ref)} testID="logger-exercises" {...scrollProps(p)} onContentSizeChange={host.onContentSizeChange}
+  return <Animated.ScrollView ref={useMergedRef(scroll, host.ref)} testID="logger-exercises" {...scrollProps(p)} onScroll={e => { const y = e.nativeEvent.contentOffset.y; settle.y(y); onScrollY(y); }}
+    onLayout={e => settle.view(e.nativeEvent.layout.height)} onContentSizeChange={(w, h) => { host.onContentSizeChange(w, h); settle.content(h); }}
     contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: bottom }}>
     <DragScrollProvider value={host.value}>
       <Back onPress={onBackground}>
@@ -75,7 +77,7 @@ export function ListNav(p: NavProps) {
             renderItem={(e, info) => {
               const ei = view.exercises.indexOf(e);
               return <Held id={e.entry.id} lifted={info.dragging} onHeight={h => { hs.current[e.entry.id] = h; }}>
-                {ei === focus ? card(ei) : fold(ei, ei === next, info.index)}
+                {ei === focus ? card(ei, { closes: true }) : fold(ei, ei === next, info.index)}
               </Held>;
             }} />
         </View>
@@ -83,6 +85,19 @@ export function ListNav(p: NavProps) {
       </Back>
     </DragScrollProvider>
   </Animated.ScrollView>;
+}
+/** Closing an exercise near the end of the list can leave it scrolled past its new end: it eases back to the end. */
+function useSettle(scroll: React.RefObject<Scroller | null>, reduceMotion: boolean) {
+  const at = useRef({ y: 0, view: 0, content: 0 });
+  return useMemo(() => ({
+    y: (y: number) => { at.current.y = y; },
+    view: (h: number) => { at.current.view = h; },
+    content: (h: number) => {
+      const a = at.current, shrunk = h < a.content, end = Math.max(0, h - a.view);
+      a.content = h;
+      if (shrunk && a.view > 0 && a.y > end) scroll.current?.scrollTo({ y: end, animated: !reduceMotion });
+    },
+  }), [scroll, reduceMotion]);
 }
 const entryKey = (e: ExerciseView) => e.entry.id;
 /** One ref callback that fills both the screen's scroller ref and the drag host's animated ref. */
