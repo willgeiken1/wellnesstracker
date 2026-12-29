@@ -11,7 +11,7 @@ import { removeFood } from './actions';
 import { clock, dayView, macrosComplete, monthDay, num, plural, shortDate, weekdayName, type FoodItem } from './day';
 import { combos, saveCombo, shiftDay } from './model';
 import { foodRoutes } from './nav';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { RowLine } from './sheet';
 import { MACRO_COLOR, SplitBar, macroPercents } from './ui';
 import { showToast } from '../shell/toast';
@@ -41,9 +41,10 @@ const g = (v: number | null) => v == null ? '–' : `${num(v)} g`;
 export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string }) {
   const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
-  const { day, today } = useFoodDay();
+  const { day, today, isToday } = useOpenFoodDay();
   const view = fresh(() => dayView(repo, day, { today }), revision), m = view.meals.find(x => x.id === id) ?? view.meals[0];
   const [editing, setEditing] = useState(false), [open, setOpen] = useState<string | null>(null);
+  const before = shiftDay(day, -1), previous = fresh(() => dayView(repo, before, { today }), revision);
   const empty = m.empty, isEditing = editing && !empty;
   const header = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, marginBottom: 18 }}>
     <View style={{ width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: k.tint(k.c.food, 0.16) }}><Icon name={m.icon} size={22} color={k.c.food} /></View>
@@ -65,7 +66,8 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
     <View style={{ height: 12 }} />
     <List>
       <ListRow icon="bookmark" color="food" title={t('foodSavedMeals')} sub={fill(t('foodNSaved'), { n: fresh(() => combos(repo), revision).length })} onPress={() => foodRoutes.saved(m.id)} />
-      <ListRow icon="copy" color="food" title={t('foodCopyYesterday')} sub={`${weekdayName(shiftDay(day, -1))}, ${enAmt(fresh(() => dayView(repo, shiftDay(day, -1), { today }), revision).eaten, u)}`} onPress={foodRoutes.copy} />
+      <ListRow icon="copy" color="food" title={isToday ? t('foodCopyYesterday') : fill(t('foodCopyDay'), { day: weekdayName(before) })}
+        sub={`${isToday ? `${weekdayName(before)}, ` : ''}${enAmt(previous.eaten, u)}`} onPress={() => foodRoutes.copy(previous.logged)} />
       <ListRow icon="bolt" color="food" title={t('foodTileQuick')} sub={t('foodJustCalories')} onPress={() => foodRoutes.quick(m.id)} />
     </List>
   </FoodPage>;

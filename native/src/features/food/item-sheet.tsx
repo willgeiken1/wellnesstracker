@@ -10,7 +10,7 @@ import { dayView, kcalOf, nextMealId, num } from './day';
 import { meals, portion, saveFood, saveReusable, type Food } from './model';
 import { itemTarget, type ItemTarget } from './nav';
 import { closeSheet, foodKey, FoodSheet } from './sheet';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { DayNote, MACRO_COLOR, MealSeg, PillStepper, SectionLabel, SplitBar, macroPercents } from './ui';
 import { useFoodRevision } from './use-food-revision';
 import { gramsOfOz, ozOf, useFoodWeightUnit, weightText, type FoodWeightUnit } from './weight';
@@ -79,7 +79,7 @@ export function ItemSheet({ repo }: { repo: Repository }) {
 function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
   // The day the opener asked for, not whatever day Food's strip shows: a tile's "today" shortcut and an entry being
   // edited both stay on their own day, so nothing lands on, or moves to, a day nobody picked.
-  const { today } = useFoodDay(), u = useEnergyUnit(), day = target.day || today;
+  const { today } = useOpenFoodDay(), u = useEnergyUnit(), day = target.day || today;
   const editing = !!target.entryId, inTray = !!currentCart() && !editing;
   // A tray already holding foods keeps its meal: moving it here would move those foods too, unseen.
   const [trayFixed] = useState(() => inTray && (currentCart()?.items.length ?? 0) > 0);
@@ -114,7 +114,7 @@ function ItemBody({ repo, target }: { repo: Repository; target: ItemTarget }) {
 
   return <FoodSheet testID="food-item-sheet" footer={footer}
     header={<SheetHeader title={editing ? t('foodEditFood') : t('foodDetails')} left={t('cancel')} onLeft={() => closeSheet()} />}>
-    {inTray ? null : <DayNote day={day} isToday={day === today} testID="food-item-day" />}
+    <DayNote day={day} isToday={day === today} testID="food-item-day" />
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>{/* .fd-ih: its 4 pt top margin folds into the header's */}
       <View style={{ flex: 1, minWidth: 0 }}>
         <KitText accessibilityRole="header" weight={700} size={25} lineHeight={1.15} tracking={-0.03}>{name}</KitText>

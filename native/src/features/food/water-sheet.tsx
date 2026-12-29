@@ -5,9 +5,9 @@ import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { addWater, dropWater } from './actions';
-import { clock, plural } from './day';
+import { clock, duringDay, plural } from './day';
 import { foodRoutes } from './nav';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { closeSheet, FoodSheet, RowLine } from './sheet';
 import { Caption, DayNote, PillStepper, SectionLabel, WaterIcon } from './ui';
 import { useFoodRevision } from './use-food-revision';
@@ -29,7 +29,7 @@ export function stepOther(oz: number, unit: WaterUnit, up: boolean) {
 export function WaterSheet({ repo }: { repo: Repository }) {
   useFoodRevision(repo);
   const k = useKit();
-  const { day, isToday } = useFoodDay();
+  const { day, isToday } = useOpenFoodDay();
   const s = readWater(repo), u = s.unit, l = litresOn(s, day), g = s.goal, left = g - l, log = [...drinksOn(s, day)].reverse();
   const [otherOz, setOther] = useState(other.oz);
   const pct = Math.round(l / g * 100);
@@ -68,17 +68,18 @@ export function WaterSheet({ repo }: { repo: Repository }) {
     </List>
     <SectionLabel title={isToday ? t('foodToday') : t('foodThatDayCap')} aside={log.length ? plural(log.length, t('foodDrink'), t('foodDrinks')) : undefined} asideNumeric />
     {log.length ? <List>
-      {log.map((d, i) => <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, paddingLeft: 16, paddingRight: 4 }}>
+      {log.map((d, i) => { const time = duringDay(d.at, day) ? clock(d.at) : null; return <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, paddingLeft: 16, paddingRight: 4 }}>
         {i > 0 && <RowLine inset={60} />}
         <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: k.tint(k.c.water, 0.16) }}><WaterIcon name={d.icon} size={18} color={k.c.water} /></View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <KitText weight={600} size={15.5} lineHeight={1.25} tracking={-0.01} numberOfLines={1}>{d.name}</KitText>
           <KitText weight={500} size={13} lineHeight={1.35} tracking={-0.02} color="text-muted" style={{ marginTop: 2 }}>{sizeText(d.oz, u)}</KitText>
         </View>
-        <KitText weight={700} size={15} tracking={-0.01} color="text-muted" testID={`water-time-${d.id}`}>{clock(d.at)}</KitText>
-        <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={fill(t('foodRemoveDrink'), { name: d.name, time: clock(d.at) })} onPress={() => dropWater(repo, day, d.id)}
+        {/* A drink added later for an earlier day has no time of its own to show. */}
+        {time ? <KitText weight={700} size={15} tracking={-0.01} color="text-muted" testID={`water-time-${d.id}`}>{time}</KitText> : null}
+        <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={time ? fill(t('foodRemoveDrink'), { name: d.name, time }) : fill(t('foodRemoveDrinkOnly'), { name: d.name })} onPress={() => dropWater(repo, day, d.id)}
           style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={16} color={k.c['text-muted']} /></Tappable>
-      </View>)}
+      </View>; })}
     </List> : <EmptyState icon="water" color="water" title={isToday ? t('foodNoWaterToday') : t('foodNoWaterDay')} description={t('foodNoWaterHint')} />}
     <Caption center>{fill(t('foodWaterGoalNote'), { goal: waterAmt(g, u) })}</Caption>
   </FoodSheet>;

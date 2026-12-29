@@ -8,9 +8,9 @@ import { addSaved, comboKcal, comboProtein } from './actions';
 import { addToCart, cartItem, currentCart } from './cart';
 import { dayView, kcalOf, nextMealId, num, plural } from './day';
 import { combos, meals, type Combo } from './model';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { closeSheet, FoodRow, FoodSheet, RowLine } from './sheet';
-import { MealSeg, SectionLabel } from './ui';
+import { DayNote, MealSeg, SectionLabel } from './ui';
 import { showToast } from '../shell/toast';
 import { fresh, useFoodRevision } from './use-food-revision';
 import { enAmt, enLabel, enNum, useEnergyUnit } from './energy';
@@ -29,9 +29,9 @@ export function matchSaved(list: Combo[], q: string) {
  */
 export function SavedSheet({ repo, meal: asked, open: opened }: { repo: Repository; meal?: string; open?: string }) {
   const revision = useFoodRevision(repo);
-  const { day, today } = useFoodDay(), u = useEnergyUnit();
+  const { day, today, isToday } = useOpenFoodDay(), u = useEnergyUnit();
   const inTray = !!currentCart();
-  const [meal, setMeal] = useState(() => currentCart()?.meal ?? (asked && meals(repo).some(m => m.id === asked) ? asked : nextMealId(dayView(repo, today, { today }))));
+  const [meal, setMeal] = useState(() => currentCart()?.meal ?? (asked && meals(repo).some(m => m.id === asked) ? asked : nextMealId(dayView(repo, day, { today }))));
   const [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(opened ?? null);
   const list = matchSaved(fresh(() => combos(repo), revision), q);
   const add = (c: Combo) => {
@@ -39,6 +39,7 @@ export function SavedSheet({ repo, meal: asked, open: opened }: { repo: Reposito
     if (addSaved(repo, day, meal, c)) closeSheet();
   };
   return <FoodSheet testID="food-saved-sheet" header={<SheetHeader title={t('foodSavedMeals')} left={t('cancel')} onLeft={() => closeSheet()} />}>
+    <DayNote day={day} isToday={isToday} testID="food-saved-day" />
     {inTray ? null : <View style={{ marginBottom: 12 }}><MealSeg label={t('foodMealLabel')} meals={fresh(() => meals(repo), revision)} value={meal} onChange={setMeal} /></View>}
     <SearchField placeholder={t('foodSearchSaved')} accessibilityLabel={t('foodSearchSaved')} value={q} onChangeText={setQ} returnKeyType="search" />
     <SectionLabel title={plural(list.length, t('foodSavedMealOne'), t('foodSavedMealMany'))} aside={t('foodTapToSee')} />

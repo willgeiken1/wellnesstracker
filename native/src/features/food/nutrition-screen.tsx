@@ -7,11 +7,11 @@ import { Badge, Card, Icon, KitText, List, ListFooter, ListRow, SectionHeader, S
 import type { Repository } from '@/data/repository';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
-import { dayView, daySums, known, macrosComplete, monthDay, num, weekDays, weekdayName } from './day';
+import { dayView, daySums, known, macrosComplete, monthDay, num, shortDate, weekDays, weekStart, weekdayName } from './day';
 import { useSettingsPrefs } from '@/features/settings/prefs';
 import { EnergyLegend } from './item-sheet';
 import { FoodPage } from './meal-screen';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { RowLine } from './sheet';
 import { nuNote, nutrients, type Nu } from './tiles/tiles';
 import { Cells, MACRO_COLOR, SectionLabel, macroPercents, meter } from './ui';
@@ -33,10 +33,12 @@ export const onTarget = (vals: (number | null)[], goal: number) => vals.filter(v
 /** Nutrition (`nutrition`): the day in detail (calories, where they came from, macros, other nutrients) or the week. */
 export function NutritionScreen({ repo }: { repo: Repository }) {
   useFoodRevision(repo);
+  const { day, today, isToday } = useOpenFoodDay(), wk = useSettingsPrefs()[0].units.week;
+  const thisWeek = weekStart(day, wk) === weekStart(today, wk);
   const [view, setView] = useState<'day' | 'week'>('day');
   return <FoodPage testID="food-nutrition-screen" back={t('food')} title={t('foodNutrition')}>
     <View style={{ marginTop: 8, marginBottom: 16 }}>
-      <SegmentedControl label={t('foodRange')} value={view} onChange={setView} options={[{ value: 'day', label: t('foodToday') }, { value: 'week', label: t('foodThisWeek') }]} />
+      <SegmentedControl label={t('foodRange')} value={view} onChange={setView} options={[{ value: 'day', label: isToday ? t('foodToday') : shortDate(day) }, { value: 'week', label: thisWeek ? t('foodThisWeek') : t('foodLastWeek') }]} />
     </View>
     {view === 'day' ? <DayPart repo={repo} /> : <WeekPart repo={repo} />}
   </FoodPage>;
@@ -44,7 +46,7 @@ export function NutritionScreen({ repo }: { repo: Repository }) {
 
 function DayPart({ repo }: { repo: Repository }) {
   const k = useKit(), u = useEnergyUnit();
-  const { day, today, isToday, burned } = useFoodDay();
+  const { day, today, isToday, burned } = useOpenFoodDay();
   const v = fresh(() => dayView(repo, day, { today, burned }), useFoodRevision(repo));
   // A share of the calories needs all three macros: with any unknown, the split is unknown, never drawn or spoken as 0%.
   const whole = macrosComplete(v.items);
@@ -117,7 +119,7 @@ function NuRow({ x, first }: { x: Nu; first: boolean }) {
 }
 
 function WeekPart({ repo }: { repo: Repository }) {
-  const { day, today } = useFoodDay(), u = useEnergyUnit();
+  const { day, today } = useOpenFoodDay(), u = useEnergyUnit();
   const revision = useFoodRevision(repo), pickedDay = fresh(() => dayView(repo, day, { today }), revision);
   const days = weekDays(day, useSettingsPrefs()[0].units.week), sums = daySums(repo, days, revision), goal = pickedDay.goal, pGoal = Math.round(pickedDay.goals.p);
   const water = fresh(() => readWater(repo), revision);

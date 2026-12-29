@@ -110,7 +110,7 @@ export const foodTiles: TilePageConfig = {
       render: pendingTile('food', 'net'),
     },
     {
-      id: 'fits', title: 'What fits today', sub: 'Saved meals that fit the calories you have left',
+      id: 'fits', title: 'What fits', sub: 'Saved meals that fit the calories you have left',
       icon: 'bookmark', color: 'food', group: 'Log faster', sizes: ['S', 'M', 'L'], size: 'M',
       label: 'Open saved meals',
       options: [

@@ -11,7 +11,7 @@ import { t } from '@/i18n/en';
 import { fill } from '../../tiles/ui';
 import type { TileRenderProps } from '../../tiles/types';
 import { addSaved, addWater, comboKcal, comboProtein, mealName, quickAdd } from '../actions';
-import { daySums, known, macrosComplete, roundOr, eatingWindow, foodsLine, grams, kcalOf, num, oftenFoods, plural, shortDate, streak, weekDays, weekday, weekLetters, weekNames, type DayView, type WeekFirst } from '../day';
+import { daySums, dayView, duringDay, known, macrosComplete, roundOr, eatingWindow, foodsLine, grams, kcalOf, num, oftenFoods, plural, shortDate, streak, weekDays, weekday, weekLetters, weekNames, weekdayName, type DayView, type WeekFirst } from '../day';
 import { combos, recentFoods, shiftDay, type Food } from '../model';
 import { foodRoutes } from '../nav';
 import { burnedOn, pickFoodDay } from '../selection';
@@ -204,7 +204,7 @@ const Protein: TileBody = ({ p, repo, d }) => {
     <Sub style={{ marginTop: 5 }}>{togo == null ? t('foodNotOnFoods') : togo > 0 ? <><B>{togo} g</B> {t('foodToGoWord')}{d.isToday ? '' : ` ${t('foodThatDay')}`}</> : t('foodTargetMet')}{meal ? ` · ${tx('foodMealsAt40Of', { n: hitM, of: nMeals })}` : ''}</Sub>
     <View style={{ marginTop: 14 }}>{meal ? <MealBars d={d} rowH={20} gap={6} w={p.body.w} /> : wkCols(64, 22)}</View>
     <View style={{ marginTop: 'auto' }}>
-      <Kick style={{ marginBottom: 4 }}>{d.isToday ? tx('foodCloseGapTo', { meal: mn }) : t('foodCloseGapToday')}</Kick>
+      <Kick style={{ marginBottom: 4 }}>{tx('foodCloseGapTo', { meal: mn })}</Kick>
       {closers.length ? closers.map((f, i) => <FoodQuickRow key={String(f.name)} f={f} h={38} first={i === 0} repo={repo} d={d} sm />) : <Sub>{t('foodNoCloser')}</Sub>}
     </View>
   </View>;
@@ -214,25 +214,25 @@ function FoodQuickRow({ f, h, first, repo, d, sm, sub }: { f: Food; h: number; f
   const serving = typeof f.amount_g === 'number' ? `${grams(f.amount_g)} g` : t('foodOneServing');
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: h, borderTopWidth: first ? 0 : 1, borderTopColor: k.c.hair }}>
     <Tappable dim="row" accessibilityRole="button" accessibilityLabel={`${name}, ${serving}${pg != null ? `, ${tx('foodGramsProtein', { g: pg })}` : ''}${kcal != null ? `, ${EN(d, kcal)} ${EL(d)}` : ''}. ${t('foodShowDetails')}`}
-      onPress={() => foodRoutes.item({ food: f, meal: d.next, day: d.today })} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' }}>
+      onPress={() => foodRoutes.item({ food: f, meal: d.next, day: d.day })} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Title size={sm ? 13.5 : 14}>{sm ? name.split(',')[0] : name}</Title>
         <Sub size={11.5}>{sub ?? `${serving}${kcal != null ? ` · ${EN(d, kcal)} ${EL(d)}` : ''}`}</Sub>
       </View>
       {sm && pg != null ? <KitText weight={700} size={14.5} lineHeight={1} numeric>{pg}<TextGap pt={3} /><KitText weight={600} tracking={0} size={11} color="text-muted">g</KitText></KitText> : null}
     </Tappable>
-    <Plus label={tx('foodAddTo', { food: name, meal: mealName(repo, d.next).toLowerCase() })} onPress={() => quickAdd(repo, d.today, d.next, f)} />
+    <Plus label={tx('foodAddTo', { food: name, meal: mealName(repo, d.next).toLowerCase() })} onPress={() => quickAdd(repo, d.day, d.next, f)} />
   </View>;
 }
 
 /* 4. Meals */
 const Meals: TileBody = ({ p, repo, d }) => {
-  const k = useKit(), shade = useShade(), v = d.view, pv = p.options.value === 'p', today = d.isToday;
+  const k = useKit(), shade = useShade(), v = d.view, pv = p.options.value === 'p';
   const val = (m: DayView['meals'][number]) => pv ? <>{roundOr(m.p)}<TextGap pt={3} /><KitText weight={600} tracking={0} size={11} color="text-muted">g</KitText></> : <>{EN(d, m.kcal)}<TextGap pt={3} /><KitText weight={600} tracking={0} size={11} color="text-muted">{EL(d)}</KitText></>;
   const open = (m: DayView['meals'][number]) => m.empty ? foodRoutes.log(m.id) : foodRoutes.meal(m.id);
   if (p.size === 'S') {
     const nx = v.meals.find(m => m.empty);
-    if (!today || !nx) return <View style={col}><Num v={String(v.logged)} unit={tx('foodOfN', { n: v.meals.length })} fs={30} /><Sub style={{ marginTop: 4 }}>{t('foodMealsLogged')}</Sub>
+    if (!nx) return <View style={col}><Num v={String(v.logged)} unit={tx('foodOfN', { n: v.meals.length })} fs={30} /><Sub style={{ marginTop: 4 }}>{t('foodMealsLogged')}</Sub>
       <View style={{ marginTop: 'auto', gap: 4 }}>{v.meals.map((m, i) => <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
         <Dot color={shade(i)} /><Sub size={11.5} style={{ flex: 1 }}>{m.name}</Sub><Sub size={11.5} color="text">{pv ? `${roundOr(m.p)} g` : EN(d, m.kcal)}</Sub></View>)}</View></View>;
     return <View style={col}>
@@ -246,7 +246,7 @@ const Meals: TileBody = ({ p, repo, d }) => {
     const w = (p.body.w - 8) / 2;
     return <View style={col}><View style={{ marginTop: 'auto', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{v.meals.slice(0, 4).map(m => {
       const none = m.empty;
-      return <Tappable key={m.id} dim="fill" disabled={!today} accessibilityRole={today ? 'button' : undefined}
+      return <Tappable key={m.id} dim="fill" accessibilityRole="button"
         accessibilityLabel={`${m.name}${none ? `, ${t('foodNothingLoggedAdd')}` : `, ${EN(d, m.kcal)} ${EL(d)}, ${tx('foodGramsProtein', { g: roundOr(m.p) })}`}`} onPress={() => open(m)}>
         <Plate w={w} h={55} none={none} style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 9, paddingRight: 8 }}>
           <Ic name={m.icon} outline={none} />
@@ -258,9 +258,9 @@ const Meals: TileBody = ({ p, repo, d }) => {
   }
   return <View style={col}>
     <View>{v.meals.map((m, i) => {
-      const none = m.empty, sub = none ? t('foodNothingYet') : today ? foodsLine(m.items) : tx('foodGProtein', { g: roundOr(m.p) });
+      const none = m.empty, sub = none ? t(d.isToday ? 'foodNothingYet' : 'foodNothingLogged') : foodsLine(m.items);
       return <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderTopWidth: i ? 1 : 0, borderTopColor: k.c.hair }}>
-        <Tappable dim="row" disabled={!today} accessibilityRole={today ? 'button' : undefined} onPress={() => open(m)}
+        <Tappable dim="row" accessibilityRole="button" onPress={() => open(m)}
           accessibilityLabel={`${m.name}${none ? `, ${t('foodNothingYetLower')}` : pv ? `, ${tx('foodGramsProtein', { g: roundOr(m.p) })}` : `, ${EN(d, m.kcal)} ${EL(d)}`}`}
           style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' }}>
           <Ic name={m.icon} outline={none} />
@@ -271,14 +271,15 @@ const Meals: TileBody = ({ p, repo, d }) => {
           </View>
           {none ? null : <KitText weight={700} size={14.5} lineHeight={1} numeric>{val(m)}</KitText>}
         </Tappable>
-        {today ? <Plus label={tx('foodAddFoodTo', { meal: m.name.toLowerCase() })} onPress={() => foodRoutes.log(m.id)} /> : null}
+        <Plus label={tx('foodAddFoodTo', { meal: m.name.toLowerCase() })} onPress={() => foodRoutes.log(m.id)} />
       </View>;
     })}</View>
     <View style={{ marginTop: 'auto' }}>
-      {today ? <View style={{ flexDirection: 'row', gap: 8 }}>
-        <TileButton sm ghost icon="copy" label={t('foodCopyYesterday')} onPress={foodRoutes.copy} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TileButton sm ghost icon="copy" label={d.isToday ? t('foodCopyYesterday') : tx('foodCopyDay', { day: weekdayName(shiftDay(d.day, -1)) })}
+          onPress={() => foodRoutes.copy(dayView(repo, shiftDay(d.day, -1), { today: d.today }).logged)} />
         <TileButton sm ghost icon="bookmark" label={t('foodSavedMeals')} onPress={() => foodRoutes.saved(d.next)} />
-      </View> : <Sub>{tx('foodLoggedClosed', { day: shortDate(d.day) })}</Sub>}
+      </View>
     </View>
   </View>;
 };
@@ -294,7 +295,7 @@ function WaterButton({ c, compact, onPress, unit }: { c: Container; compact: boo
   </Tappable>;
 }
 function WaterRow({ cs, repo, d, compact, style }: { cs: Container[]; repo: Repository; d: Data; compact?: boolean; style?: object }) {
-  return <View style={[{ flexDirection: 'row', gap: 8 }, style]}>{cs.map(c => <WaterButton key={c.id} c={c} unit={d.water.unit} compact={!!compact || cs.length > 2} onPress={() => addWater(repo, d.today, { c })} />)}</View>;
+  return <View style={[{ flexDirection: 'row', gap: 8 }, style]}>{cs.map(c => <WaterButton key={c.id} c={c} unit={d.water.unit} compact={!!compact || cs.length > 2} onPress={() => addWater(repo, d.day, { c })} />)}</View>;
 }
 const Water: TileBody = ({ p, repo, d }) => {
   const k = useKit(), W = d.water, u = W.unit, l = litresOn(W, d.day), goal = W.goal, left = Math.max(0, goal - l), qs = quickContainers(W), un = unitLabel(u);
@@ -305,21 +306,22 @@ const Water: TileBody = ({ p, repo, d }) => {
   if (p.size === 'S') {
     if (!showLeft) big = <Num v={waterNum(l, u)} unit={un} fs={30} />;
     return <View style={col}>{big}<Sub style={{ marginTop: 4 }}>{togo}</Sub><View style={{ marginTop: 'auto' }}>{cells(12)}</View>
-      {d.isToday ? <WaterRow cs={qs.slice(0, 2)} repo={repo} d={d} compact style={{ marginTop: 10 }} /> : <Sub style={{ marginTop: 12 }}>{dayLabel(d)}</Sub>}</View>;
+      <WaterRow cs={qs.slice(0, 2)} repo={repo} d={d} compact style={{ marginTop: 10 }} /></View>;
   }
   const days = weekDays(d.day, d.wk), ww = days.map(x => x > d.today ? null : litresOn(W, x));
   const past = ww.slice(0, 6).filter((x): x is number => x != null);
+  const drinks = plural((W.log[d.day] ?? []).length, t('foodDrink'), t('foodDrinks'));
   const head = <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
     <View style={{ flex: 1 }}>{big}<Sub style={{ marginTop: 4 }}>{togo}</Sub></View>
-    {p.size === 'M' ? d.isToday ? <Sub style={{ flexShrink: 0 }}>{tx('foodDrinksToday', { n: plural((W.log[d.day] ?? []).length, t('foodDrink'), t('foodDrinks')) })}</Sub> : null
+    {p.size === 'M' ? <Sub style={{ flexShrink: 0 }}>{d.isToday ? tx('foodDrinksToday', { n: drinks }) : drinks}</Sub>
       : <Sub>{t('foodWeekAverage')} <B>{waterAmt(past.length ? past.reduce((a, b) => a + b, 0) / past.length : 0, u)}</B></Sub>}
   </View>;
   if (p.size === 'M') return <View style={col}>{head}<View style={{ marginTop: 12 }}>{cells(20)}</View>
-    {d.isToday ? <WaterRow cs={qs} repo={repo} d={d} style={{ marginTop: 'auto' }} /> : <Sub style={{ marginTop: 'auto' }}>{shortDate(d.day)}</Sub>}</View>;
+    <WaterRow cs={qs} repo={repo} d={d} style={{ marginTop: 'auto' }} /></View>;
   return <View style={col}>{head}<View style={{ marginTop: 12 }}>{cells(20)}</View>
     <View style={{ marginTop: 14 }}><Cols vals={ww} H={100} cw={18} max={goal * 1.25} goal={goal} sel={weekday(d.day, d.wk)} live={days.indexOf(d.today)} color="water" labels={weekLetters(d.wk)}
       onDay={live(p) ? dayIndexTap(d, p) : undefined} vfmt={x => waterNum(x, u)} aria={(i, x) => `${weekNames(d.wk)[i]}, ${x == null ? t('foodNothingLogged') : waterAmt(x, u)}`} label={tx('foodWaterByDay', { goal: waterAmt(goal, u) })} /></View>
-    {d.isToday ? <WaterRow cs={qs} repo={repo} d={d} style={{ marginTop: 'auto' }} /> : <Sub style={{ marginTop: 'auto' }}>{tx('foodLoggedClosed', { day: shortDate(d.day) })}</Sub>}
+    <WaterRow cs={qs} repo={repo} d={d} style={{ marginTop: 'auto' }} />
   </View>;
 };
 
@@ -437,12 +439,13 @@ const TICKS = [6, 12, 18, 22];
 function windowOf(d: Data) {
   const v = d.view, w = eatingWindow(v), now = hours(Date.now());
   const ms = v.meals.filter(m => !m.empty && m.time).map((m, i) => ({ t: hours(m.time!), k: m.kcal, i: v.meals.indexOf(m) + 0 * i }));
-  return { meals: ms, first: w ? hours(w.first) : null, last: w ? hours(w.last) : null, live: d.isToday, now };
+  // Food logged later for this day has no time of its own, so there may be food and no window.
+  return { meals: ms, none: t(v.items.length ? 'foodNoTimes' : 'foodNothingLoggedYet'), first: w ? hours(w.first) : null, last: w ? hours(w.last) : null, live: d.isToday, now };
 }
 function Timeline({ d, w, h, mh, mw = 6, target, ticks }: { d: Data; w: number; h: number; mh: number; mw?: number; target: number; ticks?: boolean }) {
   const k = useKit(), shade = useShade(), W = windowOf(d), base = h - 3, end = W.live ? Math.max(W.last ?? 0, W.now) : W.last;
   return <View accessible accessibilityRole="image" style={{ height: h, width: w, marginBottom: ticks ? 17 : 0 }}
-    accessibilityLabel={W.first == null ? t('foodNothingLoggedYet') : tx('foodWindowA11y', { from: hm(W.first, d.ck), to: hm(W.last!, d.ck) }) + (W.live ? ` ${t('foodSoFar')}` : '') + (target ? `, ${tx('foodTargetHours', { n: target })}` : '')}>
+    accessibilityLabel={W.first == null ? W.none : tx('foodWindowA11y', { from: hm(W.first, d.ck), to: hm(W.last!, d.ck) }) + (W.live ? ` ${t('foodSoFar')}` : '') + (target ? `, ${tx('foodTargetHours', { n: target })}` : '')}>
     <View style={{ position: 'absolute', left: 0, right: 0, top: base - 1, height: 2, borderRadius: 1, backgroundColor: k.c['hair-2'] }} />
     {W.first != null ? <View style={{ position: 'absolute', left: X(W.first, w), width: Math.max(4, X(end!, w) - X(W.first, w)), top: base - 2.5, height: 5, borderRadius: 999,
       backgroundColor: k.dark ? mix(k.c.food, k.c['surface-2'], 0.48) : mix(k.c.food, k.c.surface, 0.34) }} /> : null}
@@ -459,15 +462,15 @@ const Timing: TileBody = ({ p, repo, d }) => {
   // The window is first meal to last meal, today too (the design's 7h 40m); the band on the line still runs on to now.
   const k = useKit(), W = windowOf(d), tg = Number(p.options.target) || 0, span = W.first == null ? 0 : W.last! - W.first;
   const close = tg && W.first != null ? W.first + tg : null;
-  const note = W.first == null ? t('foodNothingLoggedYet') : tg ? W.live ? <>{t('foodWindowCloses')} <B>{hm(close!, d.ck)}</B></> : span <= tg ? tx('foodInsideWindow', { n: tg }) : tx('foodPastWindow', { d: dur(span - tg), n: tg })
+  const note = W.first == null ? W.none : tg ? W.live ? <>{t('foodWindowCloses')} <B>{hm(close!, d.ck)}</B></> : span <= tg ? tx('foodInsideWindow', { n: tg }) : tx('foodPastWindow', { d: dur(span - tg), n: tg })
     : <>{t('foodLastMeal')} <B>{hm(W.last!, d.ck)}</B></>;
-  if (p.size === 'S') return <View style={col}><Num v={dur(span)} fs={28} /><Sub style={{ marginTop: 4 }}>{W.first == null ? t('foodNoMealsYet') : `${W.live ? t('foodSoFarSince') : t('foodFrom')} ${hm(W.first, d.ck)}`}</Sub>
+  if (p.size === 'S') return <View style={col}><Num v={dur(span)} fs={28} /><Sub style={{ marginTop: 4 }}>{W.first == null ? t(d.view.items.length ? 'foodNoWindow' : 'foodNoMealsYet') : `${W.live ? t('foodSoFarSince') : t('foodFrom')} ${hm(W.first, d.ck)}`}</Sub>
     <View style={{ marginTop: 'auto' }}><Timeline d={d} w={p.body.w} h={26} mh={20} mw={5} target={tg} /><Sub style={{ marginTop: 8 }}>{note}</Sub></View></View>;
   const stats = <View style={{ alignItems: 'flex-end' }}><Sub>{t('foodFirst')} <B>{W.first != null ? hm(W.first, d.ck) : t('foodNone')}</B></Sub><Sub style={{ marginTop: 3 }}>{t('foodLast')} <B>{W.last != null ? hm(W.last, d.ck) : t('foodNone')}</B></Sub></View>;
   const top = <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}><View style={{ flex: 1 }}><Num v={dur(span)} unit={W.live ? t('foodSoFar') : t('foodWindowWord')} fs={28} /><Sub style={{ marginTop: 4 }}>{note}</Sub></View>{stats}</View>;
   if (p.size === 'M') return <View style={col}>{top}<View style={{ marginTop: 'auto' }}><Timeline d={d} w={p.body.w} h={32} mh={26} mw={7} target={tg} ticks /></View></View>;
   const days = weekDays(d.day, d.wk), gw = p.body.w - 22, liveI = days.indexOf(d.today);
-  const rows = days.slice(0, liveI >= 0 ? liveI : 7).map(day => { const items = repo.list('food_entries').filter(r => r.data.day === day).map(r => hours(r.updated_at)); return items.length ? [Math.min(...items), Math.max(...items)] as const : null; });
+  const rows = days.slice(0, liveI >= 0 ? liveI : 7).map(day => { const items = repo.list('food_entries').filter(r => r.data.day === day && duringDay(r.updated_at, day)).map(r => hours(r.updated_at)); return items.length ? [Math.min(...items), Math.max(...items)] as const : null; });
   const lens = rows.filter((x): x is readonly [number, number] => !!x).map(x => x[1] - x[0]), avgL = lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length : null;
   return <View style={col}>{top}
     <View style={{ marginTop: 'auto' }}>
@@ -548,7 +551,7 @@ const Quick: TileBody = ({ p, repo, d }) => {
         <Title size={p.size === 'S' ? 13 : 14}>{c.name}</Title>
         <Sub size={11.5}>{p.size === 'S' ? `${EN(d, comboKcal(c))} ${EL(d)}` : `${plural(c.foods.length, t('foodFood'), t('foodFoods'))} · ${EN(d, comboKcal(c))} ${EL(d)} · ${gramsOrDash(comboProtein(c))}`}</Sub>
       </Tappable>
-      <Plus label={tx('foodAddTo', { food: c.name, meal: mn })} onPress={() => addSaved(repo, d.today, d.next, c)} />
+      <Plus label={tx('foodAddTo', { food: c.name, meal: mn })} onPress={() => addSaved(repo, d.day, d.next, c)} />
     </View>)}</View></View>;
   }
   const often = kind === 'often' ? oftenFoods(repo, cnt) : null;
@@ -565,11 +568,11 @@ const Quick: TileBody = ({ p, repo, d }) => {
 function QuickRow({ f, first, h, repo, d, sub, title, size }: { f: Food; first: boolean; h: number; repo: Repository; d: Data; sub: string; title: string; size: number }) {
   const k = useKit(), mn = mealName(repo, d.next).toLowerCase();
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: h, borderTopWidth: first ? 0 : 1, borderTopColor: k.c.hair }}>
-    <Tappable dim="row" accessibilityRole="button" accessibilityLabel={`${String(f.name)}, ${sub}. ${t('foodShowDetails')}`} onPress={() => foodRoutes.item({ food: f, meal: d.next, day: d.today })}
+    <Tappable dim="row" accessibilityRole="button" accessibilityLabel={`${String(f.name)}, ${sub}. ${t('foodShowDetails')}`} onPress={() => foodRoutes.item({ food: f, meal: d.next, day: d.day })}
       style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}>
       <Title size={size}>{title}</Title><Sub size={11.5}>{sub}</Sub>
     </Tappable>
-    <Plus label={tx('foodAddTo', { food: String(f.name), meal: mn })} onPress={() => quickAdd(repo, d.today, d.next, f)} />
+    <Plus label={tx('foodAddTo', { food: String(f.name), meal: mn })} onPress={() => quickAdd(repo, d.day, d.next, f)} />
   </View>;
 }
 
@@ -621,9 +624,9 @@ const Net: TileBody = ({ p, repo, d }) => {
   </View>;
 };
 
-/* 12. What fits today */
+/* 12. What fits */
 const Fits: TileBody = ({ p, repo, d }) => {
-  const k = useKit(), today = d.today === d.day ? d.view : null, v = today ?? d.view, left = v.left, pg = Math.max(0, Math.round(v.goals.p - known(v.p)));
+  const k = useKit(), v = d.view, left = v.left, pg = Math.max(0, Math.round(v.goals.p - known(v.p)));
   const mn = mealName(repo, d.next).toLowerCase();
   // With the day's energy unknown, what fits can't be worked out, so say so rather than count it as nothing eaten.
   if (left == null) return <View style={[col, { justifyContent: 'center' }]}>
@@ -633,7 +636,7 @@ const Fits: TileBody = ({ p, repo, d }) => {
     .filter((x): x is { c: typeof x.c; kcal: number; p: number | null } => x.kcal != null && x.kcal <= left)
     .sort(p.options.by === 'p' ? (a, b) => (b.p ?? -1) - (a.p ?? -1) : (a, b) => b.kcal - a.kcal);
   if (left <= 0 || !list.length) return <View style={[col, { justifyContent: 'center' }]}>
-    <Title>{left <= 0 ? t('foodReachedGoal') : t('foodNoneFits')}</Title>
+    <Title>{left <= 0 ? t(d.isToday ? 'foodReachedGoal' : 'foodReachedGoalDay') : t('foodNoneFits')}</Title>
     <Sub lines={2} style={{ marginTop: 4 }}>{left <= 0 ? tx('foodGoesOver', { v: EN(d, v.goal), u: EL(d) }) : tx('foodTryQuick', { v: EN(d, left), u: EL(d) })}</Sub>
   </View>;
   const row = (x: typeof list[number], h: number, i: number) => <View key={x.c.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: h, borderTopWidth: i ? 1 : 0, borderTopColor: k.c.hair }}>
@@ -642,13 +645,13 @@ const Fits: TileBody = ({ p, repo, d }) => {
       <View style={{ flex: 1, minWidth: 0 }}><Title size={14}>{x.c.name}</Title><Sub size={11.5}>{EN(d, x.kcal)} {EL(d)} · {gramsOrDash(x.p)}</Sub></View>
       <View style={{ alignItems: 'flex-end' }}><Sub size={11}>{t('foodLeaves')}</Sub><KitText weight={700} size={13.5} numeric>{EN(d, left - x.kcal)}<TextGap pt={2} /><KitText weight={600} tracking={0} size={10} color="text-muted">{EL(d)}</KitText></KitText></View>
     </Tappable>
-    <Plus label={tx('foodAddTo', { food: x.c.name, meal: mn })} onPress={() => addSaved(repo, d.today, d.next, x.c)} />
+    <Plus label={tx('foodAddTo', { food: x.c.name, meal: mn })} onPress={() => addSaved(repo, d.day, d.next, x.c)} />
   </View>;
   if (p.size === 'S') { const b = list[0];
     return <View style={col}><Kick>{t('foodBestFit')}</Kick><KitText weight={700} size={16} lineHeight={1.2} numberOfLines={2} style={{ marginTop: 8 }}>{b.c.name}</KitText>
       <Sub style={{ marginTop: 3 }}>{EN(d, b.kcal)} {EL(d)} · {b.p == null ? '–' : Math.round(b.p)} g</Sub>
-      <View style={{ marginTop: 'auto' }}><TileButton sm full icon="plus" label={tx('foodAddToMeal', { meal: mn })} onPress={() => addSaved(repo, d.today, d.next, b.c)} /></View></View>; }
-  if (p.size === 'M') return <View style={col}><Sub><B>{EN(d, left)} {EL(d)}</B> {t('foodAnd')} <B>{tx('foodGProtein', { g: pg })}</B> {t('foodLeftToday')}</Sub>
+      <View style={{ marginTop: 'auto' }}><TileButton sm full icon="plus" label={tx('foodAddToMeal', { meal: mn })} onPress={() => addSaved(repo, d.day, d.next, b.c)} /></View></View>; }
+  if (p.size === 'M') return <View style={col}><Sub><B>{EN(d, left)} {EL(d)}</B> {t('foodAnd')} <B>{tx('foodGProtein', { g: pg })}</B> {t(d.isToday ? 'foodLeftToday' : 'foodLeft')}</Sub>
     <View style={{ marginTop: 'auto' }}>{list.slice(0, 2).map((x, i) => row(x, 44, i))}</View></View>;
   return <View style={col}>
     <View style={{ flexDirection: 'row', gap: 16 }}>

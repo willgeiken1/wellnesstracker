@@ -139,7 +139,7 @@ export function Plate({ w, h, children, style, radius = 14, none }: { w: number;
 const RAMP = [1, 0.74, 0.52, 0.36];
 export const useShade = () => { const k = useKit(); return (i: number, color = 'food') => { const c = k.tok(color), w = RAMP[Math.min(3, i)]; return w === 1 ? c : mix(c, k.c['surface-2'], w); }; };
 
-/** What every Food tile reads: the repository, the day picked in the strip, that day's food and water, and the next meal. */
+/** What every Food tile reads: the repository, the day picked in the strip, that day's food and water, and its next meal. */
 export function useTileDay(): Repository | null {
   // Read without useAuth, which throws outside the provider: a tile drawn on its own (a preview, a test) shows no food.
   // The phone-only build swaps in its own provider, which keeps its context private, so this goes through useAuth.
@@ -156,5 +156,5 @@ export function useDayData(repo: Repository) {
   // A tile with its own water unit shows the same water in that unit.
   const water = own && (own === 'ml') !== (saved.unit === 'ml') ? { ...saved, unit: own === 'ml' ? 'ml' as const : 'oz' as const } : saved;
   const units = useSettingsPrefs()[0].units, eu = useEnergyUnit(), wk = units.week, ck = units.clock;
-  return { ...sel, view, water, eu, wk, ck, next: nextMealId(dayView(repo, sel.today, { today: sel.today })) };
+  return { ...sel, view, water, eu, wk, ck, next: nextMealId(view) };
 }
