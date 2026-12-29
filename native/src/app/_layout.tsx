@@ -30,7 +30,7 @@ import { ThemeProvider, useTheme } from '@/design/theme-provider';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { AuthProvider, useAuth } from '../auth/provider';
-import { useSyncPullRevision } from '../core/sync-state';
+import { useSyncPullRevision, useSyncState } from '../core/sync-state';
 import { SyncedPicksSeed } from '@/features/settings/synced-picks-seed';
 import { LocalDataRecovery } from '../auth/screens';
 import { setAndroidCopy, t } from '@/i18n/en';
@@ -99,6 +99,11 @@ function SyncedPicks() {
   const auth = useAuth(), pullRevision = useSyncPullRevision();
   return <SyncedPicksSeed repository={auth.repository} pulled={!!auth.session && !!auth.initialPullComplete} pullRevision={pullRevision} />;
 }
+/** A workout left open: Insight asks what to do with it, once a sync under way has brought down what other phones did. */
+function LeftOpenQuestion({ access }: { access: boolean }) {
+  const auth = useAuth(), { syncStatus } = useSyncState();
+  return <LeftOpenPrompt repository={auth.repository} access={access} syncing={syncStatus === 'syncing'} />;
+}
 function Application() {
   const auth = useAuth();
   return <ThemeProvider key={auth.session?.user.id ?? (auth.demo ? 'demo' : 'guest')} repository={auth.repository}>
@@ -115,8 +120,7 @@ function Application() {
     {auth.ready && <SyncedPicks />}
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}
     {auth.ready && <ReminderSync repository={auth.repository} />}
-    {/* A workout left open: Insight asks what to do with it. */}
-    {auth.ready && <LeftOpenPrompt repository={auth.repository} access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
+    {auth.ready && <LeftOpenQuestion access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
   </ThemeProvider>;
 }

@@ -28,11 +28,13 @@ export const askLeftOpen = () => ask?.() ?? false;
 /**
  * Asks about a workout that was left open when Insight opens, and when it comes back to the front if it hasn't asked for a
  * while (Mockup v45). Mounted once at the app's root. It waits for the launch cover and for Face ID, and never asks while
- * another workout is going or in Look around first.
+ * another workout is going or in Look around first. While a sync runs (`syncing`) it leaves another phone's workout for
+ * when that is done: its sets may not be down yet, or that phone may have ended it. The first sync after opening then asks.
  */
-export function LeftOpenPrompt({ repository, access }: { repository: Repository | null | undefined; access: boolean }) {
+export function LeftOpenPrompt({ repository, access, syncing = false }: { repository: Repository | null | undefined; access: boolean; syncing?: boolean }) {
   const path = usePathname(), reduced = useReducedMotion(), busy = BUSY.test(path);
   const at = useRef(path);
+  const sync = useRef(syncing), due = useRef(true), again = useRef<(() => void) | null>(null);
   useEffect(() => { at.current = path; }, [path]);
   useEffect(() => {
     if (!repository || !access) return;
@@ -49,7 +51,7 @@ export function LeftOpenPrompt({ repository, access }: { repository: Repository 
     const check = () => {
       if (AppState.currentState !== 'active' || isCovered()) return;
       const store = new WorkoutStore(repository), left = store.active() ? undefined : store.leftOpen();
-      if (!left) return;
+      if (!left || (sync.current && left.device_id !== repository.device)) return;
       const asked = repository.localGet<number>(askedKey(left.id));
       if (asked !== undefined && asked >= launchedAt && Date.now() - asked < LEFT_OPEN_AFTER_MS) return;
       // Saving it also redraws every screen, so none still shows the workout as going.
@@ -61,9 +63,16 @@ export function LeftOpenPrompt({ repository, access }: { repository: Repository 
       if (!busy) timer = setTimeout(check, Math.max(SETTLE_MS, launchedAt + launchEnd(reduced) + SETTLE_MS - Date.now()));
     };
     soon();
-    const app = AppState.addEventListener('change', s => { if (s === 'active') soon(); });
+    again.current = soon; due.current = true;
+    const app = AppState.addEventListener('change', s => { if (s === 'active') { due.current = true; soon(); } });
     const cover = subscribeCovered(() => { if (!isCovered()) soon(); });
-    return () => { clearTimeout(timer); app.remove(); cover(); if (ask === now) ask = null; };
+    return () => { clearTimeout(timer); app.remove(); cover(); again.current = null; if (ask === now) ask = null; };
   }, [repository, access, busy, reduced]);
+  useEffect(() => {
+    const done = sync.current && !syncing;
+    sync.current = syncing;
+    // Only the first one after opening: a sync while Insight is in use never puts a question over what is being done.
+    if (done && due.current) { due.current = false; again.current?.(); }
+  }, [syncing]);
   return null;
 }

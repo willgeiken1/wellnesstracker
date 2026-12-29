@@ -117,6 +117,26 @@ describe('Insight asks when it opens', () => {
     await wait(MIN); resetLeftOpenForTests(); await mount(); await wait();
     expect(sheet).toHaveBeenCalledTimes(2);
   });
+  test('a workout from another phone that comes down after Insight opened, once all of it is here', async () => {
+    const { store, id } = leftOpen(), full = mockRepository;
+    const s = store.unfinishedSessions()[0]!;
+    mockRepository = Object.assign(memoryRepository(), { owner: 'guest', device: 'other' });
+    const at = (syncing: boolean) => <LeftOpenPrompt repository={mockRepository} access syncing={syncing} />;
+    const view = await render(at(false), { wrapper });
+    await view.rerender(at(true)); await wait();
+    // The workout is down, its sets aren't yet: asking now would say none was logged.
+    mockRepository = full; Object.assign(mockRepository, { device: 'other' }); expect(s.device_id).not.toBe('other');
+    await view.rerender(at(true)); await wait(); expect(sheet).not.toHaveBeenCalled();
+    await view.rerender(at(false)); await wait(); expect(sheet).toHaveBeenCalledTimes(1);
+    expect(shown().message).toContain('3 sets logged');
+    // Later syncs, while Insight is in use, don't ask.
+    mockRepository.localSave(`leftOpenAsked:${id}`, 1);
+    await view.rerender(at(true)); await view.rerender(at(false)); await wait(); expect(sheet).toHaveBeenCalledTimes(1);
+  });
+  test('its own workout while a sync is still running', async () => {
+    leftOpen(); await render(<LeftOpenPrompt repository={mockRepository} access syncing />, { wrapper });
+    await wait(); expect(sheet).toHaveBeenCalledTimes(1);
+  });
   test('after Face ID, not over it; and not while setting up', async () => {
     leftOpen(); setCovered(true); await mount(); await wait();
     expect(sheet).not.toHaveBeenCalled();
