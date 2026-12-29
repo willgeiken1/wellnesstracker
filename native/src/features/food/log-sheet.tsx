@@ -30,7 +30,7 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
   const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
   // A link to Log food while this sheet is in front: an empty sheet starts over on today, as a new one would. Food in the tray
-  // stays on the day and in the meal it was picked for, and the sheet offers the move instead.
+  // stays on the day and in the meal it was picked for, and the tray offers the move instead.
   const [offered, setOffered] = useState(false), pickedMeal = useRef(false);
   const { day, today, isToday, toToday } = useOpenFoodDay({ onLink: () => {
     const now = foodToday();
@@ -83,7 +83,9 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
         action={{ label: fill(t('foodEnterQ'), { q: query }), variant: 'secondary', onPress: () => foodRoutes.quick(meal, { name: query }) }} /></View>;
 
   const totals = cartTotals(items);
+  // The offer stands right over Log, where it shows however far the foods above are scrolled.
   const tray = items.length ? <>
+    {offered ? <DayNote day={day} isToday={isToday} testID="food-log-offer" onMove={toToday} /> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 10 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16 }}
       accessibilityLabel={t('foodToLog')}>
       {items.map((it, i) => <View key={`${it.key}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 220, minHeight: 36, paddingLeft: 12, paddingRight: 2, borderRadius: 999, backgroundColor: k.tint(k.c.food, 0.14) }}>
@@ -105,7 +107,7 @@ export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: strin
   </> : null;
 
   return <FoodSheet testID="food-log-sheet" header={<SheetHeader title={t('foodLogFood')} left={t('cancel')} onLeft={() => closeSheet()} />} footer={tray}>
-    <DayNote day={day} isToday={isToday} testID="food-log-day" onMove={offered ? toToday : undefined} />
+    <DayNote day={day} isToday={isToday} testID="food-log-day" />
     <View style={{ marginBottom: 12 }}><MealSeg label={t('foodMealLabel')} meals={mealList} value={meal} onChange={id => { pickedMeal.current = true; setCartMeal(id); }} /></View>
     <View style={{ marginBottom: 12 }}><SearchField placeholder={t('foodSearchFoods')} accessibilityLabel={t('foodSearchFoods')} value={q}
       onChangeText={v => { setQ(v); setTab(v.trim() ? 'results' : 'recent'); }} returnKeyType="search" testID="food-log-search" /></View>

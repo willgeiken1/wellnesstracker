@@ -58,7 +58,7 @@ describe('a link to Log food while Log food is open for an earlier day', () => {
     await add();
     await shortcut();
     expect(names()).toEqual(['(tabs)/index', 'food/log']); // the same sheet, not a new one
-    expect(within(screen.getByTestId('food-log-day')).getByText('For Tuesday, October 27')).toBeTruthy();
+    for (const at of ['food-log-day', 'food-log-offer']) expect(within(screen.getByTestId(at)).getByText('For Tuesday, October 27')).toBeTruthy();
     expect(logged()).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Log 1 food to Breakfast, Tuesday, October 27' }));
     expect(logged()).toEqual([`${YESTERDAY} ${BREAKFAST} Synthetic oats`]);
@@ -69,7 +69,7 @@ describe('a link to Log food while Log food is open for an earlier day', () => {
     expect(screen.queryByRole('button', { name: 'Move to today' })).toBeNull();
     await shortcut();
     await fireEvent.press(screen.getByRole('button', { name: 'Move to today' }));
-    expect(screen.queryByTestId('food-log-day')).toBeNull();
+    for (const at of ['food-log-day', 'food-log-offer']) expect(screen.queryByTestId(at)).toBeNull();
     expect(logged()).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Log 1 food to Breakfast' }));
     expect(logged()).toEqual([`${TODAY} ${BREAKFAST} Synthetic oats`]);
