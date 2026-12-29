@@ -227,22 +227,6 @@ describe('sheets and screens keep the day they opened on', () => {
     await sheet.unmount(); await under.unmount();
   });
 
-  test('a Log food shortcut moves the Log food sheet that is already open to today, and later sheets keep their day', async () => {
-    const repo = memoryRepository(), wrapper = wrap(repo);
-    pickFoodDay(YESTERDAY);
-    const under = await render(<Probe />);
-    const log = await render(<LogSheet repo={repo} />, { wrapper });
-    expect(screen.getByTestId('food-log-day')).toBeTruthy();
-    await act(async () => { logForToday(); });
-    expect(screen.queryByTestId('food-log-day')).toBeNull();
-    await render(<Probe />); // opened from the sheet, now for today
-    expect(seen).toBe(TODAY);
-    await screen.unmount(); await log.unmount();
-    const next = await render(<Probe />); // opened from the screen under it, still on its own day
-    expect(seen).toBe(YESTERDAY);
-    await next.unmount(); await under.unmount();
-  });
-
   test.each([
     ['Log food', 'food-log-day', (r: Repo) => <LogSheet repo={r} />], ['Quick add', 'food-quick-day', (r: Repo) => <QuickSheet repo={r} />],
     ['Saved meals', 'food-saved-day', (r: Repo) => <SavedSheet repo={r} />], ['Water', 'food-water-day', (r: Repo) => <WaterSheet repo={r} />],
