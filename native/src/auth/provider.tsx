@@ -64,9 +64,18 @@ export interface AuthState {
   /** A side sign-in client (memory only) for proving who someone is without touching this phone's session: a reset
    * code, or the current password before a change. Null where accounts aren't set up. */
   passwordClient?(): SupabaseClient | null;
-  updatePassword?(password: string, userId: string): Promise<{ code?: string; status?: number; message?: string } | null>;
-  /** Whether this phone is signed in as that account right now (not leaving it). */
-  isSignedInAs?(userId: string): boolean;
+  updatePassword?(password: string, userId: string, turn?: number): Promise<{ code?: string; status?: number; message?: string } | null>;
+  /** Signs this phone back in as `userId` after its password was saved with a fresh sign-in (which signs this phone's
+   * session out on the server). The sign-in is made apart from this phone's session and only takes its place if it is
+   * that account and this phone is still signed in as it under the same sign-in (`turn`), so it can never replace a
+   * newer sign-in or bring back one that was signed out. Resolves with the problem, or null once signed in again. */
+  signInAgainAs?(email: string, password: string, userId: string, turn?: number): Promise<string | null>;
+  /** Whether this phone is signed in as that account right now (not leaving it), and, given `turn`, still under the
+   * same sign-in as when the step started (see `authTurn`). */
+  isSignedInAs?(userId: string, turn?: number): boolean;
+  /** Counts sign-ins and sign-outs on this phone. A step that acts for the signed-in account notes it when it starts,
+   * so a sign-out, a switch, or signing out and back in as the same account stops it. A token refresh doesn't count. */
+  authTurn?(): number;
   /** Continue with Google (not set up yet; see `signInWithGoogle`). */
   signInWithGoogle?(): Promise<GoogleSignInResult>;
   /** Using the app without an account (Skip for now, Start as a guest): data stays on this phone in the guest space. */
@@ -82,7 +91,21 @@ export interface AuthState {
 export const AuthContext = AccountContext as Context<AuthState | null>;
 
 export function useAuth() { const value=useContext(AuthContext);if(!value)throw new Error('AuthProvider is required.');return value; }
-export function AuthProvider({children, client: supplied}: PropsWithChildren<{client?: SupabaseClient | null}>) {
+/** Saves a password with exactly this access token (Supabase PUT /user), so the request can't go out with another
+ * account's session. Resolves with the server's error, or null once saved for `userId`. */
+async function savePassword(client:SupabaseClient,token:string,password:string,userId:string):Promise<{code?:string;status?:number;message?:string}|null>{
+  const auth=client.auth as unknown as {url?:string;headers?:Record<string,string>};
+  if(!auth.url)return {code:'no_session'};
+  try {
+    const response=await fetch(`${auth.url}/user`,{method:'PUT',headers:{...auth.headers,'Content-Type':'application/json','X-Supabase-Api-Version':'2024-01-01',Authorization:`Bearer ${token}`},body:JSON.stringify({password})});
+    const body=await response.json().catch(()=>null) as {id?:string;code?:unknown;error_code?:string;msg?:string;message?:string}|null;
+    if(!response.ok)return {code:typeof body?.code==='string'?body.code:body?.error_code,status:response.status,message:body?.message??body?.msg};
+    return body?.id===userId?null:{code:'wrong_account'};
+  } catch {return {code:'network'};}
+}
+
+export function AuthProvider({children, client: supplied, sideClient}: PropsWithChildren<{client?: SupabaseClient | null; sideClient?: () => SupabaseClient | null}>) {
+  const makeSide=()=>sideClient?sideClient():supplied===undefined?sideAuthClient():null;
   const [clientState,setClientState]=useState<{client:SupabaseClient|null;error:string|null}>({client:null,error:null});
   const [bootReady,setBootReady]=useState(false),[departurePending,setDeparturePending]=useState(false);
   const [recovery,setRecovery]=useState<AuthState['recovery']>(),[recoveryFailed,setRecoveryFailed]=useState(false);
@@ -98,6 +121,18 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   const escapeInFlight=useRef(false);
   const departingOwner=useRef<string|null>(null);
   const client=clientState.client;
+  // Takes a session signed in apart (memory only) as this phone's, only if no newer sign-in or sign-out began since
+  // `request` and `guard` still holds, checked inside the lock so nothing can change in between. A stale request is
+  // simply dropped: it never stored anything, so there is nothing to undo or sign out.
+  const adopt=(fresh:Session,request:number,guard:()=>boolean=()=>true)=>exclusive(async()=>{
+    if(!client||request!==authRequest.current||departingOwner.current||departureLocked.current||!guard())return false;
+    const {error}=await client.auth.setSession({access_token:fresh.access_token,refresh_token:fresh.refresh_token});
+    if(error)return false;
+    // A newer sign-in or a sign-out began while it was being set: it is stale, so it goes again before the newer one,
+    // which waits for this lock, can take its place. Nothing newer has been stored yet, so only this session ends.
+    if(request!==authRequest.current){await client.auth.signOut({scope:'local'}).catch(()=>{});return false;}
+    return true;
+  });
   const [session,setSession]=useState<Session|null>(null), [demo,setDemo]=useState(false), [authReady,setAuthReady]=useState(false);
   // Guest use is remembered on this phone (the device space), so a guest reopens straight into the app.
   const [guest,setGuest]=useState(false);
@@ -106,6 +141,15 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
   const [demoTarget,setDemoTarget]=useState<string|null>(null),[demoTransferError,setDemoTransferError]=useState(false);
   const [transferAttempt,setTransferAttempt]=useState(0);
   const activeSession=useRef<Session|null>(null);
+  // Moves on every sign-in, sign-out and switch (never on a token refresh), so a step can tell it is still under the
+  // sign-in it started with: see authTurn.
+  const sessionTurn=useRef(0);
+  const signOutRequest=useRef(-1);
+  // A sign-in or sign-out event moves it even for the same account (a new session); a token refresh or user update doesn't.
+  const setActive=(next:Session|null,event?:string)=>{if(event==='SIGNED_IN'||event==='SIGNED_OUT'||(activeSession.current?.user.id??null)!==(next?.user.id??null))sessionTurn.current++;activeSession.current=next;};
+  // Every change to this phone's stored session (taking a new sign-in, signing out) runs one at a time, in order.
+  const sessionLock=useRef<Promise<unknown>>(Promise.resolve());
+  const exclusive=<T,>(work:()=>Promise<T>):Promise<T>=>{const run=sessionLock.current.then(work,work);sessionLock.current=run.then(()=>undefined,()=>undefined);return run;};
   // Bumped to ask the sign-in service again about a deletion that is not settled yet.
   const [deletionCheck,setDeletionCheck]=useState(0);
   const bootOwner=useRef<string|null>(null);
@@ -153,8 +197,8 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     let active=true, received=false;
     if(!bootReady||!client)return;
     const remember=(next:Session|null)=>{void lastOwnerStorage.write(next?.user.id).catch(()=>{/* Keep authentication available if the optional hint cannot be saved. */});};
-    const {data:{subscription}}=client.auth.onAuthStateChange((_event,next)=>{received=true;if(next?.user.id===departingOwner.current || (departureLocked.current&&!departingOwner.current))return;if(active){activeSession.current=next;remember(next);setSession(next);setAuthReady(true);if(next)setDemo(false);}});
-    void client.auth.getSession().then(({data,error})=>{if(active&&!received){activeSession.current=error?null:data.session;remember(activeSession.current);setSession(activeSession.current);setAuthReady(true);}}).catch(()=>{if(active)setAuthReady(true);});
+    const {data:{subscription}}=client.auth.onAuthStateChange((event,next)=>{received=true;if(next?.user.id===departingOwner.current || (departureLocked.current&&!departingOwner.current))return;if(active){setActive(next,event);remember(next);setSession(next);setAuthReady(true);if(next)setDemo(false);}});
+    void client.auth.getSession().then(({data,error})=>{if(active&&!received){setActive(error?null:data.session);remember(activeSession.current);setSession(activeSession.current);setAuthReady(true);}}).catch(()=>{if(active)setAuthReady(true);});
     const refresh=(state:string)=>{if(state==='active'&&!departingOwner.current&&!departureLocked.current)client.auth.startAutoRefresh();else client.auth.stopAutoRefresh();};
     refresh(AppState.currentState ?? 'background');
     const listener=AppState.addEventListener('change',refresh);
@@ -232,12 +276,21 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       if(!apple){try{captchaToken=await botCheckToken();}catch(e){return request===authRequest.current?botCheckProblem(e):'authFailed';}}
       if(request!==authRequest.current)return 'authFailed';
       const options=captchaToken?{options:{captchaToken}}:{};
-      const {data,error}=apple?await client.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await client.auth.signUp({email,password,...options}):await client.auth.signInWithPassword({email,password,...options});
-      if(request!==authRequest.current)return 'authFailed';
+      // Signed in apart from this phone's session: only the newest request's session is taken in (adopt below), so a
+      // sign-in overtaken by a newer one or by a sign-out never stores, replaces or signs out anything here.
+      const apart=makeSide(),via=apart??client;
+      const {data,error}=apple?await via.auth.signInWithIdToken({provider:'apple',token:apple.token,nonce:apple.nonce}):create||join?await via.auth.signUp({email,password,...options}):await via.auth.signInWithPassword({email,password,...options});
+      if(request!==authRequest.current){
+        // Signed out while this sign-in was on its way: the session it brought back was already saved, so end it here
+        // too, or it outlasts the sign-out. Only after a sign-out, never over a newer sign-in that took this one's place.
+        if(!apart&&data?.session&&signOutRequest.current===authRequest.current)await client.auth.signOut({scope:'local'}).catch(()=>{});
+        return 'authFailed';
+      }
       if(isBotCheckRefusal(error))return 'botCheckFailed';
       if(error)return 'authFailed';
       // Signing up an email that already has an account comes back with no identities: that was a wrong password.
       if(join&&Array.isArray(data?.user?.identities)&&data.user.identities.length===0)return 'authFailed';
+      if(apart&&data?.session&&!await adopt(data.session,request))return 'authFailed';
       // A confirmation-only signup has no transfer intent. No durable device-wide flag.
       const target=data?.session?.user;
       // Apple may hide the email behind a relay address, so its carry checks the account Apple's token named instead.
@@ -276,7 +329,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
         await lastOwnerStorage.clear();
         await escapeSignOut(database,signOutStorage,()=>clearLocalSession(true));
         // Boot auth only after the session is cleared and the marker removed. Never restore the pre-escape session.
-        setSession(null);activeSession.current=null;setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
+        setSession(null);setActive(null);setDemo(false);setDataError(false);setRecovery(undefined);escapeAllowed.current=false;
         let next:SupabaseClient|null=null,error:string|null=null;
         try {next=supplied===undefined?getAuthClient():supplied;}catch {error='Invalid sign-in configuration.';}
         setClientState({client:next,error});setBootReady(true);if(!next)setAuthReady(true);
@@ -296,13 +349,34 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       return authenticate(email,password,undefined,false,undefined,true);
     },
     signInWithGoogle,
-    passwordClient:()=>supplied===undefined?sideAuthClient():null,
-    isSignedInAs:userId=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current,
-    updatePassword:async(password,userId)=>{
-      // Only for the account the screen proved, and only while this phone is still signed in as it.
-      if(!client||activeSession.current?.user.id!==userId||departingOwner.current||departureLocked.current)return {code:'no_session'};
-      const {error}=await client.auth.updateUser({password});
-      return error?{code:(error as {code?:string}).code,status:error.status,message:error.message}:null;
+    passwordClient:makeSide,
+    authTurn:()=>sessionTurn.current,
+    isSignedInAs:(userId,turn)=>!!userId&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current),
+    updatePassword:async(password,userId,turn)=>{
+      // Only for the account the screen proved, and only while this phone is still signed in as it, under the same sign-in.
+      const still=()=>!!client&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current);
+      if(!client||!still())return {code:'no_session'};
+      const {data:{session:current}}=await client.auth.getSession();
+      // The request goes out with this token, read and checked here, never with whatever the client holds by then.
+      if(!current?.access_token||current.user.id!==userId||!still())return {code:'no_session'};
+      return savePassword(client,current.access_token,password,userId);
+    },
+    signInAgainAs:async(email,password,userId,turn)=>{
+      const still=()=>!!client&&activeSession.current?.user.id===userId&&!departingOwner.current&&!departureLocked.current&&(turn===undefined||turn===sessionTurn.current);
+      const apart=makeSide();
+      if(!client||!apart||!still())return 'authFailed';
+      const request=++authRequest.current;
+      try {
+        let captchaToken:string|undefined;
+        try {captchaToken=await botCheckToken();} catch(e) {return botCheckProblem(e);}
+        const {data,error}=await apart.auth.signInWithPassword({email,password,...(captchaToken?{options:{captchaToken}}:{})});
+        if(isBotCheckRefusal(error))return 'botCheckFailed';
+        const fresh=data?.session;
+        if(error||!fresh||fresh.user.id!==userId)return 'authFailed';
+        // Taken in only while this is the newest sign-in request and this phone is still that account under the same
+        // sign-in. The side client is dropped without signing out, since that would end the session now in use.
+        return await adopt(fresh,request,still)?null:'authFailed';
+      } catch {return 'authFailed';}
     },
     guest,
     continueAsGuest:()=>{
@@ -311,7 +385,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
     },
     exitGuest:()=>{setGuest(false);void openLocalDatabase().then(database=>database.forOwner('device').localSave('guestMode',false)).catch(()=>{/* Only a hint. */});},
     signOut:async()=>{
-      authRequest.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
+      signOutRequest.current=++authRequest.current;sessionTurn.current++;authInFlight.current=false;if(demoTarget)setDemoTarget(null);if(demoTransferError)setDemoTransferError(false);
       if(departurePending&&retryDeparture.current)return retryDeparture.current();
       const prepared=preparedSync.current;preparedSync.current=null;
       // A last try to upload. Anything still waiting stays queued on this phone under this account and goes up the
@@ -344,8 +418,9 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       catch {throw new AccountDeletionFailed();}
       let confirmed=false;
       try {
-        // The server deletes stored files, every row and the sign-in, then checks nothing is left.
-        const {data,error}=await client.functions.invoke('delete-account',{body:appleAuthorizationCode?{confirm:'DELETE',appleAuthorizationCode}:{confirm:'DELETE'}});
+        // The server deletes stored files, every row and the sign-in, then checks nothing is left. It refuses (409) if the
+        // request's sign-in isn't the account confirmed here, before it erases anything.
+        const {data,error}=await client.functions.invoke('delete-account',{body:appleAuthorizationCode?{confirm:'DELETE',appleAuthorizationCode,expectedUserId:owner}:{confirm:'DELETE',expectedUserId:owner}});
         confirmed=!error&&data?.ok===true;
       } catch {confirmed=false;}
       // The erase is owed from the moment the server confirms, with nothing awaited in between: a kill after this line
@@ -377,7 +452,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
       // Retain the original repository/session even if auth emits SIGNED_OUT before cleanup fails.
       const leave=async()=>{
         if(departingOwner.current)throw new Error('Sign-out recovery required.');
-        departingOwner.current=currentRepo.owner;departureLocked.current=true;setDeparturePending(true);
+        departingOwner.current=currentRepo.owner;departureLocked.current=true;sessionTurn.current++;setDeparturePending(true);
         // Anything held in memory for this owner goes first, so it cannot outlast a sign-out that fails part way.
         clearSessionMemory();
         engine?.close();
@@ -389,7 +464,7 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
           if(erase)device=(await openLocalDatabase()).forOwner('device');
           if(device)noteEraseOwed(device,currentRepo.owner);
           const marker=await beginSignOut(currentRepo.owner,signOutStorage,Date.now(),erase);
-          await completeSignOut(marker,currentRepo,signOutStorage,async()=>{
+          await completeSignOut(marker,currentRepo,signOutStorage,()=>exclusive(async()=>{
             if(client && session && (!activeSession.current || activeSession.current.user.id===session.user.id)) {
               client.auth.stopAutoRefresh();
               // Local scope only. A failed network revocation must still erase this device.
@@ -397,12 +472,12 @@ export function AuthProvider({children, client: supplied}: PropsWithChildren<{cl
               // A newer auth event owns its own credentials; never erase that session.
               if(!activeSession.current || activeSession.current.user.id===session.user.id)await clearLocalSession(true);
             } else if(!session && !activeSession.current)await clearLocalSession();
-          });
+          }));
         } catch {retryDeparture.current=leave;departingOwner.current=null;setDataError(true);setRecovery('departure');throw new DepartureFailure();}
         if(device){try {clearEraseOwed(device,currentRepo.owner);} catch {/* A stale note only repeats an erase already done. */}}
         retryDeparture.current=null;departingOwner.current=null;departureLocked.current=false;setDeparturePending(false);setRecovery(undefined);setDataError(false);
         setDemo(false);
-        if(activeSession.current?.user.id===session?.user.id)activeSession.current=null;
+        if(activeSession.current?.user.id===session?.user.id)setActive(null);
         setSession(current => current?.user.id === session?.user.id ? null : current);
       };
       await leave();

@@ -555,12 +555,13 @@ test("deleting an account sends that account's own token", async () => {
   app.$ = (sel) => (sel === "#del-confirm" ? { value: "DELETE" } : null);
   const sent = [];
   app.sb = {
-    functions: { invoke: async (name, opts) => { sent.push([name, opts.headers]); return { error: new Error("stop here") }; } },
+    functions: { invoke: async (name, opts) => { sent.push([name, opts.headers, opts.body]); return { error: new Error("stop here") }; } },
     auth: { getUser: async () => ({ data: { user: { id: "account-a" } } }) },
   };
   app.fnError = async () => "no";
   await app.deleteAccount();
-  assert.deepEqual(sent, [["delete-account", { Authorization: "Bearer a-1" }]]);
+  // It names the account it shows, so the server refuses the delete for any other sign-in.
+  assert.deepEqual(sent, [["delete-account", { Authorization: "Bearer a-1" }, { confirm: "DELETE", expectedUserId: "account-a" }]]);
 });
 
 test("a header for a sign-in that has ended keeps that sign-in's token, never the new one", () => {
