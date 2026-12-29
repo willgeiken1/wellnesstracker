@@ -13,9 +13,9 @@ import { addToCart, cartItem, currentCart } from './cart';
 import { dayView, kcalOf, nextMealId, num } from './day';
 import type { Food } from './model';
 import { foodRoutes } from './nav';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { closeSheet, foodKey, FoodSheet } from './sheet';
-import { Caption } from './ui';
+import { Caption, DayNote } from './ui';
 import { showToast } from '../shell/toast';
 import { enLabel, enNum, useEnergyUnit } from './energy';
 
@@ -35,11 +35,11 @@ export function scannedFood(product: ScannedFood, code: string): Food {
  */
 export function BarcodeSheet({ repo, meal: asked }: { repo: Repository; meal?: string }) {
   const k = useKit();
-  const { day, today } = useFoodDay();
+  const { day, today, isToday } = useOpenFoodDay();
   const [permission, requestPermission] = useCameraPermissions();
   const [phase, setPhaseState] = useState<Phase>('looking'), [torch, setTorch] = useState(false), [typing, setTyping] = useState(false);
   const [code, setCode] = useState(''), [product, setProduct] = useState<ScannedFood | null>(null);
-  const meal = currentCart()?.meal ?? asked ?? nextMealId(dayView(repo, today, { today }));
+  const meal = currentCart()?.meal ?? asked ?? nextMealId(dayView(repo, day, { today }));
   const lock = useRef(false), gen = useRef(0), abort = useRef<AbortController | null>(null);
   // The phase as of now, for camera callbacks the scanner queued before the last render: once a lookup has settled, a late
   // scan must not start another one over the result.
@@ -73,6 +73,8 @@ export function BarcodeSheet({ repo, meal: asked }: { repo: Repository; meal?: s
   const hint = found ? t('foodBarcodeFound') : phase === 'busy' ? t('barcodeLoading') : t('foodLineUp');
 
   return <FoodSheet testID="food-barcode-sheet" bg="bg" header={<SheetHeader title={t('foodTileScan')} left={t('cancel')} onLeft={() => closeSheet()} />}>
+    {/* The header here is a band of its own, so the note stands a little clear of it. */}
+    {isToday ? null : <View style={{ paddingTop: 10 }}><DayNote day={day} isToday={isToday} testID="food-barcode-day" /></View>}
     <View accessible accessibilityRole="image" accessibilityLabel={found ? t('foodBarcodeFound') : t('foodCameraA11y')}
       style={{ height: CAM_H, marginHorizontal: -16, overflow: 'hidden', backgroundColor: k.c.bg }}>
       <Backdrop torch={torch} />

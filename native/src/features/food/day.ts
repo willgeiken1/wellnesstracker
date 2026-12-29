@@ -15,6 +15,12 @@ export const num = (v: number) => Math.round(v).toLocaleString('en-US');
 export const grams = (v: number) => v < 10 && Math.round(v * 10) % 10 ? (Math.round(v * 10) / 10).toFixed(1) : num(v);
 /** A clock time in the person's locale, 12 hour: 7:40 AM. */
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+/** Whether a moment falls in a food day, which runs from 4 AM to 4 AM. A food logged later for an earlier day has the moment
+ * it was typed in, not when it was eaten, so its clock time says nothing about that day and isn't shown. */
+export function duringDay(ms: number, day: string) {
+  const x = new Date(ms); if (x.getHours() < 4) x.setDate(x.getDate() - 1);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` === day;
+}
 export const plural = (count: number, one: string, many: string) => `${num(count)} ${count === 1 ? one : many}`;
 
 const ICONS: Record<string, IconName> = {
@@ -29,7 +35,9 @@ export interface FoodItem {
   sugar: number | null; sodium: number | null; grams: number | null; at: number; data: Food;
 }
 export interface MealView {
-  id: string; name: string; icon: IconName; time: number | null;
+  id: string; name: string; icon: IconName;
+  /** When its first food was logged, or null when none was logged during that day. */
+  time: number | null;
   /** A nutrient is null when food was logged but none of it gave that nutrient, so it reads as unknown, not 0. */
   kcal: number | null; p: number | null; c: number | null; f: number | null; fib: number | null; items: FoodItem[]; empty: boolean;
 }
@@ -73,8 +81,8 @@ export const nutrient = (items: FoodItem[], key: 'kcal' | 'p' | 'c' | 'f' | 'fib
 export function dayView(repo: Repository, day: string, { today = attributedDay(), burned = null }: { today?: string; burned?: number | null } = {}): DayView {
   const items = dayItems(repo, day), goals = goalsFor(repo, day);
   const views = mealList(repo).map(m => {
-    const mine = items.filter(i => i.data.meal_id === m.id);
-    return { id: m.id, name: m.name, icon: mealIcon(m.id), time: mine.length ? Math.min(...mine.map(i => i.at)) : null,
+    const mine = items.filter(i => i.data.meal_id === m.id), times = mine.map(i => i.at).filter(at => duringDay(at, day));
+    return { id: m.id, name: m.name, icon: mealIcon(m.id), time: times.length ? Math.min(...times) : null,
       kcal: nutrient(mine, 'kcal'), p: nutrient(mine, 'p'), c: nutrient(mine, 'c'), f: nutrient(mine, 'f'), fib: nutrient(mine, 'fib'), items: mine, empty: !mine.length };
   });
   const eaten = nutrient(items, 'kcal');
@@ -108,6 +116,8 @@ export const weekNames = (wk?: WeekFirst) => rotate(DAY_NAMES, wk);
 export const fullDate = (day: string) => { const [y, m, d] = parts(day); return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }); };
 export const shortDate = (day: string) => { const [y, m, d] = parts(day); return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); };
 export const weekdayName = (day: string) => { const [y, m, d] = parts(day); return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long' }); };
+/** An earlier day in a message: Saturday, or Sat, Nov 14 once a week has passed and Saturday could mean another one. */
+export const dayWord = (day: string, today: string) => day > shiftDay(today, -7) ? weekdayName(day) : shortDate(day);
 export const monthDay = (day: string) => { const [y, m, d] = parts(day); return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }); };
 
 /** The first day of the week holding `day`: Monday unless the person chose another. */
@@ -152,9 +162,8 @@ export function oftenFoods(repo: Repository, limit = 6) {
   return [...counts.values()].sort((a, b) => b.count - a.count || b.at - a.at).slice(0, limit);
 }
 
-/** The eating window: the first and last food logged, in ms. */
+/** The eating window: the first and last food logged during the day, in ms, or null when none was. */
 export function eatingWindow(view: DayView) {
-  if (!view.items.length) return null;
-  const times = view.items.map(i => i.at);
-  return { first: Math.min(...times), last: Math.max(...times) };
+  const times = view.items.map(i => i.at).filter(at => duringDay(at, view.day));
+  return times.length === 0 ? null : { first: Math.min(...times), last: Math.max(...times) };
 }

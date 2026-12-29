@@ -8,8 +8,7 @@ import { fill } from '../../tiles/ui';
 import { mealName } from '../actions';
 import { dayView, nextMealId } from '../day';
 import { foodRoutes } from '../nav';
-import { attributedDay } from '../model';
-import { burnedOn, foodDay, useFoodDay } from '../selection';
+import { burnedOn, foodDay, foodToday, useFoodDay } from '../selection';
 import { useFoodRevision } from '../use-food-revision';
 import { FOOD_TILES, dayLabel, tile, weekOf } from './tiles';
 import { energyUnitOf, enNum, enText } from '../energy';
@@ -21,9 +20,9 @@ let repo: Repository | null = null;
 /** The Food tab hands its repository over so header text, worked out outside React, reads the same data. */
 export function setFoodTileRepo(next: Repository | null) { repo = next; }
 
-const sel = () => { const day = foodDay(), today = attributedDay(); return { day, today, isToday: day === today }; };
+const sel = () => { const day = foodDay(), today = foodToday(); return { day, today, isToday: day === today }; };
 const view = () => { const s = sel(); return repo ? dayView(repo, s.day, { today: s.today, burned: burnedOn(s.day) }) : null; };
-const next = () => repo ? nextMealId(dayView(repo, attributedDay())) : undefined;
+const next = () => { const v = view(); return v ? nextMealId(v) : undefined; };
 const label = () => dayLabel(sel());
 const wk = () => repo ? loadSettingsPrefs(repo).units.week : undefined;
 const toNutrition = () => foodRoutes.nutrition();
@@ -38,7 +37,7 @@ const META: Record<keyof typeof FOOD_TILES, (p: TileRenderProps) => string> = {
   streak: () => t('foodLast5Weeks'),
   quick: () => repo ? fill(t('foodAddsTo'), { meal: mealName(repo, next()!).toLowerCase() }) : '',
   net: p => p.options.range === 'week' ? weekOf(sel().day, wk()) : label(),
-  fits: () => { const v = repo ? dayView(repo, attributedDay()) : null; return !v ? '' : v.left == null ? enText(t('foodKcalUnknown'), energyUnitOf(repo)) : v.left > 0 ? fill(enText(t('foodKcalLeftMeta'), energyUnitOf(repo)), { v: enNum(v.left, energyUnitOf(repo)) }) : t('foodGoalReached'); },
+  fits: () => { const v = view(); return !v ? '' : v.left == null ? enText(t('foodKcalUnknown'), energyUnitOf(repo)) : v.left > 0 ? fill(enText(t('foodKcalLeftMeta'), energyUnitOf(repo)), { v: enNum(v.left, energyUnitOf(repo)) }) : t('foodGoalReached'); },
 };
 const OPEN: Record<keyof typeof FOOD_TILES, () => void> = {
   cal: toNutrition, macros: toNutrition, protein: toNutrition, week: toNutrition, micros: toNutrition, net: toNutrition,
@@ -48,11 +47,11 @@ const OPEN: Record<keyof typeof FOOD_TILES, () => void> = {
   fits: () => foodRoutes.saved(next()),
 };
 
-/** What the headers above read (the picked day, the meals logged, the next meal, today's kcal left, the units), as one
+/** What the headers above read (the picked day, the meals logged, its next meal and kcal left, the units), as one
  * string. `_revision` is the repository's, so a save is read again, as the Food tab's own reads are. */
 function headKey(r: Repository, day: string, today: string, _revision: number) {
-  const shown = dayView(r, day, { today }), now = dayView(r, today, { today }), nx = nextMealId(now);
-  return [day, today, shown.logged, shown.meals.length, nx, mealName(r, nx), now.left ?? '', energyUnitOf(r), loadSettingsPrefs(r).units.week].join('|');
+  const shown = dayView(r, day, { today }), nx = nextMealId(shown);
+  return [day, today, shown.logged, shown.meals.length, nx, mealName(r, nx), shown.left ?? '', energyUnitOf(r), loadSettingsPrefs(r).units.week].join('|');
 }
 
 function Live({ repo: r, refresh }: TileFeedProps & { repo: Repository }) {

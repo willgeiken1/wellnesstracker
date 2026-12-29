@@ -8,9 +8,9 @@ import { mealName, quickAdd } from './actions';
 import { addToCart, cartItem, currentCart } from './cart';
 import { KJ, dayView, nextMealId } from './day';
 import { meals, saveReusable, type Food } from './model';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { closeSheet, FoodSheet } from './sheet';
-import { Caption, MealSeg, SectionLabel } from './ui';
+import { Caption, DayNote, MealSeg, SectionLabel } from './ui';
 import { fresh, useFoodRevision } from './use-food-revision';
 import { showToast } from '../shell/toast';
 import { capitals } from '@/components/kit-style';
@@ -35,9 +35,9 @@ export const macroKcal = (p: number | null, c: number | null, f: number | null) 
 export function QuickSheet({ repo, meal: asked, name: given, mine }: { repo: Repository; meal?: string; name?: string; mine?: boolean }) {
   const revision = useFoodRevision(repo);
   const k = useKit(), u = useEnergyUnit();
-  const { day, today } = useFoodDay();
+  const { day, today, isToday } = useOpenFoodDay();
   const inTray = !!currentCart();
-  const [meal, setMeal] = useState(() => currentCart()?.meal ?? (asked && meals(repo).some(m => m.id === asked) ? asked : nextMealId(dayView(repo, today, { today }))));
+  const [meal, setMeal] = useState(() => currentCart()?.meal ?? (asked && meals(repo).some(m => m.id === asked) ? asked : nextMealId(dayView(repo, day, { today }))));
   const [kcalText, setKcal] = useState(''), [pt, setP] = useState(''), [ct, setC] = useState(''), [ft, setF] = useState(''), [name, setName] = useState(given ?? '');
   const big = useRef<React.ComponentRef<typeof TextInput>>(null);
   // The big field takes the unit from Settings; it is counted in kcal from here on.
@@ -52,6 +52,7 @@ export function QuickSheet({ repo, meal: asked, name: given, mine }: { repo: Rep
   };
   return <FoodSheet testID="food-quick-sheet"
     header={<SheetHeader title={t('foodTileQuick')} left={t('cancel')} onLeft={() => closeSheet()} right={t('foodAddWord')} onRight={add} rightDisabled={!ok} />}>
+    <DayNote day={day} isToday={isToday} testID="food-quick-day" />
     <Tappable dim="none" accessible={false} onPress={() => big.current?.focus()}
       style={{ alignItems: 'center', gap: 4, paddingTop: 18, paddingHorizontal: 16, paddingBottom: 14, borderRadius: 20, backgroundColor: k.cardBg, boxShadow: k.cardEdge }}>
       <KitText weight={700} size={10.5} lineHeight={1} tracking={0.14} color="text-muted" style={capitals}>{t('foodCaloriesCap')}</KitText>

@@ -3,9 +3,10 @@ import type { Repository } from '../../data/repository';
 import { showToast } from '../shell/toast';
 import { fill } from '../tiles/ui';
 import { t } from '../../i18n/en';
-import { kcalOf } from './day';
+import { dayWord, kcalOf } from './day';
 import { energyTail, energyUnitOf, type EnergyUnit } from './energy';
 import { deleteFood, logCombo, meals, saveFood, undoFood, type Combo, type Food, type Undo } from './model';
+import { foodToday } from './selection';
 import { addDrink, litresOn, readWater, removeDrink, sizeText, waterAmt, type Container } from './water';
 
 
@@ -14,6 +15,13 @@ import { addDrink, litresOn, readWater, removeDrink, sizeText, waterAmt, type Co
 const light = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); };
 export const mealName = (repo: Repository, id: string) => meals(repo).find(m => m.id === id)?.name ?? '';
 const lower = (s: string) => s.toLowerCase();
+/** The meal in a message: dinner today, Saturday's dinner on an earlier day, so a log on another day always says so. */
+const mealOn = (repo: Repository, day: string, id: string) => {
+  const meal = lower(mealName(repo, id)), today = foodToday();
+  return day === today ? meal : fill(t('foodMealOnDay'), { day: dayWord(day, today), meal });
+};
+/** The end of a water message: today, or on Saturday. */
+const onDay = (day: string) => { const today = foodToday(); return day === today ? t('foodTodayLower') : fill(t('foodOnDay'), { day: dayWord(day, today) }); };
 /** " · 412 kcal" (or kJ, as Settings says), or nothing when the energy is unknown. */
 export const kcalTail = (kcal: number | null, u: EnergyUnit = 'kcal') => energyTail(kcal, u);
 const shortName = (name: string) => name.split(',')[0];
@@ -38,7 +46,7 @@ export function quickAdd(repo: Repository, day: string, meal: string, food: Food
   let undo: () => Undo[] = () => [];
   if (!written(() => { undo = logFoods(repo, day, meal, [{ food, servings }]); })) return false;
   announce(() => {
-    const mn = lower(mealName(repo, meal)), kcal = kcalOf(food.energy_kj);
+    const mn = mealOn(repo, day, meal), kcal = kcalOf(food.energy_kj);
     showToast(fill(t('foodAddedTo'), { food: lower(shortName(String(food.name))), meal: mn }) + kcalTail(kcal == null ? null : kcal * servings, energyUnitOf(repo)), {
       color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
   });
@@ -50,7 +58,7 @@ export function addMany(repo: Repository, day: string, meal: string, foods: { fo
   let undo: () => Undo[] = () => [];
   if (!written(() => { undo = logFoods(repo, day, meal, foods); })) return false;
   announce(() => {
-    const mn = lower(mealName(repo, meal));
+    const mn = mealOn(repo, day, meal);
     showToast(fill(t('foodAddedMany'), { count: foods.length, meal: mn }), {
       color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
   });
@@ -65,7 +73,7 @@ export function addSaved(repo: Repository, day: string, meal: string, combo: Com
   const before = new Set(repo.list('food_entries').map(r => r.id));
   if (!written(() => logCombo(repo, combo, day, meal))) return false;
   announce(() => {
-    const ids = repo.list('food_entries').filter(r => !before.has(r.id)).map(r => r.id), mn = lower(mealName(repo, meal));
+    const ids = repo.list('food_entries').filter(r => !before.has(r.id)).map(r => r.id), mn = mealOn(repo, day, meal);
     showToast(fill(t('foodAddedTo'), { food: lower(combo.name), meal: mn }) + kcalTail(comboKcal(combo), energyUnitOf(repo)), {
       color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { repo.atomic(() => ids.forEach(id => { try { deleteFood(repo, id); } catch { /* gone */ } })); showToast(fill(t('foodRemovedFrom'), { meal: mn }), { color: 'food' }); } } });
   });
@@ -73,22 +81,22 @@ export function addSaved(repo: Repository, day: string, meal: string, combo: Com
 }
 /** Takes a food off a meal, with Undo that puts it back. */
 export function removeFood(repo: Repository, id: string, meal: string) {
-  const token = deleteFood(repo, id), mn = mealName(repo, meal);
-  showToast(fill(t('foodRemovedNamed'), { meal: lower(mn) }), { color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undoFood(repo, token); } } });
+  const day = String(repo.get('food_entries', id)?.data.day ?? foodToday()), token = deleteFood(repo, id);
+  showToast(fill(t('foodRemovedNamed'), { meal: mealOn(repo, day, meal) }), { color: 'food', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undoFood(repo, token); } } });
 }
 
-/** One container, one tap: "Added Glass, 8 oz · 57 oz today", with Undo. */
+/** One container, one tap: "Added Glass, 8 oz · 57 oz today" (or "on Saturday"), with Undo. */
 export function addWater(repo: Repository, day: string, what: { c: Container } | { oz: number }) {
   const { drink, undo } = addDrink(repo, day, what); light();
   const s = readWater(repo), u = s.unit;
   const name = 'c' in what ? what.c.name : t('foodWaterOther');
-  showToast(fill(t('foodWaterAdded'), { name, size: sizeText(drink.oz, u), total: waterAmt(litresOn(s, day), u) }), {
-    color: 'water', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); const n = readWater(repo); showToast(fill(t('foodWaterGone'), { name, total: waterAmt(litresOn(n, day), n.unit) }), { color: 'water' }); } } });
+  showToast(fill(t('foodWaterAdded'), { name, size: sizeText(drink.oz, u), total: waterAmt(litresOn(s, day), u), when: onDay(day) }), {
+    color: 'water', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); const n = readWater(repo); showToast(fill(t('foodWaterGone'), { name, total: waterAmt(litresOn(n, day), n.unit), when: onDay(day) }), { color: 'water' }); } } });
 }
-/** Takes a drink off today: "Removed Glass · 49 oz", with Undo. */
+/** Takes a drink off a day: "Removed Glass · 49 oz", with Undo. */
 export function dropWater(repo: Repository, day: string, id: string) {
   const { drink, undo } = removeDrink(repo, day, id); if (!drink) return;
   const s = readWater(repo);
-  showToast(fill(t('foodWaterRemoved'), { name: drink.name, total: waterAmt(litresOn(s, day), s.unit) }), {
-    color: 'water', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); const n = readWater(repo); showToast(fill(t('foodWaterBack'), { name: drink.name, total: waterAmt(litresOn(n, day), n.unit) }), { color: 'water' }); } } });
+  showToast(fill(t('foodWaterRemoved'), { name: drink.name, total: waterAmt(litresOn(s, day), s.unit), when: onDay(day) }), {
+    color: 'water', ms: 4200, action: { label: t('foodUndoBtn'), onAction: () => { undo(); const n = readWater(repo); showToast(fill(t('foodWaterBack'), { name: drink.name, total: waterAmt(litresOn(n, day), n.unit), when: onDay(day) }), { color: 'water' }); } } });
 }

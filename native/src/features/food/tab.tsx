@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedRef } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from 'expo-router';
-import { Button, IconButton, KitText, PageHeader, Ring, StackGapContext, Tappable, alpha, useKit, useSelectionHaptic } from '@/components/kit';
+import { Button, Icon, IconButton, KitText, PageHeader, Ring, StackGapContext, Tappable, alpha, useKit, useSelectionHaptic } from '@/components/kit';
 import type { Repository } from '@/data/repository';
 import { useHealthDays } from '@/features/health/use-health-days';
 import { lastDays } from '@/features/health/days';
@@ -13,7 +13,7 @@ import { TileGrid, tileEdit, useTileEdit } from '@/features/tiles';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { addWater, mealName } from './actions';
-import { daySums, dayView, fullDate, monthDay, nextMealId, plural, shortDate, stripDays, weekdayName } from './day';
+import { daySums, dayView, fullDate, nextMealId, plural, shortDate, stripDays } from './day';
 import { useSettingsPrefs } from '@/features/settings/prefs';
 import { combos, shiftDay } from './model';
 import { foodRoutes } from './nav';
@@ -79,7 +79,7 @@ export function foodQuickActions(repo: Repository, day: string, today: string, e
 
 /**
  * The Food tab: the date and title with Scan and Log, a two week strip of days (each a ring of that day's calories), a
- * line to come back to today when an earlier day is picked, then the page of Food tiles, which follow the picked day.
+ * line saying which day you are logging for and the way back when that isn't today, then the Food tiles, which follow it.
  */
 export function FoodTab({ repo }: { repo: Repository }) {
   const k = useKit(), insets = useSafeAreaInsets(), scrollRef = useAnimatedRef<Animated.ScrollView>();
@@ -107,36 +107,112 @@ export function FoodTab({ repo }: { repo: Repository }) {
         </>} />
     </StackGapContext.Provider>
     <DayStrip repo={repo} day={sel.day} today={sel.today} goal={todayView.goal} revision={revision} />
-    {sel.isToday ? null : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: -2, marginHorizontal: 4, marginBottom: 14 }}>
-      <KitText weight={500} size={13} color="text-muted" style={{ flex: 1 }}>{fill(t('foodShowing'), { day: weekdayName(sel.day), date: monthDay(sel.day) })}</KitText>
-      <Button variant="secondary" size="sm" color="food" label={t('foodBackToToday')} onPress={() => pickFoodDay(null)} />
-    </View>}
-    {/* The tiles' headers say the day, the meals logged and what is next: they are worked out again when those change. */}
-    <TileGrid refresh={`${sel.day}|${shown.logged}|${next}|${shown.left == null || shown.left > 0}`} page="food" scrollRef={scrollRef} />
+    {sel.isToday ? null : <DayBar day={sel.day} />}
+    <DayFade day={sel.day} still={!focused}>
+      {/* The tiles' headers say the day, the meals logged and what is next: they are worked out again when those change. */}
+      <TileGrid refresh={`${sel.day}|${sel.isToday}|${shown.logged}|${next}|${shown.left ?? ''}`} page="food" scrollRef={scrollRef} />
+    </DayFade>
   </Animated.ScrollView>;
 }
 
-/** Two weeks of days, from the first day of the week the person chose, paged by week; it opens on this week. */
+/** The mockup's curve for a change of day, and how long each part takes. */
+const DAY_EASE = Easing.bezier(0.22, 1, 0.36, 1), SLIDE_MS = 320, BAR_MS = 260, FADE_MS = 240;
+
+/** Under the strip on an earlier day: which day you are logging for, and the way back. It drops 6 pt into place as it fades
+ * in, in the page's own flow (an animated height got stuck on iPhone, see InlineTray). */
+function DayBar({ day }: { day: string }) {
+  const k = useKit(), { reduceMotion } = k;
+  const shown = useSharedValue(reduceMotion ? 1 : 0);
+  useEffect(() => { if (!reduceMotion) shown.set(withTiming(1, { duration: BAR_MS, easing: DAY_EASE })); }, [shown, reduceMotion]);
+  const style = useAnimatedStyle(() => ({ opacity: shown.get(), transform: [{ translateY: (shown.get() - 1) * 6 }] }));
+  return <Animated.View testID="food-day-bar" style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 4, paddingBottom: 14 }, style]}>
+    <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={fill(t('foodLoggingFor'), { date: fullDate(day) })} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+      <Icon name="cal" size={16} color={k.c.food} />
+      <KitText weight={600} size={14} lineHeight={1.3} color="food" style={{ flexShrink: 1 }}>{fill(t('foodLoggingFor'), { date: shortDate(day) })}</KitText>
+    </View>
+    <Button variant="secondary" size="sm" color="food" label={t('foodBackToToday')} onPress={() => pickFoodDay(null)} />
+  </Animated.View>;
+}
+
+/** The tiles, which fade up again when the day they show changes. `still` while Food isn't in front: it goes back to today as
+ * another tab opens, and shouldn't blink on its way out. */
+function DayFade({ day, still, children }: { day: string; still: boolean; children: ReactNode }) {
+  const { reduceMotion } = useKit(), seen = useRef(day), opacity = useSharedValue(1);
+  useEffect(() => {
+    if (seen.current === day) return;
+    seen.current = day;
+    if (reduceMotion || still) return;
+    opacity.set(0.35);
+    opacity.set(withTiming(1, { duration: FADE_MS, easing: Easing.out(Easing.quad) }));
+  }, [day, still, opacity, reduceMotion]);
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+/** The highlight behind the picked day. It slides along its week, and fades in when the pick comes from the other week. */
+function DayPill({ at, step, width }: { at: number; step: number; width: number }) {
+  const k = useKit(), { reduceMotion } = k, on = at >= 0;
+  const x = useSharedValue(Math.max(0, at)), opacity = useSharedValue(on ? 1 : 0), was = useRef(at);
+  useEffect(() => {
+    const from = was.current; was.current = at;
+    if (from === at) return;
+    if (at < 0) { opacity.set(0); return; }
+    if (from >= 0 && !reduceMotion) { x.set(withTiming(at, { duration: SLIDE_MS, easing: DAY_EASE })); return; }
+    x.set(at);
+    opacity.set(reduceMotion ? 1 : withTiming(1, { duration: BAR_MS, easing: Easing.linear }));
+  }, [at, reduceMotion, x, opacity]);
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateX: x.get() * step }] }));
+  return <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 10, top: 0, bottom: 0, width, borderRadius: 16, backgroundColor: alpha(k.c.food, 0.15) }, style]} />;
+}
+
+/** A day's number, on a filled disc while it is the picked day; the disc grows into place when the day is picked. */
+function DayNumber({ date, on, today }: { date: number; on: boolean; today: boolean }) {
+  const k = useKit(), { reduceMotion } = k, scale = useSharedValue(1), was = useRef(on);
+  useEffect(() => {
+    if (was.current === on) return;
+    was.current = on;
+    if (!on || reduceMotion) return;
+    scale.set(0.8);
+    scale.set(withTiming(1, { duration: SLIDE_MS, easing: DAY_EASE }));
+  }, [on, reduceMotion, scale]);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+  return <Animated.View style={[{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? k.c.food : 'transparent' }, style]}>
+    <KitText weight={700} size={14} tracking={-0.02} color={on ? 'on-accent' : today ? 'food' : 'text'}>{date}</KitText>
+  </Animated.View>;
+}
+
+/** Two weeks of days, from the first day of the week the person chose, paged by week; it opens on the week of the day shown.
+ * A tap opens that day. Days still to come are drawn faint and can't be picked: nothing has been eaten on them yet. */
 function DayStrip({ repo, day, today, goal, revision }: { repo: Repository; day: string; today: string; goal: number; revision: number }) {
-  const k = useKit(), haptic = useSelectionHaptic(), { width } = useWindowDimensions(), eu = useEnergyUnit();
+  const k = useKit(), { reduceMotion } = k, haptic = useSelectionHaptic(), { width } = useWindowDimensions(), eu = useEnergyUnit();
   const wk = useSettingsPrefs()[0].units.week, days = useMemo(() => stripDays(today, wk), [today, wk]);
   const sums = daySums(repo, days.map(d => d.day), revision);
-  // contentOffset opens on this week on iOS; the web ignores it, so the first layout scrolls there too.
-  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const at = days.findIndex(d => d.day === day), week = at >= 0 && at < 7 ? 0 : 1, cell = (width - 32) / 7;
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null), was = useRef(day), shownWeek = useRef(week);
+  // The day can change without a tap here (Back to today, a tapped column in a tile), also after the strip was swiped to the
+  // other week: bring the week of the new day in view.
+  useEffect(() => {
+    shownWeek.current = week;
+    if (was.current === day) return;
+    was.current = day;
+    strip.current?.scrollTo({ x: week * width, animated: !reduceMotion });
+  }, [day, week, width, reduceMotion]);
+  // contentOffset opens on that week on iOS, and stays as it was: a new one would jump there and leave nothing to slide. The
+  // web ignores it, so the first layout scrolls there too.
+  const [opensAt] = useState(() => ({ x: week * width, y: 0 }));
   return <ScrollView ref={strip} horizontal pagingEnabled showsHorizontalScrollIndicator={false} accessibilityRole="none" accessibilityLabel={t('foodStripLabel')}
-    contentOffset={{ x: width, y: 0 }} onLayout={() => strip.current?.scrollTo({ x: width, animated: false })}
+    contentOffset={opensAt} onLayout={() => strip.current?.scrollTo({ x: shownWeek.current * width, animated: false })}
     style={{ flexGrow: 0, marginTop: -6, marginHorizontal: -16, marginBottom: 14 }}>
     {[0, 1].map(w => <View key={w} style={{ width, flexDirection: 'row', gap: 2, paddingHorizontal: 10 }}>
+      <DayPill at={week === w ? at - w * 7 : -1} step={cell + 2} width={cell} />
       {days.slice(w * 7, w * 7 + 7).map((d, i) => {
         const on = d.day === day, kcal = sums[w * 7 + i].kcal, logged = sums[w * 7 + i].meals > 0;
         const spoken = `${d.today ? `${t('foodToday')}, ` : ''}${fullDate(d.day)}, ${kcal == null ? logged ? enAmt(null, eu) : t('foodNothingLogged') : enAmt(kcal, eu)}`;
         return <Tappable key={d.day} dim="fill" disabled={d.future} accessibilityRole="button" accessibilityLabel={spoken} accessibilityState={{ selected: on, disabled: d.future }}
           onPress={() => { if (!on) haptic(); pickFoodDay(d.day); }}
-          style={{ flex: 1, minHeight: 70, paddingTop: 8, paddingBottom: 7, borderRadius: 16, alignItems: 'center', gap: 5, backgroundColor: on ? alpha(k.c.food, 0.15) : 'transparent', opacity: d.future ? 0.4 : 1 }}>
+          style={{ flex: 1, minHeight: 70, paddingTop: 8, paddingBottom: 7, borderRadius: 16, alignItems: 'center', gap: 5, opacity: d.future ? 0.4 : 1 }}>
           <KitText weight={700} size={11} tracking={0.06} color={d.today || on ? k.c.food : 'text-muted'}>{d.wd}</KitText>
-          <Ring value={(kcal ?? 0) / goal} size={38} stroke={3} color="food" label={spoken}>
-            <KitText weight={700} size={14} tracking={-0.02} color={d.today ? k.c.food : 'text'}>{d.date}</KitText>
-          </Ring>
+          <Ring value={(kcal ?? 0) / goal} size={38} stroke={3} color="food" label={spoken}><DayNumber date={d.date} on={on} today={d.today} /></Ring>
         </Tappable>;
       })}
     </View>)}

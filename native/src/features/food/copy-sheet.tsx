@@ -8,7 +8,7 @@ import { fill } from '../tiles/ui';
 import { kcalTail, logFoods } from './actions';
 import { dayView, foodsLine, fullDate, plural, shortDate } from './day';
 import { shiftDay } from './model';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { closeSheet, FoodSheet, KcalValue, RowLine } from './sheet';
 import { Caption, CheckCircle } from './ui';
 import { showToast } from '../shell/toast';
@@ -30,7 +30,7 @@ export function copyPicks(yesterday: { id: string; empty: boolean }[], today: { 
 export function CopySheet({ repo }: { repo: Repository }) {
   useFoodRevision(repo);
   const k = useKit(), u = useEnergyUnit();
-  const { day, today, isToday } = useFoodDay();
+  const { day, today, isToday } = useOpenFoodDay();
   const from = shiftDay(day, -1), y = dayView(repo, from, { today }), now = dayView(repo, day, { today });
   const [pick, setPick] = useState<Record<string, boolean>>(() => copyPicks(y.meals, now.meals));
   const list = y.meals.filter(m => !m.empty), sel = list.filter(m => pick[m.id]), total = sel.some(m => m.kcal != null) ? sel.reduce((a, m) => a + (m.kcal ?? 0), 0) : null;

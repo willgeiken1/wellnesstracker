@@ -10,7 +10,7 @@ import { nextMealId, dayView, fullDate, num, plural, weekdayName } from './day';
 import { combos, meals, recentFoods, shiftDay, type Combo, type Food } from './model';
 import { foodRoutes } from './nav';
 import { searchableFoods } from './search';
-import { useFoodDay } from './selection';
+import { useOpenFoodDay } from './selection';
 import { ActionTile, closeSheet, foodAmount, foodKcal, foodKey, FoodRow, FoodSheet, foodSub, LinkRow } from './sheet';
 import { DayNote, MealSeg, SectionLabel } from './ui';
 import { fresh, useFoodRevision } from './use-food-revision';
@@ -29,7 +29,7 @@ const lower = (s: string) => s.toLowerCase();
 export function LogSheet({ repo, meal: asked }: { repo: Repository; meal?: string }) {
   const revision = useFoodRevision(repo);
   const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
-  const { day, today, isToday } = useFoodDay();
+  const { day, today, isToday } = useOpenFoodDay({ shortcut: true });
   const mealList = fresh(() => meals(repo), revision);
   const [first] = useState(() => asked && mealList.some(m => m.id === asked) ? asked : nextMealId(dayView(repo, day, { today })));
   const [q, setQ] = useState(''), [tab, setTab] = useState<Tab>('recent');
