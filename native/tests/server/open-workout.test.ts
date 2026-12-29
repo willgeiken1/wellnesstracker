@@ -134,14 +134,12 @@ describe('what the person chooses', () => {
     now = LATER + LEFT_OPEN_AFTER_MS;
     expect(reopen().leftOpen()?.id).toBe(id);
   });
-  test('left open again after Keep going, it still knows how long it ran, here and on another phone', async () => {
+  test('left open again after Keep going, it still knows how long it ran', async () => {
     const { store, repo } = await phone(), { id } = train(store);
     now = LATER; store.keepGoing(id);
     now = LATER + 9 * HOUR;
     expect(store.leftOpen()?.id).toBe(id);
     expect(store.endTime(id) - Number(repo.get('sessions', id)!.data.started_at)).toBe(10 * MIN);
-    repo.localSave(`workoutKept:${id}`, null);
-    expect(store.endTime(id) - Number(repo.get('sessions', id)!.data.started_at)).toBeLessThanOrEqual(10 * MIN + 1000);
     store.keepGoing(id);
     expect(now - Number(repo.get('sessions', id)!.data.started_at)).toBeLessThanOrEqual(10 * MIN + 1000);
     store.finish(id, { startedAt: Number(repo.get('sessions', id)!.data.started_at), finishedAt: store.endTime(id), notes: '' });
@@ -253,6 +251,35 @@ describe('two phones', () => {
       expect(p.reopen().sets(entry)).toHaveLength(how === 'finished' ? 2 : 0);
       expect(p.reopen().history().filter(s => s.id === id)).toHaveLength(how === 'finished' ? 1 : 0);
     }
+  });
+  test('a weight fixed on one days later is not a new set on the other', async () => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    const { id, entry } = train(a.store);
+    now = LATER; a.store.editDraft(entry, 1, { weight: '105' });
+    await one.sync(); await two.sync();
+    expect(b.store.sets(entry)).toHaveLength(2);
+    expect(b.store.active()).toBeUndefined(); expect(b.store.leftOpen()?.id).toBe(id);
+    b.store.finishAtLastSet(id);
+    // The set still at its own time, five minutes in, is the last one this phone can be sure of.
+    expect(b.repo.get('sessions', id)!.data).toMatchObject({ started_at: START, duration_ms: expect.any(Number) });
+    expect(Number(b.repo.get('sessions', id)!.data.duration_ms)).toBeLessThanOrEqual(10 * MIN + 1000);
+    discardSession(b.store, id); await two.sync();
+  });
+  test('a long workout carried on on one keeps its length on the other', async () => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    now = START;
+    const s = a.store.start(undefined, START), e = a.store.addExercise(s.id, 'Squat', 4);
+    for (const [i, h] of [2, 4, 6].entries()) { now = START + h * HOUR; a.store.editDraft(e.id, i, { weight: '100', reps: '8' }); a.store.toggleDone(e.id, i, now); }
+    now = START + 10 * HOUR; a.store.keepGoing(s.id);
+    await one.sync(); await two.sync();
+    expect(b.store.active()?.id).toBe(s.id);
+    now = START + 20 * HOUR; b.store.finishAtLastSet(s.id);
+    expect(Math.round(Number(b.repo.get('sessions', s.id)!.data.duration_ms) / MIN)).toBe(6 * 60);
+    discardSession(b.store, s.id); await two.sync();
   });
   test('a set logged on one keeps the workout going on the other', async () => {
     const a = await phone(), b = await phone(DEVICE_B);

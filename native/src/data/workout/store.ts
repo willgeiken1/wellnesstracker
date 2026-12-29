@@ -403,13 +403,20 @@ export class WorkoutStore {
   private startedAt(s: Row) { return Number(s.data.started_at) || s.updated_at; }
   /** When the workout's last set was logged, on this phone or another; undefined with none logged. */
   lastSetAt(id: string, now = Date.now()): number | undefined {
-    const s = this.repo.get('sessions', id), logged = this.entries(id).flatMap(e => this.drafts(e.id)).filter(holdsWork);
+    const s = this.repo.get('sessions', id);
+    const logged = this.entries(id).flatMap(e => this.drafts(e.id)).filter(holdsWork);
     if (!s || !logged.length) return undefined;
-    // A half set from before this was kept has no time of its own.
+    const started = this.startedAt(s), elsewhere = (table: 'sessions' | 'sets', rowId?: string) => !!rowId && this.repo.get(table, rowId)?.device_id !== this.repo.device;
     // Keep going moves the start on so that the time trained ends at that moment: the last set then counts from there, until
-    // a newer one. Another phone can't see when that was, but with every set older than the start, the workout's row says it.
-    const started = this.startedAt(s), kept = this.repo.localGet<number>(keptKey(id)) ?? 0, last = Math.max(kept, ...logged.map(d => d.loggedAt ?? started));
-    return Math.min(now, Math.max(started, last < started ? s.updated_at : last));
+    // a newer one. Another phone's Keep going is when it saved the workout's row, which nothing else saves before the end.
+    const known = [started, this.repo.localGet<number>(keptKey(id)) ?? 0, elsewhere('sessions', id) ? s.updated_at : 0];
+    const others: number[] = [];
+    // A half set from before its time was kept has none.
+    for (const d of logged) (elsewhere('sets', d.setId) ? others : known).push(d.loggedAt ?? started);
+    // Another phone's set only has its row's time, which an edit there moves. A set logged after this long would have moved
+    // the workout's start on, so a time this far from every other one is an edit, and doesn't count.
+    for (const at of others.sort((x, y) => x - y)) if (known.some(k => at <= k || at - k < LEFT_OPEN_AFTER_MS)) known.push(at);
+    return Math.min(now, Math.max(...known));
   }
   /** When a workout being finished now ended: now, or at its last set when it was left open. */
   endTime(id: string, now = Date.now()) {
