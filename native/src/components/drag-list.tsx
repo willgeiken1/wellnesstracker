@@ -166,9 +166,12 @@ function DragRow({ id, order, heights, active, from, dy, fingerY, scrollStart, s
   });
 
   const gestures = useMemo(() => {
+    // The chain starts in a `?:`, where Reanimated's compiler can't see it is a gesture, so each callback says it is a worklet:
+    // without that the drag ran on the JavaScript thread and stuttered whenever React was busy.
     const pan = (hold: number) => (hold ? Gesture.Pan().activateAfterLongPress(hold) : Gesture.Pan().minDistance(1))
       .shouldCancelWhenOutside(false)
       .onStart(e => {
+        'worklet';
         const o = order.get(), at = o.indexOf(id);
         if (at < 0 || active.get()) return;
         from.set(at); dy.set(0); fingerY.set(e.absoluteY);
@@ -179,8 +182,9 @@ function DragRow({ id, order, heights, active, from, dy, fingerY, scrollStart, s
         lifted.set(withTiming(1, { duration: 180 }));
         runOnJS(onLift)(id);
       })
-      .onUpdate(e => { if (active.get() !== id) return; dy.set(e.translationY); fingerY.set(e.absoluteY); })
+      .onUpdate(e => { 'worklet'; if (active.get() !== id) return; dy.set(e.translationY); fingerY.set(e.absoluteY); })
       .onFinalize(() => {
+        'worklet';
         if (active.get() !== id) return;
         const f = from.get(), t = target.get() < 0 ? f : target.get();
         const next = moveItem(order.get(), f, t);

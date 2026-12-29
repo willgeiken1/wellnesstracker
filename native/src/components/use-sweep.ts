@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { cancelAnimation, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import type { Intensity, Motion } from "@/design/looks";
 
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
@@ -29,4 +30,26 @@ export function useSweep(target: number, motion: Motion, intensity: Intensity) {
     return () => cancelAnimationFrame(frame);
   }, [target, motion, intensity]);
   return motion === "basic" ? target : shown;
+}
+
+/**
+ * The same sweep as `useSweep`, run on the UI thread: a shared value the ring's arcs read in their animated props, so React
+ * draws the ring once per change of value instead of once per frame. The curve matches `sweepAt`.
+ */
+export function useSweepValue(target: number, motion: Motion, intensity: Intensity): SharedValue<number> {
+  const shown = useSharedValue(motion === "basic" ? target : 0);
+  useEffect(() => {
+    if (motion === "basic") { cancelAnimation(shown); shown.value = target; return; }
+    shown.value = withTiming(target, { duration: sweepDuration(motion, intensity), easing: sweepEase(motion, intensity) });
+  }, [target, motion, intensity, shown]);
+  return shown;
+}
+
+/** The sweep's curve as a UI-thread easing: how far from start to target (0 to 1, a little past 1 when lively) at `k` of its time. */
+export function sweepEase(motion: Motion, intensity: Intensity) {
+  const lively = motion === "lively", push = 0.5 * intensity;
+  return (k: number) => {
+    "worklet";
+    return lively ? 1 + (push + 1) * Math.pow(k - 1, 3) + push * Math.pow(k - 1, 2) : 1 - Math.pow(1 - k, 3);
+  };
 }

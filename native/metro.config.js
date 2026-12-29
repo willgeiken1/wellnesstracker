@@ -4,6 +4,18 @@ const { getDefaultConfig } = require('expo/metro-config');
 const config = process.env.APP_VARIANT === 'freeiphone'
   ? getDefaultConfig(__dirname)
   : require('@sentry/react-native/metro').getSentryExpoConfig(__dirname, { enableSourceContextInDevelopment: false });
+// A module's imports run when its code first uses them, not when the module loads. Expo Router builds every screen of the
+// app's stack at launch, and with imports run up front that evaluated about 3,000 of the bundle's 3,800 modules before the
+// first frame; deferred, a screen's charts, editors and scanners load when that screen first opens. React Native's own
+// template ships this on. Side-effect imports (`import './x'`) still run in order at load.
+const baseTransformOptions = config.transformer?.getTransformOptions;
+config.transformer = {
+  ...config.transformer,
+  getTransformOptions: async (...args) => {
+    const options = baseTransformOptions ? await baseTransformOptions(...args) : {};
+    return { ...options, transform: { ...options?.transform, inlineRequires: true } };
+  },
+};
 // Shared, pure importer also runs in the Supabase edge function.
 config.watchFolders = [...(config.watchFolders ?? []), path.resolve(__dirname, '../supabase/functions/_shared')];
 config.resolver.nodeModulesPaths = [path.resolve(__dirname, 'node_modules')];

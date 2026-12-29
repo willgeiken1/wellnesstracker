@@ -147,7 +147,7 @@ export function TileStage({ cfg, def, host, cover, pick, styles, change, seq, co
       const w2 = band(sw0.value + e.translationX, lim.w0, lim.w1), h2 = band(sh0.value + e.translationY, lim.h0, lim.h1);
       fw.set(w2); fh.set(h2);
       let z: string = w2 <= (lim.w0 + lim.w1) / 2 ? 'S' : h2 > (lim.h0 + lim.h1) / 2 ? 'L' : 'M';
-      if (!boxes.some(b => b.z === z)) {
+      if (boxes.length && !boxes.some(b => b.z === z)) {
         let best = boxes[0], d = Infinity;
         for (const b of boxes) { const dd = Math.abs(b.w - w2) + Math.abs(b.h - h2); if (dd < d) { d = dd; best = b; } }
         z = best.z;
