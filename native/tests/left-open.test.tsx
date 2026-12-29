@@ -1,7 +1,7 @@
 // A workout left open (Mockup v45): Insight asks what to do with it when it opens, and its tile says the day it was in place
 // of a running clock. Nothing is ended without a tap. Made-up workouts only.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { ActionSheetIOS, AppState } from 'react-native';
+import { ActionSheetIOS, Alert, AppState, Platform } from 'react-native';
 import { router } from 'expo-router';
 import type { PropsWithChildren } from 'react';
 import { ThemeProvider, useTheme } from '../src/design/theme-provider';
@@ -143,6 +143,14 @@ describe('Insight asks when it opens', () => {
     await act(async () => { setCovered(false); }); await wait(); expect(sheet).toHaveBeenCalledTimes(1);
     leftOpen(); mockPath = '/onboarding'; await mount(); await wait();
     expect(sheet).toHaveBeenCalledTimes(1);
+  });
+  test('on Android, where only three buttons show, Back or a tap outside is Not now', async () => {
+    const { store, id } = leftOpen(), os = jest.replaceProperty(Platform, 'OS', 'android'), alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await mount(); await wait(); os.restore();
+    const [title, , buttons, options] = alert.mock.calls[0]!;
+    expect(title).toBe('Legs A is still open');
+    expect(buttons!.slice(0, 3).map(b => b.text)).toEqual(['Finish at last set', 'Keep going', 'Discard workout']);
+    expect(options).toMatchObject({ cancelable: true }); expect(store.wasLeftOpen(id)).toBe(true);
   });
   test('with no set logged it offers no last set to finish at', async () => {
     leftOpen(0); await mount(); await wait();
