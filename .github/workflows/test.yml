@@ -1,12 +1,20 @@
 name: Tests
 
 # --experimental-strip-types, used by tests that import the edge strip module, needs Node 22.6+.
+# Pull requests test the PR merged into main. Pushes are tested only on main, so a branch with an open PR is not
+# tested twice for every push. A newer push to a PR cancels that PR's older run.
 on:
   pull_request:
   push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -38,6 +46,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.14.0"
+          cache: npm
 
       - name: Require Node 22.6 or newer
         run: node -e "const [M,m]=process.versions.node.split('.').map(Number); if(M<22||(M===22&&m<6)){console.error(process.version); process.exit(1)}"
@@ -125,20 +134,36 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its first parent (main), to list what the PR changes.
+          fetch-depth: 2
+
+      # The browser jobs test the web app in logger/. A PR that changes only files they never load (the iPhone app,
+      # Supabase, Node tests, scripts, docs) skips the rest of the job, which still reports success for the required
+      # check. Any other path, and every push to main or manual run, runs everything. Unsure means run.
+      - name: Does this change the web app?
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: bash scripts/ci-scope.sh web
 
       - name: Install Node
+        if: steps.scope.outputs.web == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.14.0"
           cache: npm
 
       - name: Install Playwright
+        if: steps.scope.outputs.web == 'true'
         run: npm ci
 
       - name: Install Chromium
+        if: steps.scope.outputs.web == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Run browser harnesses
+        if: steps.scope.outputs.web == 'true'
         env:
           ARTIFACTS_DIR: ${{ runner.temp }}/browser-artifacts
           HOME_MIGRATE_PG: "0"
@@ -156,14 +181,28 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its first parent (main), to list what the PR changes.
+          fetch-depth: 2
+
+      # The browser jobs test the web app in logger/. A PR that changes only files they never load (the iPhone app,
+      # Supabase, Node tests, scripts, docs) skips the rest of the job, which still reports success for the required
+      # check. Any other path, and every push to main or manual run, runs everything. Unsure means run.
+      - name: Does this change the web app?
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: bash scripts/ci-scope.sh web
 
       - name: Install Node
+        if: steps.scope.outputs.web == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.14.0"
           cache: npm
 
       - name: Install dependencies
+        if: steps.scope.outputs.web == 'true'
         run: npm ci
 
       # This job does not grant actions: write, so a cache save can be denied.
@@ -173,6 +212,7 @@ jobs:
       # hit makes `playwright install` skip the 26.04 zip. That binary needs
       # libicudata.so.74, which 26.04 does not ship. Key on the distro.
       - name: Read distro version
+        if: steps.scope.outputs.web == 'true'
         id: distro
         run: |
           set -euo pipefail
@@ -180,6 +220,7 @@ jobs:
           echo "version_id=${version_id}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
+        if: steps.scope.outputs.web == 'true'
         continue-on-error: true
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -191,6 +232,7 @@ jobs:
       # exec. ldd without that path reports them missing. An ldd error is a
       # failure; do not append "|| true".
       - name: Install WebKit
+        if: steps.scope.outputs.web == 'true'
         run: |
           set -euo pipefail
           npx playwright install --with-deps webkit
@@ -222,9 +264,11 @@ jobs:
           fi
 
       - name: Warn if supabase-js pin drifted from latest 2.x
+        if: steps.scope.outputs.web == 'true'
         run: node logger/tests/e2e/check-supabase-pin.mjs
 
       - name: Run PR smoke
+        if: steps.scope.outputs.web == 'true'
         env:
           PW_PROJECTS: iphone-webkit
         run: bash logger/tests/e2e/with-os-lock.sh npm run pw:smoke

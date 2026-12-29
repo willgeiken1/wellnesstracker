@@ -13,7 +13,10 @@ test('native PRs include the macOS Release/Debug check', () => {
   assert.ok(workflow.on.pull_request.paths.includes('native/**'));
   assert.ok(workflow.on.pull_request.paths.includes('.github/workflows/native.yml'));
   assert.equal(workflow.jobs.plistbuddy.env.REQUIRE_PLISTBUDDY, '1');
-  assert.equal(workflow.jobs.plistbuddy.if, 'github.event.repository.private == false');
+  // Runs whenever the plugins or their packages change, public or private (scripts/ci-scope.sh, tests/ci-scope.test.mjs).
+  assert.equal(workflow.jobs.plistbuddy.needs, 'scope');
+  assert.equal(workflow.jobs.plistbuddy.if, "needs.scope.outputs.plist == 'true'");
+  assert.ok(workflow.jobs.scope.steps.some((entry) => entry.run === 'bash scripts/ci-scope.sh native'));
 });
 
 test('strict CI step rejects zero passes, skips, todos and runner failures', () => {
