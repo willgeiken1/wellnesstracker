@@ -11,6 +11,7 @@ import { t } from '@/i18n/en';
 import { iconArt, iconId } from '@/features/settings/app-icon';
 import { useSettingsPrefs } from '@/features/settings/prefs';
 import { authenticate, isPrompting, lockAvailable } from './biometrics';
+import { setCovered } from './covered';
 import { lockAtLaunch, nextLock, type AppPhase, type LockPrefs } from './timing';
 
 /** Whether this phone can use Face ID lock: null until known. Always false on the web. */
@@ -63,6 +64,7 @@ export function PrivacyCover({ access, clock = Date.now }: { access: boolean; /*
   }, []);
 
   const locked = lock.locked && prefs.enabled && available !== false;
+  useEffect(() => { setCovered(locked); return () => setCovered(false); }, [locked]);
   const asking = useRef(false);
   const unlock = () => {
     if (asking.current) return;

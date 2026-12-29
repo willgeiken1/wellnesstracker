@@ -48,6 +48,15 @@ export interface LiveView {
   next: { name: string; set: number; weight: number; reps: number; same: boolean } | null;
   volume: number;
 }
+/** A workout that was never finished and isn't going any more: what was logged, and when. */
+export interface LeftOpenView extends LiveView {
+  /** The day it was started, 'YYYY-MM-DD'. */
+  day: string;
+  /** When its last set was logged; null with no set logged. */
+  lastAt: number | null;
+  /** Minutes from its start to its last set. */
+  min: number;
+}
 export interface PlanDayView {
   routineId: string; index: number; name: string;
   exercises: { name: string; sets: number; repMin: number; repMax: number; weight: number }[];
@@ -115,8 +124,20 @@ export class TrainingData {
 
   live(): LiveView | null {
     return this.memo('live', () => {
-      const s = this.workout.active();
+      const s = this.workout.active(this.now);
+      return s ? this.sessionView(s) : null;
+    });
+  }
+  /** The workout left open, while none is going (Mockup v45). */
+  leftOpen(): LeftOpenView | null {
+    return this.memo('leftOpen', () => {
+      const s = this.live() ? undefined : this.workout.leftOpen(this.now);
       if (!s) return null;
+      const lastAt = this.workout.lastSetAt(s.id, this.now) ?? null, startedAt = Number(s.data.started_at) || s.updated_at;
+      return { ...this.sessionView(s), startedAt, day: localDay(new Date(startedAt)), lastAt, min: lastAt === null ? 0 : Math.round((lastAt - startedAt) / 60000) };
+    });
+  }
+  private sessionView(s: Row): LiveView {
       const entries = this.workout.entries(s.id).filter(e => !this.workout.skipped(e.id));
       const exercises: LiveExercise[] = [], matrix: LiveView['matrix'] = [], groups: number[] = [];
       let volume = 0;
@@ -153,7 +174,6 @@ export class TrainingData {
       }
       const done = matrix.filter(x => x === 1).length;
       return { id: s.id, name: sessionName(s, this.fallbackName), startedAt: Number(s.data.started_at), done, total: matrix.length, matrix, groups, exercises, next, volume };
-    });
   }
   elapsed(now = this.now) { const l = this.live(); return l ? Math.max(0, now - l.startedAt) : 0; }
 
@@ -200,7 +220,7 @@ export class TrainingData {
 
   plan(): { mode: 'rotation' | 'fixed'; perWeek: number; days: PlanDayView[]; next: PlanDayView | null } {
     return this.memo('plan', () => {
-      const p = this.plans.read(), live = this.live(), liveRow = live ? this.workout.active() : undefined;
+      const p = this.plans.read(), live = this.live(), liveRow = live ? this.workout.active(this.now) : undefined;
       const templates = this.workout.templates();
       const ids = p.days.length ? p.days.map(d => d.routineId) : templates.map(r => r.id);
       const up = nextPlanDay(this.repo, new Date(this.now), this.plans);
@@ -291,7 +311,7 @@ export class TrainingData {
     const out = new Map<MuscleGroup, number>(MUSCLE_GROUPS.map(m => [m, 0]));
     const prefs = this.workout.preferences();
     const sessions = this.history().filter(s => String(s.data.day) >= this.monday);
-    const live = this.workout.active();
+    const live = this.workout.active(this.now);
     for (const s of live ? [...sessions, live] : sessions) for (const e of this.workout.entries(s.id)) {
       const ex = prefs.exercise(String(e.data.exercise));
       const sets = this.workout.working(e).filter(w => !w.warmup && w.reps > 0);

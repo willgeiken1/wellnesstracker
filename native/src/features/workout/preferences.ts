@@ -55,12 +55,13 @@ export class WorkoutPreferences {
     // Pin numeric bar setups to their saved unit so a profile change cannot reinterpret them.
     if (note.bar_weight !== undefined && !note.unit_override) note = { ...note, unit_override: fallback };
     const oldUnit = this.unit(name, fallback), nextUnit = note.unit_override ?? fallback;
-    const active = this.repo.list('sessions').filter(s => s.data.finished_at === null).sort((a, b) => Number(b.data.started_at) - Number(a.data.started_at))[0];
+    // Every workout still to be finished: one left open can sit beside the one going now.
+    const open = new Set(this.repo.list('sessions').filter(s => s.data.finished_at === null).map(s => s.id));
     this.repo.atomic(() => {
       const row = this.noteRow(name);
       this.repo.save('machine_notes', { exercise: name, text: note.text, ...(this.enabled ? { step: note.step ?? null, bar_weight: note.bar_weight ?? null, unit_override: note.unit_override ?? null } : {}) }, row?.id);
       if (!this.enabled) this.repo.localSave(`machineSetup:${name.toLowerCase()}`, note);
-      if (oldUnit !== nextUnit) for (const entry of this.repo.list('entries').filter(e => active && e.data.session_id === active.id && String(e.data.exercise).toLowerCase() === name.toLowerCase())) {
+      if (oldUnit !== nextUnit) for (const entry of this.repo.list('entries').filter(e => open.has(String(e.data.session_id)) && String(e.data.exercise).toLowerCase() === name.toLowerCase())) {
         const drafts = this.repo.localGet<{ weight: string; rightWeight?: string; reps: string; setId?: string }[]>(`draft:${entry.id}`);
         if (drafts) this.repo.localSave(`draft:${entry.id}`, drafts.map(d => ({
           ...d,

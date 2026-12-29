@@ -32,6 +32,8 @@ export function memoryRepository() {
       local.set(key, value);
       notify();
     },
+    // Left to save, which makes every id here.
+    idAt: () => undefined,
     save: (table: Row["table"], data: Row["data"], id = String(++sequence)) => {
       let row = rows.find((r) => r.table === table && r.id === id);
       if (row) {

@@ -82,8 +82,8 @@ export function saveProfileName(repo:Repository,name:string) {
 export function saveProfileUnit(repo:Repository,unit:Unit) {
   const current=repo.list('profile').sort(compareRows).at(-1);
   if(!current||current.data.weight_unit===unit)return;
-  // Weights typed but not yet logged in a workout that's going are shown in the new unit, as the same load.
-  const store=new WorkoutStore(repo),live=store.active(),entries=live?store.entries(live.id):[];
+  // Weights typed but not yet logged in a workout still to be finished (going, or left open) are shown in the new unit, as the same load.
+  const store=new WorkoutStore(repo),entries=store.unfinishedSessions().flatMap(s=>store.entries(s.id));
   const before=new Map(entries.map(e=>[e.id,store.unit(e.id)]));
   repo.atomic(()=>{
     repo.save('profile',{...current.data,weight_unit:unit},current.id);

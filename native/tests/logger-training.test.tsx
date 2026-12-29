@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
-import { ActionSheetIOS, Alert } from 'react-native';
+import { ActionSheetIOS, Alert, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
 import { ThemeProvider } from '../src/design/theme-provider';
@@ -675,5 +675,114 @@ describe('logger review fixes', () => {
     expect(screen.queryByTestId('number-pad')).toBeNull();
     expect(store.drafts(squat.id)[0].reps).toBe('4');
     expect(store.sets(lunge.id)).toHaveLength(0);
+  });
+});
+
+describe('a workout left open while its screen was up', () => {
+  const HOUR = 3_600_000;
+  let now = 0;
+  beforeEach(() => { jest.clearAllMocks(); now = new Date(2026, 10, 20, 17, 4).getTime(); jest.spyOn(Date, 'now').mockImplementation(() => now); });
+  afterEach(() => { jest.restoreAllMocks(); });
+  test('stays on the screen, shows its day in place of the clock, and Finish ends it at the last set', async () => {
+    mockRepository = Object.assign(memoryRepository(), { owner: 'guest', device: 'synthetic' });
+    const start = now, store = new WorkoutStore(mockRepository);
+    await render(<TrainingLogger />, { wrapper });
+    const session = store.active()!;
+    let squat = '';
+    await act(async () => { squat = store.addExercise(session.id, 'Squat', 1).id; store.editDraft(squat, 0, { weight: '135', reps: '5' }); });
+    now = start + 24 * 60_000;
+    await act(async () => { store.toggleDone(squat, 0, now); });
+    now = start + 133 * HOUR;
+    await act(async () => { mockRepository.localSave('any', 1); });
+    expect(store.active()).toBeUndefined();
+    expect(within(screen.getByTestId('logger-header')).getByText('Fri, Nov 20')).toBeTruthy();
+    expect(screen.queryByText(/133:/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('finish-button'));
+    expect(mockRepository.get('sessions', session.id)!.data).toMatchObject({ finished_at: start + 24 * 60_000, duration_ms: 24 * 60_000, day: '2026-11-20' });
+    expect(store.sets(squat)).toHaveLength(1);
+  });
+});
+
+describe('closing the open exercise (Mockup v46)', () => {
+  const open = async () => { await render(<TrainingLogger />, { wrapper }); await act(async () => {}); };
+  const lines = () => [0, 1].filter(i => screen.queryByTestId(`exercise-${i}`));
+  beforeEach(() => { jest.clearAllMocks(); });
+  test('a tap on its name leaves every exercise a line, with its progress; a tap on one opens it, one at a time', async () => {
+    const { store, squat } = sample();
+    store.editDraft(squat.id, 0, { weight: '225', reps: '5' }); store.toggleDone(squat.id, 0);
+    await open();
+    expect(screen.getByTestId('logger-card-0')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('close-0'));
+    expect(screen.queryByTestId(/^logger-card-/)).toBeNull();
+    expect(lines()).toEqual([0, 1]);
+    expect(screen.getByText(/^1 of 2 sets/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('exercise-1'));
+    expect(screen.getByTestId('logger-card-1')).toBeTruthy(); expect(lines()).toEqual([0]);
+    await fireEvent.press(screen.getByTestId('close-chevron-1', { includeHiddenElements: true }));
+    expect(lines()).toEqual([0, 1]);
+  });
+  test('its set boxes, menu and Log do not close it', async () => {
+    sample(); await open();
+    await fireEvent.press(screen.getByLabelText('Squat, set 1, weight in pounds')); expect(screen.getByTestId('logger-card-0')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('more-0')); expect(screen.getByTestId('logger-card-0')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('more-0'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Check off Squat, set 1' })); expect(screen.getByTestId('logger-card-0')).toBeTruthy();
+  });
+  test('what was typed on the pad and in the note is kept, and the rest goes on', async () => {
+    const { store, squat } = sample();
+    store.editDraft(squat.id, 0, { weight: '225', reps: '5' }); store.toggleDone(squat.id, 0);
+    mockRepository.save('entries', { ...squat.data, notes: 'Belt' }, squat.id);
+    const rest = store.timer();
+    await open();
+    await fireEvent.changeText(screen.getByLabelText('Note for Squat'), 'Belt on the last set');
+    await fireEvent.press(screen.getByLabelText('Squat, set 2, weight in pounds'));
+    for (const k of ['2', '3', '5']) await fireEvent.press(padKey(k));
+    await fireEvent.press(screen.getByTestId('close-0'));
+    expect(store.drafts(squat.id)[1].weight).toBe('235');
+    expect(mockRepository.get('entries', squat.id)!.data.notes).toBe('Belt on the last set');
+    expect(store.timer()).toEqual(rest);
+    await fireEvent.press(screen.getByTestId('exercise-0'));
+    expect(screen.getByDisplayValue('Belt on the last set')).toBeTruthy();
+  });
+  test('a note changed on another phone shows here, and closing never puts the old one back', async () => {
+    const { squat } = sample(), note = () => mockRepository.get('entries', squat.id)!.data.notes;
+    const synced = (notes: string) => act(async () => { mockRepository.save('entries', { ...squat.data, notes }, squat.id); });
+    await synced('Belt'); await open(); await synced('No belt');
+    expect(screen.getByDisplayValue('No belt')).toBeTruthy();
+    await fireEvent(screen.getByLabelText('Note for Squat'), 'blur'); expect(note()).toBe('No belt');
+    await fireEvent.press(screen.getByTestId('close-0')); expect(note()).toBe('No belt');
+    // The same once a note typed here was saved.
+    await fireEvent.press(screen.getByTestId('exercise-0'));
+    await fireEvent.changeText(screen.getByLabelText('Note for Squat'), 'Slow down '); await fireEvent(screen.getByLabelText('Note for Squat'), 'blur');
+    expect(note()).toBe('Slow down'); await synced('Slow up'); expect(screen.getByDisplayValue('Slow up')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('close-0')); expect(note()).toBe('Slow up');
+  });
+  test('nothing opens by itself while it is closed, also when sets are logged elsewhere or an exercise is added', async () => {
+    const { store, session, squat } = sample(); await open();
+    await fireEvent.press(screen.getByTestId('close-0'));
+    await act(async () => { for (const i of [0, 1]) { store.editDraft(squat.id, i, { weight: '225', reps: '5' }); store.toggleDone(squat.id, i); } store.addExercise(session.id, 'Leg Press', 2); });
+    expect(screen.queryByTestId(/^logger-card-/)).toBeNull();
+    expect([0, 1, 2].every(i => screen.queryByTestId(`exercise-${i}`))).toBe(true);
+  });
+  test('the timeline closes the same way; one exercise at a time has nothing to close', async () => {
+    sample(); mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(DEFAULT_PREFS, 'look.wk.nav', 'rail'));
+    await open();
+    expect(screen.getByTestId('add-set-0')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('exercise-0')); expect(screen.queryByTestId(/^add-set-/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('exercise-1')); expect(screen.getByTestId('add-set-1')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('exercise-1'));
+    await act(async () => { mockRepository.localSave(SETTINGS_PREFS_KEY, withPref(DEFAULT_PREFS, 'look.wk.nav', 'pages')); });
+    expect(screen.getByTestId(/^logger-card-/)).toBeTruthy(); expect(screen.queryByTestId(/^close-/)).toBeNull();
+  });
+  test('closing one near the end eases the list back to its end', async () => {
+    sample(); await open();
+    const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: () => void }, 'scrollTo').mockImplementation(() => {});
+    try {
+      const list = screen.getByTestId('logger-exercises'), size = (h: number) => fireEvent(list, 'contentSizeChange', 390, h);
+      await fireEvent(list, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 700 } } });
+      await size(1400); await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 500 } } });
+      await size(1300); expect(scrollTo).not.toHaveBeenCalled();
+      await size(900); expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 200 }));
+    } finally { scrollTo.mockRestore(); }
   });
 });

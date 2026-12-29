@@ -33,7 +33,7 @@ export interface CardActs extends RowActs {
   more: (e: ExerciseView) => void; addSet: (e: ExerciseView) => void; warm: (e: ExerciseView) => void;
   /** The exercise's actions, as the tray its ⋯ opens under its title (mockup v35, inline), and whether it is open. */
   tray: (e: ExerciseView) => React.ReactNode; trayOpen: (e: ExerciseView) => boolean;
-  note: (e: ExerciseView, text: string) => void; info: (e: ExerciseView) => void;
+  note: (e: ExerciseView, text: string) => void; noteLeft: (e: ExerciseView, text: string) => void; info: (e: ExerciseView) => void;
 }
 /** Where the rest countdown sits in this card, if anywhere: on the Log button, or between sets. */
 export type RowRest = { store: WorkoutStore; sessionId: string; mode: WkRest } | null;
@@ -190,12 +190,18 @@ export function cardLine(e: ExerciseView) {
 }
 
 /** One exercise as a card (`.xc`): name and last time, the set rows, Add set, Warm-ups and Done. */
-export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest, info, eyebrow, strip, col, acts, solo }: {
+export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest, info, eyebrow, strip, col, acts, solo, onClose }: {
   e: ExerciseView; ei: number; target: number; pad: PadState | null; tagOpen: number | null; flash: number | null; plates: string | null;
   rest: RowRest; info: 'sheet' | 'stretch' | null; eyebrow?: string; strip?: React.ReactNode; col: LoggerColors; acts: CardActs; solo?: boolean;
+  /** In the one long list a tap on its name, or the chevron, closes it (Mockup v46). */ onClose?: () => void;
 }) {
   const { c, go } = col, open = acts.trayOpen(e);
   const canWarm = !e.sets.some(s => s.warm || s.done);
+  const title = <>
+    {eyebrow ? <LT w={700} s={12} color={go} style={{ marginBottom: 3 }}>{eyebrow}</LT> : null}
+    <LT w={700} s={20} lh={1.2} tr={-0.01} lines={3} color={c.text}>{e.label}</LT>
+    <LT w={600} s={13} num lines={2} color={c['text-muted']} style={{ marginTop: 3 }}>{cardLine(e)}</LT>
+  </>;
   return <View testID={`logger-card-${ei}`} accessibilityLabel={e.label}
     style={{ backgroundColor: col.card, boxShadow: col.k.cardEdge, borderRadius: 24, paddingTop: info === 'stretch' ? 6 : 16, paddingHorizontal: 14, paddingBottom: 10,
       marginBottom: solo ? 0 : 10, marginTop: solo ? 4 : 0 }}>
@@ -207,16 +213,19 @@ export function ExerciseCard({ e, ei, target, pad, tagOpen, flash, plates, rest,
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingLeft: 4, paddingRight: 2, paddingBottom: 12, paddingTop: info === 'stretch' ? 8 : 0 }}>
       {/* In the one long list the card in focus drags by its handle too (`.wl-xc .hd .wl-grip`), lined up with the folded rows'. */}
       <DragGrip testID={`logger-grip-${e.entry.id}`} color={c['text-muted']} width={40} height={40} style={{ marginLeft: -16, marginRight: -4, marginTop: -8 }} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {eyebrow ? <LT w={700} s={12} color={go} style={{ marginBottom: 3 }}>{eyebrow}</LT> : null}
-        <LT w={700} s={20} lh={1.2} tr={-0.01} lines={3} color={c.text}>{e.label}</LT>
-        <LT w={600} s={13} num lines={2} color={c['text-muted']} style={{ marginTop: 3 }}>{cardLine(e)}</LT>
-      </View>
+      {onClose ? <Tappable dim="text" testID={`close-${ei}`} accessibilityRole="button" accessibilityState={{ expanded: true }} accessibilityLabel={`${e.label}, ${cardLine(e)}`}
+        accessibilityHint={tr('wkClose', { name: e.label })} onPress={onClose} style={{ flex: 1, minWidth: 0, marginVertical: -8, paddingVertical: 8 }}>{title}</Tappable>
+        : <View style={{ flex: 1, minWidth: 0 }}>{title}</View>}
       {/* No Swap pill here (mockup v35, inline): Swap exercise is in the tray. */}
       <MoreButton name={e.label} open={open} col={col} onPress={() => acts.more(e)} testID={`more-${ei}`} />
+      {/* Where a closed row's chevron sits, turned down. VoiceOver has the name for it. */}
+      {onClose && <Tappable dim="text" testID={`close-chevron-${ei}`} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onPress={onClose}
+        style={{ width: 30, height: 44, marginVertical: -4, marginLeft: -4, marginRight: -8, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ transform: [{ rotate: '90deg' }] }}><Icon name="mo-chev" size={18} color={c['text-muted']} /></View>
+      </Tappable>}
     </View>
     <InlineTray open={open} tone="card" gap={12} testID={`tray-${ei}`}>{acts.tray(e)}</InlineTray>
-    {e.note != null && <NoteField value={e.note} name={e.label} col={col} onSave={text => acts.note(e, text)} />}
+    {e.note != null && <NoteField value={e.note} name={e.label} col={col} onSave={text => acts.note(e, text)} onLeave={text => acts.noteLeft(e, text)} />}
     <View style={{ gap: 6 }}>
       {e.sets.map(s => <SetRow key={s.index} e={e} s={s} ei={ei} target={s.index === target} pad={pad} open={tagOpen === s.index} flash={flash === s.index}
         plates={s.index === target ? plates : null} rest={s.index === target ? rest : null} col={col} acts={acts} />)}

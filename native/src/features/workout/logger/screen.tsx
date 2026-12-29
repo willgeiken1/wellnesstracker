@@ -22,7 +22,7 @@ import { SetupEditor, setupLabel } from '../machine-setup';
 import { tick } from '../haptics';
 import { trainingNav } from '../nav';
 import { SheetHost } from '../primitives';
-import { clock } from '../training-data';
+import { clock, dayLabel } from '../training-data';
 import { tr, trCount, trNames } from '../tr';
 import { useWorkout } from '../use-workout';
 import { warmCount } from '../warmups';
@@ -37,6 +37,7 @@ import { addWarmups, barFor, checkSet, checkSide, deleteSet, discardSession, exe
   hasWork, rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
 import type { Side } from '@/core/workout/sides';
 import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type NavProps } from './navs';
+import { loggerShows } from './on-screen';
 import { RailNav } from './rail';
 import { LT, type LoggerColors, useLoggerColors } from './parts';
 import { HeaderRest, RestCapsule, RestKeeper, useRestControls } from './rest';
@@ -52,7 +53,7 @@ export function leaveLogger() {
 export function TrainingLogger() {
   const { store } = useWorkout();
   const { routine, id, day } = useLocalSearchParams<{ id?: string; day?: string; routine?: string }>();
-  const [error, setError] = useState(false), [pastId, setPastId] = useState<string | null>(null), started = useRef(false);
+  const [error, setError] = useState(false), [pastId, setPastId] = useState<string | null>(null), [liveId, setLiveId] = useState<string | null>(null), started = useRef(false);
   const col = useLoggerColors();
   useEffect(() => {
     let active = true;
@@ -62,12 +63,17 @@ export function TrainingLogger() {
       try {
         if (id) store.beginEditing(id);
         else if (day) setPastId(store.startPast(day).id);
-        else store.start(routine);
+        else setLiveId(store.start(routine).id);
       } catch { setError(true); }
     });
     return () => { active = false; };
   }, [store, routine, id, day]);
-  const session = id ? store?.repo.get('sessions', id) : day ? (pastId ? store?.repo.get('sessions', pastId) : undefined) : store?.active();
+  // The workout this screen opened stays on it until it is finished or discarded, also once it counts as left open.
+  const opened = liveId ? store?.repo.get('sessions', liveId) : undefined;
+  const session = id ? store?.repo.get('sessions', id) : day ? (pastId ? store?.repo.get('sessions', pastId) : undefined)
+    : opened && opened.deleted_at === null && opened.data.finished_at === null ? opened : store?.active();
+  const shown = session?.deleted_at === null ? session.id : undefined;
+  useEffect(() => shown ? loggerShows(shown) : undefined, [shown]);
   if (store && session && session.deleted_at === null) return <Logger key={session.id} store={store} session={session} />;
   return <View style={{ flex: 1, backgroundColor: col.c.bg, justifyContent: 'center', padding: 16 }}>
     {/* With nothing to log into (no workout store, or the workout could not start) the page still offers a way out. */}
@@ -98,7 +104,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   // Read through the store itself (a new one after every change), so a choice made on the strip shows at once.
   const splitDay = useMemo(() => editing ? null : splitDayOf(readsOf(store), session.id), [store, session.id, editing]);
   const notes = useMemo(() => splitDay ? splitNotes(readsOf(store), session.id) : {}, [store, session.id, splitDay]);
-  const [focusId, setFocusId] = useState<string | null>(null), [reveal, setReveal] = useState(0);
+  // `closed`: the open exercise was tapped shut, so the list shows every one as a line until another is tapped (Mockup v46).
+  const [focusId, setFocusId] = useState<string | null>(null), [closed, setClosed] = useState(false), [reveal, setReveal] = useState(0);
   const [pad, setPad] = useState<PadState | null>(null), [padH, setPadH] = useState(PAD_GUESS);
   const [tagOpen, setTagOpen] = useState<string | null>(null), [flash, setFlash] = useState<{ id: string; index: number } | null>(null);
   const tray = useInlineTray(), [finishSheet, setFinishSheet] = useState(false), [stretch, setStretch] = useState<string | null>(null);
@@ -113,7 +120,9 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
 
   // Focus: the exercise tapped last, else the one with the next set to do, else the last one.
   const ids = view.exercises.map(e => e.entry.id);
-  const focusIdx = (() => {
+  // None, once the person closed it: only where the exercises are a list, and nothing but a tap opens one again.
+  const folds = look.nav === 'list' || look.nav === 'rail', none = closed && folds;
+  const focusIdx = none ? -1 : (() => {
     const tapped = focusId ? ids.indexOf(focusId) : -1;
     if (tapped >= 0) return tapped;
     const cur = view.current ? ids.indexOf(view.current.entryId) : -1;
@@ -122,8 +131,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     return open >= 0 ? open : Math.max(0, ids.length - 1);
   })();
   const fe: ExerciseView | undefined = view.exercises[focusIdx];
-  const target = fe ? nextIn(fe) : -1, nextEx = fe ? nextUnfinished(view, focusIdx) : -1;
-  const focusOn = (id: string) => { setFocusId(id); setReveal(r => r + 1); };
+  const target = fe ? nextIn(fe) : -1, nextEx = fe ? nextUnfinished(view, focusIdx) : none ? view.exercises.findIndex(e => view.current ? e.entry.id === view.current.entryId : !e.all) : -1;
+  const focusOn = (id: string) => { setFocusId(id); setClosed(false); setReveal(r => r + 1); };
 
   // Rest: where it shows follows Settings › Appearance › Workout; an exercise with no set left to do hands it to the capsule.
   const timer = store.timer(), resting = !past && !!timer && timer.sessionId === session.id;
@@ -333,6 +342,11 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       store.repo.localSave(noteOpenKey(row.id), text != null);
     });
   });
+  /** A note still being typed when its exercise closes is kept, unless the note or the exercise was just removed. */
+  const keepNote = (e: ExerciseView, text: string) => {
+    const row = store.repo.get('entries', e.entry.id);
+    if (row?.deleted_at === null && (row.data.notes != null || store.repo.localGet(noteOpenKey(row.id)) === true)) saveNote(e, text);
+  };
   const discard = () => actionSheet({ title: tr('trainingDiscardTitle'), message: tr('trainingDiscardBody'), cancel: tr('trainingKeepLogging'), actions: [
     { label: tr('trainingDiscardWorkout'), destructive: true, run: () => run(() => {
       discardSession(store, session.id); leaveLogger(); showToast(tr('trainingDiscarded'));
@@ -347,7 +361,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       return;
     }
     const go = () => run(() => {
-      store.finish(session.id, { startedAt: Number(session.data.started_at), finishedAt: Date.now(), notes: String(session.data.notes ?? '') });
+      store.finish(session.id, { startedAt: Number(session.data.started_at), finishedAt: store.endTime(session.id), notes: String(session.data.notes ?? '') });
       router.replace({ pathname: '/workout/summary', params: { id: session.id, just: '1' } });
     });
     const left = view.total - view.done;
@@ -371,6 +385,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     addSet: e => { tuck(); run(() => { glide(); store.addSet(e.entry.id); }); },
     warm: e => { tuck(); run(() => { glide(); addWarmups(store, e.entry.id, warmCount(prefs.work.warmN)); }); },
     note: (e, text) => saveNote(e, text),
+    noteLeft: (e, text) => keepNote(e, text),
     info: e => { tuck(); setStretch(e.entry.id); },
   };
   const plates = (e: ExerciseView) => {
@@ -379,12 +394,12 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     const w = Number(s.draft.weight || s.weightHint);
     return w ? plateText(w, e.unit, barFor(store, e.name, e.unit), store.preferences().plateSet(e.unit)) : null;
   };
-  const card = (ei: number, opts: { eyebrow?: string; solo?: boolean } = {}) => {
+  const card = (ei: number, opts: { eyebrow?: string; solo?: boolean; closes?: boolean } = {}) => {
     const e = view.exercises[ei], focused = ei === focusIdx, t = focused ? target : -1;
     const tagIdx = tagOpen?.startsWith(`${e.entry.id}:`) ? Number(tagOpen.split(':')[1]) : null;
     const cardEl = <ExerciseCard e={e} ei={ei} target={t} pad={pad} tagOpen={tagIdx} flash={flash?.id === e.entry.id ? flash.index : null}
       plates={focused ? plates(e) : null} rest={focused ? inRow : null}
-      info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} col={col} acts={acts} />;
+      info={focused && look.info === 'stretch' ? 'stretch' : null} eyebrow={opts.eyebrow} solo={opts.solo} onClose={opts.closes ? closeOpen : undefined} col={col} acts={acts} />;
     // The split day's strip sits just under the exercise's card, between it and the next (split-editor-final `.keep`).
     const note = strip(ei, opts.solo ? 10 : -2);
     return note ? <View>{cardEl}{note}</View> : cardEl;
@@ -399,6 +414,8 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
     return <View style={{ marginTop: top, marginBottom: 10 }}>
       <SplitStrip repo={store.repo} sessionId={session.id} entryId={e.entry.id} names={group.length > 1 ? group.map(x => x.name) : [e.name]} day={splitDay.name} note={note} /></View>;
   };
+  /** Closes the open exercise. What was typed on the pad is kept, a rest goes on, and the row tapped stays where it is. */
+  const closeOpen = () => { tuck(); glide(); tray.close(); setSsPick(null); setTagOpen(null); setStretch(null); setClosed(true); };
   const inRow = restPlace === 'log' || restPlace === 'inline' ? { store, sessionId: session.id, mode: restPlace } : null;
   /** An exercise moved from place `from` to `to` in the list (a drag, or VoiceOver's Move earlier and Move later). */
   const moveTo = (from: number, to: number) => {
@@ -440,7 +457,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
   </View>;
   // Moving to another exercise tucks the pad away first, keeping what was typed: its set may no longer be on screen,
   // and Log must never log a set that can't be seen.
-  const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => { tuck(); focusOn(view.exercises[i].entry.id); }, onBackground: tuck,
+  const nav: NavProps = { view, focus: focusIdx, col, card, fold, next: nextEx, onFocus: i => { tuck(); if (folds) glide(); focusOn(view.exercises[i].entry.id); }, onClose: closeOpen, onBackground: tuck,
     footer, bottom: listBottom, scroll, onScrollY, reveal, onList: () => { tuck(); setList(true); },
     // A drag in the list moves the exercise in place; focus stays on the exercise it was on.
     onMove: moveTo,
@@ -456,7 +473,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       <Nav {...nav} />
       {(allDone || floatRest || sheetOn) && <BottomFade col={col} height={stackBottom + stackH + 22} />}
       {(allDone || floatRest) && <View pointerEvents="box-none" style={{ position: 'absolute', left: 14, right: 14, bottom: stackBottom, gap: 10 }}>
-        {allDone && <AllDone name={name} startedAt={Number(session.data.started_at)} col={col} onAdd={addExercise} onFinish={finish} />}
+        {allDone && <AllDone name={name} startedAt={Number(session.data.started_at)} over={store.wasLeftOpen(session.id) ? store.endTime(session.id) : undefined} col={col} onAdd={addExercise} onFinish={finish} />}
         {floatRest && <FloatRest store={store} sessionId={session.id} col={col} onExpand={() => trainingNav.rest(store.timer()?.entryId)} />}
       </View>}
     </View>
@@ -493,6 +510,8 @@ function Header({ name, store, session, past, restInHeader, col, top, onFinish, 
   name: string; store: WorkoutStore; session: Row; past: boolean; restInHeader: boolean; col: LoggerColors; top: number; onFinish: () => void; onLeave: () => void;
 }) {
   const { c } = col;
+  // Left open, it shows the day it was started: a clock still counting from then would say days.
+  const over = !past && store.wasLeftOpen(session.id);
   return <View testID="logger-header" style={{ paddingTop: top }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4, paddingHorizontal: 12, paddingBottom: 10 }}>
       {/* The back button as the kit's (.nb .back, 17 pt): both sides keep room for it whole, and a long name wraps instead. */}
@@ -506,6 +525,7 @@ function Header({ name, store, session, past, restInHeader, col, top, onFinish, 
       <View style={{ maxWidth: 180, flexShrink: 1, alignItems: 'center' }} accessibilityRole="header">
         <LT w={700} s={16} lh={1.15} lines={2} color={c.text} style={{ textAlign: 'center' }}>{name}</LT>
         {past ? <LT w={600} s={13} num color={c['text-muted']}>{String(session.data.day)}</LT>
+          : over ? <LT w={600} s={13} num color={c['text-muted']}>{dayLabel(String(session.data.day))}</LT>
           : restInHeader ? <HeaderClock store={store} sessionId={session.id} col={col} />
             : <View accessible accessibilityLabel={tr('trainingElapsedTime')}><ElapsedClock startedAt={Number(session.data.started_at)} color={c['text-muted']} /></View>}
       </View>
@@ -533,7 +553,7 @@ function FloatRest({ store, sessionId, col, onExpand }: { store: WorkoutStore; s
 }
 
 /** Every set is logged (`.alld`): what's done, and Add exercise or Finish workout. */
-function AllDone({ name, startedAt, col, onAdd, onFinish }: { name: string; startedAt: number; col: LoggerColors; onAdd: () => void; onFinish: () => void }) {
+function AllDone({ name, startedAt, over, col, onAdd, onFinish }: { name: string; startedAt: number; /** Left open: when its last set was logged. */ over?: number; col: LoggerColors; onAdd: () => void; onFinish: () => void }) {
   const { c, go } = col, { reduceMotion } = useTheme();
   const btn = (label: string, primary: boolean, onPress: () => void, icon?: 'plus') => <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
     style={{ flex: 1, height: 50, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: primary ? go : c['surface-2'] }}>
@@ -550,7 +570,7 @@ function AllDone({ name, startedAt, col, onAdd, onFinish }: { name: string; star
         <LT w={700} s={18} lines={2} color={c.text}>{tr('wkAllLogged')}</LT>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           <LT w={600} s={13} lines={2} color={c['text-muted']} style={{ flexShrink: 1 }}>{`${name} · `}</LT>
-          <ElapsedClock startedAt={startedAt} color={c['text-muted']} />
+          {over === undefined ? <ElapsedClock startedAt={startedAt} color={c['text-muted']} /> : <LT w={600} s={13} num color={c['text-muted']}>{clock(over - startedAt)}</LT>}
         </View>
       </View>
     </View>

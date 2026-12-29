@@ -2,7 +2,7 @@ import { MAX_LOSING_VERSIONS, LOSING_VERSION_TTL_MS, losingVersionKey, type Losi
 import { matchesPurge, purgeTombstone } from './purges';
 import { sql, type SQL } from 'drizzle-orm';
 import type { ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
-import { columns, localTables, routineTables, canonicalRow, canonicalPulledRow, compareRows, revision, validateRow, validatePulledRow, type Row, type Table, type Scalar, type ServerRow } from './rows';
+import { columns, localTables, routineTables, canonicalRow, canonicalPulledRow, compareRows, revision, timedId, validateRow, validatePulledRow, type Row, type Table, type Scalar, type ServerRow } from './rows';
 
 import { isHealthSource } from './health-store';
 import { DEFAULT_SYNC_FLAGS, gatedColumns, hasGatedColumns, hydrateSyncRow, mergeSyncRow, projectSyncRow, syncTables, type SyncFlags } from './sync/flags';
@@ -356,6 +356,8 @@ export class Repository {
   hasUnsynced() {
     return this.safe(() => !!this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges' LIMIT 1`));
   }
+  /** A new row's id that holds its time ({@link timedId}). None in Look around first: its samples are known by the ids its own save gives them. */
+  idAt(at: number) { return this.owner === 'demo' ? undefined : timedId(at, this.uuid()); }
   save(table: Table, data: Row['data'], id = this.uuid(), now = Date.now()): Row {
     const stamp = this.safe(() => Math.max(now, Number(this.state('clock') ?? 0) + 1));
     const row: Row = {table, owner_id:this.owner, device_id:this.device, id, updated_at:stamp, deleted_at:null, data};
