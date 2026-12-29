@@ -24,6 +24,8 @@ import { setNotifierForTests } from '../src/features/reminders/notifier';
 
 let mockSection = 'about';
 let mockScreens: { name: string; options: Record<string, unknown> }[] = [];
+// TestFlight build 10: EAS keeps the count, so only the installed app knows it.
+jest.mock('expo-application', () => ({ nativeApplicationVersion: '1.0.0', nativeBuildVersion: '10' }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '1.0.0', extra: { phoneOnly: false } } } }));
 jest.mock('expo-router', () => {
   const Stack = ({ children }: { children: React.ReactNode }) => children;
@@ -107,12 +109,12 @@ describe('Settings pages', () => {
     expect(screen.getAllByText(title).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Plus|Upgrade|Coming soon/)).toBeNull();
   });
-  test('About shows the version and opens Acknowledgements', async () => {
+  test('About shows the version and the build of the installed app, and opens Acknowledgements', async () => {
     mockSection = 'about';
     await show(<Section />);
     // As iOS writes it: a zero patch number is left off.
-    expect(screen.getByText('Version 1.0 (1)')).toBeTruthy();
-    expect(screen.getAllByText('1.0 (1)').length).toBeGreaterThan(0);
+    expect(screen.getByText('Version 1.0 (10)')).toBeTruthy();
+    expect(screen.getAllByText('1.0 (10)').length).toBeGreaterThan(0);
     expect(screen.queryByText(/1\.0\.0/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Acknowledgements' }));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/settings/[section]', params: { section: 'licenses' } });
@@ -123,7 +125,15 @@ describe('Settings pages', () => {
     expect(versionLabel('1.2.0', '7')).toBe('1.2 (7)');
     expect(versionLabel('1.2.3', '7')).toBe('1.2.3 (7)');
     expect(versionLabel('2.0', '3')).toBe('2.0 (3)');
-    expect(versionLabel(undefined, undefined)).toBe('1.0 (1)');
+    expect(versionLabel(undefined, undefined)).toBe('1.0');
+  });
+  test('without the installed app\'s number it shows no build, never a made-up one', () => {
+    const app = jest.requireMock<{ nativeBuildVersion: string | null }>('expo-application');
+    app.nativeBuildVersion = null;
+    jest.isolateModules(() => {
+      expect((require('../src/features/settings/home') as typeof import('../src/features/settings/home')).APP_VERSION).toBe('1.0');
+    });
+    app.nativeBuildVersion = '10';
   });
   test('About links the published privacy policy, terms and support pages, and says when one fails to open', async () => {
     mockSection = 'about';
