@@ -17,8 +17,11 @@ import { useWorkout } from '../use-workout';
 
 /** The stepper's range and step (mockup v36 `drawRestEdit`): 15 seconds a step, from 0:15 to 10:00. */
 export const REST_EDIT = { step: 15, min: 15, max: 600 } as const;
-/** One step from `v`, kept in the range. */
-export const stepRest = (v: number, dir: 1 | -1) => Math.max(REST_EDIT.min, Math.min(REST_EDIT.max, v + dir * REST_EDIT.step));
+/** Saved timers can exceed the editor limit. An increment must never shorten one. */
+export function stepRest(v: number, dir: 1 | -1) {
+  if ((dir > 0 && v >= REST_EDIT.max) || (dir < 0 && v <= REST_EDIT.min)) return v;
+  return Math.max(REST_EDIT.min, Math.min(REST_EDIT.max, v + dir * REST_EDIT.step));
+}
 
 /**
  * One exercise's rest (mockup v36 `rest-edit`, Will Dec 15), opened from the exercise tray's Rest: its name, a big clock
