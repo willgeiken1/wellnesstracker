@@ -37,6 +37,7 @@ import { addWarmups, barFor, checkSet, checkSide, deleteSet, discardSession, exe
   hasWork, rpeKey, stepped, type ExerciseView, type SetField, type SetView } from './model';
 import type { Side } from '@/core/workout/sides';
 import { BottomFade, ExerciseList, JumpNav, ListNav, PagesNav, SwipeNav, type NavProps } from './navs';
+import { loggerShows } from './on-screen';
 import { RailNav } from './rail';
 import { LT, type LoggerColors, useLoggerColors } from './parts';
 import { HeaderRest, RestCapsule, RestKeeper, useRestControls } from './rest';
@@ -71,6 +72,8 @@ export function TrainingLogger() {
   const opened = liveId ? store?.repo.get('sessions', liveId) : undefined;
   const session = id ? store?.repo.get('sessions', id) : day ? (pastId ? store?.repo.get('sessions', pastId) : undefined)
     : opened && opened.deleted_at === null && opened.data.finished_at === null ? opened : store?.active();
+  const shown = session?.deleted_at === null ? session.id : undefined;
+  useEffect(() => shown ? loggerShows(shown) : undefined, [shown]);
   if (store && session && session.deleted_at === null) return <Logger key={session.id} store={store} session={session} />;
   return <View style={{ flex: 1, backgroundColor: col.c.bg, justifyContent: 'center', padding: 16 }}>
     {/* With nothing to log into (no workout store, or the workout could not start) the page still offers a way out. */}

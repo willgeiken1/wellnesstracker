@@ -17,13 +17,14 @@ import { trainingMinutes } from '../src/features/home/hero/data';
 import { scoreDays } from '../src/features/score/days';
 import { localDay } from '../src/core/workout/rules';
 import { showToast } from '../src/features/shell/toast';
+import { loggerShows } from '../src/features/workout/logger/on-screen';
 import StartWorkout from '../src/app/workout/start';
 import { memoryRepository } from './workout-repository';
 
 let mockRepository: ReturnType<typeof memoryRepository>, mockPath = '/';
 jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ pending: 0, syncStatus: 'idle', demo: false, repository: mockRepository }) }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) }, usePathname: () => mockPath,
+  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), dismissTo: jest.fn(), canGoBack: () => true }, usePathname: () => mockPath,
   useIsFocused: () => true, useLocalSearchParams: () => ({}), useNavigation: () => ({ canGoBack: () => true, addListener: () => () => {} }),
   Redirect: ({ href }: { href: unknown }) => { const { Text } = jest.requireActual('react-native'); return <Text>{JSON.stringify(href)}</Text>; },
 }));
@@ -127,6 +128,18 @@ describe('Insight asks when it opens', () => {
     leftOpen(0); await mount(); await wait();
     expect(shown()).toMatchObject({ message: 'Started Fri, Nov 20 at 5:04 PM. No sets logged.', options: ['Keep going', 'Discard workout', 'Not now'] });
   });
+  test('with its logger open, ending it leaves the logger, and the sheet over it too', async () => {
+    const one = leftOpen(); let away = loggerShows(one.id); mockPath = '/workout'; await mount(); await wait();
+    await tap('Finish at last set'); expect(router.back).toHaveBeenCalledTimes(1); expect(router.dismissTo).not.toHaveBeenCalled(); away();
+    const two = leftOpen(); away = loggerShows(two.id); mockPath = '/training/picker'; await mount(); await wait();
+    await tap('Finish at last set'); expect(router.back).toHaveBeenCalledTimes(1); expect(router.dismissTo).toHaveBeenCalledWith('/workouts'); away();
+  });
+  test('while another workout is being edited, Keep going opens this one and ending it leaves that screen alone', async () => {
+    const { id } = leftOpen(), away = loggerShows('another'); mockPath = '/workout'; await mount(); await wait();
+    await tap('Keep going'); expect(router.push).toHaveBeenCalledWith('/workout'); expect(router.back).not.toHaveBeenCalled();
+    away(); const here = loggerShows(id); jest.mocked(router.push).mockClear(); await wait(LEFT_OPEN_AFTER_MS);
+    expect(askLeftOpen()).toBe(true); await tap('Keep going'); expect(router.push).not.toHaveBeenCalled(); here();
+  });
   test('a choice made after another phone ended it does nothing', async () => {
     const { store, id } = leftOpen(); await mount(); await wait();
     store.finishAtLastSet(id); await tap('Keep going');
@@ -157,6 +170,13 @@ describe('the workout tile', () => {
     expect(trainingMinutes(store, [day, today], new Date(LATER))).toEqual([0, 0]);
     expect(scoreDays({ store, days: [today], steps: null, sleepHours: null, foods: [{ logged: false } as never], now: new Date(LATER) })[0].training ?? 0).toBe(0);
     expect(data.leftOpen()).toMatchObject({ id, day, startedAt: START, lastAt: START + 24 * MIN, min: 24, done: 3, total: 4 });
+  });
+  test('Progress and the day score read it by the time now, not by the midnight Progress draws from', async () => {
+    const { store } = leftOpen(), nextDay = new Date(2026, 10, 21), today = '2026-11-21';
+    jest.setSystemTime(new Date(2026, 10, 21, 8));
+    expect(store.active()).toBeUndefined();
+    expect(scoreDays({ store, days: [today], steps: null, sleepHours: null, foods: [{ logged: false } as never], now: nextDay })[0].training ?? 0).toBe(0);
+    expect(trainingMinutes(store, [today], nextDay)).toEqual([0]);
   });
   test('a workout that is going still shows its clock and Resume', async () => {
     const { store, id } = leftOpen(); store.keepGoing(id);

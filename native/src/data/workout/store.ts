@@ -35,6 +35,9 @@ export interface Draft {
   /** Unilateral: only this side is logged. While the workout is going the half stays on this phone (setId is set once
    * both sides are); a finished workout keeps it as a row with only that side's columns. */
   half?: Side;
+  /** When it was logged. The set's row can't say: it changes again with every edit, and one logged on the Lock Screen is
+   * saved only once the app runs. A set from another phone, or from before this was kept, takes its row's time. */
+  loggedAt?: number;
 }
 /** Whether one side of a set is logged: both are once the set is, unless only one side was. */
 export const sideDone = (d: Pick<Draft, 'setId' | 'half'>, side: Side) => d.half ? d.half === side : !!d.setId;
@@ -48,9 +51,6 @@ export const setComplete = (d: Pick<Draft, 'setId' | 'half'>) => !!d.setId && !d
 export const halfRestId = (entryId: string, index: number) => `half:${entryId}:${index}`;
 /** A workout with no new set for this long isn't going any more: it was left open, and Insight asks what to do with it. */
 export const LEFT_OPEN_AFTER_MS = 4 * 60 * 60_000;
-/** When this phone last logged a set of a workout. A set's own row changes again when it is edited, and one logged on the
- * Lock Screen is saved only once the app runs, so the row can't say it. */
-const lastLoggedKey = (sessionId: string) => `lastLogged:${sessionId}`;
 /** When the person chose Keep going on a workout that was left open. */
 const keptKey = (sessionId: string) => `workoutKept:${sessionId}`;
 export interface TimerState {
@@ -375,8 +375,8 @@ export class WorkoutStore {
     const s = this.repo.get('sessions', id);
     return !!s && s.deleted_at === null && s.data.finished_at === null && !this.pastMode(id);
   }
-  /** Every workout still to be finished, newest first. */
-  private unfinishedSessions() {
+  /** Every workout still to be finished (going now or left open), newest first. */
+  unfinishedSessions() {
     return this.repo.list('sessions').filter(s => s.data.finished_at === null && !this.pastMode(s.id)).sort((a, b) => Number(b.data.started_at) - Number(a.data.started_at));
   }
   /** The workout going now. One with no new set for {@link LEFT_OPEN_AFTER_MS} isn't: see {@link leftOpen}. */
@@ -403,14 +403,13 @@ export class WorkoutStore {
   private startedAt(s: Row) { return Number(s.data.started_at) || s.updated_at; }
   /** When the workout's last set was logged, on this phone or another; undefined with none logged. */
   lastSetAt(id: string, now = Date.now()): number | undefined {
-    const s = this.repo.get('sessions', id), entries = this.entries(id), sets = entries.flatMap(e => this.sets(e.id));
-    if (!s || (!sets.length && !entries.some(e => this.drafts(e.id).some(holdsWork)))) return undefined;
-    const here = this.repo.localGet<number | null>(lastLoggedKey(id)) ?? undefined;
-    const times = (here === undefined ? sets : sets.filter(row => row.device_id !== this.repo.device)).map(row => row.updated_at);
-    if (here !== undefined) times.push(here);
+    const s = this.repo.get('sessions', id), logged = this.entries(id).flatMap(e => this.drafts(e.id)).filter(holdsWork);
+    if (!s || !logged.length) return undefined;
     // A half set from before this was kept has no time of its own.
-    if (!times.length) times.push(this.startedAt(s));
-    return Math.min(now, Math.max(this.startedAt(s), ...times));
+    const started = this.startedAt(s), last = Math.max(...logged.map(d => d.loggedAt ?? started));
+    // Every set is older than the start only once Keep going moved the start on: the last set then sits where it was carried
+    // on from (saved with the workout's row, for another phone).
+    return Math.min(now, Math.max(started, last < started ? this.repo.localGet<number>(keptKey(id)) ?? s.updated_at : last));
   }
   /** When a workout being finished now ended: now, or at its last set when it was left open. */
   endTime(id: string, now = Date.now()) {
@@ -434,9 +433,7 @@ export class WorkoutStore {
   }
   /** A set is about to be logged: one in a workout that was left open carries the workout on. */
   private logging(sessionId: string, now: number) {
-    if (!this.unfinished(sessionId)) return;
     if (this.wasLeftOpen(sessionId, now)) this.keepGoing(sessionId, now);
-    this.repo.localSave(lastLoggedKey(sessionId), Math.max(now, this.repo.localGet<number>(lastLoggedKey(sessionId)) ?? 0));
   }
   history() {
     return this.repo.list('sessions').filter(s => s.data.finished_at !== null).sort((a, b) => Number(b.data.started_at) - Number(a.data.started_at));
@@ -555,6 +552,7 @@ export class WorkoutStore {
         ...result[i],
         setId: s.id,
         half,
+        loggedAt: result[i].setId === s.id ? result[i].loggedAt ?? s.updated_at : s.updated_at,
         ...(half !== 'right' ? {
           weight: String(displayWeight(Number(s.data.left_weight_kg ?? s.data.weight_kg), unit)),
           reps: String(s.data.left_reps ?? s.data.reps),
@@ -566,7 +564,8 @@ export class WorkoutStore {
     return result.map(d => d.setId && !sets.some(s => s.id === d.setId) ? {
       ...d,
       setId: undefined,
-      half: undefined
+      half: undefined,
+      loggedAt: undefined
     } : d);
   }
   editDraft(entryId: string, index: number, patch: Partial<Pick<Draft, 'weight' | 'reps' | 'warmup' | 'tag' | 'rightWeight' | 'rightReps'>>) {
@@ -704,13 +703,13 @@ export class WorkoutStore {
       if (d.setId && !d.half) {
         if (this.timer()?.setId === d.setId) this.skipTimer();
         this.repo.remove('sets', d.setId);
-        d.setId = undefined;
+        d.setId = undefined; d.loggedAt = undefined;
       } else {
         // The whole set: a half set gets its other side too.
         d.half = undefined;
         if (!validateSet(d.weight, d.reps, this.unit(entryId)).valid) throw Error('Invalid set.');
         this.logging(String(this.repo.get('entries', entryId)?.data.session_id), now);
-        d.setId = this.writeSet(entryId, index, d, d.setId).id;
+        d.setId = this.writeSet(entryId, index, d, d.setId).id; d.loggedAt = now;
         const entry = this.repo.get('entries', entryId)!;
         if (!this.pastMode(String(entry.data.session_id))) {
           this.persistTimerRest();
@@ -748,7 +747,7 @@ export class WorkoutStore {
           else if (d.setId) { this.repo.remove('sets', d.setId); d.setId = undefined; }
         } else {
           if (d.setId) this.repo.remove('sets', d.setId);
-          d.setId = undefined; d.half = undefined;
+          d.setId = undefined; d.half = undefined; d.loggedAt = undefined;
         }
         logged = false;
       } else {
@@ -765,6 +764,7 @@ export class WorkoutStore {
           if (finished) d.setId = this.writeSet(entryId, index, d, d.setId).id;
           else { this.persistTimerRest(); this.startRest(entry, index, halfId, now, true); }
         }
+        d.loggedAt = now;
         logged = true;
       }
       this.repo.localSave(`draft:${entryId}`, drafts);

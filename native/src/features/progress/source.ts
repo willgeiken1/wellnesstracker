@@ -119,7 +119,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
     if (d.food.eatenKcal != null) d.dayNotes[6] = `${d.dayNotes[6]} ${fill(t('progressSampleNoteSoFar'), { kcal: fmt(d.food.eatenKcal) })}`;
     // The workout going now is the sample's own: today's minutes are its minutes so far against the goal in Settings, as
     // Home shows them and as the Training pillar counts them, so "24 of 60 min" never sits beside another share.
-    const going = store.active(now.getTime()), start = Number(going?.data.started_at);
+    const going = store.active(), start = Number(going?.data.started_at);
     d.training = { ...d.training, goalMin: trainGoalOf(repo, trainGoalMin) };
     if (going && finite(start) && d.training.active) {
       const min = Math.max(0, Math.round((now.getTime() - start) / 60000));
@@ -174,7 +174,7 @@ export function buildProgress({ store, now, demo, health, recovery, ring, appleA
   d.food = foodToday(repo, today, foods);
 
   /* training */
-  const sessions = store.trainingHistory(), active = store.active(now.getTime());
+  const sessions = store.trainingHistory(), active = store.active();
   const minutes = new Map<string, number>(), names = new Map<string, string[]>(), count = new Map<string, number>();
   for (const s of sessions) { const k = String(s.data.day); minutes.set(k, (minutes.get(k) ?? 0) + minutesOf(s)); names.set(k, [...(names.get(k) ?? []), String(s.data.name ?? '')]); count.set(k, (count.get(k) ?? 0) + 1); }
   // Cardio logged on its own sheet counts toward training minutes, as on Training.

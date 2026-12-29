@@ -59,7 +59,7 @@ const sleepGoalOf = (repo: Repository, given: number | null | undefined): number
 /** A workout still going on `today` with none finished that day: its minutes so far (rounded, as Progress and Home show
  * them) over the daily training goal. Null when there is none, so a workout only counts in full once it is finished. */
 function goingShare(store: ScoreDaysInput['store'], today: string | undefined, finished: ReadonlySet<string>, now: Date, goal: number | null | undefined) {
-  const active = store.active(now.getTime());
+  const active = store.active();
   if (!active || !today || finished.has(today)) return null;
   const start = Number(active.data.started_at);
   const min = finite(start) ? Math.max(0, Math.round((now.getTime() - start) / 60000)) : 0;
@@ -73,7 +73,7 @@ function goingShare(store: ScoreDaysInput['store'], today: string | undefined, f
  */
 export function scoreDays({ store, days, steps, sleepHours, foods, now = new Date(), trainGoalMin, sleepGoalMin }: ScoreDaysInput): DayPillars[] {
   const today = days[days.length - 1];
-  const sessions = store.trainingHistory(), active = store.active(now.getTime());
+  const sessions = store.trainingHistory(), active = store.active();
   // Logged cardio is training too, so a cardio day counts as a training day, never as a rest day.
   let cardio: string[] = [];
   try { cardio = (store.repo as Repository).list('cardio_sessions').map(c => c.data.day).filter((d): d is string => typeof d === 'string' && (!today || d <= today)); } catch { cardio = []; }

@@ -7,6 +7,7 @@ import { LEFT_OPEN_AFTER_MS, WorkoutStore } from '@/data/workout/store';
 import { launchEnd } from '../onboarding/launch';
 import { isCovered, subscribeCovered } from '../privacy-lock/covered';
 import { askAboutLeftOpen } from './left-open';
+import { loggerOnTop, loggerOpen } from './logger/on-screen';
 import { trainingNav } from './nav';
 
 let launchedAt = Date.now();
@@ -35,10 +36,13 @@ export function LeftOpenPrompt({ repository, access }: { repository: Repository 
   useEffect(() => { at.current = path; }, [path]);
   useEffect(() => {
     if (!repository || !access) return;
-    const onLogger = () => at.current === '/workout';
     const now = () => askAboutLeftOpen(repository, {
-      resume: () => { if (!onLogger()) trainingNav.logger(); },
-      ended: () => { if (!onLogger()) return; if (router.canGoBack()) router.back(); else router.replace('/workouts'); },
+      resume: id => { if (!loggerOpen(id)) trainingNav.logger(); },
+      ended: id => {
+        if (!loggerOpen(id)) return;
+        // Its logger has nothing to show now. With a sheet or a page over it, both go.
+        if (at.current === '/workout' && loggerOnTop(id) && router.canGoBack()) router.back(); else router.dismissTo('/workouts');
+      },
     });
     ask = now;
     let timer: ReturnType<typeof setTimeout> | undefined;

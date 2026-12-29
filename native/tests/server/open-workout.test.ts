@@ -7,6 +7,7 @@ import { DEVICE_A, OWNER_A } from '../../fixtures/sync';
 import { localDay } from '../../src/core/workout/rules';
 import { Repository } from '../../src/data/repository';
 import { SyncEngine } from '../../src/data/sync/engine';
+import { saveProfileUnit } from '../../src/features/onboarding/model';
 import { LEFT_OPEN_AFTER_MS, WorkoutStore } from '../../src/data/workout/store';
 import { serverDatabase, testTransport } from './pglite';
 import { localDatabase } from './sqlite';
@@ -133,6 +134,19 @@ describe('what the person chooses', () => {
     now = LATER + LEFT_OPEN_AFTER_MS;
     expect(reopen().leftOpen()?.id).toBe(id);
   });
+  test('left open again after Keep going, it still knows how long it ran, here and on another phone', async () => {
+    const { store, repo } = await phone(), { id } = train(store);
+    now = LATER; store.keepGoing(id);
+    now = LATER + 9 * HOUR;
+    expect(store.leftOpen()?.id).toBe(id);
+    expect(store.endTime(id) - Number(repo.get('sessions', id)!.data.started_at)).toBe(10 * MIN);
+    repo.localSave(`workoutKept:${id}`, null);
+    expect(store.endTime(id) - Number(repo.get('sessions', id)!.data.started_at)).toBeLessThanOrEqual(10 * MIN + 1000);
+    store.keepGoing(id);
+    expect(now - Number(repo.get('sessions', id)!.data.started_at)).toBeLessThanOrEqual(10 * MIN + 1000);
+    store.finish(id, { startedAt: Number(repo.get('sessions', id)!.data.started_at), finishedAt: store.endTime(id), notes: '' });
+    expect(Number(repo.get('sessions', id)!.data.duration_ms)).toBeGreaterThanOrEqual(10 * MIN);
+  });
   test('logging a set in it carries it on the same way', async () => {
     const { store } = await phone(), { id, entry } = train(store);
     now = LATER;
@@ -152,6 +166,19 @@ describe('what the person chooses', () => {
   });
 });
 
+describe('a change of unit', () => {
+  test.each(['the profile', 'the exercise'] as const)('for %s keeps the load of a side logged in a workout left open beside a new one', async what => {
+    const { repo, store } = await phone(); repo.save('profile', { name: 'Fixture', weight_unit: 'lb' });
+    const s = store.start(undefined, START), e = store.addExercise(s.id, 'Dumbbell Row', 1);
+    store.setUnilateral(e.id, true); store.editDraft(e.id, 0, { weight: '50', reps: '8' }); store.toggleSide(e.id, 0, 'left', START + MIN);
+    now = LATER; store.start(undefined, LATER);
+    if (what === 'the profile') saveProfileUnit(repo, 'kg');
+    else store.preferences().saveMachine('Dumbbell Row', { text: '', unit_override: 'kg' }, 'lb');
+    store.finishAtLastSet(s.id);
+    expect(Number(store.sets(e.id)[0].data.weight_kg)).toBeCloseTo(22.7, 0);
+  });
+});
+
 describe('the last set', () => {
   test('is when it was logged, not when it was edited or saved', async () => {
     const { store } = await phone(), { id, entry } = train(store);
@@ -162,13 +189,24 @@ describe('the last set', () => {
     expect(store.lastSetAt(id)).toBe(START + 12 * MIN);
     expect(store.leftOpen()?.id).toBe(id);
   });
-  test('of a workout from before Insight kept that time is its newest set', async () => {
-    const { repo, store } = await phone(), { id } = train(store);
-    repo.localSave(`lastLogged:${id}`, null);
+  test('of a workout from before Insight kept that time is its newest set, and stays so when it is edited or one is removed', async () => {
+    const { repo, store } = await phone(), { id, entry } = train(store);
+    repo.localSave(`draft:${entry}`, store.drafts(entry).map(({ loggedAt: _, ...d }) => d));
     now = LATER;
+    const last = store.lastSetAt(id)!;
+    expect(last).toBeGreaterThanOrEqual(START + 10 * MIN); expect(last).toBeLessThan(START + 11 * MIN);
+    store.editDraft(entry, 1, { weight: '105' });
+    expect(store.lastSetAt(id)).toBe(last);
+    store.removeSet(entry, 0);
+    expect(store.lastSetAt(id)).toBe(last);
     expect(store.leftOpen()?.id).toBe(id);
-    expect(store.lastSetAt(id)).toBeGreaterThanOrEqual(START + 10 * MIN);
-    expect(store.lastSetAt(id)).toBeLessThan(START + 11 * MIN);
+  });
+  test('goes back when a set logged by mistake is taken off', async () => {
+    const { store } = await phone(), { id, entry } = train(store);
+    now = START + 2 * HOUR;
+    store.editDraft(entry, 2, { weight: '100', reps: '6' }); store.toggleDone(entry, 2, now); store.toggleDone(entry, 2, now + MIN);
+    now = LATER;
+    expect(store.lastSetAt(id)).toBe(START + 10 * MIN);
   });
   test('of one side counts, and finishing keeps that side', async () => {
     const { store } = await phone(), s = store.start(undefined, START), e = store.addExercise(s.id, 'Dumbbell Row', 1);
@@ -216,6 +254,11 @@ describe('two phones', () => {
     await two.sync(); await one.sync();
     now = START + 6 * HOUR;
     expect(a.store.active()?.id).toBe(id);
+    // Fixing a weight the other phone logged isn't a new set.
+    now = LATER;
+    a.store.editDraft(entry, 2, { weight: '105' });
+    expect(a.store.leftOpen()?.id).toBe(id);
+    expect(a.store.lastSetAt(id)).toBeLessThan(START + 4 * HOUR);
     discardSession(a.store, id);
   });
 });

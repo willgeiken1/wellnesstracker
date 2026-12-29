@@ -15,9 +15,9 @@ const NEXT_SHEET_MS = 280;
 
 export interface LeftOpenNav {
   /** Keep going was chosen: open the workout. */
-  resume: () => void;
+  resume: (sessionId: string) => void;
   /** It was finished or discarded: leave its screen, if it is open. */
-  ended: () => void;
+  ended: (sessionId: string) => void;
 }
 
 /**
@@ -37,14 +37,14 @@ export function askAboutLeftOpen(repo: Repository, nav: LeftOpenNav, now = Date.
     try { run(); } catch { showToast(t('trainingSaveError'), { color: 'warning' }); }
   };
   const actions: SheetAction[] = [
-    { label: t('leftOpenKeep'), run: act(() => { store.keepGoing(id); nav.resume(); }) },
+    { label: t('leftOpenKeep'), run: act(() => { store.keepGoing(id); nav.resume(id); }) },
     { label: t('trainingDiscardWorkout'), destructive: true, run: () => { setTimeout(() => actionSheet({
       title: t('trainingDiscardTitle'), message: t('trainingDiscardBody'), cancel: t('leftOpenKeepIt'),
-      actions: [{ label: t('trainingDiscardWorkout'), destructive: true, run: act(() => { discardSession(store, id); nav.ended(); showToast(t('trainingDiscarded'), { color: 'training' }); }) }],
+      actions: [{ label: t('trainingDiscardWorkout'), destructive: true, run: act(() => { discardSession(store, id); nav.ended(id); showToast(t('trainingDiscarded'), { color: 'training' }); }) }],
     }), NEXT_SHEET_MS); } },
   ];
   if (left.lastAt !== null) actions.unshift({ label: t('leftOpenFinish'), run: act(() => {
-    store.finishAtLastSet(id); nav.ended(); showToast(tr('leftOpenSaved', { name, day, min: left.min }), { color: 'training' });
+    store.finishAtLastSet(id); nav.ended(id); showToast(tr('leftOpenSaved', { name, day, min: left.min }), { color: 'training' });
   }) });
   // A last set after midnight, or on another day, says which day it was.
   const last = left.lastAt === null ? '' : `${clockMs(left.lastAt, unit)}${localDay(new Date(left.lastAt)) === left.day ? '' : `, ${dayLabel(localDay(new Date(left.lastAt)))}`}`;
