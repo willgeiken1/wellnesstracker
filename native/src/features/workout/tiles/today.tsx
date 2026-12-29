@@ -6,7 +6,8 @@ import type { TileRenderProps } from '@/features/tiles';
 import { t } from '@/i18n/en';
 import { clockMs } from '@/features/settings/clock';
 import { useClockUnit } from '@/features/settings/prefs';
-import { clock, DAY_LETTERS } from '../training-data';
+import { clock, DAY_LETTERS, dayLabel, type LeftOpenView } from '../training-data';
+import { askLeftOpen } from '../left-open-prompt';
 import { trainingNav } from '../nav';
 import { tr } from '../tr';
 import { setText } from '../set-text';
@@ -24,6 +25,8 @@ export function SessionTile(p: TileRenderProps) {
   // While a workout is going the whole tile reads as it and resumes it (with nothing going, the Today card reports).
   const said = live ? tr('trainingCardLiveSaid', { name: live.name, done: live.done, total: live.total }) : '', resumeName = live ? tr('trainingResumeName', { name: live.name }) : '';
   useEffect(() => { if (live && !editing && !preview) setSession(`${said} ${resumeName}`, resumeName, () => trainingNav.logger()); }, [live, editing, preview, said, resumeName]);
+  const left = data && !live ? data.leftOpen() : null;
+  if (left) return <LeftOpen {...p} left={left} />;
   if (!data || !live) return <TodayCard {...p} />;
   const elapsed = clock(Math.max(0, now - live.startedAt));
   const cellsLabel = tr('trainingSetsDoneLabel', { done: live.done, total: live.total });
@@ -100,6 +103,70 @@ export function SessionTile(p: TileRenderProps) {
     <View style={{ marginTop: 12 }}>{cells}</View>
     <View style={{ marginTop: 12 }}>{under}</View>
     <View style={{ marginTop: 16 }}>{resume(false, W, 44)}</View>
+  </View>;
+}
+
+/**
+ * A workout that was left open (Mockup v45 `leftOpenTile`): the day it was, how long it ran to its last set and what was
+ * logged, in place of the live dot and the clock. Finish up, and a tap on the tile, ask what to do with it.
+ */
+function LeftOpen({ left, colors, mode, body, size, frame, editing, preview }: TileRenderProps & { left: LeftOpenView }) {
+  const ck = useClockUnit(), W = body.w, tint = colors.training, day = dayLabel(left.day), some = left.lastAt !== null;
+  const said = tr('leftOpenSaid', { name: left.name, day, done: left.done, total: left.total }), action = tr('leftOpenActionName', { name: left.name });
+  useEffect(() => { if (!editing && !preview) setSession(`${said} ${action}`, action, () => { askLeftOpen(); }); }, [editing, preview, said, action]);
+  const started = clockMs(left.startedAt, ck), last = left.lastAt === null ? '' : clockMs(left.lastAt, ck);
+  const cells = (small: boolean) => <Cells states={left.matrix.map(x => x === 'now' ? 0 : x)} w={W} h={small ? 8 : 11} gap={small ? 2 : 3} r={small ? 2 : 3} groups={small ? undefined : left.groups}
+    color={tint} colors={colors} mode={mode} label={tr('trainingSetsDoneLabel', { done: left.done, total: left.total })} />;
+  const finish = (small: boolean, w: number, h?: number) => <TileButton label={t('leftOpenAction')} icon="check" small={small} w={w} h={h} tint={tint} colors={colors} mode={mode} a11y={action}
+    onPress={() => { askLeftOpen(); }} />;
+  if (size === 'S') return <View style={{ flex: 1 }}>
+    <K colors={colors}>{t('leftOpen')}</K>
+    <T w={600} s={15} lh={1.25} c={colors.text} style={{ marginTop: 7 }}>{left.name}</T>
+    <T w={700} s={20} lh={1.1} tr={-0.03} c={colors.text} style={{ marginTop: 5 }}>{day}</T>
+    <S colors={colors} style={{ marginTop: 2, marginBottom: 6 }}><B colors={colors}>{left.done}</B>{tr('trainingOfSets', { total: left.total })}</S>
+    {cells(true)}
+    <View style={{ marginTop: 'auto' }}>{finish(true, 108)}</View>
+  </View>;
+  const head = <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+    <K colors={colors}>{t('leftOpen')}</K>
+    <View style={{ flex: 1 }} />
+    <S colors={colors}>{day}</S>
+  </View>;
+  if (size === 'M') return <View style={{ flex: 1 }}>
+    {head}
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 10, gap: 10 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T w={700} s={19} lh={1.15} tr={-0.02} c={colors.text}>{left.name}</T>
+        <S colors={colors} style={{ marginTop: 3 }}><B colors={colors}>{left.done}</B>{tr('trainingOfSetsDone', { total: left.total })}</S>
+      </View>
+      {some ? <N v={left.min} unit={t('trainingUnitMin')} size={28} colors={colors} /> : null}
+    </View>
+    <View style={{ marginTop: 12 }}>{cells(false)}</View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 'auto' }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <S colors={colors}>{some ? t('leftOpenLastSet') : t('leftOpenStarted')}</S>
+        <T w={600} s={13.5} lh={1.25} c={colors.text} num>{some ? last : started}</T>
+      </View>
+      {finish(true, 108)}
+    </View>
+  </View>;
+  // L sizes to what it shows (TileDef.fit), so nothing here stretches.
+  return <View>
+    <Glow w={frame.w} h={frame.h} color={tint} />
+    {head}
+    <T w={700} s={24} lh={1.15} tr={-0.025} c={colors.text} style={{ marginTop: 10 }}>{left.name}</T>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 12 }}>
+      <View style={{ flex: 1 }}>
+        {some ? <N v={left.min} unit={t('trainingUnitMin')} size={34} colors={colors} /> : <N v={started} size={34} colors={colors} />}
+        <S colors={colors} style={{ marginTop: 4 }}>{some ? tr('leftOpenRange', { from: started, to: last }) : t('leftOpenNoSets')}</S>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <N v={left.done} unit={tr('trainingOf', { total: left.total })} size={22} colors={colors} />
+        <S colors={colors} style={{ marginTop: 4 }}>{t('trainingSetsDone')}</S>
+      </View>
+    </View>
+    <View style={{ marginTop: 16 }}>{cells(false)}</View>
+    <View style={{ marginTop: 18 }}>{finish(false, W, 44)}</View>
   </View>;
 }
 

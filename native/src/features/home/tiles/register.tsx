@@ -10,6 +10,7 @@ import { showToast } from '@/features/shell/toast';
 import { implementHostCover, implementTile, implementTileFeed, tilePage } from '@/features/tiles/registry';
 import { showsWeightOrEnergy } from '@/features/tiles/look';
 import type { TileCover, TileOptionValues, TileRenderProps } from '@/features/tiles/types';
+import { askLeftOpen } from '@/features/workout/left-open-prompt';
 import { SessionTile } from '@/features/workout/tiles/today';
 import { EmptyTile } from './empty';
 import { Markup } from './markup';
@@ -131,7 +132,8 @@ export function registerHomeTiles() {
   implementTileFeed('home', HomeTileFeed);
   // The Workout tile reads the workout store itself, so it shows the live workout or the next one to start in every state.
   implementTile('home', 'workout', { render: p => <SessionTile {...p} />,
-    open: () => go(homeTileState()?.data.next.activeWorkout ? '/workout' : '/workouts') });
+    // One left open asks what to do with it, as its Finish up button does.
+    open: () => { if (homeTileState()?.data.next.activeWorkout) go('/workout'); else if (!askLeftOpen()) go('/workouts'); } });
   for (const def of tilePage('home').tiles) {
     if (def.id === 'workout') continue;
     const o = OPEN[def.id];

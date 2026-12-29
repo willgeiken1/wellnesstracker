@@ -677,3 +677,28 @@ describe('logger review fixes', () => {
     expect(store.sets(lunge.id)).toHaveLength(0);
   });
 });
+
+describe('a workout left open while its screen was up', () => {
+  const HOUR = 3_600_000;
+  let now = 0;
+  beforeEach(() => { jest.clearAllMocks(); now = new Date(2026, 10, 20, 17, 4).getTime(); jest.spyOn(Date, 'now').mockImplementation(() => now); });
+  afterEach(() => { jest.restoreAllMocks(); });
+  test('stays on the screen, shows its day in place of the clock, and Finish ends it at the last set', async () => {
+    mockRepository = Object.assign(memoryRepository(), { owner: 'guest', device: 'synthetic' });
+    const start = now, store = new WorkoutStore(mockRepository);
+    await render(<TrainingLogger />, { wrapper });
+    const session = store.active()!;
+    let squat = '';
+    await act(async () => { squat = store.addExercise(session.id, 'Squat', 1).id; store.editDraft(squat, 0, { weight: '135', reps: '5' }); });
+    now = start + 24 * 60_000;
+    await act(async () => { store.toggleDone(squat, 0, now); });
+    now = start + 133 * HOUR;
+    await act(async () => { mockRepository.localSave('any', 1); });
+    expect(store.active()).toBeUndefined();
+    expect(within(screen.getByTestId('logger-header')).getByText('Fri, Nov 20')).toBeTruthy();
+    expect(screen.queryByText(/133:/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('finish-button'));
+    expect(mockRepository.get('sessions', session.id)!.data).toMatchObject({ finished_at: start + 24 * 60_000, duration_ms: 24 * 60_000, day: '2026-11-20' });
+    expect(store.sets(squat)).toHaveLength(1);
+  });
+});

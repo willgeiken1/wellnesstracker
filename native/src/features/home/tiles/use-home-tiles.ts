@@ -15,6 +15,7 @@ import type { RecoveryRead } from '@/features/health/use-recovery';
 import { weekScores } from '@/features/score/days';
 import { STEP_GOAL } from '@/features/score/model';
 import { useSettingsPrefs } from '@/features/settings/prefs';
+import { askLeftOpen } from '@/features/workout/left-open-prompt';
 import { showToast } from '@/features/shell/toast';
 import { t } from '@/i18n/en';
 import type { HealthDetailIn, HomeInput, RecoveryIn } from './data';
@@ -129,7 +130,7 @@ function openNewTileAction(id: string | undefined, nextMeal: HomeInput['nextMeal
       return;
     case 'weight': push('/progress/log-weight'); return;
     // A workout under way is resumed; otherwise Workouts, where the next one starts (as the Workout tile does).
-    case 'workout': push(homeTileState()?.data.next.activeWorkout ? '/workout' : '/workouts'); return;
+    case 'workout': if (homeTileState()?.data.next.activeWorkout) push('/workout'); else if (!askLeftOpen()) push('/workouts'); return;
     case 'routine': push('/routines'); return;
     case 'photo': push('/progress/photo-capture'); return;
   }

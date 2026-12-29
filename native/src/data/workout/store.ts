@@ -46,6 +46,13 @@ const holdsWork = (d: Pick<Draft, 'setId' | 'half'>) => !!d.setId || !!d.half;
 export const setComplete = (d: Pick<Draft, 'setId' | 'half'>) => !!d.setId && !d.half;
 /** The rest timer's mark for a rest after one side of a set, before the set has a row of its own. */
 export const halfRestId = (entryId: string, index: number) => `half:${entryId}:${index}`;
+/** A workout with no new set for this long isn't going any more: it was left open, and Insight asks what to do with it. */
+export const LEFT_OPEN_AFTER_MS = 4 * 60 * 60_000;
+/** When this phone last logged a set of a workout. A set's own row changes again when it is edited, and one logged on the
+ * Lock Screen is saved only once the app runs, so the row can't say it. */
+const lastLoggedKey = (sessionId: string) => `lastLogged:${sessionId}`;
+/** When the person chose Keep going on a workout that was left open. */
+const keptKey = (sessionId: string) => `workoutKept:${sessionId}`;
 export interface TimerState {
   sessionId: string;
   setId: string;
@@ -71,7 +78,7 @@ export class WorkoutStore {
     const fallback = this.repo.list('profile').sort(compareRows).at(-1)?.data.weight_unit === 'kg' ? 'kg' : 'lb';
     const entry = entryId ? this.repo.get('entries', entryId) : undefined;
     if (!entry) return fallback;
-    if (entry.data.session_id !== this.active()?.id) {
+    if (!this.unfinished(String(entry.data.session_id))) {
       // Historical edits retain their saved input unit, independent of today's setup.
       const saved = this.repo.localGet<Unit>(`entryUnit:${entry.id}`) ?? this.sets(entry.id)[0]?.data.entered_unit;
       return saved === 'kg' || saved === 'lb' ? saved : fallback;
@@ -363,14 +370,79 @@ export class WorkoutStore {
     const existing = this.repo.list('sessions').find(s => s.data.day === day && this.repo.localGet(`pastWorkout:${s.id}`) === true);
     return existing ?? this.start(undefined, stamp, true);
   }
-  active() {
-    return this.repo.list('sessions').filter(s => s.data.finished_at === null && !this.pastMode(s.id)).sort((a, b) => Number(b.data.started_at) - Number(a.data.started_at))[0];
+  /** Whether a workout is still to be finished: going now, or left open. */
+  private unfinished(id: string) {
+    const s = this.repo.get('sessions', id);
+    return !!s && s.deleted_at === null && s.data.finished_at === null && !this.pastMode(id);
+  }
+  /** Every workout still to be finished, newest first. */
+  private unfinishedSessions() {
+    return this.repo.list('sessions').filter(s => s.data.finished_at === null && !this.pastMode(s.id)).sort((a, b) => Number(b.data.started_at) - Number(a.data.started_at));
+  }
+  /** The workout going now. One with no new set for {@link LEFT_OPEN_AFTER_MS} isn't: see {@link leftOpen}. */
+  active(now = Date.now()) {
+    return this.unfinishedSessions().find(s => !this.isLeftOpen(s, now));
+  }
+  /** The newest workout that was never finished and has had no new set for {@link LEFT_OPEN_AFTER_MS}. Nothing ends it but
+   * the person: it is kept, with every set, until they finish it, carry on or discard it. */
+  leftOpen(now = Date.now()) {
+    return this.unfinishedSessions().find(s => this.isLeftOpen(s, now));
+  }
+  /** Whether this workout was left open. */
+  wasLeftOpen(id: string, now = Date.now()) {
+    const s = this.repo.get('sessions', id);
+    return !!s && this.unfinished(id) && this.isLeftOpen(s, now);
+  }
+  private isLeftOpen(s: Row, now: number) {
+    // Look around first's sample workout is always going.
+    if (this.repo.owner === 'demo') return false;
+    const started = this.startedAt(s);
+    if (now - started < LEFT_OPEN_AFTER_MS) return false;
+    return now - Math.max(started, this.lastSetAt(s.id, now) ?? 0, this.repo.localGet<number>(keptKey(s.id)) ?? 0) >= LEFT_OPEN_AFTER_MS;
+  }
+  private startedAt(s: Row) { return Number(s.data.started_at) || s.updated_at; }
+  /** When the workout's last set was logged, on this phone or another; undefined with none logged. */
+  lastSetAt(id: string, now = Date.now()): number | undefined {
+    const s = this.repo.get('sessions', id), entries = this.entries(id), sets = entries.flatMap(e => this.sets(e.id));
+    if (!s || (!sets.length && !entries.some(e => this.drafts(e.id).some(holdsWork)))) return undefined;
+    const here = this.repo.localGet<number | null>(lastLoggedKey(id)) ?? undefined;
+    const times = (here === undefined ? sets : sets.filter(row => row.device_id !== this.repo.device)).map(row => row.updated_at);
+    if (here !== undefined) times.push(here);
+    // A half set from before this was kept has no time of its own.
+    if (!times.length) times.push(this.startedAt(s));
+    return Math.min(now, Math.max(this.startedAt(s), ...times));
+  }
+  /** When a workout being finished now ended: now, or at its last set when it was left open. */
+  endTime(id: string, now = Date.now()) {
+    return this.wasLeftOpen(id, now) ? this.lastSetAt(id, now) ?? now : now;
+  }
+  /** Finish a workout that was left open, at its last set: it keeps its day and every set, and the time since isn't counted. */
+  finishAtLastSet(id: string, now = Date.now()) {
+    const s = this.repo.get('sessions', id), end = this.lastSetAt(id, now);
+    if (!s || !this.unfinished(id) || end === undefined) throw Error('Missing set.');
+    this.finish(id, { startedAt: this.startedAt(s), finishedAt: end, notes: String(s.data.notes ?? '') }, now);
+  }
+  /** Carry on with a workout that was left open: its clock goes on from where its last set left it, so the time away isn't counted. */
+  keepGoing(id: string, now = Date.now()) {
+    const s = this.repo.get('sessions', id);
+    if (!s || !this.unfinished(id)) throw Error('Missing workout.');
+    const started = this.startedAt(s), from = now - ((this.lastSetAt(id, now) ?? started) - started);
+    this.repo.atomic(() => {
+      this.repo.save('sessions', { ...s.data, started_at: from, day: localDay(new Date(from)) }, id);
+      this.repo.localSave(keptKey(id), now);
+    });
+  }
+  /** A set is about to be logged: one in a workout that was left open carries the workout on. */
+  private logging(sessionId: string, now: number) {
+    if (!this.unfinished(sessionId)) return;
+    if (this.wasLeftOpen(sessionId, now)) this.keepGoing(sessionId, now);
+    this.repo.localSave(lastLoggedKey(sessionId), Math.max(now, this.repo.localGet<number>(lastLoggedKey(sessionId)) ?? 0));
   }
   history() {
     return this.repo.list('sessions').filter(s => s.data.finished_at !== null).sort((a, b) => Number(b.data.started_at) - Number(a.data.started_at));
   }
   start(routineId?: string, now = Date.now(), past = false) {
-    const active = this.active();
+    const active = this.active(now);
     if (active && !past) return active;
     if (!validateDate(now)) throw Error('Invalid date.');
     const routine = routineId ? this.repo.get('routines', routineId) : undefined;
@@ -637,6 +709,7 @@ export class WorkoutStore {
         // The whole set: a half set gets its other side too.
         d.half = undefined;
         if (!validateSet(d.weight, d.reps, this.unit(entryId)).valid) throw Error('Invalid set.');
+        this.logging(String(this.repo.get('entries', entryId)?.data.session_id), now);
         d.setId = this.writeSet(entryId, index, d, d.setId).id;
         const entry = this.repo.get('entries', entryId)!;
         if (!this.pastMode(String(entry.data.session_id))) {
@@ -681,6 +754,7 @@ export class WorkoutStore {
       } else {
         const [w, r] = side === 'left' ? [d.weight, d.reps] : [d.rightWeight ?? '', d.rightReps ?? ''];
         if (!validateSet(w, r, this.unit(entryId)).valid) throw Error('Invalid set.');
+        this.logging(sessionId, now);
         if (this.timer()?.setId === halfId) this.persistTimerRest();
         if (sideDone(d, other)) {
           d.half = undefined;

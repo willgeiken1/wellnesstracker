@@ -109,6 +109,8 @@ test('a user set added to a sample exercise keeps a valid exercise/session witho
  const saved=repo.get('sets',user.id)!;expect(saved.data.weight_kg).toBe(25);
  const parent=repo.get('entries',String(saved.data.entry_id))!;expect(parent).toBeDefined();
  expect(repo.get('sessions',String(parent.data.session_id))).toBeDefined();
+ // Still to be finished, so it says when it started: with no start time its clock would count from 1970.
+ expect(Number(repo.get('sessions',String(parent.data.session_id))!.data.started_at)).toBeGreaterThan(Date.now()-60000);
  expect(repo.get('entries',entry.id)).toBeUndefined();expect(repo.get('sets',sampleSet.id)).toBeUndefined();sqlite.close();
 });
 

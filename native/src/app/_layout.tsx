@@ -37,6 +37,7 @@ import { setAndroidCopy, t } from '@/i18n/en';
 import { OnboardingDraftProvider } from '../features/onboarding/screen';
 import { PrivacyCover } from '@/features/privacy-lock/cover';
 import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
+import { LeftOpenPrompt } from '@/features/workout/left-open-prompt';
 import { ReminderSync } from '@/features/reminders/sync';
 import { LaunchOverlay } from '@/features/onboarding/launch';
 import { CrashScreen } from '@/features/shell/crash-screen';
@@ -114,6 +115,8 @@ function Application() {
     {auth.ready && <SyncedPicks />}
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}
     {auth.ready && <ReminderSync repository={auth.repository} />}
+    {/* A workout left open: Insight asks what to do with it. */}
+    {auth.ready && <LeftOpenPrompt repository={auth.repository} access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
   </ThemeProvider>;
 }

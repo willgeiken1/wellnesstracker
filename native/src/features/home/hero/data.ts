@@ -32,7 +32,7 @@ export function trainingMinutes(store: (Pick<WorkoutStore, 'trainingHistory' | '
     const i = index.get(String(c.data.day));
     if (i !== undefined && finite(c.data.duration_ms) && c.data.duration_ms > 0) out[i] += Math.round(c.data.duration_ms / 60000);
   }
-  const live = store.active(), today = days.length - 1;
+  const live = store.active(now.getTime()), today = days.length - 1;
   if (live && String(live.data.day) === days[today] && finite(live.data.started_at)) out[today] += Math.max(0, now.getTime() - live.data.started_at) / 60000;
   return out.map(m => Math.round(m));
 }

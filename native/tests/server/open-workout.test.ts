@@ -1,0 +1,221 @@
+// A workout that was never finished kept counting as going for days (Will, Dec 29: "every single time i open insight i have a
+// workout going"). With no new set for four hours it is left open instead: nothing is lost, and only the person ends it.
+// Made-up workouts on the real SQLite repository, and on the real sync engine and server functions for two phones.
+import { randomUUID } from 'node:crypto';
+import type { PGlite } from '@electric-sql/pglite';
+import { DEVICE_A, OWNER_A } from '../../fixtures/sync';
+import { localDay } from '../../src/core/workout/rules';
+import { Repository } from '../../src/data/repository';
+import { SyncEngine } from '../../src/data/sync/engine';
+import { LEFT_OPEN_AFTER_MS, WorkoutStore } from '../../src/data/workout/store';
+import { serverDatabase, testTransport } from './pglite';
+import { localDatabase } from './sqlite';
+
+const MIN = 60_000, HOUR = 60 * MIN;
+const START = new Date(2026, 10, 20, 17, 4).getTime(), LATER = START + 133 * HOUR;
+const DEVICE_B = '20000000-0000-4000-8000-0000000000b2';
+let now = START;
+beforeEach(() => { now = START; jest.spyOn(Date, 'now').mockImplementation(() => now); });
+afterEach(() => { jest.restoreAllMocks(); });
+
+/** What Discard does (features/workout/logger/model.ts `discardSession`, which draws on the app's native parts). */
+function discardSession(store: WorkoutStore, id: string) {
+  store.repo.atomic(() => {
+    for (const e of store.entries(id)) { for (const s of store.sets(e.id)) store.repo.remove('sets', s.id); store.repo.remove('entries', e.id); }
+    store.repo.remove('sessions', id); store.recompute();
+  });
+}
+
+const open: { close(): void }[] = [];
+afterEach(() => { open.splice(0).forEach(o => o.close()); });
+async function phone(device = DEVICE_A, owner = OWNER_A) {
+  const local = await localDatabase(), repo = new Repository(local.db, owner, device, randomUUID);
+  open.push(local.sqlite);
+  /** Insight closed and opened again: nothing kept but what is on the phone. */
+  const reopen = () => new WorkoutStore(new Repository(local.db, owner, device, randomUUID));
+  return { repo, store: new WorkoutStore(repo), reopen };
+}
+/** A workout with two of its three sets logged, five and ten minutes in. */
+function train(store: WorkoutStore) {
+  now = START;
+  const session = store.start(undefined, START), entry = store.addExercise(session.id, 'Pec Deck', 3);
+  for (const i of [0, 1]) {
+    now = START + (i + 1) * 5 * MIN;
+    store.editDraft(entry.id, i, { weight: '100', reps: '8' });
+    store.toggleDone(entry.id, i, now);
+  }
+  return { id: session.id, entry: entry.id };
+}
+
+describe('what is going when Insight opens', () => {
+  test('nothing, with no workout', async () => {
+    const { repo, reopen } = await phone();
+    now = LATER;
+    expect(reopen().active()).toBeUndefined();
+    expect(reopen().leftOpen()).toBeUndefined();
+    expect(repo.list('sessions')).toEqual([]);
+  });
+  test('nothing after Finish, and nothing after Discard', async () => {
+    const a = await phone(), one = train(a.store);
+    now = START + 20 * MIN;
+    a.store.finish(one.id, { startedAt: START, finishedAt: a.store.endTime(one.id), notes: '' });
+    expect(a.repo.get('sessions', one.id)!.data.duration_ms).toBe(20 * MIN);
+    for (const at of [now, LATER]) { now = at; expect(a.reopen().active()).toBeUndefined(); expect(a.reopen().leftOpen()).toBeUndefined(); }
+    const b = await phone(), two = train(b.store);
+    discardSession(b.store, two.id);
+    for (const at of [now, LATER]) { now = at; expect(b.reopen().active()).toBeUndefined(); expect(b.reopen().leftOpen()).toBeUndefined(); }
+  });
+  test('a workout really left running, up to four hours after its last set', async () => {
+    const { store, reopen } = await phone(), { id, entry } = train(store);
+    now = START + 10 * MIN + LEFT_OPEN_AFTER_MS - 1;
+    expect(reopen().active()?.id).toBe(id);
+    expect(reopen().leftOpen()).toBeUndefined();
+    expect(reopen().sets(entry)).toHaveLength(2);
+    // A long workout goes on for as long as sets are logged.
+    store.editDraft(entry, 2, { weight: '100', reps: '6' }); store.toggleDone(entry, 2, now);
+    now += LEFT_OPEN_AFTER_MS - 1;
+    expect(reopen().active()?.id).toBe(id);
+  });
+  test('after four hours it is left open: kept whole, and no longer going', async () => {
+    const { repo, store, reopen } = await phone(), { id, entry } = train(store);
+    now = START + 10 * MIN + LEFT_OPEN_AFTER_MS;
+    expect(reopen().active()).toBeUndefined();
+    now = LATER;
+    const after = reopen();
+    expect(after.active()).toBeUndefined();
+    expect(after.leftOpen()?.id).toBe(id);
+    expect(after.sets(entry)).toHaveLength(2);
+    expect(repo.get('sessions', id)!.data.finished_at).toBeNull();
+  });
+  test('looking around first keeps its sample workout going', async () => {
+    const { store } = await phone(DEVICE_A, 'demo'), { id } = train(store);
+    now = LATER;
+    expect(store.active()?.id).toBe(id);
+  });
+  test('a new workout can be started beside it, and it is still there after', async () => {
+    const { store } = await phone(), { id } = train(store);
+    now = LATER;
+    const next = store.start(undefined, LATER);
+    expect(next.id).not.toBe(id);
+    expect(store.active()?.id).toBe(next.id);
+    expect(store.leftOpen()?.id).toBe(id);
+  });
+});
+
+describe('what the person chooses', () => {
+  test('Finish at last set saves it on its own day, to its last set, with every set', async () => {
+    const { repo, store, reopen } = await phone(), { id, entry } = train(store);
+    const before = store.sets(entry).map(s => s.data);
+    now = LATER;
+    store.finishAtLastSet(id);
+    expect(repo.get('sessions', id)!.data).toMatchObject({ started_at: START, finished_at: START + 10 * MIN, duration_ms: 10 * MIN, day: localDay(new Date(START)) });
+    expect(store.sets(entry).map(s => s.data)).toEqual(before);
+    expect(reopen().active()).toBeUndefined();
+    expect(reopen().leftOpen()).toBeUndefined();
+    expect(reopen().history().map(s => s.id)).toEqual([id]);
+  });
+  test("the logger's own Finish ends it there too", async () => {
+    const { store } = await phone(), { id } = train(store);
+    now = START + HOUR;
+    expect(store.endTime(id)).toBe(START + HOUR);
+    now = LATER;
+    expect(store.endTime(id)).toBe(START + 10 * MIN);
+  });
+  test('Keep going carries the clock on from the last set, and it stays going', async () => {
+    const { store, reopen, repo } = await phone(), { id, entry } = train(store);
+    now = LATER;
+    store.keepGoing(id);
+    expect(store.active()?.id).toBe(id);
+    expect(repo.get('sessions', id)!.data).toMatchObject({ started_at: LATER - 10 * MIN, day: localDay(new Date(LATER)), finished_at: null });
+    expect(store.sets(entry)).toHaveLength(2);
+    now = LATER + 3 * HOUR;
+    expect(reopen().active()?.id).toBe(id);
+    now = LATER + LEFT_OPEN_AFTER_MS;
+    expect(reopen().leftOpen()?.id).toBe(id);
+  });
+  test('logging a set in it carries it on the same way', async () => {
+    const { store } = await phone(), { id, entry } = train(store);
+    now = LATER;
+    store.editDraft(entry, 2, { weight: '100', reps: '6' }); store.toggleDone(entry, 2, now);
+    expect(store.active()?.id).toBe(id);
+    expect(store.active()?.data.started_at).toBe(LATER - 10 * MIN);
+    expect(store.sets(entry)).toHaveLength(3);
+  });
+  test('with no set logged there is no last set to finish at', async () => {
+    const { store, repo } = await phone(), s = store.start(undefined, START);
+    store.addExercise(s.id, 'Squat', 3);
+    now = LATER;
+    expect(store.leftOpen()?.id).toBe(s.id);
+    expect(store.lastSetAt(s.id)).toBeUndefined();
+    expect(() => store.finishAtLastSet(s.id)).toThrow();
+    expect(repo.get('sessions', s.id)!.data.finished_at).toBeNull();
+  });
+});
+
+describe('the last set', () => {
+  test('is when it was logged, not when it was edited or saved', async () => {
+    const { store } = await phone(), { id, entry } = train(store);
+    // A press on the Lock Screen at 12 minutes, saved when Insight next opens; then a weight fixed.
+    now = LATER;
+    store.editDraft(entry, 2, { weight: '100', reps: '6' }); store.toggleDone(entry, 2, START + 12 * MIN);
+    store.editDraft(entry, 0, { weight: '105' });
+    expect(store.lastSetAt(id)).toBe(START + 12 * MIN);
+    expect(store.leftOpen()?.id).toBe(id);
+  });
+  test('of a workout from before Insight kept that time is its newest set', async () => {
+    const { repo, store } = await phone(), { id } = train(store);
+    repo.localSave(`lastLogged:${id}`, null);
+    now = LATER;
+    expect(store.leftOpen()?.id).toBe(id);
+    expect(store.lastSetAt(id)).toBeGreaterThanOrEqual(START + 10 * MIN);
+    expect(store.lastSetAt(id)).toBeLessThan(START + 11 * MIN);
+  });
+  test('of one side counts, and finishing keeps that side', async () => {
+    const { store } = await phone(), s = store.start(undefined, START), e = store.addExercise(s.id, 'Dumbbell Row', 1);
+    store.setUnilateral(e.id, true);
+    store.editDraft(e.id, 0, { weight: '50', reps: '8' });
+    now = START + 5 * MIN; store.toggleSide(e.id, 0, 'left', now);
+    now = LATER;
+    expect(store.lastSetAt(s.id)).toBe(START + 5 * MIN);
+    store.finishAtLastSet(s.id);
+    expect(store.sets(e.id)).toHaveLength(1);
+  });
+});
+
+describe('two phones', () => {
+  let db: PGlite;
+  beforeAll(async () => { db = await serverDatabase(); });
+  afterAll(async () => { await db?.close(); });
+  test.each(['finished', 'discarded'] as const)('a workout %s on one never comes back, there or on the other', async how => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    const { id, entry } = train(a.store);
+    await one.sync(); await two.sync();
+    expect(b.store.active()?.id).toBe(id);
+    now = LATER;
+    expect(b.store.leftOpen()?.id).toBe(id);
+    if (how === 'finished') a.store.finishAtLastSet(id); else discardSession(a.store, id);
+    // The other phone still has the open copy, and syncs first, after and again.
+    for (const engine of [two, one, two, one]) { now += MIN; await engine.sync(); }
+    for (const p of [a, b]) {
+      expect(p.reopen().active()).toBeUndefined();
+      expect(p.reopen().leftOpen()).toBeUndefined();
+      expect(p.reopen().sets(entry)).toHaveLength(how === 'finished' ? 2 : 0);
+      expect(p.reopen().history().filter(s => s.id === id)).toHaveLength(how === 'finished' ? 1 : 0);
+    }
+  });
+  test('a set logged on one keeps the workout going on the other', async () => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    const { id, entry } = train(a.store);
+    await one.sync(); await two.sync();
+    now = START + 3 * HOUR;
+    b.store.editDraft(entry, 2, { weight: '100', reps: '6' }); b.store.toggleDone(entry, 2, now);
+    await two.sync(); await one.sync();
+    now = START + 6 * HOUR;
+    expect(a.store.active()?.id).toBe(id);
+    discardSession(a.store, id);
+  });
+});

@@ -459,6 +459,23 @@ describe('watching', () => {
     expect(mockNative.finish).not.toHaveBeenCalled();
     expect(lastSync().state).toBeNull();
   });
+  test('a workout left open ends it when Insight opens, and carrying on brings it back', async () => {
+    const { repo, store, session, squat } = workout();
+    Object.assign(repo, { owner: 'guest' });
+    store.toggleDone(squat.id, 0, NOW);
+    const activity = watchWorkoutActivity(repo, 'orchidEvening')!;
+    await flush();
+    expect(lastSync().attributes.sessionId).toBe(session.id);
+    // Six hours later, with no set logged since: the Lock Screen's clock goes, the workout and its set stay.
+    jest.setSystemTime(NOW + 6 * 3_600_000);
+    activity.sync(); await flush();
+    expect(mockNative.sync).toHaveBeenLastCalledWith('{}', null);
+    expect(mockNative.finish).not.toHaveBeenCalled();
+    expect(store.leftOpen()?.id).toBe(session.id);
+    expect(store.sets(squat.id)).toHaveLength(1);
+    store.keepGoing(session.id); await flush();
+    expect(lastSync().attributes.sessionId).toBe(session.id);
+  });
   test('an end the phone refused is tried again on the next change', async () => {
     const { repo, store, session } = workout();
     watchWorkoutActivity(repo, 'orchidEvening');

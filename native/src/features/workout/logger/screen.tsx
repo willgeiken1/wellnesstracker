@@ -22,7 +22,7 @@ import { SetupEditor, setupLabel } from '../machine-setup';
 import { tick } from '../haptics';
 import { trainingNav } from '../nav';
 import { SheetHost } from '../primitives';
-import { clock } from '../training-data';
+import { clock, dayLabel } from '../training-data';
 import { tr, trCount, trNames } from '../tr';
 import { useWorkout } from '../use-workout';
 import { warmCount } from '../warmups';
@@ -52,7 +52,7 @@ export function leaveLogger() {
 export function TrainingLogger() {
   const { store } = useWorkout();
   const { routine, id, day } = useLocalSearchParams<{ id?: string; day?: string; routine?: string }>();
-  const [error, setError] = useState(false), [pastId, setPastId] = useState<string | null>(null), started = useRef(false);
+  const [error, setError] = useState(false), [pastId, setPastId] = useState<string | null>(null), [liveId, setLiveId] = useState<string | null>(null), started = useRef(false);
   const col = useLoggerColors();
   useEffect(() => {
     let active = true;
@@ -62,12 +62,15 @@ export function TrainingLogger() {
       try {
         if (id) store.beginEditing(id);
         else if (day) setPastId(store.startPast(day).id);
-        else store.start(routine);
+        else setLiveId(store.start(routine).id);
       } catch { setError(true); }
     });
     return () => { active = false; };
   }, [store, routine, id, day]);
-  const session = id ? store?.repo.get('sessions', id) : day ? (pastId ? store?.repo.get('sessions', pastId) : undefined) : store?.active();
+  // The workout this screen opened stays on it until it is finished or discarded, also once it counts as left open.
+  const opened = liveId ? store?.repo.get('sessions', liveId) : undefined;
+  const session = id ? store?.repo.get('sessions', id) : day ? (pastId ? store?.repo.get('sessions', pastId) : undefined)
+    : opened && opened.deleted_at === null && opened.data.finished_at === null ? opened : store?.active();
   if (store && session && session.deleted_at === null) return <Logger key={session.id} store={store} session={session} />;
   return <View style={{ flex: 1, backgroundColor: col.c.bg, justifyContent: 'center', padding: 16 }}>
     {/* With nothing to log into (no workout store, or the workout could not start) the page still offers a way out. */}
@@ -347,7 +350,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       return;
     }
     const go = () => run(() => {
-      store.finish(session.id, { startedAt: Number(session.data.started_at), finishedAt: Date.now(), notes: String(session.data.notes ?? '') });
+      store.finish(session.id, { startedAt: Number(session.data.started_at), finishedAt: store.endTime(session.id), notes: String(session.data.notes ?? '') });
       router.replace({ pathname: '/workout/summary', params: { id: session.id, just: '1' } });
     });
     const left = view.total - view.done;
@@ -456,7 +459,7 @@ function Logger({ store, session }: { store: WorkoutStore; session: Row }) {
       <Nav {...nav} />
       {(allDone || floatRest || sheetOn) && <BottomFade col={col} height={stackBottom + stackH + 22} />}
       {(allDone || floatRest) && <View pointerEvents="box-none" style={{ position: 'absolute', left: 14, right: 14, bottom: stackBottom, gap: 10 }}>
-        {allDone && <AllDone name={name} startedAt={Number(session.data.started_at)} col={col} onAdd={addExercise} onFinish={finish} />}
+        {allDone && <AllDone name={name} startedAt={Number(session.data.started_at)} over={store.wasLeftOpen(session.id) ? store.endTime(session.id) : undefined} col={col} onAdd={addExercise} onFinish={finish} />}
         {floatRest && <FloatRest store={store} sessionId={session.id} col={col} onExpand={() => trainingNav.rest(store.timer()?.entryId)} />}
       </View>}
     </View>
@@ -493,6 +496,8 @@ function Header({ name, store, session, past, restInHeader, col, top, onFinish, 
   name: string; store: WorkoutStore; session: Row; past: boolean; restInHeader: boolean; col: LoggerColors; top: number; onFinish: () => void; onLeave: () => void;
 }) {
   const { c } = col;
+  // Left open, it shows the day it was started: a clock still counting from then would say days.
+  const over = !past && store.wasLeftOpen(session.id);
   return <View testID="logger-header" style={{ paddingTop: top }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4, paddingHorizontal: 12, paddingBottom: 10 }}>
       {/* The back button as the kit's (.nb .back, 17 pt): both sides keep room for it whole, and a long name wraps instead. */}
@@ -506,6 +511,7 @@ function Header({ name, store, session, past, restInHeader, col, top, onFinish, 
       <View style={{ maxWidth: 180, flexShrink: 1, alignItems: 'center' }} accessibilityRole="header">
         <LT w={700} s={16} lh={1.15} lines={2} color={c.text} style={{ textAlign: 'center' }}>{name}</LT>
         {past ? <LT w={600} s={13} num color={c['text-muted']}>{String(session.data.day)}</LT>
+          : over ? <LT w={600} s={13} num color={c['text-muted']}>{dayLabel(String(session.data.day))}</LT>
           : restInHeader ? <HeaderClock store={store} sessionId={session.id} col={col} />
             : <View accessible accessibilityLabel={tr('trainingElapsedTime')}><ElapsedClock startedAt={Number(session.data.started_at)} color={c['text-muted']} /></View>}
       </View>
@@ -533,7 +539,7 @@ function FloatRest({ store, sessionId, col, onExpand }: { store: WorkoutStore; s
 }
 
 /** Every set is logged (`.alld`): what's done, and Add exercise or Finish workout. */
-function AllDone({ name, startedAt, col, onAdd, onFinish }: { name: string; startedAt: number; col: LoggerColors; onAdd: () => void; onFinish: () => void }) {
+function AllDone({ name, startedAt, over, col, onAdd, onFinish }: { name: string; startedAt: number; /** Left open: when its last set was logged. */ over?: number; col: LoggerColors; onAdd: () => void; onFinish: () => void }) {
   const { c, go } = col, { reduceMotion } = useTheme();
   const btn = (label: string, primary: boolean, onPress: () => void, icon?: 'plus') => <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
     style={{ flex: 1, height: 50, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: primary ? go : c['surface-2'] }}>
@@ -550,7 +556,7 @@ function AllDone({ name, startedAt, col, onAdd, onFinish }: { name: string; star
         <LT w={700} s={18} lines={2} color={c.text}>{tr('wkAllLogged')}</LT>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           <LT w={600} s={13} lines={2} color={c['text-muted']} style={{ flexShrink: 1 }}>{`${name} · `}</LT>
-          <ElapsedClock startedAt={startedAt} color={c['text-muted']} />
+          {over === undefined ? <ElapsedClock startedAt={startedAt} color={c['text-muted']} /> : <LT w={600} s={13} num color={c['text-muted']}>{clock(over - startedAt)}</LT>}
         </View>
       </View>
     </View>

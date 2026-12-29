@@ -33,7 +33,7 @@ export function promoteDemo(source:Repository,destination:Repository) {
     const entries=new Map<string,string>();
     const sessionFor=(parent:string)=>{
       let id=replacements.get(parent);
-      if(!id){id=destination.save('sessions',{name:t('carriedWorkout'),day:today(),origin:'empty'}).id;replacements.set(parent,id);}
+      if(!id){id=destination.save('sessions',{name:t('carriedWorkout'),day:today(),started_at:Date.now(),origin:'empty'}).id;replacements.set(parent,id);}
       return id;
     };
     const userRows=rows.filter(row=>!excluded.has(row.id)&&!skip.has(row.table));
