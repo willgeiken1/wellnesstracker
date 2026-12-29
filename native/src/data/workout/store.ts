@@ -414,8 +414,18 @@ export class WorkoutStore {
     // A half set from before its time was kept has none.
     for (const d of logged) (elsewhere('sets', d.setId) ? others : known).push(d.loggedAt ?? started);
     // Another phone's set only has its row's time, which an edit there moves. A set logged after this long would have moved
-    // the workout's start on, so a time this far from every other one is an edit, and doesn't count.
-    for (const at of others.sort((x, y) => x - y)) if (known.some(k => at <= k || at - k < LEFT_OPEN_AFTER_MS)) known.push(at);
+    // the workout's start on, so a time this far after every other one is an edit, and doesn't count. Unless what came
+    // between was itself unlogged or edited soon after it: each of those can stand for one more stretch of the workout.
+    others.sort((x, y) => x - y);
+    for (const at of others) {
+      const gap = at - Math.max(...known);
+      if (gap >= LEFT_OPEN_AFTER_MS) {
+        const soon = (time: number) => time > at && time - at < LEFT_OPEN_AFTER_MS;
+        const moved = others.filter(soon).length + this.repo.list('sets', true).filter(r => r.deleted_at !== null && soon(r.updated_at)).length;
+        if (gap >= LEFT_OPEN_AFTER_MS * (1 + moved)) continue;
+      }
+      known.push(at);
+    }
     return Math.min(now, Math.max(...known));
   }
   /** When a workout being finished now ended: now, or at its last set when it was left open. */

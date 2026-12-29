@@ -267,6 +267,21 @@ describe('two phones', () => {
     expect(Number(b.repo.get('sessions', id)!.data.duration_ms)).toBeLessThanOrEqual(10 * MIN + 1000);
     discardSession(b.store, id); await two.sync();
   });
+  test.each([['unlogged', 0], ['edited', 1]])('a long workout whose earlier sets were %s keeps its last set on the other', async (_how, edits) => {
+    const a = await phone(), b = await phone(DEVICE_B);
+    const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
+    open.push(one, two);
+    now = START;
+    const s = a.store.start(undefined, START), e = a.store.addExercise(s.id, 'Squat', 4);
+    for (const [i, h] of [1, 3, 5].entries()) { now = START + h * HOUR; a.store.editDraft(e.id, i, { weight: '100', reps: '8' }); a.store.toggleDone(e.id, i, now); }
+    now += 2 * MIN;
+    for (const i of [0, 1]) if (edits) a.store.editDraft(e.id, i, { weight: '105' }); else a.store.toggleDone(e.id, i, now);
+    await one.sync(); await two.sync();
+    now = START + 20 * HOUR; b.store.finishAtLastSet(s.id);
+    const min = Number(b.repo.get('sessions', s.id)!.data.duration_ms) / MIN;
+    expect(min).toBeGreaterThanOrEqual(5 * 60); expect(min).toBeLessThan(5 * 60 + 3);
+    discardSession(b.store, s.id); await two.sync();
+  });
   test('a long workout carried on on one keeps its length on the other', async () => {
     const a = await phone(), b = await phone(DEVICE_B);
     const one = new SyncEngine(a.repo, testTransport(db, OWNER_A)), two = new SyncEngine(b.repo, testTransport(db, OWNER_A));
