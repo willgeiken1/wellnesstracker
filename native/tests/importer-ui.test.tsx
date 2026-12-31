@@ -410,7 +410,7 @@ test("once the web app data is in, its button goes", async () => {
 });
 
 test("a file with nothing in it says so and offers nothing to bring in or replace", async () => {
-  (pickBackup as jest.Mock).mockReset().mockResolvedValue({ version: 2, sessions: [] });
+  (pickBackup as jest.Mock).mockReset().mockResolvedValue({ version: 2, sessions: [], workouts: [] });
   await wrap();
   await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
   expect(screen.getByText(t("importNothing"))).toBeTruthy();
