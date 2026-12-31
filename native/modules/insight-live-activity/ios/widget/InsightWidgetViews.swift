@@ -252,6 +252,8 @@ struct InsightWorkoutWidget: View {
   @ViewBuilder private func rest(_ s: InsightScene, _ day: InsightWidgetTrainingDay) -> some View {
     let M = s.medium, land = s.look == .landscape
     let next = day.next.map { n in day.nextDay.map { s.word("nextUpOn", ["name": n, "day": $0]) } ?? s.word("nextUp", ["name": n]) } ?? ""
+    // Two short lines in the small one, broken after the workout's name and not inside it.
+    let lines = M || (day.next ?? "").count > 12 ? next : next.replacingOccurrences(of: " ", with: "\u{00A0}").replacingOccurrences(of: ",\u{00A0}", with: ", ")
     if land {
       let cy: CGFloat = M ? 56 : 34, moon = s.p.tinted ? Color.white : Color(workoutHex: s.p.dark ? "#EDE7F1" : "#D9D3E2")
       Circle().fill(moon.opacity(0.10)).frame(width: 40 * s.u, height: 40 * s.u).offset(x: (s.w - 58) * s.u, y: (cy - 20) * s.u).accessibilityHidden(true)
@@ -260,7 +262,7 @@ struct InsightWorkoutWidget: View {
     } else { InsightRule(width: s.w, share: 0, p: s.p, u: s.u) }
     s.head(s.p.c.training, s.word("today"), right: M && !land ? weekLine(s, day) : "")
     s.text(s.word("restDay"), 16, land ? (M ? 56 : 66) : 74, land ? (M ? 23 : 20) : 19, land ? .heavy : .bold, s.p.text, width: M ? s.w - 90 : 126, track: -0.4)
-    Text(next).font(WorkoutFont.semibold(13.5 * s.u)).foregroundStyle(s.p.muted).lineLimit(M ? 1 : 2).minimumScaleFactor(0.8)
+    Text(lines).font(WorkoutFont.semibold(13.5 * s.u)).foregroundStyle(s.p.muted).lineLimit(M ? 1 : 2).minimumScaleFactor(0.8)
       .frame(width: (M ? s.w - 90 : 126) * s.u, height: 36 * s.u, alignment: .topLeading).offset(x: 16 * s.u, y: (land ? (M ? 62 : 71) : 80) * s.u)
   }
 
@@ -347,17 +349,15 @@ struct InsightWorkoutWidget: View {
                        _ minus: WorkoutActivityCommand, _ plus: WorkoutActivityCommand, _ less: String, _ more: String) -> some View {
     func side(_ c: WorkoutActivityCommand, _ glyph: String, _ label: String) -> some View {
       InsightWidgetButton(action: .workout(c, seen)) {
-        Text(glyph).font(WorkoutFont.semibold(20 * s.u)).foregroundStyle(s.p.muted).frame(width: 36 * s.u, height: r.height * s.u).contentShape(Rectangle())
+        Text(glyph).font(WorkoutFont.semibold(20 * s.u)).foregroundStyle(s.p.muted).frame(width: 33 * s.u, height: r.height * s.u).contentShape(Rectangle())
       }
       .accessibilityLabel(s.word(label))
     }
     return HStack(spacing: 0) {
       side(minus, "−", less)
-      HStack(alignment: .firstTextBaseline, spacing: 3 * s.u) {
-        Text(value).font(WorkoutFont.bold(18 * s.u)).foregroundStyle(s.p.text)
-        Text(unit).font(WorkoutFont.semibold(12 * s.u)).foregroundStyle(s.p.muted)
-      }
-      .lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+      // One text, so 147.5 kg shrinks as a whole and is never cut.
+      (Text(value).font(WorkoutFont.bold(18 * s.u)).foregroundColor(s.p.text) + Text(" \(unit)").font(WorkoutFont.semibold(12 * s.u)).foregroundColor(s.p.muted))
+        .lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity)
       side(plus, "+", more)
     }
     .frame(width: r.width * s.u, height: r.height * s.u)

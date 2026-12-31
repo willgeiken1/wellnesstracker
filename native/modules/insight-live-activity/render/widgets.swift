@@ -186,7 +186,7 @@ func widgetStates(_ now: Double) -> [(String, [WidgetState])] {
   _ = rest.apply(.log, seen: nil, now: now - 18_000)
   _ = over.apply(.log, seen: nil, now: now - 95_000)
   all.state.phase = .all; all.state.set = nil; all.state.plan = []; all.state.more = false; all.state.sets = 18
-  func going(_ w: InsightWidgetWorkout) -> InsightWidgetWorld { var s = base; s.run = run; return InsightWidgetWorld(snapshot: s, workout: w) }
+  func going(_ w: InsightWidgetWorkout) -> InsightWidgetWorld { var s = base; s.run = run; if w.state.phase == .all { s.run!.hills = run.hills.map { .init(id: $0.id, sets: $0.sets, done: $0.sets) } }; return InsightWidgetWorld(snapshot: s, workout: w) }
   let tap = InsightWidgetPress(id: "t", type: "water", account: "me", at: now - 5000, container: "glass", name: "Glass", oz: 8, icon: "glass")
   return [
     ("Workout", [
