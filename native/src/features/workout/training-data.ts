@@ -29,7 +29,6 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const monthDay = (day: string) => { const d = new Date(`${day}T12:00:00`); return `${MON[d.getMonth()]} ${d.getDate()}`; };
 export const dayLabel = (day: string) => { const d = new Date(`${day}T12:00:00`); return `${DOW[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`; };
-export const clockTime = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 /** 25:13 or 1:02:09 */
 export function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;

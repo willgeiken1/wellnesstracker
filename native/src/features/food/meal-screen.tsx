@@ -5,10 +5,12 @@ import { Button, Card, EmptyState, Icon, KitText, List, ListFooter, ListRow, Nav
 import { UnderBar } from '@/components/blur-bar';
 import { SwipeRow } from '@/components/swipe-row';
 import type { Repository } from '@/data/repository';
+import { clockMs } from '@/features/settings/clock';
+import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { removeFood } from './actions';
-import { clock, dayView, macrosComplete, monthDay, num, plural, shortDate, weekdayName, type FoodItem } from './day';
+import { dayView, macrosComplete, monthDay, num, plural, shortDate, weekdayName, type FoodItem } from './day';
 import { combos, saveCombo, shiftDay } from './model';
 import { foodRoutes } from './nav';
 import { useOpenFoodDay } from './selection';
@@ -40,7 +42,7 @@ const g = (v: number | null) => v == null ? '–' : `${num(v)} g`;
  */
 export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string }) {
   const revision = useFoodRevision(repo);
-  const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit();
+  const k = useKit(), unit = useFoodWeightUnit(repo), u = useEnergyUnit(), ck = useClockUnit();
   const { day, today, isToday } = useOpenFoodDay();
   const view = fresh(() => dayView(repo, day, { today }), revision), m = view.meals.find(x => x.id === id) ?? view.meals[0];
   const [editing, setEditing] = useState(false), [open, setOpen] = useState<string | null>(null);
@@ -52,9 +54,9 @@ export function MealScreen({ repo, meal: id }: { repo: Repository; meal: string 
       <KitText weight={700} size={10.5} lineHeight={1} tracking={0.14} color="text-muted" style={capitals}>{shortDate(day)}</KitText>
       <KitText accessibilityRole="header" weight={700} size={30} lineHeight={1.05} tracking={-0.035} style={{ marginTop: 6 }}>{m.name}</KitText>
     </View>
-    {m.time != null ? <View accessible accessibilityLabel={fill(t('foodTimeEaten'), { time: clock(m.time) })}
+    {m.time != null ? <View accessible accessibilityLabel={fill(t('foodTimeEaten'), { time: clockMs(m.time, ck) })}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: k.controlBg, boxShadow: k.cardEdge }}>
-      <Icon name="clock" size={15} color={k.c.text} /><KitText weight={600} size={13.5} tracking={-0.02} numeric>{clock(m.time)}</KitText>
+      <Icon name="clock" size={15} color={k.c.text} /><KitText weight={600} size={13.5} tracking={-0.02} numeric>{clockMs(m.time, ck)}</KitText>
     </View> : null}
   </View>;
   const right = empty ? undefined : <NavButton label={isEditing ? t('shellDone') : t('foodEditBtn')} onPress={() => { setEditing(!isEditing); setOpen(null); }} />;

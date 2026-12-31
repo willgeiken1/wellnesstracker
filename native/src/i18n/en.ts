@@ -2085,9 +2085,10 @@ export function workingSetsPhrase(count: number) {
 export function muscleLabel(muscle: string) { return en[`muscle_${muscle}` as keyof typeof en] ?? muscle; }
 
 /** Local time and a short copy number identify controls without exposing row values or IDs. */
-export function restoreVersionLabel(row: import('../data/rows').Row, copy: number): string {
+export function restoreVersionLabel(row: import('../data/rows').Row, copy: number, clock: '12' | '24'): string {
   const date = new Date(row.updated_at).toLocaleString('en-US', {
     month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit',
+    hourCycle: clock === '24' ? 'h23' : 'h12',
   });
   return t('restorePreviousVersion').replace('{table}',t(`recoveryTable_${row.table}`))
     .replace('{copy}',String(copy)).replace('{date}',date);

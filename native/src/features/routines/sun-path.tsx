@@ -16,8 +16,8 @@ const arcD = (h1: number, h2: number) => { const a = spP(h1), b = spP(h2); retur
 
 export function SunPath({ s, n, width, only, big, caps, small, label, c24 }: {
   s: RoutinesState; n: Now; width: number;
-  /** The axis on a 24-hour clock; absent follows the Routines clock. */
-  c24?: boolean;
+  /** The axis on a 24-hour clock. */
+  c24: boolean;
   /** Draw only this routine (the detail screen). */
   only?: string; big: string; caps?: string; small?: boolean; label: string;
 }) {

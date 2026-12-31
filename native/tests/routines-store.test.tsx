@@ -207,8 +207,8 @@ describe('routine weekdays', () => {
     expect(cell(6)).toMatchObject({ s: 0, st: 'o' });
     expect(cell(0)).toMatchObject({ s: 0, st: 'o' });
     expect(cell(1)).toMatchObject({ s: 1, st: 'o2' });
-    expect(peptides(s, n)[0]).toMatchObject({ nextDay: 1 });
-    expect(peptides(s, n)[0].when).toMatch(/^Tomorrow /);
+    expect(peptides(s, n, false)[0]).toMatchObject({ nextDay: 1 });
+    expect(peptides(s, n, false)[0].when).toMatch(/^Tomorrow /);
   });
 });
 

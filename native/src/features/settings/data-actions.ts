@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useAuth } from '@/auth/provider';
 import { showToast } from '@/features/shell/toast';
 import { exportAccountBackup, exportPhoneBackup } from '@/phone-only/export';
+import { clockMs, type ClockUnit } from './clock';
 import { st } from './copy';
 import { useSettingsPrefs } from './prefs';
 
@@ -20,10 +21,10 @@ export function useDataActions() {
   return { backup, restore };
 }
 
-/** "today, 9:41 AM", "yesterday, 9:41 AM" or "Nov 20", as the mockup's Last backup line reads. */
-export function backupWhen(ms: number, now = new Date()): string {
+/** "today, 9:41 AM" (or "today, 09:41"), "yesterday, 9:41 AM" or "Nov 20", as the mockup's Last backup line reads. */
+export function backupWhen(ms: number, c: ClockUnit, now = new Date()): string {
   const d = new Date(ms), day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const time = clockMs(ms, c);
   const diff = Math.round((day(now) - day(d)) / 86400000);
   if (diff === 0) return `today, ${time}`;
   if (diff === 1) return `yesterday, ${time}`;

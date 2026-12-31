@@ -6,6 +6,7 @@ import { Chip, Icon, type IconName, KitText, List, ListRow, SegmentedControl, Sh
 import { capitals } from '@/components/kit-style';
 import { tokens } from '@/design/tokens';
 import { showToast } from '@/features/shell/toast';
+import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import {
@@ -55,7 +56,7 @@ const apt = (h: number): [number, number] => { const a = Math.PI * (1 - (h - 5) 
 const aseg = (a: number, b: number) => { const p = apt(a), q = apt(b); return `M${p[0].toFixed(1)} ${p[1].toFixed(1)} A130 80 0 0 1 ${q[0].toFixed(1)} ${q[1].toFixed(1)}`; };
 
 export function AddItem({ store, type, routine }: { store: RoutinesStore; type?: string; routine?: string }) {
-  const k = useKit(), c = k.c, rt = useRt(), { s } = useRoutines(store);
+  const k = useKit(), c = k.c, rt = useRt(), { s } = useRoutines(store), c24 = useClockUnit() === '24';
   const pre = (ITEM_TYPES as readonly string[]).includes(type ?? '') ? (type as ItemType) : '';
   const [d, setD] = useState<NewItem>(() => ({
     name: '', type: pre, kind: pre === 'Peptide' || pre === 'Supplement' || pre === 'Medication' ? 'dose' : 'check', amt: null, unit: '',
@@ -75,8 +76,8 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
   let big: string, sm: string;
   if (d.time != null) {
     const inr = RL.find(r => d.time! >= r.from && d.time! <= r.to);
-    big = h12(d.time); sm = inr ? fill(t('routinesInName'), { name: inr.name }) : t('routinesOwnTime');
-  } else if (picked.length === 1) { big = picked[0].name; sm = fill(t('routinesAtStart'), { time: h12(picked[0].from) }); }
+    big = h12(d.time, c24); sm = inr ? fill(t('routinesInName'), { name: inr.name }) : t('routinesOwnTime');
+  } else if (picked.length === 1) { big = picked[0].name; sm = fill(t('routinesAtStart'), { time: h12(picked[0].from, c24) }); }
   else if (picked.length > 1) { big = fill(t('routinesNRoutines'), { n: picked.length }); sm = t('routinesEachStart'); }
   else { big = t('routinesNoRoutine'); sm = t('routinesPickBelow'); }
   const summary = d.amt != null && d.unit ? fill(t('routinesLogsEach'), { amt: pretty(d.amt), unit: d.unit }) : d.amt != null ? t('routinesPickUnit') : t('routinesTypeAmount');
@@ -165,7 +166,7 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
       <Lbx>{t('routinesRoutinesAndTime')}</Lbx>
       <View style={{ backgroundColor: rt.well, borderRadius: 22, paddingTop: 10, paddingHorizontal: 8, paddingBottom: 12, gap: 10, boxShadow: rt.edge }}>
         <View onLayout={onAw} accessible accessibilityRole="adjustable" accessibilityLabel={t('routinesArcLabel')}
-          accessibilityValue={{ text: d.time != null ? h12(d.time) : t('routinesRoutineStart') }}
+          accessibilityValue={{ text: d.time != null ? h12(d.time, c24) : t('routinesRoutineStart') }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={e => { const v = d.time ?? 7; set({ time: e.nativeEvent.actionName === 'increment' ? Math.min(23, v + 0.25) : Math.max(5, v - 0.25) }); }}
           {...pressAdd} style={{ height: arcH || 1 }}>
@@ -177,7 +178,7 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
               <Circle cx={q[0]} cy={q[1]} r={8} fill="#FFFDF2" stroke="#141414" strokeWidth={3} />
             </>; })() : null}
             <Line x1={10} y1={100} x2={290} y2={100} stroke={c['text-muted']} strokeWidth={1.3} />
-            {[[20, 5], [85, 11], [150, 14], [215, 17], [280, 23]].map(([x, h]) => <SvgText key={h} x={x} y={116} textAnchor="middle" fontSize={11} {...lbl}>{hax(h)}</SvgText>)}
+            {[[20, 5], [85, 11], [150, 14], [215, 17], [280, 23]].map(([x, h]) => <SvgText key={h} x={x} y={116} textAnchor="middle" fontSize={11} {...lbl}>{hax(h, c24)}</SvgText>)}
             <SvgText x={150} y={84} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{sm}</SvgText>
           </Svg> : null}
           {aw > 0 ? <ArcNumber size={21} baseline={66} scale={aw / 300}>{big}</ArcNumber> : null}
@@ -197,7 +198,7 @@ export function AddItem({ store, type, routine }: { store: RoutinesStore; type?:
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}>
           <KitText weight={600} size={13} color="text-muted">{t('routinesTime')}</KitText>
-          <KitText weight={d.time != null ? 700 : 500} size={13} numeric color={d.time != null ? 'text' : (c.ghost ? 'ghost' : 'text-muted')}>{d.time != null ? h12(d.time) : t('routinesRoutineStart')}</KitText>
+          <KitText weight={d.time != null ? 700 : 500} size={13} numeric color={d.time != null ? 'text' : (c.ghost ? 'ghost' : 'text-muted')}>{d.time != null ? h12(d.time, c24) : t('routinesRoutineStart')}</KitText>
           {d.time != null ? <Tappable dim="fill" accessibilityRole="button" accessibilityLabel={t('routinesClearTime')} onPress={() => set({ time: null })} hitSlop={{ top: 9, bottom: 9, left: 4, right: 4 }}
             style={{ marginLeft: 'auto', borderWidth: 1, borderColor: c['hair-2'], borderRadius: 999, paddingVertical: 4, paddingHorizontal: 11 }}>
             <KitText weight={600} size={12.5} color="text-muted">{t('routinesClear')}</KitText>
@@ -402,7 +403,7 @@ const DAY_NAMES = [t('routinesMonday'), t('routinesTuesday'), t('routinesWednesd
 const COLOR_NAME: Record<RoutineColor, string> = { warning: t('routinesColAmber'), sleep: t('routinesColViolet'), recovery: t('routinesColMint'), food: t('routinesColGold'), training: t('routinesColCoral') };
 
 export function NewRoutine({ store }: { store: RoutinesStore }) {
-  const k = useKit(), c = k.c, rt = useRt(), { s } = useRoutines(store);
+  const k = useKit(), c = k.c, rt = useRt(), { s } = useRoutines(store), c24 = useClockUnit() === '24';
   const dragCaps = t('routinesDragEither').toUpperCase(); // SVG text has no text transform.
   const [name, setName] = useState(''), [from, setFrom] = useState(15), [to, setTo] = useState(17);
   const [days, setDays] = useState([1, 1, 1, 1, 1, 0, 0]), [color, setColor] = useState<RoutineColor>('food'), [items, setItems] = useState<string[]>([]);
@@ -435,7 +436,7 @@ export function NewRoutine({ store }: { store: RoutinesStore }) {
     <Blk>
       <Lbx>{t('routinesWhen')}</Lbx>
       <View style={{ backgroundColor: rt.well, borderRadius: 22, paddingTop: 10, paddingHorizontal: 8, paddingBottom: 12, boxShadow: rt.edge }}>
-        <View onLayout={onAw} accessible accessibilityRole="adjustable" accessibilityLabel={t('routinesWindowArc')} accessibilityValue={{ text: rng(from, to) }}
+        <View onLayout={onAw} accessible accessibilityRole="adjustable" accessibilityLabel={t('routinesWindowArc')} accessibilityValue={{ text: rng(from, to, c24) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={e => { const d = e.nativeEvent.actionName === 'increment' ? 0.5 : -0.5; setTo(x => Math.max(from + 0.5, Math.min(23, x + d))); }}
           {...pressNew} style={{ height: h || 1 }}>
@@ -448,16 +449,16 @@ export function NewRoutine({ store }: { store: RoutinesStore }) {
               <Circle cx={p[0]} cy={p[1]} r={9} fill="#FFFDF2" stroke="#141414" strokeWidth={3} />
             </G>; })}
             <Line x1={16} y1={112} x2={244} y2={112} stroke={c['text-muted']} strokeWidth={1.3} />
-            {[5, 8, 11, 14, 17, 20, 23].map(x => <SvgText key={x} x={P2(x)[0]} y={128} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{hax(x)}</SvgText>)}
+            {[5, 8, 11, 14, 17, 20, 23].map(x => <SvgText key={x} x={P2(x)[0]} y={128} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11}>{hax(x, c24)}</SvgText>)}
             <SvgText x={130} y={97} textAnchor="middle" fill={c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} letterSpacing={0.9}>{dragCaps}</SvgText>
           </Svg> : null}
-          {aw > 0 ? <ArcNumber size={17} baseline={80} scale={aw / 260}>{rng(from, to)}</ArcNumber> : null}
+          {aw > 0 ? <ArcNumber size={17} baseline={80} scale={aw / 260}>{rng(from, to, c24)}</ArcNumber> : null}
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        {[[from, t('routinesStarts')], [to, t('routinesEnds')]].map(([v, l]) => <View key={String(l)} accessible accessibilityLabel={`${l}, ${h12(v as number)}`}
+        {[[from, t('routinesStarts')], [to, t('routinesEnds')]].map(([v, l]) => <View key={String(l)} accessible accessibilityLabel={`${l}, ${h12(v as number, c24)}`}
           style={{ flex: 1, backgroundColor: rt.raised, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center', boxShadow: `0 0 0 1px ${c.hair}` }}>
-          <KitText weight={600} size={16} numeric>{h12(v as number)}</KitText>
+          <KitText weight={600} size={16} numeric>{h12(v as number, c24)}</KitText>
         </View>)}
       </View>
     </Blk>

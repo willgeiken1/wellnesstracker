@@ -87,29 +87,27 @@ export const shortDate = (day: string) => dateOf(day).toLocaleDateString('en-US'
 /** "Nov 22". */
 export const monthDay = (day: string) => dateOf(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-let clock24 = false;
-/** Settings, Units, Clock: times follow it. */
-export function setClock24(on: boolean) { clock24 = on; }
-export const is24 = () => clock24;
+/* Every time takes the clock it is shown in (`c24`: Settings, Units, Time is 24-hour, or a tile's own Time), with no
+ * default, so a screen that forgets the setting doesn't compile. */
 
 /** A time of day in the person's clock: "9:30 PM" or "21:30". */
-export function h12(h: number, c24 = clock24) {
+export function h12(h: number, c24: boolean) {
   const m = Math.round(h * 60), H = Math.floor(m / 60) % 24, M = m % 60;
   if (c24) return `${pad2(H)}:${pad2(M)}`;
   return `${((H + 11) % 12) + 1}:${pad2(M)} ${H >= 12 ? 'PM' : 'AM'}`;
 }
 /** A compact axis label: 5a, 2p, or 05, 14. */
-export function hax(h: number, c24 = clock24) {
+export function hax(h: number, c24: boolean) {
   if (c24) return pad2(Math.round(h) % 24);
   return `${((h + 11) % 12) + 1}${h % 24 >= 12 ? 'p' : 'a'}`;
 }
 const dropRepeat = (a: number, b: number, c24: boolean) => h12(a, c24).replace(/ (AM|PM)$/, x => (h12(b, c24).slice(-3) === x ? '' : x));
 /** "3:00 to 5:00 PM". */
-export const rng = (a: number, b: number, c24 = clock24) => `${dropRepeat(a, b, c24)} to ${h12(b, c24)}`;
+export const rng = (a: number, b: number, c24: boolean) => `${dropRepeat(a, b, c24)} to ${h12(b, c24)}`;
 /** A routine's window: "5:00 to 11:00 AM", or "From 9:30 PM" when it runs to bedtime. */
-export function win12(r: Pick<Routine, 'from' | 'to'>, c24 = clock24) { return r.to >= 23 && r.from > 18 ? `From ${h12(r.from, c24)}` : rng(r.from, r.to, c24); }
+export function win12(r: Pick<Routine, 'from' | 'to'>, c24: boolean) { return r.to >= 23 && r.from > 18 ? `From ${h12(r.from, c24)}` : rng(r.from, r.to, c24); }
 /** The same, lower case at the start for the middle of a sentence. */
-export function win(r: Pick<Routine, 'from' | 'to'>, c24 = clock24) { const w = win12(r, c24); return w.charAt(0).toLowerCase() + w.slice(1); }
+export function win(r: Pick<Routine, 'from' | 'to'>, c24: boolean) { const w = win12(r, c24); return w.charAt(0).toLowerCase() + w.slice(1); }
 /** "in 5 hr 18 min", or "Due now". */
 export function until(h: number, now: number) {
   const m = Math.round((h - now) * 60); if (m <= 0) return 'Due now';
@@ -252,7 +250,7 @@ export function supplies(s: RoutinesState): Supply[] {
 export const daysLeft = (i: Item) => (i.perDay && i.left != null ? Math.floor(i.left / i.perDay) : null);
 
 export interface PeptideNext { i: Item; r: Routine | null; nextDay: number; when: string }
-export function peptides(s: RoutinesState, n: Now, c24 = clock24): PeptideNext[] {
+export function peptides(s: RoutinesState, n: Now, c24: boolean): PeptideNext[] {
   return byType(s, 'Peptide').map(i => {
     const r = routineOf(s, i), done = isDone(s, n, i);
     // Its own days and its routines' days both count; an item in no routine on the tab goes by its own days alone.

@@ -102,9 +102,10 @@ describe('Last backup', () => {
     expect(readSettingsPrefs({ data: { lastBackup: 5 } }).data.lastBackup).toBe(5);
     expect(readSettingsPrefs({ data: { lastBackup: 'x' } }).data.lastBackup).toBe(0);
     const now = new Date(2026, 10, 22, 12);
-    expect(backupWhen(new Date(2026, 10, 22, 9, 41).getTime(), now)).toBe('today, 9:41 AM');
-    expect(backupWhen(new Date(2026, 10, 21, 9, 41).getTime(), now)).toBe('yesterday, 9:41 AM');
-    expect(backupWhen(new Date(2026, 10, 2).getTime(), now)).toBe('Nov 2');
+    expect(backupWhen(new Date(2026, 10, 22, 9, 41).getTime(), '12', now)).toBe('today, 9:41 AM');
+    expect(backupWhen(new Date(2026, 10, 22, 9, 41).getTime(), '24', now)).toBe('today, 09:41');
+    expect(backupWhen(new Date(2026, 10, 21, 9, 41).getTime(), '12', now)).toBe('yesterday, 9:41 AM');
+    expect(backupWhen(new Date(2026, 10, 2).getTime(), '12', now)).toBe('Nov 2');
   });
 });
 

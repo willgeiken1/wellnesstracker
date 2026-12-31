@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { EmptyState, Icon, KitText, List, PressScale, Ring, SheetHeader, Tappable, useKit } from '@/components/kit';
 import type { Repository } from '@/data/repository';
+import { clockMs } from '@/features/settings/clock';
+import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { addWater, dropWater } from './actions';
-import { clock, duringDay, plural } from './day';
+import { duringDay, plural } from './day';
 import { foodRoutes } from './nav';
 import { useOpenFoodDay } from './selection';
 import { closeSheet, FoodSheet, RowLine } from './sheet';
@@ -28,6 +30,7 @@ export function stepOther(oz: number, unit: WaterUnit, up: boolean) {
  */
 export function WaterSheet({ repo }: { repo: Repository }) {
   useFoodRevision(repo);
+  const ck = useClockUnit();
   const k = useKit();
   const { day, isToday } = useOpenFoodDay();
   const s = readWater(repo), u = s.unit, l = litresOn(s, day), g = s.goal, left = g - l, log = [...drinksOn(s, day)].reverse();
@@ -68,7 +71,7 @@ export function WaterSheet({ repo }: { repo: Repository }) {
     </List>
     <SectionLabel title={isToday ? t('foodToday') : t('foodThatDayCap')} aside={log.length ? plural(log.length, t('foodDrink'), t('foodDrinks')) : undefined} asideNumeric />
     {log.length ? <List>
-      {log.map((d, i) => { const time = duringDay(d.at, day) ? clock(d.at) : null; return <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, paddingLeft: 16, paddingRight: 4 }}>
+      {log.map((d, i) => { const time = duringDay(d.at, day) ? clockMs(d.at, ck) : null; return <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10, paddingLeft: 16, paddingRight: 4 }}>
         {i > 0 && <RowLine inset={60} />}
         <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: k.tint(k.c.water, 0.16) }}><WaterIcon name={d.icon} size={18} color={k.c.water} /></View>
         <View style={{ flex: 1, minWidth: 0 }}>

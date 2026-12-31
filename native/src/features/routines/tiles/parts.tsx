@@ -106,7 +106,7 @@ export function TBtn({ label, icon, onPress, kind = 'fill', color, full, live, s
 /** The check-off in a tile row (`.rtt-ck`): 24 pt ring in a 40 pt box. */
 export function Ck({ i, c, next }: { i: Item; c: Ctx; next?: boolean }) {
   const k = useKit(), done = markOf(c.s, c.n.day, i.id) === 'd', color = colorOfItem(c, i, k);
-  return <Tappable dim="none" disabled={!c.live} accessibilityRole="checkbox" accessibilityLabel={checkLabel(i)} accessibilityState={{ checked: done }}
+  return <Tappable dim="none" disabled={!c.live} accessibilityRole="checkbox" accessibilityLabel={checkLabel(i, c.c24)} accessibilityState={{ checked: done }}
     onPress={() => toggleDone(c.store, i.id)} hitSlop={2} style={{ width: 40, height: 40, marginRight: -8, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
     <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: done ? color : 'transparent',
       borderWidth: done ? 0 : next ? 1.8 : 1.6, borderColor: next ? color : alpha(k.c['text-muted'], 0.8) }}>

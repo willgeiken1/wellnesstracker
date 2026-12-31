@@ -13,8 +13,6 @@ const add = (a: number, b: number | null) => a + (b ?? 0);
 export const num = (v: number) => Math.round(v).toLocaleString('en-US');
 /** Grams to one place only when under ten: 7.5 g, 92 g. */
 export const grams = (v: number) => v < 10 && Math.round(v * 10) % 10 ? (Math.round(v * 10) / 10).toFixed(1) : num(v);
-/** A clock time in the person's locale, 12 hour: 7:40 AM. */
-export const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 /** Whether a moment falls in a food day, which runs from 4 AM to 4 AM. A food logged later for an earlier day has the moment
  * it was typed in, not when it was eaten, so its clock time says nothing about that day and isn't shown. */
 export function duringDay(ms: number, day: string) {

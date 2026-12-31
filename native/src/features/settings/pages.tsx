@@ -32,9 +32,9 @@ import { devicePreferencesUnsaved, saveDevicePreferences, useDevicePreferences }
 import { LEGAL_LINKS, openPage } from './links';
 import { iconArt, iconId } from './app-icon';
 import { st } from './copy';
-import { APP_UPDATE, APP_VERSION, Avatar, useWho } from './home';
+import { appUpdate, APP_VERSION, Avatar, useWho } from './home';
 import { AvatarCameraButton } from './avatar-photo';
-import { useSettingsPrefs, type SettingsPrefs } from './prefs';
+import { useClockUnit, useSettingsPrefs, type SettingsPrefs } from './prefs';
 import { actionSheet } from './sheet-actions';
 import { Cl, Gap, H, Hero, ListRow, Panel, PickRow, RowStepper, SetPage, TimeStepper, useOptionalAuth } from './ui';
 import { backupWhen } from './data-actions';
@@ -268,13 +268,13 @@ function NameField({ repo }: { repo: NonNullable<ReturnType<typeof useAuth>['rep
 }
 /** An edit another phone overwrote, offered back for the days it is kept. Shows nothing when there is nothing to restore. */
 function SyncRestore({ repo }: { repo: ReturnType<typeof useAuth>['repository'] }) {
-  const { versions, failed, copyNumbers, restore } = useLosingVersions(repo);
+  const { versions, failed, copyNumbers, restore } = useLosingVersions(repo), ck = useClockUnit();
   if (!versions.length && !failed) return null;
   return <View testID="settings-sync-restore">
     {versions.length ? <>
       <H>{t('changedOtherPhone')}</H>
       <List footer={t('restoreVersionHelp')}>
-        {versions.map(version => <ListRow key={version.key} title={restoreVersionLabel(version.row, copyNumbers.get(version.key)!)} chevron={false}
+        {versions.map(version => <ListRow key={version.key} title={restoreVersionLabel(version.row, copyNumbers.get(version.key)!, ck)} chevron={false}
           onPress={() => restore(version.key)} />)}
       </List>
     </> : null}
@@ -493,7 +493,7 @@ export function UnitsPage() {
     eaten = view?.logged ? view.eaten : null; drank = litres > 0 ? litres : null;
   } catch { /* shown as not logged */ }
   const sample = [wt(182.1, p), u.height === 'cm' ? '180 cm' : '5 ft 11 in', enAmt(eaten, u.energy), drank != null ? waterAmt(drank, water === 'ml' ? 'ml' : 'oz') : `– ${water === 'ml' ? 'mL' : 'oz'}`,
-    u.distance === 'km' ? '5.8 km' : '3.6 mi', clock(new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), p)];
+    u.distance === 'km' ? '5.8 km' : '3.6 mi', clockMs(Date.now(), u.clock)];
   return <SetPage back={st('settings')} title={st('settingsUnitsTitle')} testID="settings-units">
     <List>
       <SegRow title={st('settingsWeight')} value={u.weight} onChange={setWeight} options={[{ value: 'lb', label: 'lb' }, { value: 'kg', label: 'kg' }]} />
@@ -615,7 +615,7 @@ export function DataPage({ backup, restore, exportCsv }: { backup?: () => void; 
     <List><ListRow icon="export" color="accent" title={st('settingsExportCsv')} sub={st('settingsExportCsvSub')} onPress={exportCsv ?? (() => router.push('/progress/export' as never))} /></List>
     <H>{st('settingsBackup')}</H>
     <List footer={st('settingsBackupFoot')}>
-      <ListRow icon="download" color="success" title={st('settingsSaveBackup')} sub={lastBackup ? st('settingsLastBackup', { v: backupWhen(lastBackup) }) : st('settingsNoBackup')} chevron={false} disabled={!backup} onPress={backup} />
+      <ListRow icon="download" color="success" title={st('settingsSaveBackup')} sub={lastBackup ? st('settingsLastBackup', { v: backupWhen(lastBackup, p.units.clock) }) : st('settingsNoBackup')} chevron={false} disabled={!backup} onPress={backup} />
       <ListRow icon="upload" color="recovery" title={st('settingsRestore')} sub={st('settingsRestoreSub')} chevron={false} disabled={!restore}
         onPress={() => actionSheet({ title: st('settingsRestoreQ'), message: st('settingsRestoreMsg'), acts: [{ label: st('settingsChooseBackup'), onPress: restore }] })} />
     </List>
@@ -630,7 +630,7 @@ export function DataPage({ backup, restore, exportCsv }: { backup?: () => void; 
 /* ---------- About ---------- */
 export function AboutPage() {
   const k = useKit(), { palette, mode } = useTheme();
-  const [p] = useSettingsPrefs();
+  const [p] = useSettingsPrefs(), update = appUpdate(p.units.clock);
   const [failed, setFailed] = useState(false);
   const open = (url: string) => { setFailed(false); void openPage(url).then(ok => { if (!ok) setFailed(true); }); };
   const sub = (section: string) => () => router.push({ pathname: '/settings/[section]', params: { section } });
@@ -659,7 +659,7 @@ export function AboutPage() {
     <Gap />
     <List footer={st('settingsFreeAtLaunch')}>
       <View testID="settings-version" onTouchEnd={onVersionTap}><ListRow title={st('settingsVersion')} value={APP_VERSION} chevron={false} /></View>
-      {APP_UPDATE ? <ListRow title={st('settingsUpdate')} value={APP_UPDATE} chevron={false} testID="settings-update" /> : null}
+      {update ? <ListRow title={st('settingsUpdate')} value={update} chevron={false} testID="settings-update" /> : null}
     </List>
     <ListFooter>{st('aboutDisclaimer')}</ListFooter>
   </SetPage>;

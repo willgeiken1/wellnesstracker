@@ -11,6 +11,7 @@ import { DragGrip } from '@/components/drag-grip';
 import { DragList } from '@/components/drag-list';
 import { showToast } from '@/features/shell/toast';
 import { askForReminders, notificationsInBuild } from '@/features/reminders/notifier';
+import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import {
@@ -66,28 +67,28 @@ function Stats3({ items, top = 6 }: { items: [string, string, string][]; top?: n
 
 /** Routine detail: its window on the sun path, today's items with check-off, and its settings. */
 export function RoutineDetail({ store, rid }: { store: RoutinesStore; rid: string }) {
-  const k = useKit(), { s, n } = useRoutines(store), [w, setW] = useState(0);
+  const k = useKit(), { s, n } = useRoutines(store), [w, setW] = useState(0), c24 = useClockUnit() === '24';
   const r = rById(s, rid) ?? s.routines[0];
   if (!r) return <Page bar={<NavBar back={t('routinesTitle')} />}><EmptyState icon="routines" color="sleep" title={t('routinesGone')} /></Page>;
   const color = k.c[r.color], items = rItems(s, r.id, n), all = rItems(s, r.id, n, true), off = all.filter(i => !items.includes(i)), cn = count(s, r.id, n);
   const st = stats(s, all, n), nx = nextItem(s, n), pause = currentPause(r, n.day);
   return <Page testID="routine-detail" bar={<NavBar back={t('routinesTitle')} right={<NavButton label={t('routinesEdit')} onPress={() => routinesRoutes.reorder()} />} />}>
-    <BigTitle title={r.name} sub={`${win12(r)} · ${daysLabel(r.days)} · ${fill(t('routinesNItemsCount'), { n: all.length })}`} />
+    <BigTitle title={r.name} sub={`${win12(r, c24)} · ${daysLabel(r.days)} · ${fill(t('routinesNItemsCount'), { n: all.length })}`} />
     <View onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} style={{ backgroundColor: k.c.surface, borderRadius: 24, paddingTop: 12, paddingHorizontal: 10, paddingBottom: 14, boxShadow: k.cardEdge }}>
-      {w ? <SunPath s={s} n={n} only={r.id} width={w - 20} small big={pause ? t('routinesPaused') : fill(t('routinesNOfM'), { n: cn.done, m: cn.n })} label={fill(t('routinesWindowLabel'), { name: r.name, win: win(r) })} /> : null}
+      {w ? <SunPath s={s} n={n} only={r.id} width={w - 20} small big={pause ? t('routinesPaused') : fill(t('routinesNOfM'), { n: cn.done, m: cn.n })} label={fill(t('routinesWindowLabel'), { name: r.name, win: win(r, c24) })} c24={c24} /> : null}
       <Stats3 items={[[t('routinesToday'), String(cn.done), `/ ${cn.n}`], [t('routines30Days'), String(st.pct), '%'], [t('routinesStreak'), String(st.streak), t('routinesDays')]]} />
     </View>
     {pause ? <PauseCard text={<><KitText weight={700} size={14}>{fill(t('routinesPausedUntilDot'), { date: shortDate(pause.until) })}</KitText>{` ${t('routinesPausedStreak')}`}</>} style={{ marginTop: 12 }} /> : null}
     <SectionHeader title={t('routinesToday')} aside={t('routinesHistory')} onAside={() => routinesRoutes.history(r.id)} />
     {items.length || off.length ? <ItemList color={color}>
-      {items.map((i, j) => <ItemRow key={i.id} i={i} s={s} n={n} store={store} next={nx?.id === i.id} color={color} first={j === 0} />)}
-      {off.map((i, j) => <OffRow key={i.id} i={i} first={!items.length && j === 0} />)}
+      {items.map((i, j) => <ItemRow key={i.id} i={i} s={s} n={n} store={store} next={nx?.id === i.id} color={color} first={j === 0} c24={c24} />)}
+      {off.map((i, j) => <OffRow key={i.id} i={i} first={!items.length && j === 0} c24={c24} />)}
     </ItemList> : <Card><EmptyState icon="routines" color="sleep" title={fill(t('routinesNothingIn'), { name: r.name })} description={t('routinesNothingInBody')} /></Card>}
     <SectionHeader title={t('routinesSettings')} />
     <List>
       <ListRow icon="plus" color="sleep" title={fill(t('routinesAddItemTo'), { name: r.name })} onPress={() => routinesRoutes.add({ routine: r.id })} />
       {remindLater() ? <ListRow icon="bell" color="sleep" title={t('routinesRemindMe')} sub={t('settingsLaterVersion')} toggle={false} disabled />
-        : <ListRow icon="bell" color="sleep" title={t('routinesRemindMe')} sub={fill(t('routinesRemindSub'), { time: h12(r.from) })} toggle={r.remind}
+        : <ListRow icon="bell" color="sleep" title={t('routinesRemindMe')} sub={fill(t('routinesRemindSub'), { time: h12(r.from, c24) })} toggle={r.remind}
           onToggle={on => turnRemind(store, r.id, r.name, on)} />}
       {pause ? <ListRow icon="pause" color="sleep" title={fill(t('routinesResumeName'), { name: r.name })} sub={fill(t('routinesPausedUntil'), { date: shortDate(pause.until) })} chevron={false}
         onPress={() => { store.resume(r.id); showToast(fill(t('routinesBackOn'), { name: r.name }), { color: 'sleep' }); }} />
@@ -112,7 +113,7 @@ const ROW_GAP = 8; // between rows, kept under each row so it moves with it
 /** Edit routines: the routines drag by their handles, right in the list (components/drag-list, the one every list uses),
  * Edit opens a routine, + New routine, and hidden routines to restore. */
 export function RoutinesReorder({ store }: { store: RoutinesStore }) {
-  const k = useKit(), { s, n } = useRoutines(store);
+  const k = useKit(), { s, n } = useRoutines(store), c24 = useClockUnit() === '24';
   const order = s.routines.map(r => r.id);
   const moveTo = (id: string, to: number) => {
     const from = order.indexOf(id), next = order.slice(); next.splice(from, 1); next.splice(Math.max(0, Math.min(order.length - 1, to)), 0, id);
@@ -134,14 +135,14 @@ export function RoutinesReorder({ store }: { store: RoutinesStore }) {
               boxShadow: info.dragging ? k.lift : k.cardEdge }}>
               <DragGrip testID={`routine-grip-${r.id}`} color={k.c['text-muted']} height={52} />
               {/* The routine itself, for VoiceOver: its name and window, with Move up and Move down. */}
-              <View accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('routinesReorderLabel'), { name: r.name })} accessibilityValue={{ text: `${win12(r)}, ${meta}` }}
+              <View accessible accessibilityRole="adjustable" accessibilityLabel={fill(t('routinesReorderLabel'), { name: r.name })} accessibilityValue={{ text: `${win12(r, c24)}, ${meta}` }}
                 accessibilityActions={[{ name: 'increment', label: t('routinesMoveDown') }, { name: 'decrement', label: t('routinesMoveUp') }]}
                 onAccessibilityAction={e => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
                 style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Thumb from={r.from} to={r.to} color={k.c[r.color]} />
                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <KitText weight={600} size={16} numberOfLines={1}>{r.name}</KitText>
-                  <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{win12(r)}</KitText>
+                  <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{win12(r, c24)}</KitText>
                   <KitText weight={500} size={12.5} color="text-muted" numberOfLines={1}>{meta}</KitText>
                 </View>
               </View>
@@ -181,7 +182,7 @@ const STATE_WORD: Record<DayState, 'routinesStDone' | 'routinesStSkipped' | 'rou
 };
 /** History: the last 30 days for all routines or one, a day by day chart, then each item's own 30 days. */
 export function RoutineHistory({ store, initial }: { store: RoutinesStore; initial: string }) {
-  const k = useKit(), { s, n } = useRoutines(store);
+  const k = useKit(), { s, n } = useRoutines(store), c24 = useClockUnit() === '24';
   const [which, setWhich] = useState(initial === 'all' || rById(s, initial) ? initial : 'all');
   const [sel, setSel] = useState<{ key: string; text: string } | null>(null);
   const items = useMemo(() => s.items.filter(i => i.routines.length && (which === 'all' || i.routines.includes(which))).sort((a, b) => a.h - b.h), [s, which]);
@@ -212,7 +213,7 @@ export function RoutineHistory({ store, initial }: { store: RoutinesStore; initi
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 1, minWidth: 0 }}>
             <KitText weight={600} size={15.5} numberOfLines={1} style={{ flexShrink: 1 }}>{i.name}</KitText>
-            <KitText weight={500} size={13} color="text-muted" numberOfLines={1} style={{ marginLeft: 6, flexShrink: 0 }}>{`${i.dose} · ${h12(i.h)}`}</KitText>
+            <KitText weight={500} size={13} color="text-muted" numberOfLines={1} style={{ marginLeft: 6, flexShrink: 0 }}>{`${i.dose} · ${h12(i.h, c24)}`}</KitText>
           </View>
           <KitText weight={700} size={15} numeric>{sch ? `${Math.round((dn / sch) * 100)}%` : t('routinesNew')}</KitText>
         </View>

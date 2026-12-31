@@ -11,10 +11,12 @@ import { NavBar, NavButton } from '@/components/nav-bar';
 import { SectionHeader } from '@/components/section';
 import { KitText } from '@/components/themed-text';
 import { alpha, font, mix, useKit } from '@/components/kit-style';
+import { clockMs } from '@/features/settings/clock';
+import { useClockUnit } from '@/features/settings/prefs';
 import { showToast } from '@/features/shell/toast';
 import { useTheme } from '@/design/theme-provider';
 import { setText } from '../set-text';
-import { clockTime, fmt } from '../training-data';
+import { fmt } from '../training-data';
 import { tr, trCount } from '../tr';
 import { Cells, Gauge, useTrainingData } from '../training-viz';
 import { exLabel } from '../logger/model';
@@ -43,7 +45,7 @@ export function WorkoutSummary() {
 }
 
 function SummaryBody({ res, perWeek, weekDone, planName, onDone }: { res: SessionResult; perWeek: number; weekDone: number; planName: string; onDone: (notes: string) => void }) {
-  const k = useKit(), { colors } = useTheme(), { width } = useWindowDimensions();
+  const k = useKit(), { colors } = useTheme(), { width } = useWindowDimensions(), ck = useClockUnit();
   const [notes, setNotes] = useState(res.notes);
   const u = res.unit, g = res.goal, gained = Math.max(0, res.after - res.before), planDone = Math.min(perWeek, weekDone);
   const maxSets = Math.max(1, ...res.muscles.map(m => m.sets)), cellsW = Math.max(40, Math.min(width, 430) - 64 - 92 - 52 - 24);
@@ -55,7 +57,7 @@ function SummaryBody({ res, perWeek, weekDone, planName, onDone }: { res: Sessio
       <EyebrowLine color={k.c.training}>{tr('trainingWorkoutComplete')}</EyebrowLine>
       <KitText weight={700} size={32} lineHeight={1.1} tracking={-0.035} accessibilityRole="header" style={{ marginTop: 8, marginBottom: 4, textAlign: 'center' }}>{res.name}</KitText>
       <KitText weight={500} size={14.5} color="text-muted" style={{ textAlign: 'center' }}>
-        {tr('trainingDayTimes', { date: fullDate(res.day), a: clockTime(res.startedAt), b: clockTime(res.finishedAt) })}</KitText>
+        {tr('trainingDayTimes', { date: fullDate(res.day), a: clockMs(res.startedAt, ck), b: clockMs(res.finishedAt, ck) })}</KitText>
     </View>
     <StatsCard min={res.min} sets={res.sets} volume={res.volume} unit={u} style={{ marginTop: 4 }} />
 

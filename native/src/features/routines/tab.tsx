@@ -12,6 +12,7 @@ import { pageEndSpace } from '@/features/shell/geometry';
 import { useQuickActions, useShellEditMode } from '@/features/shell/registry';
 import { TileGrid, tileEdit, useTileEdit } from '@/features/tiles';
 import { tokens } from '@/design/tokens';
+import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { toggleDone } from './actions';
@@ -36,15 +37,15 @@ const longDate = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString
  */
 export function RoutinesTabPage({ repo }: { repo: Repository }) {
   const k = useKit(), insets = useSafeAreaInsets(), scrollRef = useAnimatedRef<Animated.ScrollView>();
-  const focused = useIsFocused(), store = routinesStoreFor(repo), { s, n } = useRoutines(store), tab = useTab();
+  const focused = useIsFocused(), store = routinesStoreFor(repo), { s, n } = useRoutines(store), tab = useTab(), c24 = useClockUnit() === '24';
   const { editing } = useTileEdit('routines');
   useShellEditMode('routines', editing, () => tileEdit.end());
   useEffect(() => { if (!focused) tileEdit.set('routines', false); }, [focused]);
   const nx = nextItem(s, n);
   useQuickActions('routines', {
     add: { run: () => routinesRoutes.add() },
-    due: { run: () => { if (nx) toggleDone(store, nx.id); else routinesRoutes.history(); }, hint: nx ? `${nx.name}, ${h12(nx.h)}` : t('routinesAllDoneToday'),
-      hints: nx ? [`${nx.name}, ${h12(nx.h)}`, nx.name] : undefined },
+    due: { run: () => { if (nx) toggleDone(store, nx.id); else routinesRoutes.history(); }, hint: nx ? `${nx.name}, ${h12(nx.h, c24)}` : t('routinesAllDoneToday'),
+      hints: nx ? [`${nx.name}, ${h12(nx.h, c24)}`, nx.name] : undefined },
     conv: { run: () => routinesRoutes.converter() },
     order: { run: () => routinesRoutes.reorder() },
     pause: { run: () => routinesRoutes.pause() },
@@ -67,10 +68,10 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
     <TextTabs tab={tab} onPick={pick} />
     <View accessibilityRole="none">
       {tab === 'routines' ? <TileGrid refresh={gridKey} page="routines" scrollRef={scrollRef} />
-        : tab === 'supplements' ? <Supplements s={s} n={n} />
-          : tab === 'peptides' ? <Peptides s={s} n={n} />
-            : tab === 'medications' ? <Medications s={s} n={n} />
-              : <Other s={s} n={n} />}
+        : tab === 'supplements' ? <Supplements s={s} n={n} c24={c24} />
+          : tab === 'peptides' ? <Peptides s={s} n={n} c24={c24} />
+            : tab === 'medications' ? <Medications s={s} n={n} c24={c24} />
+              : <Other s={s} n={n} c24={c24} />}
     </View>
     {/* Peptides, medications and the converter sit here, so every section ends on the same plain note (App Store 1.4.1). Hidden while tiles are being arranged. */}
     {editing ? null : <View testID="routines-disclaimer" style={{ marginTop: 20 }}><ListFooter>{t('routinesDisclaimer')}</ListFooter></View>}
@@ -119,13 +120,13 @@ function MiniBar({ frac, color }: { frac: number; color: string }) {
   </View>;
 }
 
-function Supplements({ s, n }: { s: RoutinesState; n: Now }) {
+function Supplements({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
   const k = useKit(), list = byType(s, 'Supplement'), low = supplies(s).find(x => x.i.type === 'Supplement');
   return <View>
     {list.length ? <List>{list.map(i => {
       const r = routineOf(s, i), days = daysLeft(i), lw = days != null && days <= 10;
       const spoken = [i.name, i.dose, i.left != null ? `${fmt(i.left)} ${i.sup ?? ''} on hand` : '', days != null ? `about ${days} days left` : ''].filter(Boolean).join(', ');
-      return <ListRow key={i.id} icon="rt-pill" color="sleep" title={i.name} sub={`${i.dose} · ${r ? `${r.name} ${h12(i.h)}` : t('routinesNoRoutine')}`} chevron={false}
+      return <ListRow key={i.id} icon="rt-pill" color="sleep" title={i.name} sub={`${i.dose} · ${r ? `${r.name} ${h12(i.h, c24)}` : t('routinesNoRoutine')}`} chevron={false}
         accessibilityLabel={spoken} onPress={() => routinesRoutes.detail(r?.id ?? s.routines[0]?.id ?? '')}
         right={days == null ? undefined : <View style={{ alignItems: 'flex-end', gap: 5, minWidth: 74 }}>
           <KitText weight={700} size={14} numeric color={lw ? 'warning' : 'text'}>{fill(t('routinesNDays'), { n: days })}</KitText>
@@ -145,15 +146,15 @@ function Tool({ icon, label, onPress }: { icon: IconName; label: string; onPress
   </Tappable>;
 }
 
-function Peptides({ s, n }: { s: RoutinesState; n: Now }) {
-  const ps = peptides(s, n), sites = byType(s, 'Peptide').map(i => i.site).filter(Boolean);
+function Peptides({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
+  const ps = peptides(s, n, c24), sites = byType(s, 'Peptide').map(i => i.site).filter(Boolean);
   return <View>
     <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
       <Tool icon="rt-conv" label={t('routinesUnitConverter')} onPress={() => routinesRoutes.converter()} />
       <Tool icon="rt-target" label={t('routinesInjectionSites')} onPress={() => showSites(sites as string[])} />
       <Tool icon="plus" label={t('routinesAddPeptide')} onPress={() => routinesRoutes.add({ type: 'Peptide' })} />
     </View>
-    <View style={{ gap: 12 }}>{ps.map(p => <VialCard key={p.i.id} p={p} s={s} n={n} />)}</View>
+    <View style={{ gap: 12 }}>{ps.map(p => <VialCard key={p.i.id} p={p} s={s} n={n} c24={c24} />)}</View>
     <Note>{t('routinesPepNote')}</Note>
   </View>;
 }
@@ -164,10 +165,10 @@ function showSites(sites: string[]) {
 }
 
 /** A peptide's card (`.rt-gcard`): doses left in the vial as a ring, its routine and days, next dose and last site. */
-function VialCard({ p, s, n }: { p: ReturnType<typeof peptides>[number]; s: RoutinesState; n: Now }) {
+function VialCard({ p, s, n, c24 }: { p: ReturnType<typeof peptides>[number]; s: RoutinesState; n: Now; c24: boolean }) {
   const k = useKit(), i = p.i, r = p.r, vial = i.vial ?? 1, left = i.left ?? 0, C = 2 * Math.PI * 24, frac = Math.max(0, Math.min(1, left / vial));
   const done = isDone(s, n, i), monday = addDays(n.day, -((n.wd + 6) % 7));
-  const next = i.days ? p.when.split(' ')[0] === 'Today' ? h12(i.h) : p.when.split(' ')[0] : done ? t('routinesTomorrow') : h12(i.h);
+  const next = i.days ? p.when.split(' ')[0] === 'Today' ? h12(i.h, c24) : p.when.split(' ')[0] : done ? t('routinesTomorrow') : h12(i.h, c24);
   const week = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, j) => {
     const day = addDays(monday, j), wd = weekdayOf(day), on = !i.days || i.days.includes(wd);
     return { d, y: on && (day !== n.day || done), today: day === n.day };
@@ -182,7 +183,7 @@ function VialCard({ p, s, n }: { p: ReturnType<typeof peptides>[number]; s: Rout
       <SvgText x={32} y={46} fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} textAnchor="middle">{`of ${vial}`}</SvgText>
     </Svg>
     <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
-      <KitText weight={700} size={10.5} tracking={0.12} color="sleep" numberOfLines={1} style={capitals}>{`${r?.name ?? t('routinesNoRoutine')} · ${i.days ? daysWord(i.days) : t('routinesDaily')} · ${h12(i.h)}`}</KitText>
+      <KitText weight={700} size={10.5} tracking={0.12} color="sleep" numberOfLines={1} style={capitals}>{`${r?.name ?? t('routinesNoRoutine')} · ${i.days ? daysWord(i.days) : t('routinesDaily')} · ${h12(i.h, c24)}`}</KitText>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: -2 }}>
         <KitText weight={700} size={19} tracking={-0.02} numberOfLines={1} style={{ flexShrink: 1 }}>{i.name}</KitText>
         <KitText weight={600} size={13} color="text-muted">{i.dose}</KitText>
@@ -199,11 +200,11 @@ function VialCard({ p, s, n }: { p: ReturnType<typeof peptides>[number]; s: Rout
   </Tappable>;
 }
 
-function Medications({ s, n }: { s: RoutinesState; n: Now }) {
+function Medications({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
   const list = byType(s, 'Medication');
   if (list.length) return <List>{list.map(i => {
     const r = routineOf(s, i), days = daysLeft(i);
-    return <ListRow key={i.id} icon="rt-med" color="sleep" title={i.name} sub={`${i.dose} · ${r ? `${r.name} ${h12(i.h)}` : t('routinesNoRoutine')}`} chevron={false}
+    return <ListRow key={i.id} icon="rt-med" color="sleep" title={i.name} sub={`${i.dose} · ${r ? `${r.name} ${h12(i.h, c24)}` : t('routinesNoRoutine')}`} chevron={false}
       value={days != null ? fill(t('routinesNDays'), { n: days }) : markOf(s, n.day, i.id) === 'd' ? t('routinesDone') : undefined}
       onPress={() => r && routinesRoutes.detail(r.id)} />;
   })}</List>;
@@ -213,13 +214,13 @@ function Medications({ s, n }: { s: RoutinesState; n: Now }) {
   </Card>;
 }
 
-function Other({ s, n }: { s: RoutinesState; n: Now }) {
+function Other({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
   const list = [...byType(s, 'Other'), ...byType(s, 'Enhancer')];
   return <View>
     <List>{list.map(i => {
       const r = routineOf(s, i), m = markOf(s, n.day, i.id);
-      return <ListRow key={i.id} icon="rt-checkc" color={r ? r.color : 'sleep'} title={i.name} sub={`${i.dose} · ${r ? `${r.name}, ${h12(i.h)}` : t('routinesNoRoutine')}`}
-        value={m === 'd' ? t('routinesDone') : m === 's' ? t('routinesSkipped') : h12(i.h)} chevron onPress={() => routinesRoutes.detail(r?.id ?? s.routines[0]?.id ?? '')} />;
+      return <ListRow key={i.id} icon="rt-checkc" color={r ? r.color : 'sleep'} title={i.name} sub={`${i.dose} · ${r ? `${r.name}, ${h12(i.h, c24)}` : t('routinesNoRoutine')}`}
+        value={m === 'd' ? t('routinesDone') : m === 's' ? t('routinesSkipped') : h12(i.h, c24)} chevron onPress={() => routinesRoutes.detail(r?.id ?? s.routines[0]?.id ?? '')} />;
     })}</List>
     <Note>{t('routinesOtherNote')}</Note>
   </View>;
