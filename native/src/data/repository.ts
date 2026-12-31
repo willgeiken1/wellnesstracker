@@ -279,7 +279,7 @@ export class Repository {
       if (previous && compareRows(row, previous) <= 0) return;
       this.atomic(() => {
         row = this.write(row);
-        if (REMOVAL_WINS.includes(row.table) && previous && isRemoved(previous) && !isRemoved(row)) this.setState(this.broughtBackKey(row.table,row.id),'1');
+        if (REMOVAL_WINS.includes(row.table) && previous && previous.device_id !== this.device && isRemoved(previous) && !isRemoved(row)) this.setState(this.broughtBackKey(row.table,row.id),revision(previous));
         if (hasGatedColumns(row.table)) {
           const now = (key: string) => row.data[key] ?? null, before = (key: string) => previous?.data[key] ?? null;
           const changed = gatedColumns(row.table).filter(key => now(key) !== before(key));
@@ -629,7 +629,7 @@ export class Repository {
   private waiting(table: Table, id: string) {
     return !!this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${id}`);
   }
-  /** Set when this phone takes back a removal it knows of (Undo, a restored backup), until the account has that. */
+  /** Another phone's removal that this one took back (a restored backup), until the account has that. Its own it always knows. */
   private broughtBackKey(table: Table, id: string) { return `brought-back:${table}:${id}`; }
   /**
    * Routines only: which side stays when one phone removed something and the other, not knowing, changed it. The later save
@@ -643,7 +643,8 @@ export class Repository {
     }
     if (!REMOVAL_WINS.includes(local.table) || isRemoved(local) === isRemoved(remote) || !this.waiting(local.table,local.id)) return undefined;
     if (isRemoved(local)) return 'local';
-    return this.state(this.broughtBackKey(local.table,local.id)) === undefined ? 'remote' : undefined;
+    const known = remote.device_id === this.device || this.state(this.broughtBackKey(local.table,local.id)) === revision(remote);
+    return known ? undefined : 'remote';
   }
   private dormantKey(table: Table, id: string) { return `dormant-v1:${table}:${id}`; }
   private dormantFields(table: Table, id: string): readonly string[] | undefined {

@@ -130,6 +130,10 @@ test.each(['removal', 'edit'])('an item removed on one phone and changed on the 
   await (first === 'removal' ? a : b).sync(); await settle(a, b);
   for (const p of [a, b]) expect(Object.keys(p.shows().items)).toEqual([NAME]);
   expect((await stored('daily_items')).find(r => r.id === id)).toMatchObject({ name: null, deleted_at: expect.anything() });
+  // Undoing its own removal doesn't undo the other phone's, which it hadn't heard of.
+  b.repo.save('daily_items', data, id); await settle(a, b); a.repo.remove('daily_items', id); wait(MIN);
+  b.repo.remove('daily_items', id); wait(MIN); b.repo.save('daily_items', data, id); await a.sync(); await settle(a, b);
+  for (const p of [a, b]) expect(Object.keys(p.shows().items)).toEqual([NAME]);
   // Taken back by a phone that knows of the removal, it returns.
   b.repo.save('daily_items', data, id); await settle(a, b);
   for (const p of [a, b]) expect(Object.keys(p.shows().items).sort()).toEqual(['Gone', NAME].sort());
