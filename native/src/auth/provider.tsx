@@ -11,6 +11,8 @@ import type { Repository } from '../data/repository';
 import { SyncEngine, syncTriggers, type SyncStatus } from '../data/sync/engine';
 import type { SyncState } from '../data/sync-line';
 import { SupabaseTransport } from '../data/sync/supabase';
+import { ROUTINES_KEY } from '../features/routines/store';
+import { readyRoutinesForSync } from '../features/routines/data/sqlite-store';
 import { syncBeforeSignOut } from './sign-out-sync';
 import { AccountContext, SyncSource } from '@/core/sync-state';
 import { beginSignOut, completeSignOut, recoverSignOut, escapeSignOut, noteEraseOwed, clearEraseOwed, finishOwedErases, pendingDeletion, noteDeletionPending, clearDeletionPending, settleDeletion, DELETION_SETTLES_MS, UnreadableSignOutMarker, CorruptSignOutMarker, DepartureFailure, AccountDeletionFailed, AccountDeletionUncertain, AccountDeletionCancelled } from './sign-out';
@@ -230,7 +232,7 @@ export function AuthProvider({children, client: supplied, sideClient}: PropsWith
   // no Sync now or pull, and turning it off closes the engine, which cancels its timer and any run in flight.
   // Edits stay in the outbox, so turning it back on makes a new engine whose first sync uploads them.
   const syncOn=useSyncExternalStore(useCallback(listener=>currentRepo?.subscribe(listener)??(()=>{}),[currentRepo]),()=>!currentRepo||loadSettingsPrefs(currentRepo).sync.on);
-  const engine=useMemo(()=>syncOn&&!departurePending&&currentRepo&&client&&userId ? new SyncEngine(currentRepo,new SupabaseTransport(client,userId)):null,[syncOn,currentRepo,client,userId,departurePending]);
+  const engine=useMemo(()=>syncOn&&!departurePending&&currentRepo&&client&&userId ? new SyncEngine(currentRepo,new SupabaseTransport(client,userId),undefined,()=>readyRoutinesForSync(currentRepo,ROUTINES_KEY)):null,[syncOn,currentRepo,client,userId,departurePending]);
   const initialPullComplete=useSyncExternalStore(useCallback(listener=>engine?.subscribe(listener)??(()=>{}),[engine]),()=>engine?.initialPullComplete??false);
   useEffect(()=>{
     if(!engine)return;

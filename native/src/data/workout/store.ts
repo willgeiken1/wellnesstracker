@@ -103,16 +103,17 @@ export class WorkoutStore {
   }
   rest(name: string) {
     const key = name.trim().toLowerCase();
-    const stored = this.repo.syncFlags?.syncedV1Columns ? this.restMap()[key] : this.repo.localGet<number>(`rest:${key}`);
+    // A rest set on this phone while the switch was off still counts until the account has one for this exercise.
+    const synced = this.restMap()[key], stored = synced ?? this.repo.localGet<number>(`rest:${key}`);
     // v1 JSON supports legacy numeric durations and M2-06b {seconds, style} values.
     const options = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored as {seconds?: unknown; style?: unknown} : undefined;
     const seconds = Number(options ? options.seconds : stored ?? this.settings()?.data.rest_seconds ?? 90);
-    const style = this.repo.syncFlags?.syncedV1Columns ? options?.style : this.repo.localGet(`restStyle:${key}`);
+    const style = synced != null ? options?.style : this.repo.localGet(`restStyle:${key}`);
     return { seconds: Number.isInteger(seconds) && seconds >= 15 && seconds <= 3600 ? seconds : 90,
       style: style === 'unwind' || style === 'converge' ? style : this.defaultRestStyle() };
   }
   defaultRestStyle(): 'unwind' | 'converge' {
-    const style = this.repo.syncFlags?.syncedV1Columns ? this.settings()?.data.rest_style : this.repo.localGet('restStyle');
+    const style = (this.repo.syncFlags?.syncedV1Columns ? this.settings()?.data.rest_style : undefined) ?? this.repo.localGet('restStyle');
     return style === 'converge' ? 'converge' : 'unwind';
   }
   setDefaultRestStyle(style: 'unwind' | 'converge') {

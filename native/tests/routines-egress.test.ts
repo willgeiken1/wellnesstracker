@@ -3,7 +3,8 @@ import path from 'node:path';
 import { routineTables, syncedTables } from '../src/data/catalog';
 import { DEFAULT_SYNC_FLAGS, syncTables } from '../src/data/sync/flags';
 
-/* Routine names, doses, units, notes, sites and supply are medication data. They stay on the phone.
+/* Routine names, doses, units, notes, sites and supply are medication data. They stay on the phone, unless the person says yes
+   to keeping them in their account: then the row sync, and nothing else, carries them (server/row-sync/0003).
    The telemetry and AI tests push the synthetic values at each way out; this file checks the code paths. */
 
 const SRC = path.resolve(__dirname, '../src');
@@ -55,7 +56,17 @@ test('no telemetry or AI code reads a routine table or imports routine code', ()
     expect(text).not.toMatch(/features\/routines|routine-catalog|readRoutineStore|sqlite-store/);
   }
   const functions = path.resolve(__dirname, '../../supabase/functions');
-  for (const file of files(functions)) expect(fs.readFileSync(file, 'utf8')).not.toMatch(/daily_(?:blocks|items|placements|compounds|logs|types|prefs)/);
+  // One server file names the tables, for account deletion to count that nothing of them is left. It holds the names only,
+  // and delete-account is the one function that uses them.
+  const names = path.join(functions, '_shared/row-sync.ts');
+  for (const file of files(functions).filter(file => file !== names)) {
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/daily_(?:blocks|items|placements|compounds|logs|types|prefs)/);
+  }
+  expect(files(functions).filter(file => file !== names && /routineSyncTables/.test(fs.readFileSync(file, 'utf8'))).map(file => path.relative(functions, file)))
+    .toEqual([path.join('delete-account', 'index.ts')]);
+  // Counting is all it does with them: it asks for the count and the owner's own id, never for what a row holds.
+  const counts = fs.readFileSync(path.join(functions, 'delete-account/index.ts'), 'utf8').split('of routineSyncTables')[1];
+  expect(counts.slice(0, 250)).toContain('.select("owner_id", { count: "exact" }).eq("owner_id", user.id).limit(1)');
 });
 
 test('routine tables are not in the list the sync engine pushes and pulls', () => {
@@ -134,11 +145,18 @@ const insideRoutines = (file: string) => ROUTINE_HOMES.some(home => file === hom
 function resolved(file: string, spec: string): string {
   return spec.startsWith('@/') ? path.join(SRC, spec.slice(2)) : spec.startsWith('.') ? path.resolve(path.dirname(file), spec) : spec;
 }
+/* The account provider starts the sync, which is off for routines until the person says yes. It hands the engine the one
+   function that puts this phone's routines in the shape that syncs, and reads none of them itself. */
+const SYNC_STARTER = 'auth/provider.tsx';
 const readsRoutines = (file: string) => imports(fs.readFileSync(file, 'utf8')).some(spec => insideRoutines(resolved(file, spec)) || ROUTINE_HOMES.some(home => resolved(file, spec).startsWith(home + path.sep)));
 
 test('outside Routines only the named setup files read routine data, and they send, log and report nothing', () => {
   const readers = files(SRC).filter(file => !insideRoutines(file) && readsRoutines(file)).map(file => path.relative(SRC, file)).sort();
-  expect(readers).toEqual([...READERS].sort());
+  expect(readers).toEqual([...READERS, SYNC_STARTER].sort());
+  const starter = fs.readFileSync(path.join(SRC, SYNC_STARTER), 'utf8');
+  // Its one request is the password change, so `fetch` itself is not barred here; every way to log or report is.
+  expect(starter).not.toMatch(/\bconsole\s*\.|\b(?:Sentry|PostHog|posthog)\s*\.|\b(?:captureException|captureMessage|captureEvent|track|capture|sendBeacon)\s*\(/);
+  expect([...starter.matchAll(/import\s*\{([^}]*)\}\s*from\s*'\.\.\/features\/routines\/[^']+'/g)].map(m => m[1].trim())).toEqual(['ROUTINES_KEY', 'readyRoutinesForSync']);
   for (const reader of READERS) {
     const file = path.join(SRC, reader), text = fs.readFileSync(file, 'utf8');
     expect([reader, OUTWARD.test(text)]).toEqual([reader, false]);

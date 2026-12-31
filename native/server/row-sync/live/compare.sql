@@ -645,7 +645,7 @@ BEGIN
     FROM pg_catalog.pg_policies p JOIN rel ON rel.name = p.tablename WHERE p.schemaname = 'public'
   UNION ALL SELECT 'trigger ' || rel.name || '.' || g.tgname || ' ' || g.tgenabled::text || ' '
        || pg_catalog.md5(pg_catalog.pg_get_triggerdef(g.oid))
-    FROM rel JOIN pg_catalog.pg_trigger g ON g.tgrelid = rel.oid AND NOT g.tgisinternal
+    FROM rel JOIN pg_catalog.pg_trigger g ON g.tgrelid = rel.oid AND NOT g.tgisinternal AND g.tgname <> 'routine_sync_purge'
   UNION ALL SELECT 'index ' || i.tablename || '.' || i.indexname || ' ' || pg_catalog.md5(i.indexdef)
     FROM pg_catalog.pg_indexes i JOIN rel ON rel.name = i.tablename WHERE i.schemaname = 'public'
   UNION ALL SELECT 'grant ' || api.role || ' ' || rel.name || ' '

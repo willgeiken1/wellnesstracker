@@ -52,7 +52,7 @@ const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
   ['routine-detail', 'routines/detail', 'push'], ['add-item', 'routines/add', 'large'], ['converter', 'routines/converter', 'large'],
   ['pause-routine', 'routines/pause', 'large'], ['routines-reorder', 'routines/reorder', 'push'],
   ['routine-history', 'routines/history', 'push'], ['new-routine', 'routines/new', 'large'],
-  ['settings', 'settings', 'push'],
+  ['save-choice', 'save-choice', 0.82], ['settings', 'settings', 'push'],
 ];
 const SETTINGS_SHEETS: [string, string][] = [
   ['settings-delete-range', 'delete-range'], ['settings-whats-new', 'whats-new'], ['settings-feedback', 'feedback'],

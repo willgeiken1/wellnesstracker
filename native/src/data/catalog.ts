@@ -1,4 +1,4 @@
-import { routineColumns } from './routine-catalog';
+import { routineColumns, routineWireColumns } from './routine-catalog';
 // Physical columns shared by local repositories and wire validation. No arbitrary payload blobs.
 const wireColumns = {
   "profile": {
@@ -174,9 +174,11 @@ const wireColumns = {
 } as const;
 export const columns = { ...wireColumns, ...routineColumns } as const;
 export type Table = keyof typeof columns;
-/** Daily routines stay on this phone until their row-sync migration ships. They are not on the wire. */
+/** Daily routines. They stay on this phone unless routine sync is built in and the person says yes. */
 export const routineTables = Object.keys(routineColumns) as Table[];
-/** The wire catalog. The server has exactly these tables. */
+/** The routine tables that sync when it is on: the ones the app writes. */
+export const syncedRoutineTables = Object.keys(routineWireColumns) as Table[];
+/** The wire catalog. The server's ordinary sync has exactly these tables. */
 export const syncedTables = Object.keys(wireColumns) as Table[];
 /** Every owner-scoped row table in the phone database. */
 export const localTables: Table[] = [...syncedTables, ...routineTables];

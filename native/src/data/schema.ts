@@ -203,7 +203,7 @@ export const purges = sqliteTable('purges', {
   tz: text('tz')
 }, t => [primaryKey({ columns: [t.owner_id, t.id] }), uniqueIndex('purges_owner_version').on(t.owner_id,t.updated_at,t.device_id).where(sql`${t.cutoff_ms} IS NOT NULL`)]);
 
-// Daily routines: phone only until their row-sync migration ships.
+// Daily routines: phone only while routine sync is off.
 export const daily_blocks = sqliteTable('daily_blocks', {
   owner_id: text('owner_id').notNull(), id: text('id').notNull(), updated_at: integer('updated_at').notNull(), deleted_at: integer('deleted_at'), device_id: text('device_id').notNull(),
   name: text('name'),
@@ -242,7 +242,9 @@ export const daily_items = sqliteTable('daily_items', {
   vial: real('vial'),
   supply_word: text('supply_word'),
   site: text('site'),
-  mixed: text('mixed')
+  mixed: text('mixed'),
+  // Migration 0008: on hand plus everything check-offs used. Takes over from on_hand while routine sync is built in.
+  on_hand_total: real('on_hand_total')
 }, t => [primaryKey({ columns: [t.owner_id, t.id] })]);
 
 export const daily_placements = sqliteTable('daily_placements', {

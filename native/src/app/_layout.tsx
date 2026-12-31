@@ -38,6 +38,7 @@ import { OnboardingDraftProvider } from '../features/onboarding/screen';
 import { PrivacyCover } from '@/features/privacy-lock/cover';
 import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
 import { LeftOpenPrompt } from '@/features/workout/left-open-prompt';
+import { SaveChoicePrompt } from '@/features/save-choice/prompt';
 import { ReminderSync } from '@/features/reminders/sync';
 import { LaunchOverlay } from '@/features/onboarding/launch';
 import { CrashScreen } from '@/features/shell/crash-screen';
@@ -104,6 +105,11 @@ function LeftOpenQuestion({ access }: { access: boolean }) {
   const auth = useAuth(), { syncStatus } = useSyncState();
   return <LeftOpenPrompt repository={auth.repository} access={access} syncing={syncStatus === 'syncing'} />;
 }
+/** Asks whether Routines may be saved to the account, once the first sync after opening has said what the account holds. */
+function SaveQuestion() {
+  const auth = useAuth();
+  return <SaveChoicePrompt repository={auth.session && !auth.demo ? auth.repository : null} pulled={!!auth.initialPullComplete} />;
+}
 function Application() {
   const auth = useAuth();
   return <ThemeProvider key={auth.session?.user.id ?? (auth.demo ? 'demo' : 'guest')} repository={auth.repository}>
@@ -121,6 +127,7 @@ function Application() {
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}
     {auth.ready && <ReminderSync repository={auth.repository} />}
     {auth.ready && <LeftOpenQuestion access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
+    {auth.ready && <SaveQuestion />}
     {auth.ready && <PrivacyCover access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} />}
   </ThemeProvider>;
 }

@@ -39,6 +39,36 @@ export function useSyncState(): LiveSync {
   const syncStatus = useSyncExternalStore(source ? onEngine : still, () => source ? engine?.status ?? 'idle' : auth?.syncStatus ?? 'idle');
   return { pending, conflicts, syncStatus };
 }
+export interface SaveChoice {
+  /** hidden: nothing to ask or show. ask: the question is open (`existing`: another phone already saved some). phone: kept on
+   * this phone. joining, on: saved to the account. */
+  state: 'hidden' | 'ask' | 'phone' | 'joining' | 'on'; existing: boolean;
+  /** Saves to the account (or stops, which erases the account's copy). Rejects, with nothing changed, without a connection. */
+  choose(on: boolean): Promise<void>;
+  /** Keeps it on this phone, without asking the server anything. */
+  keep(): void;
+}
+/** Where the person stands on saving what this phone keeps to itself (Routines) to their account. */
+export function useSaveChoice(): SaveChoice {
+  const source = useContext(SyncSource), repo = source?.repo ?? null, engine = source?.engine ?? null;
+  const onRepo = useCallback((l: () => void) => {
+    if (!repo) return () => {};
+    const off = [repo.subscribe(l), repo.subscribeSync?.(l)];
+    return () => off.forEach(f => f?.());
+  }, [repo]);
+  // One string, so the same answer is the same snapshot.
+  const now = useSyncExternalStore(onRepo, () => { const s = repo?.routineSync?.(); return s ? `${s.state} ${s.existing}` : 'hidden false'; });
+  const [state, existing] = now.split(' ') as [SaveChoice['state'], string];
+  return {
+    state, existing: existing === 'true',
+    async choose(on) {
+      if (!engine) throw new Error('Sync unavailable.');
+      await engine.chooseRoutines(on);
+      if (on) void engine.sync();
+    },
+    keep() { repo?.answerRoutines(false); },
+  };
+}
 /** Counts each finished pull from the server, for what has to look again once new rows have come down. */
 export function useSyncPullRevision(): number {
   const engine = useContext(SyncSource)?.engine ?? null;

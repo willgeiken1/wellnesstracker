@@ -2,8 +2,8 @@
 
    The screens and tiles read one RoutinesState (model.ts) and change it only through RoutinesStore (store.ts). This
    file is the storage under that store: it reads the rows into a state, and saves a changed state back as the rows
-   that differ, in one transaction. Nothing here leaves the phone: the tables are not in the sync list while routine
-   sync is off, no daily_* row is queued for upload, and this file imports no network, analytics or crash-report code.
+   that differ, in one transaction. While routine sync is off nothing here leaves the phone: the tables are not in the
+   sync list and no daily_* row is queued for upload. This file imports no network, analytics or crash-report code.
 
    How the state maps to rows:
    - a routine, shown or hidden, is a daily_blocks row; its pauses are daily_pauses rows;
@@ -12,7 +12,10 @@
    - a check-off is a daily_logs row, one per item and day. Taking a check-off away keeps the row, marked undone,
      so it can be put back. A check-off is never removed for its age: old history stays. A done
      check-off also keeps in on_hand_used what it took off the item's on-hand count (the state's `used`), so taking
-     the tick back puts back exactly that.
+     the tick back puts back exactly that;
+   - what is on hand is daily_items.on_hand. While routine sync is built in it is on_hand_total instead: what is on hand
+     plus what every check-off used. A tick then changes only its check-off, so a tick on one phone never writes the item
+     over a change made to it on another, and two phones' ticks both count.
    The screens' own ids (like "morning" or "n1abc") are kept in app_id; row ids are UUIDs made from them.
 
    The app never works out an amount: an item's amount is only what the person typed, stored as typed. */
@@ -85,6 +88,34 @@ const TYPE_ROW: Record<ItemType, string> = { Supplement: 'supplement', Peptide: 
 const TYPE_OF: Record<string, ItemType> = Object.fromEntries(Object.entries(TYPE_ROW).map(([k, v]) => [v, k as ItemType]));
 const isColor = (v: unknown): v is RoutineColor => typeof v === 'string' && (ROUTINE_COLORS as readonly string[]).includes(v);
 
+/* ---------- on hand, while routine sync is built in ---------- */
+
+const syncs = (repo: Repository) => repo.syncFlags?.dailyRoutines === true;
+/** Grams are kept in fractions: a sum of them must read back as the same number, or it looks like a change. */
+const exact = (v: number) => Math.round(v * 1e6) / 1e6;
+/** What each item's live done check-offs took off its on-hand count, by item row id. */
+function usedByItem(logs: readonly Row[]): Map<string, number> {
+  const sum = new Map<string, number>();
+  for (const row of logs) {
+    const took = markOfRow(row) === 'd' ? countOf(row.data.on_hand_used) : null, item = text(row.data.item_id);
+    if (took && item) sum.set(item, exact((sum.get(item) ?? 0) + took));
+  }
+  return sum;
+}
+/** Gives every item that still keeps a plain on-hand count its total instead. Does nothing once done. */
+function adoptOnHandTotals(repo: Repository) {
+  if (!syncs(repo)) return;
+  const old = repo.list('daily_items').filter(r => num(r.data.on_hand) !== undefined);
+  if (!old.length) return;
+  repo.atomic(() => {
+    const used = usedByItem(repo.list('daily_logs'));
+    for (const row of old) {
+      const total = num(row.data.on_hand_total) ?? exact(num(row.data.on_hand)! + (used.get(row.id) ?? 0));
+      repo.save('daily_items', { ...row.data, on_hand: null, on_hand_total: total }, row.id);
+    }
+  });
+}
+
 /* ---------- reading ---------- */
 
 const byPosition = (a: Row, b: Row) => (num(a.data.position) ?? 0) - (num(b.data.position) ?? 0) || (a.id < b.id ? -1 : 1);
@@ -122,7 +153,7 @@ export function readRoutinesState(repo: Repository): RoutinesState | null {
   for (const row of placements) { const i = text(row.data.item_id); if (i && text(row.data.block_id)) placed.set(i, [...(placed.get(i) ?? []), row]); }
   const rank = (r: Row) => num(r.data.item_rank) ?? num(r.data.position) ?? 0;
   const firstFrom = (rids: string[]) => routines.find(r => r.id === rids[0])?.from ?? hidden.find(r => r.id === rids[0])?.from;
-  const itemId = new Map<string, string>();
+  const itemId = new Map<string, string>(), usedOf = usedByItem(logs);
   const outItems: Item[] = items.sort(byPosition).map(row => {
     const id = text(row.data.app_id) ?? row.id;
     itemId.set(row.id, id);
@@ -140,7 +171,8 @@ export function readRoutinesState(repo: Repository): RoutinesState | null {
       days: mask === undefined ? null : daysOf(mask),
       created: text(row.data.start_day) ?? dayOfStamp(row.updated_at),
     };
-    const left = num(row.data.on_hand), perDay = num(row.data.per_day), vial = num(row.data.vial);
+    const total = num(row.data.on_hand_total);
+    const left = total !== undefined ? Math.max(0, exact(total - (usedOf.get(row.id) ?? 0))) : num(row.data.on_hand), perDay = num(row.data.per_day), vial = num(row.data.vial);
     if (left !== undefined) item.left = left;
     if (perDay !== undefined) item.perDay = perDay;
     if (vial !== undefined) item.vial = vial;
@@ -180,18 +212,30 @@ function encodeBlock(r: Routine, id: string, position: number, hiddenSub: string
     days_mask: blockMask(r.days), hidden: hiddenSub === null ? 0 : 1, hidden_sub: hiddenSub, remind: r.remind ? 1 : 0,
   };
 }
-function encodeItem(i: Item, id: string, position: number, compoundId: string | null): Data {
+/** `used` is what the item's check-offs took, when on hand is kept as a total; null when it is kept as it is. */
+function encodeItem(i: Item, id: string, position: number, compoundId: string | null, used: number | null): Data {
+  const left = countOf(i.left);
   return {
     app_id: id, name: wordsOf(i.name) ?? '', kind: i.kind === 'dose' ? 'dose' : 'check', type: Object.hasOwn(TYPE_ROW, i.type) ? TYPE_ROW[i.type] : 'other',
     compound_id: compoundId, note: wordsOf(i.note), dose: wordsOf(i.dose),
     time_min: minutesOf(i.h, 0, 1439), start_day: dayOf(i.created), days_mask: itemMask(i.days), position,
-    on_hand: countOf(i.left), per_day: countOf(i.perDay), vial: countOf(i.vial), supply_word: wordsOf(i.sup), site: wordsOf(i.site), mixed: wordsOf(i.mixed),
+    on_hand: used === null ? left : null, on_hand_total: used === null || left === null ? null : exact(left + used), per_day: countOf(i.perDay), vial: countOf(i.vial), supply_word: wordsOf(i.sup), site: wordsOf(i.site), mixed: wordsOf(i.mixed),
   };
 }
 const hasAmount = (i: Item) => realOf(i.amt) !== null || !!wordsOf(i.unit);
 
-/** Rows by table and id, as the state wants them. Logs are handled on their own. */
-function desiredRows(s: RoutinesState, itemRows: Map<string, Row>): Map<Table, Map<string, Data>> {
+/** What a state's done check-offs took off each item, by the item's own id. */
+function usedInState(s: RoutinesState): Map<string, number> {
+  const sum = new Map<string, number>();
+  for (const [day, took] of Object.entries(s.used ?? {})) for (const [id, v] of Object.entries(took && typeof took === 'object' ? took : {})) {
+    const n = isDay(day) && markOf(s.log?.[day]?.[id]) === 'd' ? countOf(v) : null;
+    if (n) sum.set(id, exact((sum.get(id) ?? 0) + n));
+  }
+  return sum;
+}
+/** Rows by table and id, as the state wants them. Logs are handled on their own. `totals`: on hand is kept as a total. */
+function desiredRows(s: RoutinesState, itemRows: Map<string, Row>, totals: boolean): Map<Table, Map<string, Data>> {
+  const used = totals ? usedInState(s) : null;
   const out = new Map<Table, Map<string, Data>>((['daily_blocks', 'daily_pauses', 'daily_items', 'daily_compounds', 'daily_placements'] as Table[]).map(t => [t, new Map()]));
   const put = (t: Table, id: string, d: Data) => out.get(t)!.set(id, d);
   const block = (r: Routine, k: number, sub: string | null) => {
@@ -208,7 +252,7 @@ function desiredRows(s: RoutinesState, itemRows: Map<string, Row>): Map<Table, M
   s.items.forEach((i, k) => {
     const appId = idOf(i.id), id = itemRowId(appId), current = itemRows.get(id);
     const compound = hasAmount(i) ? text(current?.data.compound_id) ?? compoundRowId(id) : null;
-    put('daily_items', id, encodeItem(i, appId, k, compound));
+    put('daily_items', id, encodeItem(i, appId, k, compound, used && (used.get(appId) ?? 0)));
     if (compound) put('daily_compounds', compound, { name: wordsOf(i.name) ?? '', amount: realOf(i.amt), unit: wordsOf(i.unit) || null, start_day: dayOf(i.created) });
     [...new Set(listOf(i.routines).map(idOf).filter(rid => known.has(rid)))].forEach((rid, rankAt) => {
       const b = blockRowId(rid), at = inBlock.get(b) ?? 0;
@@ -225,9 +269,30 @@ function sameValues(want: Data, have: Data): boolean {
   return Object.keys(want).every(k => (want[k] ?? (FLAGS.has(k) ? 0 : null)) === (have[k] ?? (FLAGS.has(k) ? 0 : null)));
 }
 
+/** Keeps the places rows already have while the order did not change, so adding or deleting one item never writes the
+ *  others. A row written for nothing but its place would beat a deletion of it made earlier on another phone, and bring
+ *  it back. New rows go after the last one. A changed order is numbered again. */
+function keepPlaces(want: Map<Table, Map<string, Data>>, known: Map<Table, Map<string, Data>>, have: (t: Table) => Map<string, Row>) {
+  const groupOf: Partial<Record<Table, (d: Data) => string>> = { daily_blocks: d => String(d.hidden), daily_items: () => '', daily_placements: d => String(d.block_id) };
+  for (const [table, group] of Object.entries(groupOf) as [Table, (d: Data) => string][]) {
+    const rows = have(table), before = known.get(table)!, groups = new Map<string, [string, Data][]>();
+    for (const [id, d] of want.get(table)!) groups.set(group(d), [...(groups.get(group(d)) ?? []), [id, d]]);
+    for (const [key, list] of groups) {
+      const inBoth = new Set(list.filter(([id]) => { const was = before.get(id); return !!was && group(was) === key; }).map(([id]) => id));
+      const was = [...before].filter(([id, d]) => inBoth.has(id) && group(d) === key).map(([id]) => id);
+      const firstNew = list.findIndex(([id]) => !inBoth.has(id)), old = firstNew < 0 ? list : list.slice(0, firstNew);
+      if (old.length !== was.length || old.some(([id], k) => id !== was[k])) continue;
+      let last = Math.max(-1, ...[...rows.values()].filter(r => group(r.data) === key || (table === 'daily_blocks' && r.data.hidden == null && key === '0')).map(r => num(r.data.position) ?? 0));
+      for (const [id, d] of list) d.position = inBoth.has(id) ? rows.get(id)?.data.position ?? d.position : ++last;
+    }
+  }
+}
 
 /** Makes the rows match the state, writing only what differs, in one transaction. `prev` is the state the rows held
- *  before, when known: then only the check-offs that changed are looked at. Returns how many rows were written. */
+ *  before, when known: then only the check-offs that changed are looked at. Returns how many rows were written.
+ *
+ *  While routine sync is built in, a known `prev` also limits everything else to what changed since: another phone's row
+ *  this state never held is not removed, a value it changed is not written back, and an item deleted there stays deleted. */
 export function commitRoutinesState(repo: Repository, next: RoutinesState, prev: RoutinesState | null, now = Date.now()): number {
   return repo.atomic(() => {
     let written = 0;
@@ -237,14 +302,22 @@ export function commitRoutinesState(repo: Repository, next: RoutinesState, prev:
       repo.save(t, { ...(have && have.deleted_at === null ? have.data : {}), ...want }, id, now); written++;
     };
     const itemRows = new Map(repo.list('daily_items').map(r => [r.id, r]));
-    const want = desiredRows(next, itemRows);
+    const totals = syncs(repo), want = desiredRows(next, itemRows, totals);
+    const known = totals && prev ? desiredRows(prev, itemRows, totals) : null;
+    if (known) keepPlaces(want, known, t => new Map(repo.list(t).map(r => [r.id, r])));
     // A compound this store made, or one an item pointed at, goes when no item points at it any more.
     const ownCompounds = new Set<string>([...itemRows.values()].flatMap(r => [compoundRowId(r.id), text(r.data.compound_id) ?? '']).filter(Boolean));
     for (const [table, rows] of want) {
       const have = new Map(repo.list(table).map(r => [r.id, r]));
-      for (const [id, data] of rows) save(table, id, data, have.get(id) ?? repo.get(table, id));
+      const before = known?.get(table);
+      for (const [id, data] of rows) {
+        const row = have.get(id) ?? repo.get(table, id), old = row && before?.get(id);
+        if (!old) { save(table, id, data, row); continue; }
+        const changed = Object.fromEntries(Object.entries(data).filter(([k, v]) => v !== (k === 'position' ? row.data.position ?? null : old[k])));
+        if (row.deleted_at === null && Object.keys(changed).length) save(table, id, changed, row);
+      }
       for (const row of have.values()) {
-        if (rows.has(row.id) || (table === 'daily_compounds' && !ownCompounds.has(row.id))) continue;
+        if (rows.has(row.id) || (before && !before.has(row.id)) || (table === 'daily_compounds' && !ownCompounds.has(row.id))) continue;
         repo.remove(table, row.id, now); written++;
       }
     }
@@ -311,17 +384,32 @@ function takeLegacyDoc(repo: Repository, legacyKey: string) {
   if (doc) commitRoutinesState(repo, doc, null);
   repo.localSave(legacyKey, null);
 }
+/** Puts this account's routines in the shape that syncs, before any of them is queued or another phone's are taken in:
+ *  an earlier build's document goes into the tables, and on-hand counts become totals. */
+export function readyRoutinesForSync(repo: Repository, legacyKey: string) {
+  if (!syncs(repo)) return;
+  takeLegacyDoc(repo, legacyKey);
+  adoptOnHandTotals(repo);
+}
 /** Deletes the routine check-ins (done or skipped) on the days from `from` to `to` (YYYY-MM-DD, both included), for
  *  Settings › Delete a date range. Routines, items and on-hand counts stay. Returns how many check-ins went. */
 export function deleteRoutineCheckIns(repo: Repository, legacyKey: string, from: string, to: string): number {
   return repo.atomic(() => {
     takeLegacyDoc(repo, legacyKey);
+    adoptOnHandTotals(repo);
     let n = 0;
+    const gone: Row[] = [];
     for (const row of repo.list('daily_logs')) {
       const day = text(row.data.day);
       if (row.deleted_at !== null || !isDay(day) || day < from || day > to) continue;
       if (markOfRow(row)) n++;
+      gone.push(row);
       repo.remove('daily_logs', row.id);
+    }
+    // What the removed check-offs used stays used: the count on hand must not grow back.
+    if (syncs(repo)) for (const [id, took] of usedByItem(gone)) {
+      const item = repo.get('daily_items', id), total = item?.deleted_at === null ? num(item.data.on_hand_total) : undefined;
+      if (total !== undefined) repo.save('daily_items', { ...item!.data, on_hand_total: Math.max(0, exact(total - took)) }, id);
     }
     return n;
   });
@@ -369,8 +457,9 @@ export function routineTablesIo(repo: Repository, options: TablesIoOptions) {
       return prev;
     },
     save(s: RoutinesState) {
-      const before = prev;
-      write(() => { commitRoutinesState(repo, s, before); });
+      // No rows when this store last read, so a row there now is another phone's: not this state's to remove.
+      const before = prev ?? (syncs(repo) ? { v: 1 as const, routines: [], hidden: [], items: [], log: {} } : null);
+      write(() => repo.atomic(() => { adoptOnHandTotals(repo); commitRoutinesState(repo, s, before); }));
       prev = s;
     },
     subscribe(listener: () => void) {
