@@ -122,6 +122,16 @@ private struct Window: Shape {
   func path(in _: CGRect) -> Path { Path(rect) }
 }
 
+/// A shape filled from its own top to its own bottom. (Filling a path directly would run the gradient over the whole widget.)
+private func poured(_ path: Path, _ stops: [Gradient.Stop]) -> some View {
+  let r = path.boundingRect
+  return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    .frame(width: r.width, height: r.height)
+    .mask(path.offsetBy(dx: -r.minX, dy: -r.minY))
+    .offset(x: r.minX, y: r.minY)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+}
+
 /// The workout: a hill for each exercise, its height from its sets, lit from the bottom as they are logged.
 struct InsightHills: View {
   struct Hill { let sets: Int; let done: Int }
@@ -155,8 +165,7 @@ struct InsightHills: View {
     if part > 0 {
       let lit = Window(rect: CGRect(x: (cx - 1.9 * step) * u, y: level * u, width: 3.8 * step * u, height: (base + 40 - level) * u))
       ground.fill(p.tone(tr, 0.30)).clipShape(lit)
-      ground.fill(LinearGradient(stops: [.init(color: p.lit(tr, 0.18).opacity(0.95), location: 0), .init(color: p.solid(tr).opacity(0.55), location: 0.55), .init(color: p.solid(tr).opacity(0.16), location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
+      poured(ground, [.init(color: p.lit(tr, 0.18).opacity(0.95), location: 0), .init(color: p.solid(tr).opacity(0.55), location: 0.55), .init(color: p.solid(tr).opacity(0.16), location: 1)])
         .clipShape(lit)
       ridge.stroke(p.lit(tr, 0.25), lineWidth: 1.6 * u).clipShape(lit)
       if part < 1 {
@@ -202,7 +211,7 @@ struct InsightClimb: View {
         ground.fill(p.tone(fo, 0.07))
         ridge.stroke(p.tone(fo, 0.36), lineWidth: 1.4 * u)
         if share > 0 {
-          ground.fill(LinearGradient(colors: [p.solid(fo).opacity(0.52), p.solid(fo).opacity(0.06)], startPoint: .top, endPoint: .bottom)).clipShape(lit)
+          poured(ground, [.init(color: p.solid(fo).opacity(0.52), location: 0), .init(color: p.solid(fo).opacity(0.06), location: 1)]).clipShape(lit)
           ridge.stroke(p.solid(fo), lineWidth: 4 * u).opacity(0.45).blur(radius: 3 * u).clipShape(lit)
           ridge.stroke(along, style: StrokeStyle(lineWidth: 2.4 * u, lineCap: .round, lineJoin: .round)).clipShape(lit)
         }
@@ -255,7 +264,7 @@ struct InsightLake: View {
                                        .init(color: p.solid(wa).opacity(0.9), location: wide ? 0.5 : 0.8), .init(color: p.lit(wa, 0.4), location: 1)], startPoint: .leading, endPoint: .trailing)
     ZStack(alignment: .topLeading) {
       area(back, floor: 162 * u).fill(LinearGradient(colors: [p.solid(wa).opacity(0.05), p.solid(wa).opacity(0.3)], startPoint: .leading, endPoint: .trailing))
-      area(front, floor: 162 * u).fill(LinearGradient(colors: [p.tone(wa, p.dark ? 0.42 : 0.20), p.tone(wa, p.dark ? 0.20 : 0.30)], startPoint: .top, endPoint: .bottom))
+      poured(area(front, floor: 162 * u), [.init(color: p.tone(wa, p.dark ? 0.42 : 0.20), location: 0), .init(color: p.tone(wa, p.dark ? 0.20 : 0.30), location: 1)])
       line(front).stroke(glint, lineWidth: 4 * u).opacity(0.4).blur(radius: 3 * u)
       line(front).stroke(glint, lineWidth: 1.8 * u)
     }
