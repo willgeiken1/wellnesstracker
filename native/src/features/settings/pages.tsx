@@ -608,7 +608,7 @@ export function WorkoutPage() {
 /* ---------- Your data ---------- */
 export function DataPage({ backup, restore, exportCsv }: { backup?: () => void; restore?: () => void; exportCsv?: () => void }) {
   const [p] = useSettingsPrefs();
-  const lastBackup = p.data.lastBackup, phone = useAuth().phoneOnly;
+  const auth = useAuth(), lastBackup = p.data.lastBackup, phone = auth.phoneOnly || !auth.session;
   return <SetPage back={st('settings')} title={st('settingsDataTitle')} testID="settings-data">
     <Hero icon="layers" color="warning" title={st('settingsDataHero')} body={st(phone ? 'settingsDataHeroBodyPhone' : 'settingsDataHeroBody')} />
     <H>{st('settingsExport')}</H>

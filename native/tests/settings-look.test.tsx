@@ -109,6 +109,34 @@ describe('Settings pages', () => {
     expect(screen.getAllByText(title).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Plus|Upgrade|Coming soon/)).toBeNull();
   });
+  test('the Privacy center says what stays on the iPhone and what the account keeps', async () => {
+    mockSection = 'privacy-center';
+    const session = { user: { id: 'a', email: 'a@b.co' } } as unknown as AuthState['session'];
+    const signedIn = await show(<Section />, { ...base(), session, repository: memoryRepository() });
+    // Reading order: what is listed before the account's own heading is on this phone only.
+    const words = screen.getAllByText(/.+/).map(node => [node.props.children].flat().join(''));
+    const account = words.indexOf('In your Insight account');
+    expect(account).toBeGreaterThan(0);
+    for (const local of ['Routines', 'Split, plan and added exercises', 'Water and saved meals', 'Body fat and neck', 'Progress photos']) {
+      expect(words.filter(word => word === local)).toHaveLength(1);
+      expect(words.indexOf(local)).toBeLessThan(account);
+    }
+    expect(words.slice(account).join(' ')).not.toMatch(/water|body fat|plan|routine/i);
+    expect(screen.getByText('Oura days')).toBeTruthy();
+    await signedIn.unmount();
+    // Without an account, nothing is said to be in one.
+    await show(<Section />, { ...base(), guest: true, repository: memoryRepository() });
+    expect(screen.queryByText('In your Insight account')).toBeNull();
+    expect(screen.queryByText('Oura days')).toBeNull();
+    expect(screen.getAllByText('Routines')).toHaveLength(1);
+  });
+  test('Your data says a backup is worth keeping, as the account does not hold everything', async () => {
+    mockSection = 'data';
+    const session = { user: { id: 'a', email: 'a@b.co' } } as unknown as AuthState['session'];
+    await show(<Section />, { ...base(), session, repository: memoryRepository() });
+    expect(screen.queryByText(/backups are extra/)).toBeNull();
+    expect(screen.getByText(/Routines, your split and water are only on this iPhone/)).toBeTruthy();
+  });
   test('About shows the version and the build of the installed app, and opens Acknowledgements', async () => {
     mockSection = 'about';
     await show(<Section />);
