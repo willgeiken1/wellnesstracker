@@ -68,10 +68,23 @@ final class WidgetTests: XCTestCase {
     guard let b = button(label) else { XCTFail("no \(label) button on the widgets", line: line); return }
     b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
   }
-  /// The number a label starts with: 32 in "32 / 100 oz", 8 in "8 of 16 sets".
-  func number(_ label: String?) -> Int? { label.flatMap { Int($0.prefix { $0.isNumber }) } }
-  var water: Int? { number(text("label CONTAINS ' / ' AND label ENDSWITH 'oz'")) }
-  var sets: Int? { number(text("label MATCHES '[0-9]+ of [0-9]+ sets'")) }
+  /// The page with water and food in the medium size (the other widgets are on the one before).
+  let trackers = 3, training = 2
+  func page(_ want: Int) {
+    for _ in 0..<5 {
+      let at = (board.descendants(matching: .any).matching(identifier: "Page control").firstMatch.value as? String).flatMap { v in Int(v.split(separator: " ").dropFirst().first ?? "") }
+      if at == want { rest(0.6); return }
+      if let at, at < want { board.swipeLeft() } else { board.swipeRight() }
+      rest(1.2)
+    }
+    XCTFail("page \(want) of the Home Screen"); shot("no-page-\(want)"); dump("no-page-\(want)")
+  }
+  /// The day's total, "32 / 100 oz", and never the "8 oz added" line beside it.
+  var water: Int? { text("label MATCHES '[0-9]+ / [0-9]+ oz'").flatMap { Int($0.prefix { $0.isNumber }) } }
+  /// The sets logged: "8 of 16 sets", also after the workout's name while a rest runs.
+  var sets: Int? {
+    text("label MATCHES '(.*, )?[0-9]+ of [0-9]+ sets'").flatMap { l in l.components(separatedBy: ", ").last.flatMap { Int($0.prefix { $0.isNumber }) } }
+  }
   func expect(_ what: String, _ read: () -> Int?, _ want: Int, within: Double = 12, _ line: UInt = #line) {
     let end = Date().addingTimeInterval(within)
     while read() != want && Date() < end { rest(0.5) }
@@ -107,38 +120,41 @@ final class WidgetTests: XCTestCase {
     let skip = app.descendants(matching: .any)["Skip for now"].firstMatch
     XCTAssert(skip.waitForExistence(timeout: 25), "the welcome screen"); skip.tap(); rest(1.5)
     let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", choice)).allElementsBoundByIndex.last { $0.isHittable }
-    XCTAssertNotNil(row, choice); row!.tap(); rest(6)
+    guard let row else { XCTFail(choice); return }
+    row.tap(); rest(6)
   }
-  func pages(_ name: String) {
-    shot(name); board.swipeLeft(); rest(2); shot("\(name)-2"); board.swipeRight(); rest(1.5)
-  }
+  func pages(_ name: String) { page(training); shot(name); page(trackers); shot("\(name)-2") }
 
   // MARK: the app's sample data, with a workout under way and the app in the background
 
   func test2SampleData() {
+    continueAfterFailure = true
     app.launch(); rest(4); skip("sample")
     home(); rest(4)
     pages("landscape")
 
     // A set, logged from the widget.
-    let before = sets ?? -1
+    page(training)
+    let before = sets ?? -100
+    note("sets before: \(before)")
     press("Log set")
     expect("a set logged from the widget", { sets }, before + 1)
-    rest(1); pages("landscape-rest")
-    app.activate(); rest(4); shot("app-after-set"); home(); rest(2)
+    rest(1); shot("landscape-rest")
+    app.activate(); rest(4); shot("app-after-set"); home(); page(training)
     expect("the same after the app has it", { sets }, before + 1)
     press("Skip"); rest(3)
     // Two quick taps on one check.
-    let check = button("Log set")
-    XCTAssertNotNil(check, "the check is back after Skip")
-    let c = check!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); c.tap(); c.tap()
+    if let check = button("Log set") {
+      let c = check.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); c.tap(); c.tap()
+    } else { XCTFail("the check is back after Skip"); dump("after-skip"); shot("after-skip") }
     rest(3)
     expect("a double tap logs one set", { sets }, before + 2)
-    app.activate(); rest(3); home(); rest(2)
+    app.activate(); rest(3); shot("app-after-double"); home(); page(training)
     expect("and one in the app", { sets }, before + 2)
 
     // A glass, and Undo.
-    let oz = water ?? -1
+    page(trackers)
+    let oz = water ?? -100
     press("Glass, 8 oz")
     expect("a glass", { water }, oz + 8)
     shot("landscape-added")
@@ -147,12 +163,11 @@ final class WidgetTests: XCTestCase {
 
     // Ridge rule, chosen on each widget.
     dump("before-edit")
-    for i in 0..<3 { ridgeRule(i) }
-    rest(2); shot("ridge")
-    board.swipeLeft(); rest(2)
-    for i in 0..<3 { ridgeRule(i) }
-    rest(2); shot("ridge-2"); board.swipeRight(); rest(2)
-    press("Skip"); rest(4); shot("ridge-lift")
+    for i in 0..<2 { ridgeRule(i) }
+    page(training)
+    for i in 0..<4 { ridgeRule(i) }
+    rest(2); pages("ridge"); page(training)
+    if button("Skip") != nil { press("Skip"); rest(4); shot("ridge-lift") }
   }
 
   /// Hold the widget, Edit Widget, Look, Ridge rule.
@@ -164,20 +179,24 @@ final class WidgetTests: XCTestCase {
     XCTAssert(edit.waitForExistence(timeout: 5), "Edit Widget"); edit.tap(); rest(2)
     if i == 0 { dump("edit-widget"); shot("edit-widget") }
     let look = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Landscape'")).allElementsBoundByIndex.last { $0.isHittable }
-    XCTAssertNotNil(look, "Look"); look!.tap(); rest(1.5)
+    guard let look else { XCTFail("Look"); dump("no-look"); shot("no-look"); board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)).tap(); rest(2); return }
+    look.tap(); rest(1.5)
     if i == 0 { dump("edit-look"); shot("edit-look") }
     let ridge = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ridge rule'")).allElementsBoundByIndex.last { $0.isHittable }
-    XCTAssertNotNil(ridge, "Ridge rule"); ridge!.tap(); rest(1.5)
+    if let ridge { ridge.tap() } else { XCTFail("Ridge rule"); dump("no-ridge"); shot("no-ridge") }
+    rest(1.5)
     board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)).tap(); rest(2)
   }
 
   // MARK: exactly once, on a guest's own log, with the app closed
 
   func test3ExactlyOnce() {
+    continueAfterFailure = true
     app.terminate(); app.launch(); rest(4); skip("guest")
     shot("app-guest")
     home(); rest(3)
-    func total() -> Int? { number(text("label CONTAINS 'oz' AND label MATCHES '[0-9]+ .*'")) }
+    func total() -> Int? { water }
+    page(trackers)
     expect("a new guest starts empty", total, 0)
 
     app.terminate(); rest(2)
@@ -188,24 +207,29 @@ final class WidgetTests: XCTestCase {
     shot("closed-tap")
     app.launch(); rest(6)
     expect("the app has taken it in", { waiting }, 0)
-    home(); rest(2)
+    home(); page(trackers)
     expect("and it counted once", total, 8)
 
     // Pressed with the app in the background, and opened in the same moment.
     rest(62)
-    press("Glass, 8 oz"); app.activate(); rest(4); home()
+    press("Glass, 8 oz"); app.activate(); rest(4); home(); page(trackers)
     expect("a glass as the app opens", total, 16)
     rest(62)
     press("Glass, 8 oz")
     expect("a glass with the app in the background", total, 24)
     // Closed for good, opened again: nothing comes in twice.
-    app.terminate(); rest(1); app.launch(); rest(6); app.terminate(); app.launch(); rest(6); home()
+    app.terminate(); rest(1); app.launch(); rest(6); app.terminate(); app.launch(); rest(6); home(); page(trackers)
     expect("after closing and opening twice", total, 24)
     expect("nothing left waiting", { waiting }, 0)
+    // Undo with the app closed, then the app opens: the drink is gone for good.
+    app.terminate(); rest(62)
+    press("Glass, 8 oz")
+    expect("one more, with the app closed", total, 32)
     press("Undo")
-    if button("Glass, 8 oz") == nil { rest(3) }
-    app.activate(); rest(4); home()
-    note("after Undo (if it was still offered): \(total().map(String.init) ?? "nothing")")
+    expect("taken back before the app opened", total, 24)
+    app.launch(); rest(6); home(); page(trackers)
+    expect("and it stays taken back", total, 24)
+    expect("nothing left waiting at the end", { waiting }, 0)
   }
 
   /// Light, for its pictures.
