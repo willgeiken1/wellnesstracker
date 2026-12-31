@@ -64,7 +64,7 @@ function draftOf(s: RoutinesState, i: Item): NewItem {
 
 /** Add item, or with `edit` the same sheet filled with an item: Save changes it, and Remove item takes it away. */
 export function AddItem({ store, type, routine, edit }: { store: RoutinesStore; type?: string; routine?: string; edit?: string }) {
-  const { s } = useRoutines(store), [was] = useState(() => (edit ? itemById(s, edit) : undefined));
+  const { s } = useRoutines(store), [was] = useState(() => (edit ? itemById(s, edit) ?? undefined : undefined));
   if (edit && !was) return <RtSheet testID="routines-edit-gone" header={<SheetTitle title={t('routinesEditItem')} onClose={closeRoutines} />}>
     <EmptyState icon="routines" color="sleep" title={t('routinesItemGone')} />
   </RtSheet>;
@@ -78,6 +78,7 @@ function ItemSheet({ store, type, routine, was }: { store: RoutinesStore; type?:
     name: '', type: pre, kind: pre === 'Peptide' || pre === 'Supplement' || pre === 'Medication' ? 'dose' : 'check', amt: null, unit: '',
     routines: routine && rById(s, routine) ? [routine] : [], time: null, hand: '', mixed: '', note: null,
   }));
+  const set = (p: Partial<NewItem>) => setD(x => ({ ...x, ...p }));
   // Names typed under New type here. They become types when the item that has them is saved.
   const [fresh, setFresh] = useState<string[]>([]), typing = useInlineTray<'type'>(), glide = useLayoutMotion();
   const toggleTyping = () => { glide(); typing.toggle('type'); };
@@ -88,7 +89,6 @@ function ItemSheet({ store, type, routine, was }: { store: RoutinesStore; type?:
     if (!word) setFresh(xs => [...xs, name]);
     set({ type: '', newType: word ?? name });
   };
-  const set = (p: Partial<NewItem>) => setD(x => ({ ...x, ...p }));
   useEffect(() => { noteSink = note => setD(x => ({ ...x, note })); return () => { noteSink = null; }; }, []);
   const [w, onW] = useWidth(), [aw, onAw] = useWidth();
   const dose = d.kind === 'dose', RL = s.routines;
@@ -113,7 +113,9 @@ function ItemSheet({ store, type, routine, was }: { store: RoutinesStore; type?:
     if (!ok) { showToast(dose ? t('routinesNeedDose') : t('routinesNeedName'), { color: 'warning' }); return; }
     if (was) {
       const tab = tabOf(was.type);
-      store.updateItem(was.id, d);
+      // A count left as it was follows what was ticked off meanwhile, on this phone or another.
+      const cur = itemById(store.read(), was.id), hand = cur && d.hand === draftOf(s, was).hand ? draftOf(s, cur).hand : d.hand;
+      store.updateItem(was.id, { ...d, hand });
       const now = store.read(), item = itemById(now, was.id);
       // Its type's tab went with it: follow the item to the tab it is on now.
       if (item && routinesTab.get() === tab && !routinesTabs(now).includes(tab)) routinesTab.set(tabOf(item.type));
