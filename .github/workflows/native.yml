@@ -15,9 +15,9 @@ on:
 permissions:
   contents: read
 
-# A newer push to a PR cancels that PR's older run. Runs on main all finish.
+# A newer push to a PR cancels that PR's older run. Runs on main all finish. A run started by hand waits for nothing.
 concurrency:
-  group: native-${{ github.event.pull_request.number || github.ref }}
+  group: native-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
