@@ -1730,7 +1730,7 @@ export const en = {
   saveChoiceTitle: 'Save these to your account?', saveChoiceTitleExisting: 'Bring in what’s in your account?',
   saveChoiceBody: 'Some of what you log is only on this iPhone. Save it to your Insight account and it’s there when you get a new phone.',
   saveChoiceBodyExisting: 'Another phone already saved these to your account. You’ll get them here, and what’s only on this iPhone is added to them.',
-  saveChoiceRoutines: 'Routines', saveChoiceRoutinesBody: 'What you take, how much, notes, injection sites and what you ticked off',
+  saveChoiceRoutines: 'Routines', saveChoiceRoutinesBody: 'What you take, how much, notes and what you ticked off',
   saveChoiceRoutinesBodyExisting: 'If both phones have the same item, your account’s version is kept',
   saveChoiceFoot: 'Other people using Insight can’t see it, and it’s never sold or used for ads. You can turn this off in Settings, under Account and sync. Progress photos stay on this iPhone.',
   saveChoiceYes: 'Save to my account', saveChoiceNo: 'Keep on this iPhone', saveChoiceYesExisting: 'Use my account', saveChoiceNoExisting: 'Keep them separate',

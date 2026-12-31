@@ -81,7 +81,7 @@ async function pair() {
 test('the server has exactly the tables and columns the app sends', async () => {
   for (const [table, names] of Object.entries(routineWireColumns)) {
     const { rows } = await server.query<{ name: string }>(`SELECT column_name AS name FROM information_schema.columns WHERE table_schema='public' AND table_name='${table}'`);
-    const extra = table === 'daily_blocks' ? ['remind_min'] : [];   // for the reminder time, which the app is about to write
+    const extra = table === 'daily_items' ? ['end_day'] : [];   // the day an item was removed, which the app is about to write
     expect(rows.map(r => r.name).sort()).toEqual(['owner_id', 'id', 'updated_at', 'deleted_at', 'device_id', 'server_seq', ...names, ...extra].sort());
   }
 });
@@ -121,6 +121,29 @@ test('a phone that was away brings back nothing deleted, though it added and del
   await settle(a, b);
   for (const p of [a, b]) expect(Object.keys(p.shows().items).sort()).toEqual(['Last', 'New', NAME].sort());
   expect(last.item.name).toBe('Last');
+});
+
+test.each(['removal', 'edit'])('an item removed on one phone and changed on the other that did not know stays removed (%s sent first)', async first => {
+  const { a, b } = await pair(), gone = addItem(a, 'Gone'); await settle(a, b);
+  const { id, data } = b.repo.list('daily_items').find(r => r.data.name === 'Gone')!;
+  gone.undo(); wait(10 * MIN); b.repo.save('daily_items', { ...data, name: 'Renamed' }, id);
+  await (first === 'removal' ? a : b).sync(); await settle(a, b);
+  for (const p of [a, b]) expect(Object.keys(p.shows().items)).toEqual([NAME]);
+  expect((await stored('daily_items')).find(r => r.id === id)).toMatchObject({ name: null, deleted_at: expect.anything() });
+  // Taken back by a phone that knows of the removal, it returns.
+  b.repo.save('daily_items', data, id); await settle(a, b);
+  for (const p of [a, b]) expect(Object.keys(p.shows().items).sort()).toEqual(['Gone', NAME].sort());
+});
+
+test('a person\'s own type stays while an item on either phone still has it', async () => {
+  const { a, b } = await pair(), type = '50000000-0000-4000-8000-000000000001', typed = (p: Phone, name: string) => {
+    const made = addItem(p, name).item, row = p.repo.list('daily_items').find(r => r.data.app_id === made.id)!;
+    p.repo.save('daily_items', { ...row.data, type: `type_${type}` }, row.id); return row.id;
+  };
+  a.repo.save('daily_types', { name: 'Powders', position: 0 }, type); const first = typed(a, 'One'); await settle(a, b);
+  // The last one of it goes on A, while B adds another.
+  a.repo.remove('daily_items', first); a.repo.remove('daily_types', type); typed(b, 'Two'); await settle(a, b); await settle(a, b);
+  for (const p of [a, b]) expect(p.repo.get('daily_types', type)).toMatchObject({ deleted_at: null, data: { name: 'Powders' } });
 });
 
 test('a phone with its own routines joins an account that has some, and neither loses anything', async () => {

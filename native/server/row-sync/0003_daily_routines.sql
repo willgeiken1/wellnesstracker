@@ -3,7 +3,7 @@
 -- Runs after 0001 and 0002 and only ADDS objects: eight tables, their functions, and one trigger on public.purges.
 -- sync_push, row_sync_guard, sync_purge_range and every existing table stay exactly as they are.
 -- Only the columns the iPhone app writes are here, plus two things it is about to: a person's own item types
--- (daily_types; an item points at one as type_<its id>) and the time a routine's reminder goes off (remind_min).
+-- (daily_types; an item points at one as type_<its id>) and the day an item was taken off the list (daily_items.end_day).
 -- daily_prefs has no writer in the app, so no table.
 
 BEGIN;
@@ -52,13 +52,11 @@ CREATE TABLE public.daily_blocks (owner_id uuid NOT NULL DEFAULT auth.uid() REFE
   hidden bigint,
   hidden_sub text,
   remind bigint,
-  remind_min bigint,
   CONSTRAINT daily_blocks_start_min_range CHECK (start_min BETWEEN 0 AND 1439),
   CONSTRAINT daily_blocks_end_min_range CHECK (end_min BETWEEN 1 AND 2879),
   CONSTRAINT daily_blocks_days_mask_range CHECK (days_mask BETWEEN 1 AND 126),
   CONSTRAINT daily_blocks_hidden_range CHECK (hidden BETWEEN 0 AND 1),
   CONSTRAINT daily_blocks_remind_range CHECK (remind BETWEEN 0 AND 1),
-  CONSTRAINT daily_blocks_remind_min_range CHECK (remind_min BETWEEN 0 AND 1439),
   PRIMARY KEY(owner_id,id));
 CREATE INDEX daily_blocks_owner_sequence ON public.daily_blocks(owner_id,server_seq);
 ALTER TABLE public.daily_blocks ENABLE ROW LEVEL SECURITY;
@@ -103,6 +101,7 @@ CREATE TABLE public.daily_items (owner_id uuid NOT NULL DEFAULT auth.uid() REFER
   dose text,
   time_min bigint,
   start_day text,
+  end_day text,
   days_mask bigint,
   position bigint,
   on_hand_total double precision,
@@ -112,6 +111,7 @@ CREATE TABLE public.daily_items (owner_id uuid NOT NULL DEFAULT auth.uid() REFER
   site text,
   mixed text,
   CONSTRAINT daily_items_start_day_iso CHECK (start_day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+  CONSTRAINT daily_items_end_day_iso CHECK (end_day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
   CONSTRAINT daily_items_time_min_range CHECK (time_min BETWEEN 0 AND 1439),
   CONSTRAINT daily_items_days_mask_range CHECK (days_mask BETWEEN 0 AND 127),
   CONSTRAINT daily_items_on_hand_total_range CHECK (on_hand_total BETWEEN 0 AND 999999999),
@@ -311,9 +311,9 @@ BEGIN
     CASE item->>'table'
 
     WHEN 'daily_blocks' THEN
-      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind','remind_min'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind','remind_min'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
-      INSERT INTO public.daily_blocks (owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind, remind_min) SELECT owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind, remind_min FROM jsonb_populate_record(NULL::public.daily_blocks, payload)
-      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, app_id = CASE WHEN payload ? 'app_id' THEN EXCLUDED.app_id ELSE daily_blocks.app_id END, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_blocks.name END, color = CASE WHEN payload ? 'color' THEN EXCLUDED.color ELSE daily_blocks.color END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_blocks.position END, start_min = CASE WHEN payload ? 'start_min' THEN EXCLUDED.start_min ELSE daily_blocks.start_min END, end_min = CASE WHEN payload ? 'end_min' THEN EXCLUDED.end_min ELSE daily_blocks.end_min END, days_mask = CASE WHEN payload ? 'days_mask' THEN EXCLUDED.days_mask ELSE daily_blocks.days_mask END, hidden = CASE WHEN payload ? 'hidden' THEN EXCLUDED.hidden ELSE daily_blocks.hidden END, hidden_sub = CASE WHEN payload ? 'hidden_sub' THEN EXCLUDED.hidden_sub ELSE daily_blocks.hidden_sub END, remind = CASE WHEN payload ? 'remind' THEN EXCLUDED.remind ELSE daily_blocks.remind END, remind_min = CASE WHEN payload ? 'remind_min' THEN EXCLUDED.remind_min ELSE daily_blocks.remind_min END;
+      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
+      INSERT INTO public.daily_blocks (owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind) SELECT owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind FROM jsonb_populate_record(NULL::public.daily_blocks, payload)
+      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, app_id = CASE WHEN payload ? 'app_id' THEN EXCLUDED.app_id ELSE daily_blocks.app_id END, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_blocks.name END, color = CASE WHEN payload ? 'color' THEN EXCLUDED.color ELSE daily_blocks.color END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_blocks.position END, start_min = CASE WHEN payload ? 'start_min' THEN EXCLUDED.start_min ELSE daily_blocks.start_min END, end_min = CASE WHEN payload ? 'end_min' THEN EXCLUDED.end_min ELSE daily_blocks.end_min END, days_mask = CASE WHEN payload ? 'days_mask' THEN EXCLUDED.days_mask ELSE daily_blocks.days_mask END, hidden = CASE WHEN payload ? 'hidden' THEN EXCLUDED.hidden ELSE daily_blocks.hidden END, hidden_sub = CASE WHEN payload ? 'hidden_sub' THEN EXCLUDED.hidden_sub ELSE daily_blocks.hidden_sub END, remind = CASE WHEN payload ? 'remind' THEN EXCLUDED.remind ELSE daily_blocks.remind END;
       SELECT pg_catalog.jsonb_build_object('table','daily_blocks',
         'owner_id',t.owner_id,'id',t.id,'updated_at',t.updated_at,
         'deleted_at',t.deleted_at,'device_id',t.device_id,
@@ -331,9 +331,9 @@ BEGIN
       INTO stored FROM public.daily_pauses t WHERE t.owner_id=auth.uid() AND t.id=(item->>'id')::uuid;
 
     WHEN 'daily_items' THEN
-      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','app_id','name','kind','type','compound_id','note','dose','time_min','start_day','days_mask','position','on_hand_total','per_day','vial','supply_word','site','mixed'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['app_id','name','kind','type','compound_id','note','dose','time_min','start_day','days_mask','position','on_hand_total','per_day','vial','supply_word','site','mixed'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
-      INSERT INTO public.daily_items (owner_id, id, updated_at, deleted_at, device_id, app_id, name, kind, type, compound_id, note, dose, time_min, start_day, days_mask, position, on_hand_total, per_day, vial, supply_word, site, mixed) SELECT owner_id, id, updated_at, deleted_at, device_id, app_id, name, kind, type, compound_id, note, dose, time_min, start_day, days_mask, position, on_hand_total, per_day, vial, supply_word, site, mixed FROM jsonb_populate_record(NULL::public.daily_items, payload)
-      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, app_id = CASE WHEN payload ? 'app_id' THEN EXCLUDED.app_id ELSE daily_items.app_id END, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_items.name END, kind = CASE WHEN payload ? 'kind' THEN EXCLUDED.kind ELSE daily_items.kind END, type = CASE WHEN payload ? 'type' THEN EXCLUDED.type ELSE daily_items.type END, compound_id = CASE WHEN payload ? 'compound_id' THEN EXCLUDED.compound_id ELSE daily_items.compound_id END, note = CASE WHEN payload ? 'note' THEN EXCLUDED.note ELSE daily_items.note END, dose = CASE WHEN payload ? 'dose' THEN EXCLUDED.dose ELSE daily_items.dose END, time_min = CASE WHEN payload ? 'time_min' THEN EXCLUDED.time_min ELSE daily_items.time_min END, start_day = CASE WHEN payload ? 'start_day' THEN EXCLUDED.start_day ELSE daily_items.start_day END, days_mask = CASE WHEN payload ? 'days_mask' THEN EXCLUDED.days_mask ELSE daily_items.days_mask END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_items.position END, on_hand_total = CASE WHEN payload ? 'on_hand_total' THEN EXCLUDED.on_hand_total ELSE daily_items.on_hand_total END, per_day = CASE WHEN payload ? 'per_day' THEN EXCLUDED.per_day ELSE daily_items.per_day END, vial = CASE WHEN payload ? 'vial' THEN EXCLUDED.vial ELSE daily_items.vial END, supply_word = CASE WHEN payload ? 'supply_word' THEN EXCLUDED.supply_word ELSE daily_items.supply_word END, site = CASE WHEN payload ? 'site' THEN EXCLUDED.site ELSE daily_items.site END, mixed = CASE WHEN payload ? 'mixed' THEN EXCLUDED.mixed ELSE daily_items.mixed END;
+      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','app_id','name','kind','type','compound_id','note','dose','time_min','start_day','end_day','days_mask','position','on_hand_total','per_day','vial','supply_word','site','mixed'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['app_id','name','kind','type','compound_id','note','dose','time_min','start_day','end_day','days_mask','position','on_hand_total','per_day','vial','supply_word','site','mixed'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
+      INSERT INTO public.daily_items (owner_id, id, updated_at, deleted_at, device_id, app_id, name, kind, type, compound_id, note, dose, time_min, start_day, end_day, days_mask, position, on_hand_total, per_day, vial, supply_word, site, mixed) SELECT owner_id, id, updated_at, deleted_at, device_id, app_id, name, kind, type, compound_id, note, dose, time_min, start_day, end_day, days_mask, position, on_hand_total, per_day, vial, supply_word, site, mixed FROM jsonb_populate_record(NULL::public.daily_items, payload)
+      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, app_id = CASE WHEN payload ? 'app_id' THEN EXCLUDED.app_id ELSE daily_items.app_id END, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_items.name END, kind = CASE WHEN payload ? 'kind' THEN EXCLUDED.kind ELSE daily_items.kind END, type = CASE WHEN payload ? 'type' THEN EXCLUDED.type ELSE daily_items.type END, compound_id = CASE WHEN payload ? 'compound_id' THEN EXCLUDED.compound_id ELSE daily_items.compound_id END, note = CASE WHEN payload ? 'note' THEN EXCLUDED.note ELSE daily_items.note END, dose = CASE WHEN payload ? 'dose' THEN EXCLUDED.dose ELSE daily_items.dose END, time_min = CASE WHEN payload ? 'time_min' THEN EXCLUDED.time_min ELSE daily_items.time_min END, start_day = CASE WHEN payload ? 'start_day' THEN EXCLUDED.start_day ELSE daily_items.start_day END, end_day = CASE WHEN payload ? 'end_day' THEN EXCLUDED.end_day ELSE daily_items.end_day END, days_mask = CASE WHEN payload ? 'days_mask' THEN EXCLUDED.days_mask ELSE daily_items.days_mask END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_items.position END, on_hand_total = CASE WHEN payload ? 'on_hand_total' THEN EXCLUDED.on_hand_total ELSE daily_items.on_hand_total END, per_day = CASE WHEN payload ? 'per_day' THEN EXCLUDED.per_day ELSE daily_items.per_day END, vial = CASE WHEN payload ? 'vial' THEN EXCLUDED.vial ELSE daily_items.vial END, supply_word = CASE WHEN payload ? 'supply_word' THEN EXCLUDED.supply_word ELSE daily_items.supply_word END, site = CASE WHEN payload ? 'site' THEN EXCLUDED.site ELSE daily_items.site END, mixed = CASE WHEN payload ? 'mixed' THEN EXCLUDED.mixed ELSE daily_items.mixed END;
       SELECT pg_catalog.jsonb_build_object('table','daily_items',
         'owner_id',t.owner_id,'id',t.id,'updated_at',t.updated_at,
         'deleted_at',t.deleted_at,'device_id',t.device_id,

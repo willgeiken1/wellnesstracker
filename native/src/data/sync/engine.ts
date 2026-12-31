@@ -102,6 +102,9 @@ export class SyncEngine {
         if (!this.active) return;
         repository.finishRoutineJoin();
       }
+      // What this phone changed may have been removed elsewhere meanwhile, so that is fetched before it goes up (routineWinner).
+      const changed=new Set(repository.pending(true).map(p=>p.row.table));
+      for (const table of syncedRoutineTables) if (changed.has(table) && table!=='daily_logs') await this.pullTable(table);
       const pending=repository.pending(true);
       for (let i=0;i<pending.length;i+=100) {
         if (!this.active) return;

@@ -75,6 +75,9 @@ export interface RoutineChoice { on: boolean; epoch: number }
 export interface RoutineSync { state: 'hidden' | 'ask' | 'phone' | 'joining' | 'on'; existing: boolean }
 /** The account and time this phone joined: rows older than `at` were made before the account's copy was seen. */
 interface RoutineJoin { epoch: number; at: number; done: boolean }
+/** Where a removal stays although another phone, not knowing, changed the row later (routineWinner). */
+const REMOVAL_WINS: readonly Table[] = ['daily_items', 'daily_compounds', 'daily_placements'];
+const isRemoved = (row: Row) => row.deleted_at !== null;
 const ROUTINE_SERVER = 'routines:server', ROUTINE_ANSWER = 'routines:answer', ROUTINE_JOIN = 'routines:join';
 /** Corrupt-marker escape only: erase every namespace in one atomic transaction, and the Health store. */
 export function wipeAllOwners(db: ExpoSQLiteDatabase, health?: ExpoSQLiteDatabase) {
@@ -276,6 +279,7 @@ export class Repository {
       if (previous && compareRows(row, previous) <= 0) return;
       this.atomic(() => {
         row = this.write(row);
+        if (REMOVAL_WINS.includes(row.table) && previous && isRemoved(previous) && !isRemoved(row)) this.setState(this.broughtBackKey(row.table,row.id),'1');
         if (hasGatedColumns(row.table)) {
           const now = (key: string) => row.data[key] ?? null, before = (key: string) => previous?.data[key] ?? null;
           const changed = gatedColumns(row.table).filter(key => now(key) !== before(key));
@@ -539,6 +543,7 @@ export class Repository {
           this.setState('clock',String(Math.max(Number(this.state('clock') ?? 0),remote.updated_at)));
         }
         this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${item.row.table} AND row_id=${item.row.id} AND revision=${item.revision}`);
+        if (REMOVAL_WINS.includes(item.row.table) && !this.waiting(item.row.table,item.row.id)) this.dropState(this.broughtBackKey(item.row.table,item.row.id));
         // It went up with its held-back values, and nothing newer waits: the account has been told.
         if (this.syncFlags.syncedV1Columns && hasGatedColumns(item.row.table) && !this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${item.row.table} AND row_id=${item.row.id}`)) {
           this.dropState(this.unsentKey(item.row.table,item.row.id));
@@ -621,6 +626,25 @@ export class Repository {
     });
     return true;
   }
+  private waiting(table: Table, id: string) {
+    return !!this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${id}`);
+  }
+  /** Set when this phone takes back a removal it knows of (Undo, a restored backup), until the account has that. */
+  private broughtBackKey(table: Table, id: string) { return `brought-back:${table}:${id}`; }
+  /**
+   * Routines only: which side stays when one phone removed something and the other, not knowing, changed it. The later save
+   * would bring a removed item back, so there the removal stays, whichever came last. A person's own type is the other way
+   * round: it goes with its last item, so one that an item here still has stays. Undefined: the later save stays, as everywhere.
+   */
+  private routineWinner(local: Row, remote: Row): 'local' | 'remote' | undefined {
+    if (local.table === 'daily_types' && (local.deleted_at === null) !== (remote.deleted_at === null)) {
+      const used = this.db.get(sql`SELECT 1 FROM daily_items WHERE owner_id=${this.owner} AND deleted_at IS NULL AND type=${`type_${local.id}`} LIMIT 1`);
+      return !used ? undefined : local.deleted_at === null ? 'local' : 'remote';
+    }
+    if (!REMOVAL_WINS.includes(local.table) || isRemoved(local) === isRemoved(remote) || !this.waiting(local.table,local.id)) return undefined;
+    if (isRemoved(local)) return 'local';
+    return this.state(this.broughtBackKey(local.table,local.id)) === undefined ? 'remote' : undefined;
+  }
   private dormantKey(table: Table, id: string) { return `dormant-v1:${table}:${id}`; }
   private dormantFields(table: Table, id: string): readonly string[] | undefined {
     const value = this.state(this.dormantKey(table,id));
@@ -698,7 +722,16 @@ export class Repository {
         // Joining: where the account and this phone both have an entry from before, the account's copy stays. Which was
         // saved last says nothing then: a restored backup carries the time it was restored, not when it was made.
         const accountWins = !!join && !join.done && !!local && local.updated_at <= join.at && revision(local) !== revision(row);
-        const order = accountWins ? 1 : local ? compareRows(row,local) : 1;
+        const winner = join && local && !accountWins ? this.routineWinner(local,row) : undefined;
+        if (winner === 'local' && compareRows(row,local!) > 0) {
+          // It goes up again, just newer than the server's.
+          const sent = this.write({...local!,updated_at:row.updated_at+1,device_id:this.device,deleted_at:local!.deleted_at === null ? null : row.updated_at+1});
+          clock = Math.max(clock,sent.updated_at);
+          this.db.run(sql`INSERT INTO sync_outbox(owner_id,table_name,row_id,revision) VALUES(${this.owner},${table},${row.id},${revision(sent)}) ON CONFLICT(owner_id,table_name,row_id) DO UPDATE SET revision=excluded.revision`);
+          continue;
+        }
+        const theirs = accountWins || winner === 'remote';
+        const order = theirs ? 1 : local ? compareRows(row,local) : 1;
         // Refill only unauthored gated fields, even for a newer pending base edit.
         const dormant = this.syncFlags.syncedV1Columns ? this.dormantFields(table,row.id) : undefined;
         const hydrate = local && this.syncFlags.syncedV1Columns && (dormant ||
@@ -710,7 +743,7 @@ export class Repository {
           if (local) this.retainLosingVersion(local,row);
           const merged = mergeSyncRow(row,local,this.syncFlags);
           this.write(canonicalPulledRow({...merged,data:{...merged.data,...Object.fromEntries(unsent.map(key=>[key,local!.data[key]]))}}));
-          if (accountWins) this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`);
+          if (theirs) this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`);
           // An OFF merge retains local gated values even when the server base
           // wins. Mark them regardless of an older ON revision in the outbox.
           if (!this.syncFlags.syncedV1Columns && hasGatedColumns(table) && row.deleted_at === null) {
