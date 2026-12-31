@@ -3,14 +3,14 @@ import { TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { router, useNavigation, type NativeStackNavigationOptions } from 'expo-router';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 import { SvgText } from '@/components/svg-text';
-import { EmptyState, Icon, KitText, Sheet, SheetHeader, Tappable, alpha, font, useKit } from '@/components/kit';
+import { Button, EmptyState, Icon, KitText, Sheet, SheetHeader, Tappable, alpha, font, useKit } from '@/components/kit';
 import { GRABBER_ROOM } from '@/components/sheet';
 import { largeSheet } from '../navigation/presentation';
 import { capitals } from '@/components/kit-style';
 import { tokens } from '@/design/tokens';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
-import { nudge, pretty, parseAmt, smallSteps, stepsFor } from './model';
+import { MAX_TYPE_NAME, cleanTypeName, nudge, pretty, parseAmt, smallSteps, stepsFor } from './model';
 
 /* The frame and the small parts the Routines sheets share (`.rt-sheet` and friends in the mockup). */
 
@@ -53,9 +53,9 @@ export function useRt() {
 }
 
 /** A Routines sheet: the big title with a round close button pinned at the top, then the blocks 16 pt apart. */
-export function RtSheet({ header, children, testID }: { header: ReactNode; children: ReactNode; testID?: string }) {
+export function RtSheet({ header, children, testID, footer, gap = 16 }: { header: ReactNode; children: ReactNode; testID?: string; /** A button pinned under the list. */ footer?: ReactNode; gap?: number }) {
   // The mockup keeps its header inside the 16 pt grid, so the first block sits a gap below it.
-  return <Sheet header={header} gap={16} testID={testID}><View />{children}</Sheet>;
+  return <Sheet header={header} footer={footer} gap={gap} testID={testID}>{gap ? <View /> : null}{children}</Sheet>;
 }
 
 /** The sheet's title row (`.rt-shd`): 700 24 pt, a 32 pt close button, and an optional back link above the title. */
@@ -95,6 +95,18 @@ export function Blk({ children, gap = 8, style }: { children: ReactNode; gap?: n
 /** The muted help line (`.rt-help`). */
 export function Help({ children, size = 12.5, style }: { children: ReactNode; size?: number; style?: object }) {
   return <KitText weight={500} size={size} lineHeight={1.45} color="text-muted" style={style}>{children}</KitText>;
+}
+
+/** A type's name and its button, side by side (`.rt-ntf`): New type in Add item, and Rename on the type's tab. */
+export function TypeField({ initial = '', label, onSave, testID }: { initial?: string; label: string; onSave: (name: string) => void; testID: string }) {
+  const c = useKit().c, rt = useRt(), [name, setName] = useState(initial), empty = !cleanTypeName(name);
+  const save = () => { if (!empty) onSave(cleanTypeName(name)); };
+  return <View style={{ flexDirection: 'row', gap: 8 }}>
+    <TextInput testID={testID} accessibilityLabel={t('routinesTypeNameLabel')} value={name} onChangeText={setName} maxLength={MAX_TYPE_NAME} autoFocus autoComplete="off" returnKeyType="done" onSubmitEditing={save}
+      placeholder={t('routinesNameType')} placeholderTextColor={c['text-muted']} selectionColor={c.accent} cursorColor={c.accent}
+      style={[font(600, 16), { flex: 1, minWidth: 0, minHeight: 44, color: c.text, backgroundColor: rt.raised, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, boxShadow: rt.edge }]} />
+    <Button testID={`${testID}-save`} size="sm" color="sleep" label={label} disabled={empty} onPress={save} style={{ minHeight: 44 }} />
+  </View>;
 }
 
 /** The sheet's main button (`.rt-cta`): a 52 pt pill, the accent unless a colour is given. */

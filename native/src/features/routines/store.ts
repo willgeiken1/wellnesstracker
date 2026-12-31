@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { useAwayStore } from '@/features/shell/scene-away';
 import type { Repository } from '@/data/repository';
 import {
-  ALL_DAYS, MAX_ON_HAND, clock, cleanTypeName, demoState, emptyState, itemById, normalize, nowOf, pretty, rById, typeByName,
+  ALL_DAYS, MAX_ON_HAND, TICK, clock, cleanTypeName, demoState, emptyState, itemById, normalize, nowOf, pretty, rById, typeByName,
   type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type Now, type Routine, type RoutineColor, type RoutinesState,
 } from './model';
 import { dropWhenOwnerChanges } from '@/core/session-memory';
@@ -59,8 +59,6 @@ export interface RoutinesStore {
 }
 
 function onHandStep(i: Item) { return i.vial ? 1 : i.perDay ? (i.unit === 'g' ? (i.amt ?? 1) : 1) : 0; }
-/** What a check-off's row says. */
-const TICK = 'Tick when done';
 /** The typed count, inside the most it can be. */
 const handOf = (d: Pick<NewItem, 'hand'>) => Math.min(MAX_ON_HAND, Number(d.hand) || 0);
 /** What a day uses of a new supply, the same as a tick takes off: the dose for a powder kept in grams, otherwise one. */

@@ -49,7 +49,7 @@ const DESIGN: [string, string, Want, Record<string, unknown>?][] = [
   ['sleep', 'progress/sleep', 'push'], ['sleep-pillar', 'sleep', 'push'], ['body', 'progress/body', 'push'], ['photos', 'progress/photos', 'push'],
   ['log-weight', 'progress/log-weight', 'card'], ['photo-capture', 'progress/photo-capture', 'large'],
   ['measurements', 'progress/measurements', 'large'], ['export', 'progress/export', 'large'],
-  ['routine-detail', 'routines/detail', 'push'], ['add-item', 'routines/add', 'large'], ['converter', 'routines/converter', 'large'],
+  ['routine-detail', 'routines/detail', 'push'], ['add-item', 'routines/add', 'large'], ['item-pick', 'routines/pick', 'large'], ['converter', 'routines/converter', 'large'],
   ['pause-routine', 'routines/pause', 'large'], ['routines-reorder', 'routines/reorder', 'push'],
   ['routine-history', 'routines/history', 'push'], ['new-routine', 'routines/new', 'large'],
   ['settings', 'settings', 'push'],

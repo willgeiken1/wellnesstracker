@@ -380,20 +380,6 @@ const Supplies: Body = ({ p, c }) => {
 };
 
 /* 8. Peptides */
-const SITES: [string, string, string, number][] = [['L abdomen', 'Abdomen', 'Left', 0], ['R abdomen', 'Abdomen', 'Right', 1], ['L thigh', 'Thigh', 'Left', 4], ['R thigh', 'Thigh', 'Right', 2]];
-function Sites({ h, n }: { h: number; n: Now }) {
-  const k = useKit(), rest = SITES.slice().sort((a, b) => b[3] - a[3])[0];
-  const ago = (d: number) => (d === 0 ? t('routinesToday') : d === 1 ? t('routinesYesterday') : WD[((n.wd - d) % 7 + 7) % 7]);
-  return <View style={{ flexDirection: 'row', gap: 6 }}>{SITES.map(x => {
-    const isRest = x === rest;
-    return <View key={x[0]} accessible accessibilityLabel={`${x[0]}, last used ${ago(x[3])}`} style={{ flex: 1, minWidth: 0, height: h, paddingHorizontal: 9, justifyContent: 'center', gap: 3, borderRadius: 14,
-      backgroundColor: k.dark ? k.c['surface-2'] : k.c.surface, borderWidth: isRest ? 1.5 : k.dark ? 0 : 1, borderColor: isRest ? k.c.sleep : k.c.hair }}>
-      <Kick size={9} color={isRest ? k.c.sleep : x[3] === 0 ? 'text' : undefined}>{isRest ? t('routinesRested') : ago(x[3])}</Kick>
-      <KitText weight={600} size={12.5} lineHeight={1.15} numberOfLines={1}>{x[1]}</KitText>
-      <KitText weight={500} size={11} color="text-muted" numberOfLines={1}>{x[2]}</KitText>
-    </View>;
-  })}</View>;
-}
 const PeptidesTile: Body = ({ p, c }) => {
   const k = useKit(), { s, n } = c, ps = peptides(s, n, c.c24), color = k.c.sleep;
   if (!ps.length) return <View style={[col, { justifyContent: 'flex-end' }]}><Title>{t('routinesNoPeptides')}</Title>
@@ -422,16 +408,13 @@ const PeptidesTile: Body = ({ p, c }) => {
     </View>;
   }
   if (p.size === 'M') {
-    if (p.options.show === 'sites') return <View style={[col, { justifyContent: 'flex-end' }]}><Sites h={70} n={n} /><Sub style={{ marginTop: 8 }}>{fill(t('routinesLastUsed'), { site: SITES[0][0] })}</Sub></View>;
     return <View style={[col, { justifyContent: 'space-between' }]}>{ps.slice(0, 2).map((x, j) => <View key={x.i.id}>{j ? <Hair /> : null}{pepRow(x)}</View>)}</View>;
   }
   return <View style={col}>
-    {ps.slice(0, 2).map((x, j) => <View key={x.i.id}>{j ? <Hair /> : null}{pepRow(x)}</View>)}
-    <View style={[auto, { flexDirection: 'row', alignItems: 'center', marginBottom: 8 }]}>
-      <Kick style={{ flex: 1 }}>{t('routinesInjectionSites')}</Kick>
+    {ps.slice(0, 3).map((x, j) => <View key={x.i.id}>{j ? <Hair /> : null}{pepRow(x)}</View>)}
+    <View style={[auto, { flexDirection: 'row' }]}>
       <TBtn kind="ghost" color={color} icon="rt-conv" label={t('routinesUnitConverter')} h={28} fs={12.5} live={c.live} onPress={() => routinesRoutes.converter()} />
     </View>
-    <Sites h={62} n={n} />
   </View>;
 };
 
@@ -538,7 +521,7 @@ const TILES: Record<string, { render: Body; meta?: (p: TileRenderProps) => strin
   adherence: { render: Adherence, meta: p => { const d = read(); if (!d) return ''; return p.options.which && p.options.which !== 'all' ? whichName(d.s, p.options.which) : range30(d.n); }, open: o => routinesRoutes.history(o.which && o.which !== 'all' ? o.which : 'all') },
   streak: { render: Streak, meta: () => t('routinesDaysInARow'), open: o => routinesRoutes.history(o.which && o.which !== 'all' ? o.which : 'all') },
   supplies: { render: Supplies, meta: p => { const d = read(); if (!d) return ''; const low = supplies(d.s).filter(x => x.days < (+(p.options.flag ?? 10) || 10)).length; return low ? fill(t('routinesNLow'), { n: low }) : t('routinesAllStocked'); }, open: (_o, at) => toSection('supplements', at) },
-  peptides: { render: PeptidesTile, meta: p => { if (p.options.show === 'sites' && p.size === 'M') return t('routinesLastUsedMeta'); const d = read(); const v = d ? byType(d.s, 'Peptide').length : 0; return plural(v, t('routinesVial'), t('routinesVials')); }, open: (_o, at) => toSection('peptides', at) },
+  peptides: { render: PeptidesTile, meta: () => { const d = read(); const v = d ? byType(d.s, 'Peptide').length : 0; return plural(v, t('routinesVial'), t('routinesVials')); }, open: (_o, at) => toSection('peptides', at) },
   meds: { render: Meds, meta: () => { const d = read(); if (!d) return ''; const l = byType(d.s, 'Medication'); return l.length ? fill(t('routinesNOfM'), { n: l.filter(i => isDone(d.s, d.n, i)).length, m: l.length }) : ''; }, open: (_o, at) => toSection('medications', at) },
   week: { render: Week, meta: p => { const d = read(); if (!d) return ''; const w = weekData(d.s, d.n, p.options.span === 'ahead'); const a = w[0].day, b = w[6].day; return `${monthDay(a)} to ${dateOf(a).getMonth() !== dateOf(b).getMonth() ? monthDay(b) : dateOf(b).getDate()}`; }, open: () => routinesRoutes.history() },
   tools: { render: Tools, open: () => routinesRoutes.reorder() },

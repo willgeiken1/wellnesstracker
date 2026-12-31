@@ -15,7 +15,7 @@ import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import {
-  addDays, count, currentPause, daysLabel, h12, hist, monthDay, nextItem, rById, rItems, shortDate, stats, win, win12,
+  addDays, count, currentPause, daysLabel, h12, hist, historyItems, monthDay, nextItem, rById, rItems, shortDate, stats, win, win12,
   type DayState,
 } from './model';
 import { routinesRoutes } from './nav';
@@ -185,7 +185,7 @@ export function RoutineHistory({ store, initial }: { store: RoutinesStore; initi
   const k = useKit(), { s, n } = useRoutines(store), c24 = useClockUnit() === '24';
   const [which, setWhich] = useState(initial === 'all' || rById(s, initial) ? initial : 'all');
   const [sel, setSel] = useState<{ key: string; text: string } | null>(null);
-  const items = useMemo(() => s.items.filter(i => i.routines.length && (which === 'all' || i.routines.includes(which))).sort((a, b) => a.h - b.h), [s, which]);
+  const items = useMemo(() => historyItems(s, which, n), [s, which, n]);
   const st = stats(s, items, n), pcts = st.days.map(x => (x.s ? Math.round((x.d / x.s) * 100) : 0));
   const first = addDays(n.day, -29), mid = addDays(n.day, -14);
   return <Page testID="routine-history" bar={<NavBar back={t('routinesTitle')} title={t('routinesHistory')} />}>
@@ -213,7 +213,7 @@ export function RoutineHistory({ store, initial }: { store: RoutinesStore; initi
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 1, minWidth: 0 }}>
             <KitText weight={600} size={15.5} numberOfLines={1} style={{ flexShrink: 1 }}>{i.name}</KitText>
-            <KitText weight={500} size={13} color="text-muted" numberOfLines={1} style={{ marginLeft: 6, flexShrink: 0 }}>{`${i.dose} · ${h12(i.h, c24)}`}</KitText>
+            <KitText weight={500} size={13} color="text-muted" numberOfLines={1} style={{ marginLeft: 6, flexShrink: 0 }}>{i.ended ? (i.ended >= n.day ? t('routinesRemovedToday') : fill(t('routinesRemovedOn'), { day: monthDay(i.ended) })) : `${i.dose} · ${h12(i.h, c24)}`}</KitText>
           </View>
           <KitText weight={700} size={15} numeric>{sch ? `${Math.round((dn / sch) * 100)}%` : t('routinesNew')}</KitText>
         </View>

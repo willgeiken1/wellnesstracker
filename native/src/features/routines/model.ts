@@ -15,6 +15,8 @@ export type OwnTypeId = `type_${string}`;
 export type ItemType = BuiltInType | OwnTypeId;
 /** A type the person made. It exists while an item has it, removed items included. */
 export interface OwnType { id: OwnTypeId; name: string }
+/** What a check-off's row says where an amount would be. */
+export const TICK = 'Tick when done';
 /** The most letters a type's name takes. */
 export const MAX_TYPE_NAME = 20;
 export type ItemKind = 'dose' | 'check';
@@ -199,7 +201,8 @@ export const ownTypes = (s: RoutinesState) => (s.types ?? []).filter(ty => s.ite
 export const ownTypeName = (s: RoutinesState, type: ItemType) => s.types?.find(ty => ty.id === type)?.name ?? null;
 /** A name as a type keeps it: one line, single spaces, at most MAX_TYPE_NAME letters. */
 export const cleanTypeName = (name: string) => name.trim().replace(/\s+/g, ' ').slice(0, MAX_TYPE_NAME).trim();
-const sameWord = (a: string, b: string) => a.toLowerCase().replace(/s$/, '') === b.toLowerCase().replace(/s$/, '');
+/** Whether two names are one word, whatever their capitals or a last s. */
+export const sameWord = (a: string, b: string) => a.toLowerCase().replace(/s$/, '') === b.toLowerCase().replace(/s$/, '');
 /** The type that already goes by a name, whatever its capitals or a last s, so a person never gets two of one. */
 export function typeByName(s: RoutinesState, name: string): ItemType | null {
   const want = cleanTypeName(name);
