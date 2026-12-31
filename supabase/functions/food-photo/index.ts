@@ -7,6 +7,7 @@
 import { cors, Friendly, json, requireUser, shownError } from "../_shared/http.ts";
 import { FOOD_MODEL_ID } from "../_shared/food-model.js";
 import { consumeQuota, PHOTO_KIND, releaseQuota, resolveQuotaDay } from "../_shared/quota.ts";
+import { logFoodProviderFailure } from "../_shared/food-error.js";
 import { callFoodModel } from "../_shared/strip.ts";
 
 const MODEL = (Deno.env.get("FOOD_MODEL") ?? "").trim() || FOOD_MODEL_ID;
@@ -69,7 +70,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify(body),
     }));
     if (!res.ok) {
-      console.error("Claude API error", res.status, await res.text());
+      await logFoodProviderFailure(res);
       throw new Friendly("The food analysis service didn't respond. Try again in a moment.");
     }
     // The model has answered, so the call is paid for. From here on a failure keeps the count: otherwise a
