@@ -20,7 +20,7 @@
 // the service key.
 import { admin, cors, json, requireUser, userStillExists, wipeStoragePrefix } from "../_shared/http.ts";
 
-import { rowSyncNotSetUp, rowSyncTables } from "../_shared/row-sync.ts";
+import { routineSyncTables, rowSyncNotSetUp, rowSyncTables } from "../_shared/row-sync.ts";
 import { revokeAppleSignIn } from "../_shared/apple-revoke.js";
 
 const KNOWN = [
@@ -131,6 +131,14 @@ async function handle(req: Request): Promise<Response> {
           rowSync = "not_set_up";
           continue;
         }
+        if (error || count !== 0) return json({ error: "Account deletion verification failed." }, 500);
+      }
+      // Routines, once their tables exist (server/row-sync/0003). Until then there is nothing to check, and rowSync says
+      // only how the tables above are. owner_id, because save_choice has no id column.
+      for (const table of routineSyncTables) {
+        const { count, error } = await admin.from(table)
+          .select("owner_id", { count: "exact", head: true }).eq("owner_id", user.id);
+        if (rowSyncNotSetUp(error)) continue;
         if (error || count !== 0) return json({ error: "Account deletion verification failed." }, 500);
       }
     }

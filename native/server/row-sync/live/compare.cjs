@@ -15,6 +15,7 @@ const list = (names) => names.map((n) => `'${n}'`).join(',');
 // roles and expressions, enabled triggers, index definitions, every table privilege of the API roles, the
 // sequence with its settings and privileges, and each function's arguments, security, settings, owner and a
 // hash of its body. compare.sql sets search_path to public first, because deparsed names depend on it.
+// The one trigger 0003 adds to purges is left out, so this holds before and after 0003; live/verify-0003.sql checks it.
 // NOT NULL constraints (contype 'n') are left out: Postgres 18 lists them in pg_constraint and older versions
 // don't, and each column's "not null" fact already compares nullability.
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
@@ -54,7 +55,7 @@ const shape = `
     FROM pg_catalog.pg_policies p JOIN rel ON rel.name = p.tablename WHERE p.schemaname = 'public'
   UNION ALL SELECT 'trigger ' || rel.name || '.' || g.tgname || ' ' || g.tgenabled::text || ' '
        || pg_catalog.md5(pg_catalog.pg_get_triggerdef(g.oid))
-    FROM rel JOIN pg_catalog.pg_trigger g ON g.tgrelid = rel.oid AND NOT g.tgisinternal
+    FROM rel JOIN pg_catalog.pg_trigger g ON g.tgrelid = rel.oid AND NOT g.tgisinternal AND g.tgname <> 'routine_sync_purge'
   UNION ALL SELECT 'index ' || i.tablename || '.' || i.indexname || ' ' || pg_catalog.md5(i.indexdef)
     FROM pg_catalog.pg_indexes i JOIN rel ON rel.name = i.tablename WHERE i.schemaname = 'public'
   UNION ALL SELECT 'grant ' || api.role || ' ' || rel.name || ' '

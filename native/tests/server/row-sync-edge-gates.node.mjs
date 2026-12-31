@@ -104,16 +104,17 @@ test('purge rejects invalid contract before side effects and requires verified u
   const handle=endpoint('../../../supabase/functions/purge-range/index.ts',admin,{}, {unauthorized:true});
   assert.equal((await handle(body)).status,401);assert.deepEqual(calls,[]);
 });
-test('F3 checks all 23 tables with admin exact HEAD counts after hard delete, including not-found retries',async()=>{
+test('F3 checks all 23 tables, then the routine tables, with admin exact HEAD counts after hard delete, including not-found retries',async()=>{
   for(const alreadyDeleted of [false,true]) {
     const {admin,calls}=mockAdmin({alreadyDeleted});const handle=endpoint('../../../supabase/functions/delete-account/index.ts',admin,{});
     assert.equal((await handle({confirm:'DELETE',expectedUserId:A})).status,200);
-    const selects=calls.filter(c=>c[0]==='select');assert.equal(selects.length,23);
-    const {rowSyncTables}=requireTsRowSync();assert.deepEqual(selects.map(c=>c[1]),Array.from(rowSyncTables));
-    for(const c of selects){assert.equal(c[2],'id');assert.equal(c[3].count,'exact');assert.equal(c[3].head,true);}
+    const selects=calls.filter(c=>c[0]==='select');
+    const {rowSyncTables,routineSyncTables}=requireTsRowSync();assert.equal(rowSyncTables.length,23);
+    assert.deepEqual(selects.map(c=>c[1]),[...rowSyncTables,...routineSyncTables]);
+    for(const c of selects){assert.equal(c[2],routineSyncTables.includes(c[1])?'owner_id':'id');assert.equal(c[3].count,'exact');assert.equal(c[3].head,true);}
     assert.ok(calls.indexOf(selects[0])>calls.findIndex(c=>c[0]==='deleteUser'));
-    for(const table of rowSyncTables) assert.ok(calls.some(c=>c[0]==='eq'&&c[1]===table&&c[2]==='owner_id'&&c[3]===A));
-    assert.ok(!calls.some(c=>c[0]==='delete'&&rowSyncTables.includes(c[1])));
+    for(const table of [...rowSyncTables,...routineSyncTables]) assert.ok(calls.some(c=>c[0]==='eq'&&c[1]===table&&c[2]==='owner_id'&&c[3]===A));
+    assert.ok(!calls.some(c=>c[0]==='delete'&&[...rowSyncTables,...routineSyncTables].includes(c[1])));
   }
 });
 test('delete-account erases nothing unless the request names the signed-in account, and says its contract',async()=>{
