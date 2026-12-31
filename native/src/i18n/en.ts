@@ -1656,7 +1656,7 @@ export const en = {
   routinesFromTabs: 'From your tabs',
   // Backticks: a quote mark right after the word from reads as an import to the source scans in tests.
   routinesFromLibrary: 'From the library', routinesLibrary: 'Library', routinesLibrarySub: 'Common names, so you don’t have to type',
-  routinesAddItems: 'Add items', routinesYourTabs: 'Your tabs', routinesPickFrom: 'Where to pick from', routinesSearch: 'Search', routinesSearchItems: 'Search items', routinesHabits: 'Habits',
+  routinesAddItems: 'Add items', routinesYourTabs: 'Your tabs', routinesPickFrom: 'Items to show', routinesSearch: 'Search', routinesSearchItems: 'Search items', routinesHabits: 'Habits',
   routinesInRoutine: 'In {name}', routinesSavedIn: 'Saved in {name}', routinesSaveTo: 'Save {name} to {tab}', routinesUnsaveFrom: 'Remove {name} from {tab}', routinesSavedTo: '{name} saved to {tab}',
   routinesAddNItems: 'Add {n} items', routinesAddOneItem: 'Add 1 item', routinesPickToAdd: 'Pick items to add', routinesNoMatch: 'Nothing matches. You can add it by name in Add item.', routinesNoneOnTabs: 'Nothing on your tabs yet.',
   routinesTakeOut: 'Take out {name}',

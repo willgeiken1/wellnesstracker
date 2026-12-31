@@ -20,7 +20,7 @@ import { pickKey, splitPicks, type Picked } from './library';
 import { closeRoutines, routinesRoutes, routinesTab } from './nav';
 import { Blk, ClearPill, Cta, DoseCard, Gauge, Help, Lbx, Nudges, Readout, RtSheet, SheetTitle, TypeField, UnitSeg, useRt } from './route-parts';
 import { useRoutines, type NewItem, type RoutinesStore } from './store';
-import { routinesTabs, tabOf, typeIcon, typeName } from './type-tabs';
+import { routinesTabs, tabOf, typeIcon, typeLetter, typeName } from './type-tabs';
 
 /* The four Routines sheets: Add item, Unit converter, Pause routine and New routine. */
 
@@ -293,7 +293,7 @@ function TypeCircle({ label, icon, own, on, onPress }: { label: string; icon?: I
   return <Tappable dim="fill" accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={label} onPress={onPress} style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 6 }}>
     <View style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, borderColor: on ? c.sleep : c['hair-2'], backgroundColor: on ? c.sleep : 'transparent',
       alignItems: 'center', justifyContent: 'center', boxShadow: on ? 'inset 0 -3px 0 rgba(20,20,20,0.12)' : undefined }}>
-      {icon ? <Icon name={icon} size={20} color={ink} /> : <KitText weight={700} size={17} color={ink}>{label.charAt(0).toUpperCase()}</KitText>}
+      {icon ? <Icon name={icon} size={20} color={ink} /> : <KitText weight={700} size={17} color={ink}>{typeLetter(label)}</KitText>}
     </View>
     {/* As `.rt-type`, one of the app's names may run wider than its column ("Supplement"): it sits centred in a box wider than the column. A name the person typed wraps inside it. */}
     <View style={{ width: own ? '100%' : 80, alignSelf: 'center', alignItems: 'center' }}>

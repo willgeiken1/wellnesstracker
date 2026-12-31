@@ -14,6 +14,8 @@ const isBuiltIn = (type: ItemType): type is BuiltInType => (ITEM_TYPES as readon
 
 export const typeIcon = (type: BuiltInType) => ICON[type];
 export const typeName = (type: BuiltInType) => NAME[type];
+/** What stands for a type of the person's own in its circle: its first letter. */
+export const typeLetter = (name: string) => name.charAt(0).toUpperCase();
 /** The icon of an item's row on its tab: a tick for habits and the person's own types. */
 export const rowIcon = (type: ItemType): IconName => (isBuiltIn(type) && type !== 'Other' ? ICON[type] : 'rt-checkc');
 /** The tab an item of this type sits on. */

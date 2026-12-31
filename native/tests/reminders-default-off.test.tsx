@@ -170,7 +170,11 @@ describe('turning a reminder on in Settings', () => {
     await fireEvent.press(screen.getByTestId('reminders-workoutTime'));
     const wheel = (part: string) => screen.getByTestId(`reminders-workoutTime-wheel-${part}`);
     expect(['hour', 'minute', 'half'].map(x => wheel(x).props.accessibilityValue.text)).toEqual(['5', '30', 'PM']);
-    const spin = (part: string, line: number) => fireEvent.scroll(screen.getByTestId(`reminders-workoutTime-wheel-${part}-list`), { nativeEvent: { contentOffset: { x: 0, y: 36 * line } } });
+    // One line's height is what the wheel snaps to; it grows with the text size.
+    const spin = (part: string, line: number) => {
+      const list = screen.getByTestId(`reminders-workoutTime-wheel-${part}-list`);
+      return fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: list.props.snapToInterval * line } } });
+    };
     // Hours read 12, 1, 2 … so seven is line 7; the minutes go in fives.
     await spin('hour', 7); await spin('minute', 1); await spin('half', 0);
     await waitFor(() => expect(saved(repo).rem.workoutTime).toBe('7:05 AM'));

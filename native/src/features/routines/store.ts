@@ -176,7 +176,8 @@ export function createRoutinesStore(io: { get(): unknown; save(s: RoutinesState)
         i.h = timeOf(s, d, i.h);
         i.name = d.name.trim() || i.name;
         i.type = typeFor(s, d, () => `${id}:${clock.now().getTime()}`);
-        i.kind = d.kind; i.routines = [...d.routines]; i.note = d.note;
+        i.kind = d.kind; i.routines = [...d.routines];
+        if (d.note != null || i.note != null) i.note = d.note;
         i.amt = dose ? d.amt : null; i.unit = dose ? d.unit : '';
         // A row's own words ("10 min", "1,000 mg") stay unless the amount they stand for changed.
         if (i.kind !== was.kind || i.amt !== was.amt || i.unit !== was.unit) i.dose = dose ? `${pretty(d.amt)} ${d.unit}` : TICK;

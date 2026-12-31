@@ -250,8 +250,8 @@ describe('a peptide with no count entered', () => {
       routinesTab.set('peptides');
     });
     expect(screen.getByLabelText(/^Peptide C, 2 mg\. Next /)).toBeTruthy();
-    expect(screen.queryByText('of 1')).toBeNull();
-    expect(screen.getByText('of 20')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Peptide C.* doses left/)).toBeNull();
+    expect(screen.getByLabelText(/^Peptide A, 250 mcg, 13 of 20 doses left/)).toBeTruthy();
     await act(async () => { routinesTab.set('routines'); });
   });
 });

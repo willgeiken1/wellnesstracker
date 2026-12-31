@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { router } from 'expo-router';
 import type { Picked } from './library';
 import type { ItemType, OwnTypeId } from './model';
@@ -7,6 +8,8 @@ export type PickAsk = { kind: 'one'; done: (name: string, type: ItemType) => voi
 let pickAsk: PickAsk | null = null;
 /** What the pick sheet was opened for. None when it was opened cold, by a link. */
 export const pickAsked = () => pickAsk;
+/** The same, held for as long as the sheet is open. */
+export const usePickAsked = () => useState(pickAsked)[0];
 
 /** Where the Routines screens and sheets live. */
 export const routinesRoutes = {
