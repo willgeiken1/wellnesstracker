@@ -9,7 +9,7 @@ import { st } from './copy';
 /*
  * The workout's Live Activity as Settings shows it: the Lock Screen card and the Dynamic Island in one of the fifteen looks
  * (features/workout/live-looks.ts), drawn from a sample workout. The same shapes and sizes as the widget
- * (modules/insight-live-activity/widget/WorkoutLooks.swift) and the mockup (lastyles.js); the card is always dark.
+ * (modules/insight-live-activity/ios/widget/WorkoutLooks.swift) and the mockup (lastyles.js); the card is always dark.
  */
 
 export type LookMoment = 'lift' | 'rest' | 'ready' | 'done';
