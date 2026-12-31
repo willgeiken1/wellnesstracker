@@ -67,9 +67,22 @@ test('with the Routines tables: the routines and the answer go too, and nobody e
   expect([await account(OWNER_A), await left(OWNER_A, all)]).toEqual([0, 0]);
   expect([await account(OWNER_B), await left(OWNER_B, all)]).toEqual([1, 5]);
 });
-test('routines left behind are noticed: it does not say the account is gone', async () => {
+const refused = [500, { error: 'Account deletion verification failed.' }];
+const answer = async () => { const response = await deployed(db, [])(request()); return [response.status, await response.json()]; };
+test('a routine left behind is noticed: it does not say all of it is gone', async () => {
   await project(true); await db.exec('ALTER TABLE public.daily_items DROP CONSTRAINT daily_items_owner_id_fkey');
-  expect((await deployed(db, [])(request())).status).toBe(500);
+  expect(await answer()).toEqual(refused);
+});
+test('no access to a Routines table is an error, never nothing left', async () => {
+  await project(true); await db.exec('REVOKE ALL ON public.daily_items FROM service_role');
+  expect(await answer()).toEqual(refused);
+});
+// The checks from before Routines, on the 23 synced tables, hold in both cases too.
+test.each([['without', false], ['with', true]])('%s the Routines tables: a workout left behind, or no access to workouts, is an error', async (_, routines) => {
+  await project(routines); await db.exec('ALTER TABLE public.sessions DROP CONSTRAINT sessions_owner_id_fkey');
+  expect(await answer()).toEqual(refused); await db.close();
+  await project(routines); await db.exec('REVOKE ALL ON public.sessions FROM service_role');
+  expect(await answer()).toEqual(refused);
 });
 test('with row sync off on the server it says nothing about those tables', async () => {
   await project(false); const response = await deployed(db, [], 'false')(request());
