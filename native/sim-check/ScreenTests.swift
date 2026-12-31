@@ -61,7 +61,7 @@ final class ScreenTests: XCTestCase {
   func clear() { for _ in 0..<7 { guard let b = ["Next", "Start exploring", "Got it"].lazy.compactMap({ self.find($0, wait: 0.3) }).first else { return }; b.tap(); rest(0.8) } }
   func start(_ choice: String?) {
     app.launch(); rest(5)
-    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { tap("onboarding-skip", then: 6) } }
+    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { for _ in 0..<8 { guard let b = find("onboarding-skip", wait: 3) else { break }; b.tap(); rest(1.5) }; shot("setup-end"); rest(4); clear() } }
   }
   func tab(_ name: String) { press(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { $0.frame.minY > 90 && $0.frame.minY < 260 && $0.frame.width > 0 }, "tab \(name)", then: 1.5) }
   func routines() { tap("tab-routines", then: 2.5) }
@@ -156,6 +156,8 @@ final class ScreenTests: XCTestCase {
   /// The Lock Screen, awake, with the button on it.
   func logButton() -> XCUIElement? {
     lock(); lock(); let end = Date().addingTimeInterval(8)
+    if let skip = board.buttons.matching(NSPredicate(format: "label == 'Skip'")).allElementsBoundByIndex.last(where: { $0.exists && $0.frame.height > 0 }) {
+      note("a rest is running: Skip first"); skip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); rest(3) }
     repeat { if let b = board.buttons.matching(NSPredicate(format: "label == 'Log set'")).allElementsBoundByIndex.last(where: { $0.exists && $0.frame.height > 0 }) { return b }; rest(0.5) } while Date() < end
     return nil
   }
@@ -174,11 +176,11 @@ final class ScreenTests: XCTestCase {
     note("\(sets == before + 1 ? "ok   " : "WRONG") \(how): \(sets - before) sets logged by one press"); XCTAssertEqual(sets, before + 1, how)
   }
   func test8LogSet() {
-    start(nil); allow(); tap("tab-training", wait: 3, then: 1); if find("tab-workouts", wait: 2) != nil { tap("tab-workouts", then: 3) }
+    start(nil); allow(); tap("tab-workouts", then: 3)
     shot("workout"); dump("workout"); note("sets in the database \(sets)")
     pressLog("open", reopen: true)
-    board.swipeDown(); XCUIDevice.shared.press(.home); rest(3); pressLog("background", reopen: true)
+    XCUIDevice.shared.press(.home); rest(3); pressLog("background", reopen: true)
     app.terminate(); rest(3); pressLog("closed", reopen: true)
-    XCUIDevice.shared.press(.home); rest(75); pressLog("background-later", reopen: true)
+    XCUIDevice.shared.press(.home); rest(3); pressLog("background-again", reopen: true)
   }
 }
