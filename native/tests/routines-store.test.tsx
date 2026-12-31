@@ -1,5 +1,5 @@
 import {
-  MAX_ON_HAND, addDays, bestRun, daysLeft, supplies, clock, convert, demoState, emptyState, hist, markOf, nowOf, peptides, rById, rItems, stats, todayItems, weekData, weekdayOf,
+  MAX_ON_HAND, addDays, bestRun, daysLeft, supplies, clock, convert, demoState, emptyState, hist, historyItems, markOf, nowOf, ownTypes, peptides, rById, rItems, stats, todayItems, typeByName, weekData, weekdayOf,
   type Item, type RoutinesState,
 } from '../src/features/routines/model';
 import { createRoutinesStore, type NewItem } from '../src/features/routines/store';
@@ -339,5 +339,50 @@ describe('unit converter', () => {
   });
   it('refuses mL against a weight', () => {
     expect(convert({ amt: 1, from: 'mL', to: 'mg', vit: 'd3' }).ok).toBe(false);
+  });
+});
+
+describe('changing and removing an item', () => {
+  const fresh = () => createRoutinesStore(memory(() => demoState()).io), now = () => nowOf(), item = (s: RoutinesState, id: string) => s.items.find(i => i.id === id)!;
+
+  it('keeps its own words and the rest of what it had when only its name changes', () => {
+    const store = fresh(), was = item(store.read(), 'mag');
+    store.updateItem('mag', draft({ name: 'Magnesium', type: was.type, amt: was.amt, unit: was.unit, routines: was.routines, hand: String(was.left) }));
+    expect(item(store.read(), 'mag')).toEqual({ ...was, name: 'Magnesium' });
+  });
+
+  it('shows a removed item in History with what was logged, and nothing due after it', () => {
+    const store = fresh(), n = now(), before = hist(store.read(), item(store.read(), 'mag'), n), undo = store.removeItem('mag');
+    const s = store.read(), gone = historyItems(s, 'night', n).at(-1)!;
+    expect(gone).toMatchObject({ id: 'mag', ended: n.day });
+    expect(todayItems(s, n).some(i => i.id === 'mag')).toBe(false);
+    const after = hist(s, gone, n);
+    expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
+    expect(after.at(-1)).toBe('o');
+    // Another routine's history does not list it.
+    expect(historyItems(s, 'morning', n).some(i => i.id === 'mag')).toBe(false);
+    undo();
+    expect(hist(store.read(), item(store.read(), 'mag'), n)).toEqual(before);
+  });
+
+  it('leaves the streak of what is left as it was, or better', () => {
+    const store = fresh(), n = now(), s0 = store.read();
+    const kept = s0.items.filter(i => i.routines.includes('night') && i.id !== 'mag'), was = stats(s0, kept, n);
+    store.removeItem('mag');
+    expect(stats(store.read(), rItems(store.read(), 'night', n, true), n)).toEqual(was);
+  });
+
+  it('gives the person’s own types a tab only while an item has one', () => {
+    const store = fresh(), { item: made } = store.addItem(draft({ type: '', newType: 'Focus' }));
+    expect(ownTypes(store.read())).toEqual([{ id: made.type, name: 'Focus' }]);
+    expect(typeByName(store.read(), ' focus ')).toBe(made.type);
+    expect(typeByName(store.read(), 'boosters')).toBe('Enhancer');
+    store.toggleDone(made.id);
+    const undo = store.removeItem(made.id);
+    // It was logged, so History keeps its type's name; the tab goes, and undo brings it back.
+    expect(ownTypes(store.read())).toEqual([]);
+    expect(store.read().types).toHaveLength(1);
+    undo();
+    expect(ownTypes(store.read())).toHaveLength(1);
   });
 });

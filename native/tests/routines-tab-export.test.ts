@@ -32,6 +32,19 @@ describe('the Routines export', () => {
     expect(lines(buildCsvs(repo, emptyProgress(TODAY, 'kg'), ['rout'], 'all')[2].csv)).toHaveLength(4);
   });
 
+  test('names a type of the person’s own, and a removed item in the history only', () => {
+    const repo = memoryRepository(), s = tabState();
+    s.types = [{ id: 'type_x', name: 'Synthetic focus' }];
+    s.items[0].type = 'type_x';
+    s.past = [{ ...s.items[0], id: 'n2', name: 'Synthetic removed', ended: '2026-11-19' }];
+    s.log['2026-11-18'].n2 = 'd';
+    repo.localSave(ROUTINES_KEY, s);
+    const files = buildCsvs(repo, emptyProgress(TODAY, 'kg'), ['rout'], '30');
+    expect(lines(files[1].csv)).toHaveLength(2);
+    expect(lines(files[1].csv)[1]).toContain('Synthetic stretch,Synthetic focus,');
+    expect(files[2].csv).toContain('2026-11-18,Synthetic removed,Synthetic morning,done,');
+  });
+
   test('writes only the workout routines when the Routines tab has nothing saved', () => {
     expect(buildCsvs(memoryRepository(), emptyProgress(TODAY, 'kg'), ['rout'], 'all').map(f => f.name)).toEqual(['routines.csv']);
   });

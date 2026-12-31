@@ -384,8 +384,10 @@ const PeptidesTile: Body = ({ p, c }) => {
   const k = useKit(), { s, n } = c, ps = peptides(s, n, c.c24), color = k.c.sleep;
   if (!ps.length) return <View style={[col, { justifyContent: 'flex-end' }]}><Title>{t('routinesNoPeptides')}</Title>
     <View style={{ marginTop: 10 }}><TBtn kind="ghost" color={color} icon="plus" label={t('routinesAdd')} live={c.live} onPress={() => routinesRoutes.add({ type: 'Peptide' })} /></View></View>;
-  const gauge = (x: (typeof ps)[number], sz: number) => <RingG size={sz} sw={sz > 50 ? 6 : 5} frac={(x.i.left ?? 0) / (x.i.vial ?? 1)} color={color} label={fill(t('routinesDosesLeft'), { left: x.i.left ?? 0, vial: x.i.vial ?? 0 })}>
-    <KitText weight={700} size={sz > 50 ? 17 : 14} numeric>{x.i.left ?? 0}</KitText></RingG>;
+  const vialOf = (x: (typeof ps)[number]) => x.i.vial ?? Math.max(x.i.left ?? 0, 1);
+  // The ring is there only for a count the person entered.
+  const gauge = (x: (typeof ps)[number], sz: number) => x.i.left == null ? null : <RingG size={sz} sw={sz > 50 ? 6 : 5} frac={x.i.left / vialOf(x)} color={color} label={fill(t('routinesDosesLeft'), { left: x.i.left, vial: vialOf(x) })}>
+    <KitText weight={700} size={sz > 50 ? 17 : 14} numeric>{x.i.left}</KitText></RingG>;
   const week = (x: (typeof ps)[number]) => <View style={{ flexDirection: 'row', gap: 2 }}>{[1, 2, 3, 4, 5, 6, 0].map(w => {
     const on = !x.i.days || x.i.days.includes(w), today = w === n.wd;
     return <View key={w} style={{ width: 13, height: 18, borderRadius: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? color : alpha(k.c['text-muted'], 0.12), borderWidth: today ? 1.4 : 0, borderColor: k.c.text }}>
@@ -403,7 +405,8 @@ const PeptidesTile: Body = ({ p, c }) => {
   if (p.size === 'S') {
     const x = ps[0];
     return <View style={col}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>{gauge(x, 56)}<View style={{ paddingTop: 4 }}><Sub>{fill(t('routinesOfN'), { n: x.i.vial ?? 0 })}</Sub><Sub>{t('routinesDosesWord')}</Sub></View></View>
+      {x.i.left == null ? <Sub>{x.i.dose}</Sub>
+        : <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>{gauge(x, 56)}<View style={{ paddingTop: 4 }}><Sub>{fill(t('routinesOfN'), { n: vialOf(x) })}</Sub><Sub>{t('routinesDosesWord')}</Sub></View></View>}
       <View style={auto}><Title size={13.5}>{x.i.name}</Title><Sub>{x.when}</Sub></View>
     </View>;
   }

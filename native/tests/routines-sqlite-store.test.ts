@@ -183,6 +183,60 @@ describe('each store method writes the rows the next open reads back', () => {
     expect(reopened(repo).items.find(i => i.id === 'fc')!.routines).toEqual(['midday', r.id]);
   });
 
+  test('addRoutine makes an item of each name picked from the library', () => {
+    const r = store.addRoutine({ name: 'Fixture picks', from: 14, to: 15, days: [], color: 'food', items: ['fd'], picks: [{ name: 'Fixture pick', type: 'Supplement' }] });
+    expect(store.read().items.at(-1)).toMatchObject({ name: 'Fixture pick', type: 'Supplement', kind: 'check', amt: null, dose: 'Tick when done', routines: [r.id], h: 14 });
+    // The item that was in no routine takes this one's start.
+    expect(store.read().items.find(i => i.id === 'fd')).toMatchObject({ routines: [r.id], h: 14 });
+    same();
+  });
+
+  test('a type the person makes is a row of its own, follows a rename, and goes with its last item', () => {
+    const { item, undo } = store.addItem(draft({ type: '', newType: ' Fixture  type ', hand: '' }));
+    const type = item.type;
+    expect(store.read().types).toEqual([{ id: type, name: 'Fixture type' }]);
+    expect(tools.live('daily_types')).toBe(1);
+    same();
+    // The same word again picks the type that is there, whatever its capitals.
+    expect(store.addItem(draft({ name: 'Fixture second', type: '', newType: 'fixture TYPES' })).item.type).toBe(type);
+    expect(store.renameType(type, 'Fixture renamed')).toBe(true);
+    expect(store.renameType(type, 'supplement')).toBe(false);
+    expect(reopened(repo).types).toEqual([{ id: type, name: 'Fixture renamed' }]);
+    same();
+    undo();
+    store.removeItem(store.read().items.at(-1)!.id);
+    expect(store.read().types).toBeUndefined();
+    expect(tools.live('daily_types')).toBe(0);
+    same();
+  });
+
+  test('updateItem changes the item and keeps what was logged for it', () => {
+    const log = canon(store.read()).log;
+    store.updateItem('fa', draft({ name: 'Fixture changed', amt: 7, unit: 'mg', routines: ['midday'], time: 13, hand: '12' }));
+    expect(store.read().items[0]).toMatchObject({ id: 'fa', name: 'Fixture changed', amt: 7, dose: '7 mg', routines: ['midday'], h: 13, left: 12 });
+    expect(store.read().log).toEqual(log);
+    same();
+  });
+
+  test('removeItem takes the item away and keeps what was logged; undo puts it back as it was', () => {
+    const before = canon(store.read()), logs = tools.live('daily_logs');
+    const undo = store.removeItem('fa');
+    expect(store.read().items.some(i => i.id === 'fa')).toBe(false);
+    expect(store.read().past).toEqual([expect.objectContaining({ id: 'fa', name: 'Fixture dose A', ended: TODAY })]);
+    expect(store.read().log[addDays(TODAY, -2)].fa).toBe('d');
+    expect(tools.live('daily_logs')).toBe(logs);
+    expect(repo.get('daily_items', itemRowId('fa'))!.data).toMatchObject({ name: 'Fixture dose A', end_day: TODAY });
+    same();
+    undo();
+    expect(canon(store.read())).toEqual(before);
+    same();
+    // With nothing logged there is nothing to keep it for.
+    store.removeItem('fd');
+    expect(store.read().past).toBeUndefined();
+    expect(repo.get('daily_items', itemRowId('fd'))!.deleted_at).not.toBeNull();
+    same();
+  });
+
   test('reorder moves the routines and the new order is kept', () => {
     store.reorder(['night', 'morning']);
     expect(reopened(repo).routines.map(r => r.id)).toEqual(['night', 'morning', 'midday']);
@@ -492,6 +546,7 @@ test('rows written before the store kept app_id still read, and the column step 
   const { migrate } = jest.requireActual('drizzle-orm/expo-sqlite/migrator') as typeof import('drizzle-orm/expo-sqlite/migrator');
   const migrations = (jest.requireActual('../src/data/migrations') as typeof import('../src/data/migrations')).default;
   db.run(sql`DELETE FROM __drizzle_migrations WHERE created_at>=1792238400006`);
+  db.run(sql`ALTER TABLE daily_items DROP COLUMN end_day`);
   await migrate(db, migrations);
   expect(readRoutinesState(repo)!.items.map(i => i.id).sort()).toEqual(before.items.map(i => i.id).sort());
   expect(repo.get('daily_blocks', FIXTURE_IDS.block)!.data.name).toBe('Zzyq Evening Block');

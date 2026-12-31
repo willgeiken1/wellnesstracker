@@ -184,9 +184,9 @@ function Peptides({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
   </View>;
 }
 
-/** A peptide's card (`.rt-gcard`): doses left in the vial as a ring, its routine and days, and the next dose. */
+/** A peptide's card (`.rt-gcard`): doses left in the vial as a ring when a count was entered, its routine and days, and the next dose. */
 function VialCard({ p, s, n, c24 }: { p: ReturnType<typeof peptides>[number]; s: RoutinesState; n: Now; c24: boolean }) {
-  const k = useKit(), i = p.i, r = p.r, vial = i.vial ?? 1, left = i.left ?? 0, C = 2 * Math.PI * 24, frac = Math.max(0, Math.min(1, left / vial));
+  const k = useKit(), i = p.i, r = p.r, counted = i.left != null, left = i.left ?? 0, vial = i.vial ?? Math.max(left, 1), C = 2 * Math.PI * 24, frac = Math.max(0, Math.min(1, left / vial));
   const done = isDone(s, n, i), monday = addDays(n.day, -((n.wd + 6) % 7));
   const next = i.days ? p.when.split(' ')[0] === 'Today' ? h12(i.h, c24) : p.when.split(' ')[0] : done ? t('routinesTomorrow') : h12(i.h, c24);
   const week = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, j) => {
@@ -194,14 +194,14 @@ function VialCard({ p, s, n, c24 }: { p: ReturnType<typeof peptides>[number]; s:
     return { d, y: on && (day !== n.day || done), today: day === n.day };
   });
   return <Tappable dim="row" accessibilityRole="button" onPress={() => routinesRoutes.edit(i.id)}
-    accessibilityLabel={fill(t('routinesVialLabel'), { name: i.name, dose: i.dose, left, vial, next })}
+    accessibilityLabel={counted ? fill(t('routinesVialLabel'), { name: i.name, dose: i.dose, left, vial, next }) : `${i.name}, ${i.dose}. ${t('routinesNext')} ${next}`}
     style={{ backgroundColor: k.c.surface, borderRadius: 22, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14, boxShadow: k.cardEdge }}>
-    <Svg width={68} height={68} viewBox="0 0 64 64">
+    {counted ? <Svg width={68} height={68} viewBox="0 0 64 64">
       <Circle cx={32} cy={32} r={24} strokeWidth={6} stroke={k.c['surface-2']} fill="none" />
       <Circle cx={32} cy={32} r={24} strokeWidth={6} strokeLinecap="round" stroke={k.c.sleep} fill="none" rotation={-90} origin="32, 32" strokeDasharray={`${(C * frac).toFixed(1)} ${C.toFixed(1)}`} />
       <SvgText x={32} y={34} fill={k.c.text} fontFamily={tokens.font.heading} fontSize={18} textAnchor="middle">{left}</SvgText>
       <SvgText x={32} y={46} fill={k.c['text-muted']} fontFamily={tokens.font.bodyStrong} fontSize={11} textAnchor="middle">{`of ${vial}`}</SvgText>
-    </Svg>
+    </Svg> : null}
     <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
       <KitText weight={700} size={10.5} tracking={0.12} color="sleep" numberOfLines={1} style={capitals}>{`${r?.name ?? t('routinesNoRoutine')} · ${i.days ? daysWord(i.days) : t('routinesDaily')} · ${h12(i.h, c24)}`}</KitText>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: -2 }}>
