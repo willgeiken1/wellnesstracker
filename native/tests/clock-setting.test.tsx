@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { MealScreen } from '../src/features/food/meal-screen';
@@ -15,6 +15,7 @@ import { createRoutinesStore, refreshNow } from '../src/features/routines/store'
 import { DEFAULT_PREFS, SETTINGS_PREFS_KEY, withPref } from '../src/features/settings/prefs';
 import { CardioLogSheet } from '../src/features/workout/sheets/cardio';
 import { summaryDate } from '../src/features/workout/summary';
+import { t } from '../src/i18n/en';
 import { memoryRepository } from './workout-repository';
 
 /* Settings, Units, Time: 24-hour. Will, Nov 28: "Fix both". The tiles followed it from then on; Routines, a workout's
@@ -67,6 +68,8 @@ describe('24-hour time', () => {
 
   test('Add item says when its routine starts', async () => {
     await render(<AddItem store={demoStore()} routine="night" />, { wrapper });
+    // The arc draws once it knows its width.
+    await fireEvent(screen.getByLabelText(t('routinesArcLabel')), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 122 } } });
     expect(shown()).toContain('21:30');
     expect(shown()).not.toMatch(AMPM);
   });
