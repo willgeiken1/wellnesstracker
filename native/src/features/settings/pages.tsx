@@ -476,6 +476,8 @@ export function UnitsPage() {
   const u = p.units;
   // The water logger keeps its own unit, so this choice changes both, and shows the one water is logged in.
   const [rev, redraw] = useState(0);
+  // The sample's time: when the page was opened.
+  const [now] = useState(Date.now);
   let water = u.water;
   // rev is read so the logger's unit is read again after each change (the compiler keeps only what is read).
   try { if (repo && rev >= 0) water = readWater(repo).unit === 'ml' ? 'ml' : 'floz'; } catch { /* the saved choice */ }
@@ -493,7 +495,7 @@ export function UnitsPage() {
     eaten = view?.logged ? view.eaten : null; drank = litres > 0 ? litres : null;
   } catch { /* shown as not logged */ }
   const sample = [wt(182.1, p), u.height === 'cm' ? '180 cm' : '5 ft 11 in', enAmt(eaten, u.energy), drank != null ? waterAmt(drank, water === 'ml' ? 'ml' : 'oz') : `– ${water === 'ml' ? 'mL' : 'oz'}`,
-    u.distance === 'km' ? '5.8 km' : '3.6 mi', clockMs(Date.now(), u.clock)];
+    u.distance === 'km' ? '5.8 km' : '3.6 mi', clockMs(now, u.clock)];
   return <SetPage back={st('settings')} title={st('settingsUnitsTitle')} testID="settings-units">
     <List>
       <SegRow title={st('settingsWeight')} value={u.weight} onChange={setWeight} options={[{ value: 'lb', label: 'lb' }, { value: 'kg', label: 'kg' }]} />
