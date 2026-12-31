@@ -56,7 +56,7 @@ export function PrivacyCenterPage() {
       {phone ? null : <>
         <Info icon="routines" color="sleep" title={st('settingsPcRoutines')} sub={st('settingsPcRoutinesSub')} />
         <Info icon="workouts" color="training" title={st('settingsPcSplit')} sub={st('settingsPcSplitSub')} />
-        <Info icon="water" color="food" title={st('settingsPcWater')} sub={st('settingsPcWaterSub')} />
+        <Info icon="water" color="water" title={st('settingsPcWater')} sub={st('settingsPcWaterSub')} />
         <Info icon="scale" color="accent" title={st('settingsPcFat')} sub={st('settingsPcFatSub')} />
       </>}
       <Info icon="camera" color="accent-2" title={st('settingsPcPhotos')} sub={st('settingsPcPhotosSub')} value={photos ? st('settingsNPhotos', { n: photos }) : undefined} />
