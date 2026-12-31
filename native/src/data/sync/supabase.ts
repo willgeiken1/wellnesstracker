@@ -5,7 +5,7 @@ import { DEFAULT_SYNC_FLAGS, projectSyncRow, syncFields, type SyncFlags } from '
 import { ProvenanceConflict, RoutinesOff, SyncAttention } from './conflict';
 import type { Transport } from './engine';
 
-/** The version of the question people answer (features/routines/sync-question.tsx), kept with their yes. Raise it when
+/** The version of the question people answer (features/save-choice/sheet.tsx), kept with their yes. Raise it when
  * what they are told changes. */
 export const ROUTINE_NOTICE = 1;
 

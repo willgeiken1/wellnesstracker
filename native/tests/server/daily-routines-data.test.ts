@@ -1,6 +1,6 @@
 import { localDatabase } from './sqlite';
 import { Repository, wipeAllOwners } from '../../src/data/repository';
-import { columns, localTables, routineTables, syncedTables, validateRow, type Row, type Table } from '../../src/data/rows';
+import { columns, localTables, routineTables, syncedRoutineTables, syncedTables, validateRow, type Row, type Table } from '../../src/data/rows';
 import { DEFAULT_SYNC_FLAGS, syncFields, syncTables } from '../../src/data/sync/flags';
 import { SyncEngine, type Transport } from '../../src/data/sync/engine';
 import { SupabaseTransport } from '../../src/data/sync/supabase';
@@ -28,7 +28,7 @@ test('the local migrations add the eight tables, each with exactly its catalog c
       expect(names).toEqual(['owner_id', 'id', 'updated_at', 'deleted_at', 'device_id', ...Object.keys(columns[table])]);
     }
     const applied = sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()?.n;
-    expect(applied).toBe(8);
+    expect(applied).toBe(9);
   } finally { sqlite.close(); }
 });
 
@@ -49,7 +49,9 @@ test('the sync gate is off by default and the v1 flag does not open it', () => {
     }
   }
   expect(syncTables()).toEqual(syncTables({ syncedV1Columns: false }));
-  expect(syncTables({ syncedV1Columns: true, dailyRoutines: true }).filter(table => table.startsWith('daily_'))).toEqual([...routineTables]);
+  expect(syncTables({ syncedV1Columns: true, dailyRoutines: true }).filter(table => table.startsWith('daily_'))).toEqual([...syncedRoutineTables]);
+  // Only what the app writes goes up; daily_prefs has no writer.
+  expect(routineTables.filter(table => !syncedRoutineTables.includes(table))).toEqual(['daily_prefs']);
 });
 
 test('sign-out counts routine rows where they are stored, apart from ordinary changes that are waiting to sync', async () => {
@@ -72,16 +74,17 @@ test('sign-out counts routine rows where they are stored, apart from ordinary ch
     for (const table of routineTables) for (const row of repo.list(table)) repo.remove(table, row.id, 6000);
     expect(repo.phoneOnlyRoutineCount()).toBe(0);
     expect(repo.unsyncedCount()).toBe(1);
-    // A demo or phone-only owner has no account to sign out of, and synced routines are not phone-only.
+    // A demo or phone-only owner has no account to sign out of. Building routine sync in changes nothing by itself: until
+    // the person says yes, every routine row is still only here and none is queued (tests/server/routine-sync.test.ts).
     for (const owner of ['guest', 'demo']) { const kept = repoFor(local.db, owner); seed(kept); expect(kept.phoneOnlyRoutineCount()).toBe(0); }
     const synced = repoFor(local.db, OWNER_B, { syncedV1Columns: false, dailyRoutines: true });
     seed(synced);
-    expect(synced.phoneOnlyRoutineCount()).toBe(0);
-    expect(synced.unsyncedCount()).toBe(count);
+    expect(synced.phoneOnlyRoutineCount()).toBe(count);
+    expect(synced.unsyncedCount()).toBe(0);
   } finally { local.sqlite.close(); }
 });
 
-test('with the gate off no routine write is queued, so turning sync on later uploads none of the history', async () => {
+test('no routine write is queued with the gate off, nor with it on before the person says yes', async () => {
   const local = await localDatabase();
   try {
     const repo = repoFor(local.db, OWNER_A);
@@ -99,10 +102,11 @@ test('with the gate off no routine write is queued, so turning sync on later upl
     // The same phone with the gate turned on: nothing written before is waiting to upload.
     const later = repoFor(local.db, OWNER_A, { syncedV1Columns: false, dailyRoutines: true });
     expect(later.pending().filter(item => item.row.table.startsWith('daily_'))).toEqual([]);
-    // With the gate on, a routine write is queued like any other row.
+    // With the gate on, a routine write still waits for the person's yes.
     later.save('daily_types', { name: 'Zzyq Later Type', position: 9 });
-    expect(later.pending().map(item => item.row.table)).toEqual(['daily_types', 'sessions']);
-    expect(queued()).toBe(1);
+    expect(later.pending().map(item => item.row.table)).toEqual(['sessions']);
+    expect(later.pending(true)).toEqual([]);
+    expect(queued()).toBe(0);
   } finally { local.sqlite.close(); }
 });
 
