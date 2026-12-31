@@ -23,6 +23,7 @@ final class WidgetTests: XCTestCase {
     try? (board.debugDescription + "\n\n---- app\n" + (app.state == .notRunning ? "not running" : app.debugDescription)).write(to: out.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
   }
   func rest(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+  /// Out of the app to the page last shown. (Pressed on the Home Screen itself it would jump to the first page.)
   func home() { XCUIDevice.shared.press(.home); rest(1.5) }
 
   // MARK: the widget gallery
@@ -56,27 +57,157 @@ final class WidgetTests: XCTestCase {
   }
   func doneEditing() { if board.buttons["Done"].waitForExistence(timeout: 3) { board.buttons["Done"].tap() }; rest(1.5) }
 
+  // MARK: reading and pressing the widgets on the page that shows
+
+  func showing(_ q: XCUIElementQuery) -> [XCUIElement] {
+    q.allElementsBoundByIndex.filter { $0.exists && $0.frame.width > 1 && $0.frame.minX >= 0 && $0.frame.maxX <= 440 && $0.frame.minY > 40 }
+  }
+  func text(_ format: String, _ args: CVarArg...) -> String? { showing(board.staticTexts.matching(NSPredicate(format: format, argumentArray: args))).first?.label }
+  func button(_ label: String) -> XCUIElement? { showing(board.buttons.matching(NSPredicate(format: "label == %@", label))).first }
+  func press(_ label: String, _ line: UInt = #line) {
+    guard let b = button(label) else { XCTFail("no \(label) button on the widgets", line: line); return }
+    b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+  }
+  /// The number a label starts with: 32 in "32 / 100 oz", 8 in "8 of 16 sets".
+  func number(_ label: String?) -> Int? { label.flatMap { Int($0.prefix { $0.isNumber }) } }
+  var water: Int? { number(text("label CONTAINS ' / ' AND label ENDSWITH 'oz'")) }
+  var sets: Int? { number(text("label MATCHES '[0-9]+ of [0-9]+ sets'")) }
+  func expect(_ what: String, _ read: () -> Int?, _ want: Int, within: Double = 12, _ line: UInt = #line) {
+    let end = Date().addingTimeInterval(within)
+    while read() != want && Date() < end { rest(0.5) }
+    let got = read()
+    note("\(got == want ? "ok" : "WRONG")  \(what): \(got.map(String.init) ?? "nothing"), expected \(want)")
+    XCTAssertEqual(got, want, what, line: line)
+  }
+  func note(_ s: String) {
+    print("NOTE \(s)")
+    let f = out.appendingPathComponent("notes.txt"), line = Data((s + "\n").utf8)
+    if let h = try? FileHandle(forWritingTo: f) { h.seekToEndOfFile(); h.write(line); try? h.close() } else { try? line.write(to: f) }
+  }
+  /// Taps still waiting for the app, in the folder the app shares with its widgets.
+  var waiting: Int? {
+    guard let shared = ProcessInfo.processInfo.environment["SHARED"] else { return nil }
+    return ((try? FileManager.default.contentsOfDirectory(atPath: shared + "/widgets/taps")) ?? []).filter { $0.hasSuffix(".json") }.count
+  }
+
   /// The first run: nobody signed in.
   func test1AddWidgets() {
     app.launch(); rest(8); shot("app-welcome")
     home()
-    // Workout medium, then Food and Water small, all on the first page.
+    // The last three added are on the first page, the others on the next.
+    add(3, "food-medium"); add(5, "water-medium"); add(0, "workout-small")
     add(1, "workout-medium"); add(2, "food-small"); add(4, "water-small")
     doneEditing(); rest(3)
-    shot("home-signed-out"); dump("home-signed-out")
+    shot("home-signed-out")
+    board.swipeLeft(); rest(1.5); shot("home-signed-out-2"); dump("home-signed-out-2")
+    board.swipeRight(); rest(1)
   }
 
-  // MARK: the app's sample data
+  func skip(_ choice: String) {
+    let skip = app.descendants(matching: .any)["Skip for now"].firstMatch
+    XCTAssert(skip.waitForExistence(timeout: 25), "the welcome screen"); skip.tap(); rest(1.5)
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", choice)).allElementsBoundByIndex.last { $0.isHittable }
+    XCTAssertNotNil(row, choice); row!.tap(); rest(6)
+  }
+  func pages(_ name: String) {
+    shot(name); board.swipeLeft(); rest(2); shot("\(name)-2"); board.swipeRight(); rest(1.5)
+  }
+
+  // MARK: the app's sample data, with a workout under way and the app in the background
 
   func test2SampleData() {
-    app.launch(); rest(4)
-    let skip = app.descendants(matching: .any)["Skip for now"].firstMatch
-    XCTAssert(skip.waitForExistence(timeout: 20)); skip.tap(); rest(1.5)
-    shot("app-skip")
-    let sample = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'sample'")).allElementsBoundByIndex.last { $0.isHittable }
-    XCTAssertNotNil(sample); sample!.tap(); rest(6)
-    shot("app-sample")
+    app.launch(); rest(4); skip("sample")
     home(); rest(4)
-    shot("home-sample"); dump("home-sample")
+    pages("landscape")
+
+    // A set, logged from the widget.
+    let before = sets ?? -1
+    press("Log set")
+    expect("a set logged from the widget", { sets }, before + 1)
+    rest(1); pages("landscape-rest")
+    app.activate(); rest(4); shot("app-after-set"); home(); rest(2)
+    expect("the same after the app has it", { sets }, before + 1)
+    press("Skip"); rest(3)
+    // Two quick taps on one check.
+    let check = button("Log set")
+    XCTAssertNotNil(check, "the check is back after Skip")
+    let c = check!.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); c.tap(); c.tap()
+    rest(3)
+    expect("a double tap logs one set", { sets }, before + 2)
+    app.activate(); rest(3); home(); rest(2)
+    expect("and one in the app", { sets }, before + 2)
+
+    // A glass, and Undo.
+    let oz = water ?? -1
+    press("Glass, 8 oz")
+    expect("a glass", { water }, oz + 8)
+    shot("landscape-added")
+    press("Undo")
+    expect("taken back", { water }, oz)
+
+    // Ridge rule, chosen on each widget.
+    dump("before-edit")
+    for i in 0..<3 { ridgeRule(i) }
+    rest(2); shot("ridge")
+    board.swipeLeft(); rest(2)
+    for i in 0..<3 { ridgeRule(i) }
+    rest(2); shot("ridge-2"); board.swipeRight(); rest(2)
+    press("Skip"); rest(4); shot("ridge-lift")
   }
+
+  /// Hold the widget, Edit Widget, Look, Ridge rule.
+  func ridgeRule(_ i: Int) {
+    let widgets = showing(board.icons.matching(NSPredicate(format: "label == 'Insight Wellness' AND value == 'Widget'")))
+    guard i < widgets.count else { return }
+    widgets[i].coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.12)).press(forDuration: 1.3)
+    let edit = board.buttons["Edit Widget"]
+    XCTAssert(edit.waitForExistence(timeout: 5), "Edit Widget"); edit.tap(); rest(2)
+    if i == 0 { dump("edit-widget"); shot("edit-widget") }
+    let look = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Landscape'")).allElementsBoundByIndex.last { $0.isHittable }
+    XCTAssertNotNil(look, "Look"); look!.tap(); rest(1.5)
+    if i == 0 { dump("edit-look"); shot("edit-look") }
+    let ridge = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ridge rule'")).allElementsBoundByIndex.last { $0.isHittable }
+    XCTAssertNotNil(ridge, "Ridge rule"); ridge!.tap(); rest(1.5)
+    board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)).tap(); rest(2)
+  }
+
+  // MARK: exactly once, on a guest's own log, with the app closed
+
+  func test3ExactlyOnce() {
+    app.terminate(); app.launch(); rest(4); skip("guest")
+    shot("app-guest")
+    home(); rest(3)
+    func total() -> Int? { number(text("label CONTAINS 'oz' AND label MATCHES '[0-9]+ .*'")) }
+    expect("a new guest starts empty", total, 0)
+
+    app.terminate(); rest(2)
+    press("Glass, 8 oz")
+    expect("a glass with the app closed", total, 8)
+    XCTAssertEqual(app.state, .notRunning, "the app stayed closed")
+    expect("the tap waits for the app", { waiting }, 1)
+    shot("closed-tap")
+    app.launch(); rest(6)
+    expect("the app has taken it in", { waiting }, 0)
+    home(); rest(2)
+    expect("and it counted once", total, 8)
+
+    // Pressed with the app in the background, and opened in the same moment.
+    rest(62)
+    press("Glass, 8 oz"); app.activate(); rest(4); home()
+    expect("a glass as the app opens", total, 16)
+    rest(62)
+    press("Glass, 8 oz")
+    expect("a glass with the app in the background", total, 24)
+    // Closed for good, opened again: nothing comes in twice.
+    app.terminate(); rest(1); app.launch(); rest(6); app.terminate(); app.launch(); rest(6); home()
+    expect("after closing and opening twice", total, 24)
+    expect("nothing left waiting", { waiting }, 0)
+    press("Undo")
+    if button("Glass, 8 oz") == nil { rest(3) }
+    app.activate(); rest(4); home()
+    note("after Undo (if it was still offered): \(total().map(String.init) ?? "nothing")")
+  }
+
+  /// Light, for its pictures.
+  func test4Light() { home(); rest(3); pages("light") }
 }
