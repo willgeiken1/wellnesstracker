@@ -51,6 +51,28 @@ shape. After a change to 0001, 0002 or the migrations, rebuild it with
 `ROW_SYNC_WRITE_COMPARE=1 NODE_OPTIONS=--experimental-vm-modules npx jest tests/server/row-sync-live-checks.test.ts`;
 without that variable the test fails if the committed file is out of date.
 
+## 0003: Routines (NOT APPLIED)
+
+`0003_daily_routines.sql` holds what a person takes and ticks off, and only after they say yes in the app. It adds eight
+tables, their functions and one trigger on `public.purges`; nothing from 0001 or 0002 changes, so the app that is out keeps
+working before, during and after it.
+
+- `save_choice` is the person's answer. Clients read it and change it only through `save_choose(on, notice)`. Off deletes the
+  account's copy at once; phones keep theirs. `epoch` is new each time it is turned on, so a phone that joined earlier starts over.
+- `sync_push_routines(rows)` takes up to 100 rows, all or none. The guard refuses a row (SQLSTATE `P2002`) while the answer is not
+  yes. Any other refusal goes out as one fixed message, so a name or an amount never reaches an error or the database log.
+- A date range deleted through `sync_purge_range` clears its check-offs through the trigger on `purges`; late copies are caught by
+  the guard. Account deletion removes all of it through `auth.users`, and `delete-account` counts that nothing is left.
+
+`.github/workflows/row-sync-0003-apply.yml` ("Apply routine sync to Supabase (one time)") is the only way to the hosted project:
+hash check against `SHA256SUMS-0003`, `live/precheck-0003.sql`, encrypted backup, apply in one transaction, `live/verify-0003.sql`,
+`live/verify.sql`. It never runs on merge and needs Will's go for the exact commit. The two definer functions need an owner with
+`BYPASSRLS`, which the pre-check requires. After a change to one of the four files, rebuild the ledger from this folder:
+`sha256sum 0003_daily_routines.sql rollback-0003.sql live/precheck-0003.sql live/verify-0003.sql > SHA256SUMS-0003`.
+
+Order: this SQL, then a merge that deploys `delete-account`, then `dailyRoutines` in `src/data/sync/flags.ts`. The app update may
+also arrive first: without the tables it asks nobody and syncs everything else.
+
 ## Future application procedure — requires separate approval
 
 1. Obtain Quinn PASS and Will's explicit HIGH-risk go for the exact SQL revision. The app's endpoint guard (`native/src/auth/config.ts`) now accepts the hosted Insight project, so a store build with Supabase settings will try to sync as soon as it signs in; apply this SQL before shipping such a build to real users.
