@@ -45,7 +45,7 @@ export class SyncEngine {
   private async pushBatch(batch: Pending[], epoch?: number): Promise<void> {
     if (!this.active) return;
     try {
-      const accepted = await this.transport.push(batch.map(p=>p.row),epoch);
+      const rows = batch.map(p=>p.row), accepted = await (epoch === undefined ? this.transport.push(rows) : this.transport.push(rows,epoch));
       if (this.active) {
         try { this.repository.ack(batch,Array.isArray(accepted)?accepted:undefined); } catch { throw new SyncAttention(); }
       }

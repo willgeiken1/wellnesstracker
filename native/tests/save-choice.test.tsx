@@ -34,7 +34,7 @@ describe('the sheet', () => {
   test('says what goes up, and nothing is sent until Save to my account', async () => {
     await render(<SaveChoiceSheet />, { wrapper });
     expect(screen.getByText('Save these to your account?')).toBeTruthy();
-    expect(screen.getByText('What you take, how much, notes, injection sites and what you ticked off')).toBeTruthy();
+    expect(screen.getByText('What you take, how much, notes and what you ticked off')).toBeTruthy();
     expect(engine.chooseRoutines).not.toHaveBeenCalled();
     await act(async () => { fireEvent.press(screen.getByTestId('save-choice-yes')); });
     expect(engine.chooseRoutines).toHaveBeenCalledWith(true); expect(engine.sync).toHaveBeenCalledTimes(1); expect(router.back).toHaveBeenCalledTimes(1);
