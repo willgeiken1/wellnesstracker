@@ -39,7 +39,9 @@ const openRange = () => router.push('/settings/delete-range');
 
 /* ---------- Privacy center ---------- */
 export function PrivacyCenterPage() {
-  const auth = useAuth(), phone = auth.phoneOnly;
+  const auth = useAuth();
+  // Without an account everything is on the phone, so nothing is said to be kept anywhere else.
+  const phone = auth.phoneOnly || !auth.session;
   // The plan's name and the saved meal count are said where there are any, as the design words these lines.
   let photos = 0, saved = 0, plan = '';
   try { photos = auth.repository ? photoCount(auth.repository, !!auth.demo) : 0; } catch { photos = 0; }
@@ -50,16 +52,31 @@ export function PrivacyCenterPage() {
     <H>{st('settingsOnlyOnIphone')}</H>
     <Panel>
       <Info first icon="heart" color="danger" title={st('settingsPcHealth')} sub={st('settingsPcHealthSub')} />
+      {/* What the account doesn't keep yet (data/sync/flags.ts and the phone's own storage). Move a line below when it syncs. */}
+      {phone ? null : <>
+        <Info icon="routines" color="sleep" title={st('settingsPcRoutines')} sub={st('settingsPcRoutinesSub')} />
+        <Info icon="workouts" color="training" title={st('settingsPcSplit')} sub={st('settingsPcSplitSub')} />
+        <Info icon="water" color="water" title={st('settingsPcWater')} sub={st('settingsPcWaterSub')} />
+        <Info icon="scale" color="accent" title={st('settingsPcFat')} sub={st('settingsPcFatSub')} />
+      </>}
       <Info icon="camera" color="accent-2" title={st('settingsPcPhotos')} sub={st('settingsPcPhotosSub')} value={photos ? st('settingsNPhotos', { n: photos }) : undefined} />
       <Info icon="faceid" color="success" title={st('settingsFaceId')} sub={st('settingsPcFaceIdSub')} />
     </Panel>
+    {phone ? null : <ListFooter>{st('settingsPcOnlyFoot')}</ListFooter>}
     <H>{st(phone ? 'settingsAlsoOnIphone' : 'settingsInAccount')}</H>
     <Panel>
-      <Info first icon="workouts" color="training" title={st('settingsPcWorkouts')} sub={plan ? st('settingsPcWorkoutsPlanSub', { plan }) : st('settingsPcWorkoutsSub')} />
-      <Info icon="food" color="food" title={st('settingsPcFood')} sub={saved > 1 ? st('settingsPcFoodNSub', { n: saved }) : st('settingsPcFoodSub')} />
-      <Info icon="scale" color="accent" title={st('settingsPcBody')} sub={st('settingsPcBodySub')} />
-      <Info icon="routines" color="sleep" title={st('settingsPcRoutines')} sub={st('settingsPcRoutinesSub')} />
-      <Info icon="ring" color="recovery" title={st('settingsPcOura')} sub={st('settingsPcOuraSub')} />
+      {phone ? <>
+        <Info first icon="workouts" color="training" title={st('settingsPcWorkouts')} sub={plan ? st('settingsPcWorkoutsPlanSub', { plan }) : st('settingsPcWorkoutsSub')} />
+        <Info icon="food" color="food" title={st('settingsPcFood')} sub={saved > 1 ? st('settingsPcFoodNSub', { n: saved }) : st('settingsPcFoodSub')} />
+        <Info icon="scale" color="accent" title={st('settingsPcBody')} sub={st('settingsPcBodySub')} />
+        <Info icon="routines" color="sleep" title={st('settingsPcRoutines')} sub={st('settingsPcRoutinesSub')} />
+      </> : <>
+        <Info first icon="workouts" color="training" title={st('settingsPcAccWorkouts')} sub={st('settingsPcAccWorkoutsSub')} />
+        <Info icon="food" color="food" title={st('settingsPcAccFood')} sub={st('settingsPcAccFoodSub')} />
+        <Info icon="scale" color="accent" title={st('settingsPcBody')} sub={st('settingsPcAccBodySub')} />
+      </>}
+      {/* Oura days need an account, so without one there are none to list. */}
+      {auth.phoneOnly || auth.session ? <Info icon="ring" color="recovery" title={st('settingsPcOura')} sub={st('settingsPcOuraSub')} /> : null}
     </Panel>
     <ListFooter>{st(phone ? 'settingsPcFootPhone' : 'settingsPcFoot')}</ListFooter>
     <H>{st('settingsNeverDo')}</H>

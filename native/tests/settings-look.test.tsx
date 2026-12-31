@@ -109,6 +109,34 @@ describe('Settings pages', () => {
     expect(screen.getAllByText(title).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Plus|Upgrade|Coming soon/)).toBeNull();
   });
+  test('the Privacy center says what stays on the iPhone and what the account keeps', async () => {
+    mockSection = 'privacy-center';
+    const session = { user: { id: 'a', email: 'a@b.co' } } as unknown as AuthState['session'];
+    const signedIn = await show(<Section />, { ...base(), session, repository: memoryRepository() });
+    // Reading order: what is listed before the account's own heading is on this phone only.
+    const words = screen.getAllByText(/.+/).map(node => [node.props.children].flat().join(''));
+    const account = words.indexOf('In your Insight account');
+    expect(account).toBeGreaterThan(0);
+    for (const local of ['Routines', 'Split, plan and added exercises', 'Water and saved meals', 'Body fat and neck', 'Progress photos']) {
+      expect(words.filter(word => word === local)).toHaveLength(1);
+      expect(words.indexOf(local)).toBeLessThan(account);
+    }
+    expect(words.slice(account).join(' ')).not.toMatch(/water|body fat|plan|routine/i);
+    expect(screen.getByText('Oura days')).toBeTruthy();
+    await signedIn.unmount();
+    // Without an account, nothing is said to be in one.
+    await show(<Section />, { ...base(), guest: true, repository: memoryRepository() });
+    expect(screen.queryByText('In your Insight account')).toBeNull();
+    expect(screen.queryByText('Oura days')).toBeNull();
+    expect(screen.getAllByText('Routines')).toHaveLength(1);
+  });
+  test('Your data says a backup is worth keeping, as the account does not hold everything', async () => {
+    mockSection = 'data';
+    const session = { user: { id: 'a', email: 'a@b.co' } } as unknown as AuthState['session'];
+    await show(<Section />, { ...base(), session, repository: memoryRepository() });
+    expect(screen.queryByText(/backups are extra/)).toBeNull();
+    expect(screen.getByText(/Routines, your split and water are only on this iPhone/)).toBeTruthy();
+  });
   test('About shows the version and the build of the installed app, and opens Acknowledgements', async () => {
     mockSection = 'about';
     await show(<Section />);
@@ -163,6 +191,31 @@ describe('Settings pages', () => {
     await fireEvent.press(goalStepper[goalStepper.length - 1]);
     const goal = repo.list('goals').find(r => r.data.kind === 'weight');
     expect(goal?.data).toMatchObject({ kind: 'weight', target_value: 178.5, target_unit: 'lb' });
+  });
+  test('Goals says Not set, with no date and no progress, until a goal weight is set', async () => {
+    const repo = Object.assign(memoryRepository(), { owner: 'test-user' });
+    repo.save('weigh_ins', { day: '2026-11-01', weight_kg: 70, entered_value: 70, entered_unit: 'kg', source: 'app' });
+    repo.save('weigh_ins', { day: '2026-11-08', weight_kg: 69.4, entered_value: 69.4, entered_unit: 'kg', source: 'app' });
+    mockSection = 'goals';
+    await show(<Section />, { ...base(), repository: repo });
+    expect(screen.getByText('Not set')).toBeTruthy();
+    expect(screen.getByText('Set a goal weight to see when you could reach it.')).toBeTruthy();
+    expect(screen.queryByText(/178|you would reach|You are at your goal/)).toBeNull();
+    expect(screen.queryByLabelText('Progress')).toBeNull();
+    // The first press starts from the weight now, 153 lb, one step down.
+    await fireEvent.press(screen.getByTestId('settings-goal-weight-less'));
+    expect(repo.list('goals').map(r => r.data)).toEqual([{ kind: 'weight', target_value: 152.5, target_unit: 'lb', target_day: null }]);
+    expect(screen.queryByText('Not set')).toBeNull();
+    expect(screen.getByText('152.5 lb')).toBeTruthy();
+    expect(screen.getByText(/you would reach 152\.5 lb/)).toBeTruthy();
+  });
+  test('Goals keeps a goal weight of 178 lb that someone set', async () => {
+    const repo = Object.assign(memoryRepository(), { owner: 'test-user' });
+    repo.save('goals', { kind: 'weight', target_value: 178, target_unit: 'lb', target_day: null });
+    mockSection = 'goals';
+    await show(<Section />, { ...base(), repository: repo });
+    expect(screen.getByText('178.0 lb')).toBeTruthy();
+    expect(screen.queryByText('Not set')).toBeNull();
   });
   test('Reminders counts what is on in its intro', async () => {
     mockSection = 'reminders';

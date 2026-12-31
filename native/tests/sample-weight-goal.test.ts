@@ -17,6 +17,7 @@ describe('the sample weight goal', () => {
       expect(lb(goals.currentKg)).toBe(182.1);
       expect(lb(body.kg)).toBe(182.1);
       expect(lb(body.goalKg)).toBe(178);
+      expect(lb(goals.goalKg)).toBe(178);
       // The first progress photo, taken that day, shows the same weight.
       const first = progressAt(store, AFTERNOON).photos.find(p => p.day === body.startDay);
       expect(lb(first?.kg ?? null)).toBe(186.4);

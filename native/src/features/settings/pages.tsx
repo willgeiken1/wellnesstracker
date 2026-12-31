@@ -23,7 +23,7 @@ import { useHealthDays } from '@/features/health/use-health-days';
 import { withDemoSleep } from '@/features/home/demo-sleep';
 import { useFocused } from '@/features/home/use-focused';
 import { clockMs } from './clock';
-import { readGoalsData, saveFoodTarget, saveGoalWeight, saveWaterGoal, type GoalsData } from './goals-data';
+import { goalWeightStart, readGoalsData, saveFoodTarget, saveGoalWeight, saveWaterGoal, type GoalsData } from './goals-data';
 import { useTheme } from '@/design/theme-provider';
 import { showToast } from '@/features/shell/toast';
 import { useAppleHealth } from '@/features/health/use-apple-health';
@@ -124,15 +124,16 @@ export function GoalsPage() {
   try { g = repo ? readGoalsData(repo) : null; } catch { g = null; }
   const save = (fn: () => void) => { try { fn(); } catch { /* left as last saved */ } bump(n => n + 1); };
   const kcal = g?.kcal ?? p.goals.kcal, protein = g?.protein ?? p.goals.protein;
-  const goalLb = g?.goalKg != null ? g.goalKg * KG : p.goals.weight;
+  // Null until a goal weight is set, here, in a tile's editor or on another phone: the page then says Not set, with no progress and no date.
+  const goalLb = g?.goalKg != null ? g.goalKg * KG : null;
   const sleep = Array.from({ length: 7 }, (_, i) => 390 + i * 30).map(v => ({ v, l: hm(v) }));
   const pace = (kg ? [0.1, 0.25, 0.5, 0.75].map(k => +(k * KG).toFixed(4)) : [0.25, 0.5, 1, 1.5]).map(v => ({ v, l: paceLabel(v, p) }));
   const nowLb = g?.currentKg != null ? g.currentKg * KG : null, startLb = g?.startKg != null ? g.startKg * KG : null;
-  const { left, done: lost, total } = weightGoalStatus(nowLb, startLb, goalLb);
+  const { left, done: lost, total } = goalLb != null ? weightGoalStatus(nowLb, startLb, goalLb) : { left: null, done: null, total: null };
   const eta = left ? new Date(now + Math.round(left / p.goals.pace * 7) * 86400000) : null;
-  const foot = nowLb == null ? st('settingsPaceFootNoWeight') : !left ? st('settingsAtGoal')
+  const foot = goalLb == null ? st('settingsPaceFootNoGoal') : nowLb == null ? st('settingsPaceFootNoWeight') : !left ? st('settingsAtGoal')
     : st('settingsPaceFoot', { pace: paceLabel(p.goals.pace, p), goal: wt(goalLb, p), date: `${MONTHS[eta!.getMonth()]} ${eta!.getDate()}` });
-  const hasProgress = lost != null && total != null && total > 0;
+  const hasProgress = goalLb != null && lost != null && total != null && total > 0;
   // Minutes trained today, as Home's Insight map counts them (finished sessions and the one running now).
   const store = useWorkoutStore(repo);
   let trained: number | null = null;
@@ -164,10 +165,11 @@ export function GoalsPage() {
         <View style={{ marginTop: 10, marginBottom: 8 }}><ProgressBar value={Math.max(0, Math.min(1, lost / total))} color="accent" label={st('settingsProgress')} /></View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <KitText weight={600} size={12.5} color="text-muted">{st('settingsStartW', { v: wt(startLb!, p) })}</KitText>
-          <KitText weight={600} size={12.5} color="text-muted">{st('settingsGoalW', { v: wt(goalLb, p) })}</KitText>
+          <KitText weight={600} size={12.5} color="text-muted">{st('settingsGoalW', { v: wt(goalLb!, p) })}</KitText>
         </View>
       </View> : null}
-      <Cl first={!hasProgress}><ListRow title={st('settingsGoalWeight')} right={<RowStepper label={st('settingsGoalWeight')} value={kg ? Number((goalLb / KG).toFixed(1)) : Number(goalLb.toFixed(1))}
+      <Cl first={!hasProgress}><ListRow title={st('settingsGoalWeight')} right={<RowStepper label={st('settingsGoalWeight')} testID="settings-goal-weight" empty={goalLb == null ? st('settingsGoalNotSet') : undefined}
+        value={goalLb == null ? goalWeightStart(g?.currentKg ?? null, kg ? 'kg' : 'lb', 0.5, p.goals.weight) : Number((kg ? goalLb / KG : goalLb).toFixed(1))}
         step={0.5} dec={1} min={kg ? 36 : 80} max={kg ? 180 : 400} unit={kg ? 'kg' : 'lb'}
         onChange={v => { set('goals.weight', kg ? Math.round(v * KG * 2) / 2 : v); if (repo) save(() => saveGoalWeight(repo, v, kg ? 'kg' : 'lb')); }} />} /></Cl>
       {nowLb != null && g?.currentDay ? <Cl><ListRow title={st('settingsCurrentWeight')} sub={weighedSub(g, p.units.clock)} value={wt(nowLb, p)}
@@ -623,7 +625,7 @@ export function WorkoutPage() {
 /* ---------- Your data ---------- */
 export function DataPage({ backup, restore, exportCsv }: { backup?: () => void; restore?: () => void; exportCsv?: () => void }) {
   const [p] = useSettingsPrefs();
-  const lastBackup = p.data.lastBackup, phone = useAuth().phoneOnly;
+  const auth = useAuth(), lastBackup = p.data.lastBackup, phone = auth.phoneOnly || !auth.session;
   return <SetPage back={st('settings')} title={st('settingsDataTitle')} testID="settings-data">
     <Hero icon="layers" color="warning" title={st('settingsDataHero')} body={st(phone ? 'settingsDataHeroBodyPhone' : 'settingsDataHeroBody')} />
     <H>{st('settingsExport')}</H>
