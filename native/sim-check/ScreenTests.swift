@@ -79,7 +79,7 @@ final class ScreenTests: XCTestCase {
   func clear() { for _ in 0..<7 { guard let b = ["Next", "Start exploring", "Got it"].lazy.compactMap({ self.find($0, wait: 0.3) }).first else { return }; b.tap(); rest(0.8) } }
   func start(_ choice: String?) {
     app.launch(); rest(5)
-    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { for _ in 0..<10 { guard let b = find("onboarding-skip", wait: 2) ?? find("Continue", wait: 2) ?? find("Start", wait: 1) else { break }; b.tap(); rest(1.5) }; shot("setup-end"); rest(4); clear() } }
+    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { for _ in 0..<10 { guard let b = find("onboarding-skip", wait: 2) ?? find("Continue", wait: 2) ?? find("Open Insight", wait: 1) else { break }; b.tap(); rest(1.5) }; shot("setup-end"); rest(4); clear() } }
   }
   func tab(_ name: String) { press(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { $0.frame.minY > 90 && $0.frame.minY < 260 && $0.frame.width > 0 }, "tab \(name)", then: 1.5) }
   func routines() { tap("tab-routines", then: 2.5) }
@@ -98,6 +98,18 @@ final class ScreenTests: XCTestCase {
     for t in ["Routines", "Supplements", "Peptides", "Medications", "Other"] { tab(t); shot("\(name)-\(t.lowercased())") }
     dump("\(name)-other"); tab("Routines")
     tap("Routine history", then: 2.5); shot("\(name)-history"); drag(0.8, 0.2); shot("\(name)-history-2"); dump("\(name)-history")
+  }
+  /// The same names in today's version and the new one, at a person's speed and at the machine's.
+  func test9Typing() {
+    start(nil); routines(); tap("Add item"); tap("routines-add-name", then: 1)
+    let f = app.textFields.matching(identifier: "routines-add-name").firstMatch
+    let empty = { let n = (f.value as? String ?? "").count; f.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); self.rest(0.5); self.app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: n)); self.rest(1) }
+    for k in 1...4 {
+      let name = "Peptide without a count"
+      let t = Date(); for c in name { app.typeText(String(c)) }; let took = Date().timeIntervalSince(t); rest(1.5)
+      note("\(look) person \(k), \(Int(took * 1000) / name.count) ms a letter: \(f.value as? String ?? "")"); empty()
+      app.typeText(name); rest(1.5); note("\(look) machine \(k): \(f.value as? String ?? "")"); empty()
+    }
   }
   func test3AfterUpdate() { start(nil); shot("home"); routines(); tour("new") }
 

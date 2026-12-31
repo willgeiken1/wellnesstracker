@@ -34,6 +34,7 @@ for t in $(sqlite3 "$(db)" "SELECT m.name FROM sqlite_master m JOIN pragma_table
 done
 sqlite3 "$(db)" "SELECT 'NOTE seed keys '||owner_id||' '||group_concat(key) FROM workout_local GROUP BY owner_id;"
 run old test2Guest
+if [ "${ONLY:-}" = typing ]; then run old test9Typing; fi
 keep "$work/before.db"
 for t in daily_blocks daily_items daily_placements daily_logs daily_types daily_pauses; do echo "NOTE before $t $(sqlite3 "$work/before.db" "SELECT count(*) FROM $t WHERE owner_id='guest'")"; done
 
@@ -63,6 +64,7 @@ if [[ "${ONLY:-all}" == *log* || "${ONLY:-all}" == all ]]; then
   xcrun simctl spawn "$device" log show --last 6m --style compact --predicate '(process CONTAINS "Insight" OR process == "LiveActivity") AND messageType >= error OR eventMessage CONTAINS "WorkoutSetIntent" OR eventMessage CONTAINS "WorkoutRestIntent"' 2>/dev/null | grep -vE "Prepared|fetch metadata|RemoteExecution|CGBitmap|CGDisplay" | cut -c1-260 | tail -n 90 | sed 's/^/FILE log /'
 fi
 o="${ONLY:-all}"
+case "$o" in typing) run new test9Typing ;; esac
 case "$o" in all|*screens*|darkonly) look dark dark 12 ;; esac
 case "$o" in all|*screens*|h24) look dark24 dark 24 "test6Edit test7Settings" ;; esac
 case "$o" in all|*screens*|light) look light light 12 ;; esac
