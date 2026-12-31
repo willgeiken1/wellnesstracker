@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { useAwayStore } from '@/features/shell/scene-away';
 import type { Repository } from '@/data/repository';
 import {
-  ALL_DAYS, MAX_ON_HAND, TICK, clock, cleanTypeName, demoState, emptyState, itemById, normalize, nowOf, pretty, rById, typeByName,
+  ALL_DAYS, MAX_ON_HAND, NO_TIME, TICK, clock, cleanTypeName, demoState, emptyState, itemById, normalize, nowOf, pretty, rById, typeByName,
   type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type Now, type Routine, type RoutineColor, type RoutinesState,
 } from './model';
 import { dropWhenOwnerChanges } from '@/core/session-memory';
@@ -64,8 +64,8 @@ const handOf = (d: Pick<NewItem, 'hand'>) => Math.min(MAX_ON_HAND, Number(d.hand
 /** What a day uses of a new supply, the same as a tick takes off: the dose for a powder kept in grams, otherwise one. */
 const dailyUse = (i: Pick<Item, 'unit' | 'amt'>) => i.unit === 'g' && i.amt != null && i.amt > 0 ? i.amt : 1;
 
-/** The first routine's start, or the time picked, or what the item had. */
-const timeOf = (s: RoutinesState, d: Pick<NewItem, 'time' | 'routines'>, was = 9) => d.time ?? rById(s, d.routines[0])?.from ?? was;
+/** The time picked, or the first routine's start. */
+const timeOf = (s: RoutinesState, d: Pick<NewItem, 'time' | 'routines'>) => d.time ?? rById(s, d.routines[0])?.from ?? NO_TIME;
 /** Finds or makes the type a draft asks for, in `s`. */
 function typeFor(s: RoutinesState, d: Pick<NewItem, 'type' | 'newType'>, id: () => string): ItemType {
   const name = cleanTypeName(d.newType ?? '');
@@ -173,7 +173,7 @@ export function createRoutinesStore(io: { get(): unknown; save(s: RoutinesState)
         const i = itemById(s, id);
         if (!i) return;
         const dose = d.kind === 'dose', was = { amt: i.amt, unit: i.unit, type: i.type, kind: i.kind };
-        i.h = timeOf(s, d, i.h);
+        i.h = timeOf(s, d);
         i.name = d.name.trim() || i.name;
         i.type = typeFor(s, d, () => `${id}:${clock.now().getTime()}`);
         i.kind = d.kind; i.routines = [...d.routines];
@@ -223,8 +223,8 @@ export function createRoutinesStore(io: { get(): unknown; save(s: RoutinesState)
         s.routines.push(r);
         s.items.forEach(i => {
           if (!d.items.includes(i.id) || i.routines.includes(r.id)) return;
-          // An item that was in no routine takes this one's start as its time.
-          if (!i.routines.length) i.h = r.from;
+          // An item with no routine and no time of its own takes this one's start.
+          if (!i.routines.length && i.h === NO_TIME) i.h = r.from;
           i.routines.push(r.id);
         });
         for (const p of d.picks ?? []) {

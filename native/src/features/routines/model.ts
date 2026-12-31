@@ -17,6 +17,8 @@ export type ItemType = BuiltInType | OwnTypeId;
 export interface OwnType { id: OwnTypeId; name: string }
 /** What a check-off's row says where an amount would be. */
 export const TICK = 'Tick when done';
+/** The time an item in no routine has until one is picked for it: 9 AM. */
+export const NO_TIME = 9;
 /** The most letters a type's name takes. */
 export const MAX_TYPE_NAME = 20;
 export type ItemKind = 'dose' | 'check';

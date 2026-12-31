@@ -13,7 +13,7 @@ import { actionSheet } from '@/features/settings/sheet-actions';
 import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import {
-  addDays, convert, CONVERT_UNITS, dateOf, MAX_ON_HAND, fnum, h12, hax, IU_FOR, ITEM_TYPES, itemById, needsVitamin, pretty, rById, rItems, rng, ROUTINE_COLORS, sameWord, shortDate, typeByName, UNITS,
+  addDays, convert, CONVERT_UNITS, dateOf, MAX_ON_HAND, fnum, h12, hax, IU_FOR, ITEM_TYPES, itemById, needsVitamin, NO_TIME, pretty, rById, rItems, rng, ROUTINE_COLORS, sameWord, shortDate, typeByName, UNITS,
   type ConvertUnit, type Item, type ItemKind, type ItemType, type RoutineColor, type RoutinesState, type Vitamin,
 } from './model';
 import { pickKey, splitPicks, type Picked } from './library';
@@ -55,10 +55,10 @@ function usePressX(onX: (x: number, start: boolean) => void, onEnd?: () => void)
 const apt = (h: number): [number, number] => { const a = Math.PI * (1 - (h - 5) / 18); return [150 + 130 * Math.cos(a), 100 - 80 * Math.sin(a)]; };
 const aseg = (a: number, b: number) => { const p = apt(a), q = apt(b); return `M${p[0].toFixed(1)} ${p[1].toFixed(1)} A130 80 0 0 1 ${q[0].toFixed(1)} ${q[1].toFixed(1)}`; };
 
-/** Fills the sheet with an item as it is. A time shows only where it is not simply its first routine's start. */
+/** Fills the sheet with an item as it is. A time shows only where it is not simply its first routine's start, or the time of an item that was never given one. */
 function draftOf(s: RoutinesState, i: Item): NewItem {
-  const r = rById(s, i.routines[0]);
-  return { name: i.name, type: i.type, kind: i.kind, amt: i.amt, unit: i.unit, routines: [...i.routines], time: r && i.h !== r.from ? i.h : null,
+  const start = i.routines.length ? rById(s, i.routines[0])?.from : NO_TIME;
+  return { name: i.name, type: i.type, kind: i.kind, amt: i.amt, unit: i.unit, routines: [...i.routines], time: i.h !== start ? i.h : null,
     hand: i.left != null ? String(Math.floor(i.left)) : '', mixed: i.mixed ?? '', note: i.note ?? null };
 }
 

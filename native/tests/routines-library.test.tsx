@@ -161,6 +161,19 @@ describe('an item, opened', () => {
     expect(toasts()).toEqual(['Saved']);
   });
 
+  it('keeps a time of its own when it joins a routine, and takes the start when it had none', async () => {
+    const store = demoStore(), night = store.read().routines.find(r => r.id === 'night')!;
+    const add = (name: string, time: number | null) => store.addItem({ name, type: '', kind: 'check', amt: null, unit: '', routines: [], time, hand: '', mixed: '', note: null }).item.id;
+    for (const [name, time, then] of [['Stretch', 18, 18], ['Journal', null, night.from]] as const) {
+      const id = add(name, time);
+      const page = await render(<AddItem store={store} edit={id} />, { wrapper });
+      await press(screen.getByRole('checkbox', { name: night.name }));
+      await press(screen.getByTestId('routines-add-save'));
+      expect(store.read().items.find(i => i.id === id)).toMatchObject({ routines: ['night'], h: then });
+      await page.unmount();
+    }
+  });
+
   it('asks before it removes, keeps History, and can be undone', async () => {
     const store = demoStore(), sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
     await render(<AddItem store={store} edit="mag" />, { wrapper });
