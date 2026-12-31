@@ -88,8 +88,9 @@ private extension InsightScene {
 
   /// A button whose whole face takes the tap.
   func button<V: View>(_ action: InsightAction, _ r: CGRect, radius: CGFloat = 17, fill: Color, label: String, @ViewBuilder content: () -> V) -> some View {
-    InsightWidgetButton(action: action) {
-      content()
+    let face = content()
+    return InsightWidgetButton(action: action) {
+      face
         .frame(width: r.width * u, height: r.height * u)
         .background(RoundedRectangle(cornerRadius: min(radius, r.height / 2) * u, style: .continuous).fill(fill))
         .contentShape(Rectangle())

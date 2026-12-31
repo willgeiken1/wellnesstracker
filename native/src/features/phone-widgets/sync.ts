@@ -123,7 +123,10 @@ export function watchWidgets(repo: Repository | null, look: WidgetLook, native =
 
 /** Mounted once at the app's root. */
 export function usePhoneWidgets() {
-  const { repository } = useAuth();
+  const auth = useAuth();
   const { palette, override, trueBlack } = useTheme();
-  useEffect(() => { watchWidgets(repository ?? null, { palette, override, trueBlack }); }, [repository, palette, override, trueBlack]);
+  // On the sign-in screen the store is the empty guest one, so the widgets ask to sign in instead of showing its zeros.
+  const open = !!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true;
+  const repository = open ? auth.repository ?? null : null;
+  useEffect(() => { watchWidgets(repository, { palette, override, trueBlack }); }, [repository, palette, override, trueBlack]);
 }
