@@ -45,16 +45,24 @@ final class ScreenTests: XCTestCase {
   }
   /// Scrolls until it is between the header and the dock.
   func reach(_ key: String, tries: Int = 9) -> XCUIElement? {
+    let floor: CGFloat = app.descendants(matching: .any).matching(identifier: "sheet-frame").firstMatch.exists ? 835 : 760
     for _ in 0..<tries {
       let quick = app.descendants(matching: .any).matching(identifier: key).firstMatch
-      if quick.exists, quick.frame.midY < 760, quick.frame.midY > 130, quick.isHittable { return quick }
+      if quick.exists, quick.frame.midY < floor, quick.frame.midY > 130, quick.isHittable { return quick }
       let e = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", key, key)).allElementsBoundByIndex.last { $0.frame.height > 0 }
-      if let e, e.frame.midY < 760, e.frame.midY > 130, e.isHittable { return e }
+      if let e, e.frame.midY < floor, e.frame.midY > 130, e.isHittable { return e }
       drag(0.7, (e?.frame.midY ?? 9999) < 130 ? 0.95 : 0.38, 0.8)
     }
     return nil
   }
   func type(_ key: String, _ text: String, enter: Bool = false) { if tap(key, then: 0.8) { app.typeText(text + (enter ? "\n" : "")); rest(0.8) } }
+  /// What a field holds after typing, and again after a new try when letters are missing.
+  func typed(_ key: String, _ text: String) {
+    let v = { self.app.textFields.matching(identifier: key).firstMatch.value as? String ?? "" }
+    let first = v(); note("typed \(text), the field holds \(first)"); if first == text { return }
+    rest(3); note("3 s later it holds \(v())"); shot("typed-short")
+    app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: first.count)); for c in text { app.typeText(String(c)); rest(0.3) }; note("typed letter by letter it holds \(v())")
+  }
   func away() { if app.keyboards.count > 0 { drag(0.42, 0.14, 0.8) }; if app.keyboards.count > 0 { drag(0.3, 0.8, 0.8) } }
   func allow() { for b in ["Allow", "OK"] where board.buttons[b].waitForExistence(timeout: 2) { board.buttons[b].tap(); rest(1) } }
   /// Anything a first visit puts over the page.
@@ -87,7 +95,7 @@ final class ScreenTests: XCTestCase {
   func test4Types() {
     start(nil); routines()
     tap("Add item"); shot("add")
-    tap("routines-new-type-button"); type("routines-type-name", "Focus"); shot("new-type"); dump("new-type")
+    tap("routines-new-type-button"); type("routines-type-name", "Focus"); typed("routines-type-name", "Focus"); shot("new-type"); dump("new-type")
     tap("Add", then: 1.2); shot("new-type-added")
     type("routines-add-name", "Deep work block", enter: true); away()
     if let m = reach("Morning") { m.tap(); rest(0.5) }
@@ -108,8 +116,8 @@ final class ScreenTests: XCTestCase {
     press(reach("From the library"), "From the library", then: 2)
     for n in ["B12", "Electrolytes"] { press(find(n) ?? starting(n), n, then: 0.5) }
     tap("Save Ashwagandha to Supplements", then: 0.8); shot("library"); dump("library"); rest(3)
-    type("routines-pick-search", "mag"); shot("library-search"); app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
-    tap("Your tabs"); shot("your-tabs"); app.swipeDown(); rest(1)
+    type("routines-pick-search", "mag"); shot("library-search"); app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3)); app.typeText("\n"); rest(1)
+    tap("Your tabs"); shot("your-tabs")
     if find("routines-pick-save", wait: 2) != nil { tap("routines-pick-save", then: 2) }
     drag(0.75, 0.4); shot("new-routine"); dump("new-routine")
   }
@@ -133,8 +141,8 @@ final class ScreenTests: XCTestCase {
     start(nil); rest(1); tap("profile-button", then: 2.5); shot("settings"); dump("settings")
     let open: (String) -> Void = { name in self.press(self.reach(name) ?? self.starting(name), name, then: 2) }
     open("Goals and targets"); shot("goals"); dump("goals"); drag(0.8, 0.3); shot("goals-lower")
-    tap("Settings"); open("Connections"); shot("connections"); drag(0.85, 0.15); drag(0.85, 0.15); shot("connections-lower"); dump("connections")
-    tap("Settings"); open("Reminders and notifications"); shot("reminders-off"); dump("reminders")
+    tap("Back to Settings", then: 2); open("Connections"); shot("connections"); drag(0.85, 0.15); drag(0.85, 0.15); shot("connections-lower"); dump("connections")
+    tap("Back to Settings", then: 2); open("Reminders and notifications"); shot("reminders-off"); dump("reminders")
     for r in ["workout", "weekly"] { if let s = app.switches.allElementsBoundByIndex.first(where: { $0.label.hasPrefix(r == "workout" ? "Workout reminder" : "Weekly report") }) { if (s.value as? String) == "0" { s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); rest(1.5); allow() } } else { note("no \(r) switch") } }
     shot("reminders-on"); tap("reminders-workoutTime", then: 1.5); shot("reminder-wheel"); dump("reminder-wheel")
     if let h = find("reminders-workoutTime-wheel-hour", wait: 2) { h.swipeUp(velocity: .slow); rest(1.5); shot("reminder-wheel-moved"); note("the time now reads \(find("reminders-workoutTime", wait: 2)?.label ?? "nothing")") }
