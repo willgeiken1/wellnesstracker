@@ -1591,7 +1591,7 @@ export const en = {
   routinesTitle: 'Routines', routinesHistoryLabel: 'Routine history', routinesAddItem: 'Add item', routinesAllDoneToday: 'All done today',
   routinesTabRoutines: 'Routines', routinesTabSupplements: 'Supplements', routinesTabPeptides: 'Peptides', routinesTabMedications: 'Medications', routinesTabOther: 'Other', routinesTabBoosters: 'Boosters',
   routinesSections: 'Routines sections', routinesNSupplements: '{n} supplements', routinesNPeptides: '{n} peptides', routinesNMedications: '{n} medications',
-  routinesNoneYet: 'None yet', routinesNHabits: '{n} habits', routinesNBoosters: '{n} boosters', routinesOneBooster: '1 booster', routinesOneItem: '1 item', routinesNotInRoutine: 'Not in a routine', routinesNoRoutine: 'No routine', routinesNDays: '{n} days',
+  routinesNoneYet: 'None yet', routinesNHabits: '{n} habits', routinesNBoosters: '{n} boosters', routinesOneBooster: '1 booster', routinesOneSupplement: '1 supplement', routinesOnePeptide: '1 peptide', routinesOneMedication: '1 medication', routinesOneHabit: '1 habit', routinesOneItem: '1 item', routinesNotInRoutine: 'Not in a routine', routinesNoRoutine: 'No routine', routinesNDays: '{n} days',
   routinesNoSupplements: 'No supplements yet', routinesNoSupplementsBody: 'Add one to tick it off in a routine and see how many days are left.',
   routinesSupNote: 'Days left uses what you have on hand and the days you log.', routinesRunsOutIn: '{name} runs out in {n} days.',
   routinesAddSupplement: 'Add a supplement', routinesUnitConverter: 'Unit converter', routinesAddPeptide: 'Add a peptide',

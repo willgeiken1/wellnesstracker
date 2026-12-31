@@ -12,7 +12,7 @@ import { useTileRepository } from '../../tiles/use-tiles';
 import type { TileOpenAt, TileRenderProps } from '../../tiles/types';
 import { fill } from '../../tiles/ui';
 import {
-  WD, addDays, bestRun, byType, count, dateOf, h12, hist, isDone, isPaused, markOf, monthDay, nextItem, nowOf, peptides, currentPause,
+  TICK, WD, addDays, bestRun, byType, count, dateOf, h12, hist, isDone, isPaused, markOf, monthDay, nextItem, nowOf, peptides, currentPause,
   rById, rItems, shortDate, stats, supplies, tileHeadKey, todayItems, until, weekData, weekLetter, weekdayOf, win, win12, shortDate as sd,
   type Now, type Routine, type RoutinesState,
 } from '../model';
@@ -116,7 +116,8 @@ const Next: Body = ({ p, c }) => {
   if (p.size === 'S') return <View style={col}>
     <Kick color={color}>{until(nx.h, n.h)}</Kick>
     <Title lines={2} style={{ marginTop: 6 }}>{nx.name}</Title>
-    <Sub style={{ marginTop: 2 }}>{`${nx.dose} · ${h12(nx.h, c.c24)}`}</Sub>
+    {/* A plain tick says only its time: with "Tick when done" before it, the line is cut at this width. */}
+    <Sub style={{ marginTop: 2 }}>{nx.dose === TICK ? h12(nx.h, c.c24) : `${nx.dose} · ${h12(nx.h, c.c24)}`}</Sub>
     <View style={auto}>{go}</View>
   </View>;
   const later = todayItems(s, n).filter(i => !markOf(s, n.day, i.id) && i !== nx), then = later[0];

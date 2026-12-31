@@ -83,11 +83,12 @@ export function RoutinesTabPage({ repo }: { repo: Repository }) {
 
 function subFor(s: RoutinesState, tab: RoutinesTab) {
   const nOf = (ty: Item['type']) => byType(s, ty).length;
-  if (tab === 'supplements') return fill(t('routinesNSupplements'), { n: nOf('Supplement') });
-  if (tab === 'peptides') return fill(t('routinesNPeptides'), { n: nOf('Peptide') });
-  if (tab === 'medications') return nOf('Medication') ? fill(t('routinesNMedications'), { n: nOf('Medication') }) : t('routinesNoneYet');
-  if (tab === 'other') return fill(t('routinesNHabits'), { n: nOf('Other') });
-  if (tab === 'boosters') return nOf('Enhancer') === 1 ? t('routinesOneBooster') : fill(t('routinesNBoosters'), { n: nOf('Enhancer') });
+  const count = (ty: Item['type'], one: string, many: string) => (nOf(ty) === 1 ? one : fill(many, { n: nOf(ty) }));
+  if (tab === 'supplements') return count('Supplement', t('routinesOneSupplement'), t('routinesNSupplements'));
+  if (tab === 'peptides') return count('Peptide', t('routinesOnePeptide'), t('routinesNPeptides'));
+  if (tab === 'medications') return nOf('Medication') ? count('Medication', t('routinesOneMedication'), t('routinesNMedications')) : t('routinesNoneYet');
+  if (tab === 'other') return count('Other', t('routinesOneHabit'), t('routinesNHabits'));
+  if (tab === 'boosters') return count('Enhancer', t('routinesOneBooster'), t('routinesNBoosters'));
   const own = tab === 'routines' ? 0 : nOf(tab);
   return own === 1 ? t('routinesOneItem') : fill(t('routinesNItemsCount'), { n: own });
 }
