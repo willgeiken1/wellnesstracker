@@ -80,6 +80,18 @@ test('synced rest style overrides receiving phone defaults and returns edited fr
     expect(a.store.hapticsEnabled()).toBe(false);
   } finally { a.sqlite.close(); b.sqlite.close(); await server.close(); }
 });
+test('a rest set while the switch was off still counts once it is on, until the account has one', async () => {
+  const a = await setup(false);
+  try {
+    a.store.setRest('Bench Press', {seconds:210, style:'converge'});
+    a.store.setDefaultRestStyle('converge');
+    const enabled = new Repository(a.db, OWNER_A, DEVICE_A, randomUUID, {syncedV1Columns:true}), store = new WorkoutStore(enabled);
+    expect(store.rest('Bench Press')).toEqual({seconds:210,style:'converge'});
+    expect(store.defaultRestStyle()).toBe('converge');
+    store.setRest('Bench Press', {seconds:120, style:'unwind'});
+    expect(store.rest('Bench Press')).toEqual({seconds:120,style:'unwind'});
+  } finally { a.sqlite.close(); }
+});
 test('rest reads numeric legacy values and rejects invalid structured fields', async () => {
   const a = await setup(true);
   try {

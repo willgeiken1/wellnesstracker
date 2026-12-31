@@ -5,7 +5,7 @@ import type { ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
 import { columns, localTables, routineTables, syncedRoutineTables, canonicalRow, canonicalPulledRow, compareRows, revision, timedId, validateRow, validatePulledRow, type Row, type Table, type Scalar, type ServerRow } from './rows';
 
 import { isHealthSource } from './health-store';
-import { DEFAULT_SYNC_FLAGS, gatedColumns, hasGatedColumns, hydrateSyncRow, mergeSyncRow, projectSyncRow, syncTables, type SyncFlags } from './sync/flags';
+import { DEFAULT_SYNC_FLAGS, gatedColumns, hasGatedColumns, hydrateSyncRow, mergeSyncRow, projectSyncRow, syncTables, unsentFields, type SyncFlags } from './sync/flags';
 
 type Physical = Record<string, Scalar>;
 // Repositories sharing a database handle must share transaction guards.
@@ -682,10 +682,13 @@ export class Repository {
         const dormant = this.syncFlags.syncedV1Columns ? this.dormantFields(table,row.id) : undefined;
         const hydrate = local && this.syncFlags.syncedV1Columns && (dormant ||
           (order === 0 && !this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`)));
+        // Values from while the switch was off that the account never got. They stay, and go up below.
+        const unsent = local && (hydrate || (order > 0 && dormant)) ? unsentFields(row,local,dormant ?? gatedColumns(table)) : [];
         if (order > 0) {
           // retainLosingVersion requires this exact local revision in the outbox.
           if (local) this.retainLosingVersion(local,row);
-          this.write(canonicalPulledRow(mergeSyncRow(row,local,this.syncFlags)));
+          const merged = mergeSyncRow(row,local,this.syncFlags);
+          this.write(canonicalPulledRow({...merged,data:{...merged.data,...Object.fromEntries(unsent.map(key=>[key,local!.data[key]]))}}));
           if (accountWins) this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`);
           // An OFF merge retains local gated values even when the server base
           // wins. Mark them regardless of an older ON revision in the outbox.
@@ -698,6 +701,15 @@ export class Repository {
           if (hydrated) this.write(canonicalPulledRow(hydrated));
         }
         if (dormant) this.clearDormant(table,row.id);
+        // A newer edit still waiting here takes them along. Otherwise the row goes up again, just newer than the server's.
+        if (unsent.length && !(order < 0 && this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`))) {
+          const kept = this.get(table,row.id)!;
+          // Inside a deleted date range: it went, and it stays gone.
+          if (kept.deleted_at !== null) continue;
+          const sent = this.write({...kept,updated_at:Math.max(kept.updated_at,row.updated_at)+1,device_id:this.device});
+          clock = Math.max(clock,sent.updated_at);
+          this.db.run(sql`INSERT INTO sync_outbox(owner_id,table_name,row_id,revision) VALUES(${this.owner},${table},${row.id},${revision(sent)}) ON CONFLICT(owner_id,table_name,row_id) DO UPDATE SET revision=excluded.revision`);
+        }
       }
       this.applyPurges();
       this.setState('clock', String(clock));

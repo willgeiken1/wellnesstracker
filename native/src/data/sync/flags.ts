@@ -37,8 +37,14 @@ export function mergeSyncRow(row: Row, local: Row | undefined, flags: SyncFlags)
   row.deleted_at !== null ? null : local?.data[key]??null])),...projected.data}};
 }
 
-/** Replay fills unauthored gated columns without changing the local row revision. */
+/** Gated values only this phone has: the account's copy of the row has nothing there. While the switch was off they were
+ * never sent, so an empty value from the server means it was never told, not that somebody cleared it. */
+export function unsentFields(row: Row, local: Row, fields: readonly string[]): string[] {
+ if (row.deleted_at !== null || local.deleted_at !== null) return [];
+ return fields.filter(key=>(row.data[key]??null)===null && (local.data[key]??null)!==null);
+}
+/** Replay fills unauthored gated columns without changing the local row revision. It never puts nothing over a value. */
 export function hydrateSyncRow(row: Row, local: Row, fields = additions[row.table]): Row | undefined {
  if (!fields || row.deleted_at !== null || local.deleted_at !== null) return;
- return {...local,data:{...local.data,...Object.fromEntries(fields.map(key=>[key,row.data[key]??null]))}};
+ return {...local,data:{...local.data,...Object.fromEntries(fields.map(key=>[key,row.data[key]??local.data[key]??null]))}};
 }

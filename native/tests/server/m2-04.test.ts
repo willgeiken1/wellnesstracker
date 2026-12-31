@@ -594,3 +594,37 @@ test('engine retries a reset final page before pushing the ON edit', async () =>
   expect(pushed).toMatchObject([{data:{reps:9,tag:'drop'}}]);
  } finally {engine.close();local.sqlite.close();}
 });
+
+test.each(examples.filter(([table])=>hasGatedColumns(table)))('%s: turning the switch on never blanks what was saved while it was off, and sends it',async(table,data)=>{
+ const local=await localDatabase();
+ try {
+  const saved=local.repo.save(table,data,syntheticRow(table).id,300);
+  const none=Object.fromEntries(Object.keys(data).map(key=>[key,null]));
+  local.repo.ack(local.repo.pending());
+  expect(local.repo.pending()).toEqual([]);
+  const enabled=new Repository(local.db,OWNER_A,DEVICE_A,()=>saved.id,on);
+  // The account has the row as it was sent: without these values.
+  enabled.applyPage(table,[{row:{...saved,data:none},server_seq:'1'}],'1',true);
+  expect(enabled.get(table,saved.id)?.data).toMatchObject(data);
+  expect(enabled.pending()).toHaveLength(1);
+  expect(enabled.pending()[0].row).toMatchObject({updated_at:301,data});
+  enabled.ack(enabled.pending());
+  // Cleared on purpose while it is on: that is an edit, and it stays.
+  enabled.save(table,none,saved.id,400);
+  enabled.applyPage(table,[{row:{...saved,updated_at:301,data},server_seq:'2'}],'2',true);
+  expect(enabled.pending()[0].row).toMatchObject({updated_at:400,data:none});
+ }finally{local.sqlite.close();}
+});
+
+test('a newer edit from a phone with the switch off keeps this phone\'s values, and they go up',async()=>{
+ const local=await localDatabase();
+ try {
+  const saved=local.repo.save('food_entries',{name:'Fixture oats',fiber_g:7,sugar_g:3,sodium_mg:120},syntheticRow('food_entries').id,300);
+  local.repo.ack(local.repo.pending());
+  const enabled=new Repository(local.db,OWNER_A,DEVICE_A,()=>saved.id,on);
+  enabled.applyPage('food_entries',[{row:{...saved,updated_at:350,device_id:DEVICE_B,data:{name:'Fixture porridge'}},server_seq:'1'}],'1',true);
+  const kept={name:'Fixture porridge',fiber_g:7,sugar_g:3,sodium_mg:120};
+  expect(enabled.get('food_entries',saved.id)?.data).toMatchObject(kept);
+  expect(enabled.pending()[0].row).toMatchObject({updated_at:351,device_id:DEVICE_A,data:kept});
+ }finally{local.sqlite.close();}
+});
