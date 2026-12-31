@@ -255,7 +255,7 @@ BEGIN
       -- What it took stays taken, once: the count on hand must not grow back when the check-off goes.
       IF TG_OP = 'INSERT' AND NOT EXISTS (SELECT 1 FROM public.daily_logs l WHERE l.owner_id=NEW.owner_id AND l.id=NEW.id) THEN
         UPDATE public.daily_items i SET on_hand_total = public.routine_left(i.on_hand_total, (payload->>'on_hand_used')::double precision),
-            updated_at = greatest(i.updated_at + 1, marker.updated_at), device_id = marker.device_id
+            updated_at = greatest(i.updated_at + 1, write_now), device_id = marker.device_id
          WHERE i.owner_id = NEW.owner_id AND i.id::text = payload->>'item_id' AND i.deleted_at IS NULL AND i.on_hand_total IS NOT NULL
            AND payload->>'status' = 'done' AND COALESCE(payload->>'undone', '0') <> '1' AND (payload->>'on_hand_used')::double precision > 0;
       END IF;
@@ -429,7 +429,9 @@ CREATE FUNCTION public.routine_sync_purge() RETURNS trigger LANGUAGE plpgsql SEC
 BEGIN
   IF NEW.deleted_at IS NULL AND NEW.cutoff_ms IS NOT NULL THEN
     -- First what they used, while they still say so: it stays used (the app does the same, deleteRoutineCheckIns).
-    UPDATE public.daily_items i SET on_hand_total = public.routine_left(i.on_hand_total, gone.used), updated_at = greatest(i.updated_at + 1, NEW.updated_at), device_id = NEW.device_id
+    -- Stamped now, not as the marker is: a marker sits at the far edge of what the guard accepts, and a later change could not beat it.
+    UPDATE public.daily_items i SET on_hand_total = public.routine_left(i.on_hand_total, gone.used), device_id = NEW.device_id,
+        updated_at = greatest(i.updated_at + 1, floor(extract(epoch FROM pg_catalog.now()) * 1000)::bigint)
       FROM (SELECT l.item_id, sum(l.on_hand_used) AS used FROM public.daily_logs l
              WHERE l.owner_id = NEW.owner_id AND l.deleted_at IS NULL AND l.updated_at <= NEW.cutoff_ms AND l.status = 'done' AND COALESCE(l.undone, 0) <> 1 AND l.on_hand_used > 0
                AND public.routine_log_in_range(l.day, l.at, NEW.from_day, NEW.to_day, NEW.tz) GROUP BY l.item_id) gone
