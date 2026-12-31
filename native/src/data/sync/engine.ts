@@ -5,7 +5,8 @@ import { DEFAULT_SYNC_FLAGS, hasGatedColumns, type SyncFlags } from './flags';
 export interface Transport {
   readonly syncFlags?: Readonly<SyncFlags>;
   readonly owner: string;
-  push(rows: Row[]): Promise<Row[] | void>;
+  /** `epoch`: for routines, the yes this phone joined under. */
+  push(rows: Row[], epoch?: number): Promise<Row[] | void>;
   pull(table: Table, after: string, limit: number): Promise<ServerRow[]>;
   /** Routine sync only: the account's answer, and changing it. */
   routineChoice?(): Promise<RoutineChoice | null | 'unavailable'>;
@@ -41,10 +42,10 @@ export class SyncEngine {
     })().finally(() => { this.flight = undefined; });
     return this.flight;
   }
-  private async pushBatch(batch: Pending[]): Promise<void> {
+  private async pushBatch(batch: Pending[], epoch?: number): Promise<void> {
     if (!this.active) return;
     try {
-      const accepted = await this.transport.push(batch.map(p=>p.row));
+      const accepted = await this.transport.push(batch.map(p=>p.row),epoch);
       if (this.active) {
         try { this.repository.ack(batch,Array.isArray(accepted)?accepted:undefined); } catch { throw new SyncAttention(); }
       }
@@ -54,7 +55,7 @@ export class SyncEngine {
       // The RPC batch is atomic. Isolate only a dedicated provenance failure;
       // ordinary outages leave the entire batch pending for a later sync.
       if (batch.length === 1) this.repository.flagConflict(batch[0]);
-      else for (const item of batch) await this.pushBatch([item]);
+      else for (const item of batch) await this.pushBatch([item],epoch);
     }
   }
   private async pullTable(table: Table) {
@@ -108,7 +109,7 @@ export class SyncEngine {
       const pending=repository.pending(true);
       for (let i=0;i<pending.length;i+=100) {
         if (!this.active) return;
-        await this.pushBatch(pending.slice(i,i+100));
+        await this.pushBatch(pending.slice(i,i+100),repository.routineEpoch());
       }
       for (const table of syncedRoutineTables) await this.pullTable(table);
     } catch (error) {

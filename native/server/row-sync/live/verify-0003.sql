@@ -39,7 +39,7 @@ BEGIN
     END IF;
   END LOOP;
   FOR fn IN SELECT * FROM (VALUES
-      ('public.save_choose(boolean,integer)', true, true), ('public.sync_push_routines(jsonb)', true, false),
+      ('public.save_choose(boolean,integer)', true, true), ('public.sync_push_routines(jsonb,bigint)', true, false),
       ('public.routine_log_in_range(text,bigint,text,text,text)', true, false),
       ('public.routine_left(double precision,double precision)', true, false),
       ('public.routine_sync_guard()', false, false), ('public.routine_sync_purge()', false, true)) AS f(name, callable, definer) LOOP

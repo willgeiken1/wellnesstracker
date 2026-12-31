@@ -37,7 +37,7 @@ export class SupabaseTransport implements Transport {
     if (error || data.session?.user.id !== this.owner) throw new Error('Sync account changed.');
   }
 
-  async push(rows: Row[]) {
+  async push(rows: Row[], epoch?: number) {
     await this.checkOwner();
     for (const row of rows) {
       this.checked(() => validateRow(row));
@@ -47,7 +47,7 @@ export class SupabaseTransport implements Transport {
     // Routines go up through their own function, never mixed with anything else.
     const routines = rows.filter(row => routineTables.includes(row.table)).length;
     if (routines && routines !== rows.length) throw new SyncAttention();
-    const { data, error, status } = await this.request(() => this.client.rpc(routines ? 'sync_push_routines' : 'sync_push', { rows: payload }));
+    const { data, error, status } = await this.request(() => routines ? this.client.rpc('sync_push_routines', { rows: payload, p_epoch: epoch ?? 0 }) : this.client.rpc('sync_push', { rows: payload }));
     if (error?.code === 'P2001') throw new ProvenanceConflict();
     if (error?.code === 'P2002') throw new RoutinesOff();
     if (error) throw this.refused(status, error.code);

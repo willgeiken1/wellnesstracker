@@ -41,7 +41,7 @@ function client(owner: string, calls: string[]) {
   return {
     auth: { getSession: async () => ({ data: { session: { user: { id: owner } } }, error: null }) },
     rpc: async (name: string, args: Record<string, unknown>) => first(args.rows
-      ? await answer(name, `SELECT public.${name}($1::jsonb) AS out`, [JSON.stringify(args.rows)])
+      ? await answer(name, `SELECT public.${name}($1::jsonb${args.p_epoch === undefined ? '' : ',$2'}) AS out`, args.p_epoch === undefined ? [JSON.stringify(args.rows)] : [JSON.stringify(args.rows), args.p_epoch])
       : await answer(name, `SELECT public.${name}($1,$2) AS out`, [args.p_on, args.p_notice])),
     from: (table: string) => {
       let fields = '', after: string | undefined;
@@ -179,6 +179,15 @@ test('a deleted date range clears check-offs on the server and both phones, a la
   for (const p of [a, b]) expect(p.shows().items).toEqual({ [NAME]: 27 });
 });
 
+test('turned off and on again elsewhere while an upload is on its way: what the older yes would send is refused, and the phone asks', async () => {
+  const { a, b, item } = await pair(); a.store.toggleDone(item.id); const pending = a.repo.pending(true), old = a.repo.routineEpoch();
+  expect(pending).not.toHaveLength(0); await b.choose(false); expect(await b.choose(true)).toBe('idle');
+  const before = await total(), late = asUser(server, OWNER_A, tx => tx.query('SELECT public.sync_push_routines($1::jsonb,$2)', [JSON.stringify(pending.map(p => p.row)), old]));
+  await expect(late).rejects.toMatchObject({ code: 'P2002' }); expect(await total()).toBe(before);
+  await a.sync(); expect(a.repo.routineSync()).toEqual({ state: 'ask', existing: true }); expect(await total()).toBe(before);
+  expect(Object.values(a.shows().log)).toEqual([{ [item.id]: 'd' }]);
+});
+
 test('deleting the account removes every routine row and the answer, and nobody else\'s', async () => {
   await pair(); const other = await phone(4, OWNER_B); addItem(other); await other.sync(); await other.choose(true); const kept = await total(OWNER_B);
   await server.exec(`DELETE FROM auth.users WHERE id='${OWNER_A}'`);
@@ -215,7 +224,7 @@ test('one person never reaches another\'s rows, nobody deletes or writes the ans
   await as(OWNER_B, 'SELECT public.save_choose(true,1)');
   const wire = (owner: string, data: object) => JSON.stringify([{ table: 'daily_items', owner_id: owner, id: row.id, updated_at: clock, deleted_at: null, device_id: row.device_id, data }]);
   for (const bad of [wire(OWNER_A, { name: NAME }), wire(OWNER_B, { name: NAME, time_min: 5000 }), wire(OWNER_B, { time_min: NAME }), wire(OWNER_B, { [NAME]: 1 })]) {
-    const error = await as(OWNER_B, 'SELECT public.sync_push_routines($1::jsonb)', [bad]).then(() => null, (e: { code: string; message: string }) => e);
+    const error = await as(OWNER_B, 'SELECT public.sync_push_routines($1::jsonb,(SELECT epoch FROM public.save_choice))', [bad]).then(() => null, (e: { code: string; message: string }) => e);
     expect(error).toMatchObject({ code: '22023', message: 'Invalid routine rows' });
   }
   expect((await stored('daily_items'))[0].name).toBe(NAME);

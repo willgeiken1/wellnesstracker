@@ -298,12 +298,17 @@ CREATE TRIGGER daily_logs_guard BEFORE INSERT OR UPDATE OR DELETE ON public.dail
 
 -- Sends up to 100 routine rows, all or none, and returns each as stored. Safe to repeat: an equal or older version changes
 -- nothing. Its own function, so the one every other table uses is untouched and a routines problem can't stop it.
-CREATE FUNCTION public.sync_push_routines(rows jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+-- p_epoch is the yes the phone joined under. Turned off and on again since, what an older yes would send is refused: that
+-- phone asks its person first.
+CREATE FUNCTION public.sync_push_routines(rows jsonb, p_epoch bigint) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE item jsonb; payload jsonb; stored jsonb; accepted jsonb := '[]'::jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
   IF jsonb_typeof(rows) <> 'array' OR jsonb_array_length(rows) > 100 THEN RAISE EXCEPTION 'Invalid batch'; END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(auth.uid()::text, 0));
+  IF NOT EXISTS (SELECT 1 FROM public.save_choice c WHERE c.owner_id = auth.uid() AND c.is_on AND c.epoch = p_epoch) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P2002', MESSAGE = 'Routines are not saved to this account';
+  END IF;
   FOR item IN SELECT value FROM jsonb_array_elements(rows) LOOP
     IF (item->>'owner_id')::uuid IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'Row owner mismatch'; END IF;
     IF jsonb_typeof(item->'data') IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Invalid row'; END IF;
@@ -391,11 +396,12 @@ EXCEPTION WHEN OTHERS THEN
   IF SQLSTATE = 'P2002' OR pg_catalog.left(SQLSTATE, 2) IN ('40','53','54','55','57','58') THEN RAISE; END IF;
   RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid routine rows';
 END $$;
-REVOKE ALL ON FUNCTION public.sync_push_routines(jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.sync_push_routines(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.sync_push_routines(jsonb,bigint) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sync_push_routines(jsonb,bigint) TO authenticated;
 
 -- The answer to the app's question. Yes starts keeping routines with the account. No stops, and erases the account's copy
--- outright: no tombstones, so every phone keeps what it holds. Repeating either answer changes nothing.
+-- outright: no tombstones, so every phone keeps what it holds. Repeating either answer changes nothing,
+-- except that a yes to a newer question is noted as one to that (the phones that joined stay joined).
 CREATE FUNCTION public.save_choose(p_on boolean, p_notice integer) RETURNS jsonb
 -- Definer rights: clients may not write the answer or delete rows themselves. Every statement names auth.uid().
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -405,8 +411,8 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(me::text, 0));
   IF p_on THEN
     INSERT INTO public.save_choice AS c (owner_id, is_on, epoch, notice) VALUES (me, true, pg_catalog.nextval('public.row_sync_seq'), p_notice)
-    ON CONFLICT (owner_id) DO UPDATE SET is_on = true, epoch = pg_catalog.nextval('public.row_sync_seq'), notice = EXCLUDED.notice, decided_at = pg_catalog.now()
-      WHERE NOT c.is_on;
+    ON CONFLICT (owner_id) DO UPDATE SET is_on = true, epoch = CASE WHEN c.is_on THEN c.epoch ELSE EXCLUDED.epoch END, notice = EXCLUDED.notice, decided_at = pg_catalog.now()
+      WHERE NOT c.is_on OR c.notice < EXCLUDED.notice;
   ELSE
     UPDATE public.save_choice SET is_on = false, decided_at = pg_catalog.now() WHERE owner_id = me AND is_on;
     DELETE FROM public.daily_blocks WHERE owner_id = me;
@@ -418,7 +424,7 @@ BEGIN
     DELETE FROM public.daily_logs WHERE owner_id = me;
   END IF;
   SELECT * INTO answer FROM public.save_choice WHERE owner_id = me;
-  RETURN pg_catalog.jsonb_build_object('is_on', COALESCE(answer.is_on, false), 'epoch', COALESCE(answer.epoch, 0));
+  RETURN pg_catalog.jsonb_build_object('is_on', COALESCE(answer.is_on, false), 'epoch', COALESCE(answer.epoch, 0), 'notice', COALESCE(answer.notice, 0));
 END $$;
 REVOKE ALL ON FUNCTION public.save_choose(boolean,integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.save_choose(boolean,integer) TO authenticated;

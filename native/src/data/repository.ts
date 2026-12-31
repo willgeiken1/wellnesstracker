@@ -478,6 +478,8 @@ export class Repository {
   }
   /** Whether routine rows may be exchanged at all right now: this phone has joined (or is joining). */
   routinesExchanged() { return !!this.safe(() => this.routineJoin()); }
+  /** The yes this phone joined under; the server takes nothing sent under an earlier one. */
+  routineEpoch() { return this.safe(() => this.routineJoin())?.epoch; }
   hasUnsynced() {
     return this.safe(() => !!this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges' LIMIT 1`));
   }

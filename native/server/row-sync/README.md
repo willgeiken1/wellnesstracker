@@ -59,8 +59,8 @@ working before, during and after it.
 
 - `save_choice` is the person's answer. Clients read it and change it only through `save_choose(on, notice)`. Off deletes the
   account's copy at once; phones keep theirs. `epoch` is new each time it is turned on, so a phone that joined earlier starts over.
-- `sync_push_routines(rows)` takes up to 100 rows, all or none. The guard refuses a row (SQLSTATE `P2002`) while the answer is not
-  yes. Any other refusal goes out as one fixed message, so a name or an amount never reaches an error or the database log.
+- `sync_push_routines(rows, epoch)` takes up to 100 rows, all or none. It refuses them (SQLSTATE `P2002`) while the answer is not
+  yes, or when it was turned off and on again since the yes this phone joined under. Any other refusal goes out as one fixed message, so a name or an amount never reaches an error or the database log.
 - A date range deleted through `sync_purge_range` clears its check-offs through the trigger on `purges`; late copies are caught by
   the guard. Account deletion removes all of it through `auth.users`, and `delete-account` counts that nothing is left.
 
