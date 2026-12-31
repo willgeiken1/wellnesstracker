@@ -2,7 +2,7 @@ import { MAX_LOSING_VERSIONS, LOSING_VERSION_TTL_MS, losingVersionKey, type Losi
 import { matchesPurge, purgeTombstone } from './purges';
 import { sql, type SQL } from 'drizzle-orm';
 import type { ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
-import { columns, localTables, routineTables, canonicalRow, canonicalPulledRow, compareRows, revision, timedId, validateRow, validatePulledRow, type Row, type Table, type Scalar, type ServerRow } from './rows';
+import { columns, localTables, routineTables, syncedRoutineTables, canonicalRow, canonicalPulledRow, compareRows, revision, timedId, validateRow, validatePulledRow, type Row, type Table, type Scalar, type ServerRow } from './rows';
 
 import { isHealthSource } from './health-store';
 import { DEFAULT_SYNC_FLAGS, gatedColumns, hasGatedColumns, hydrateSyncRow, mergeSyncRow, projectSyncRow, syncTables, type SyncFlags } from './sync/flags';
@@ -18,12 +18,14 @@ interface ReadCache {
   seen: Map<string, unknown>;
   /** Purge markers by owner. Only a pulled page writes them, so they outlive ordinary saves. */
   purges: Map<string, Row[]>;
+  /** Moves with every Routines row written, so a copy of them held in memory never misses one. */
+  routineWrites: number;
 }
 const remembered = new WeakMap<ExpoSQLiteDatabase, ReadCache>();
 const MAX_REMEMBERED = 4000;
 function readCache(db: ExpoSQLiteDatabase) {
   let cache = remembered.get(db);
-  if (!cache) { cache = { seen: new Map(), purges: new Map() }; remembered.set(db, cache); }
+  if (!cache) { cache = { seen: new Map(), purges: new Map(), routineWrites: 0 }; remembered.set(db, cache); }
   return cache;
 }
 /** For a change made to the database other than through a {@link Repository}. */
@@ -63,6 +65,17 @@ function shared(row: Row): Row {
 }
 export interface SyncConflict { table: Table; id: string; reason: 'provenance' }
 export interface Pending { row: Row; revision: string }
+/** What the account answered about keeping Routines, as the server holds it. `epoch` counts how often it was turned on. */
+export interface RoutineChoice { on: boolean; epoch: number }
+/**
+ * Where routine sync stands on this phone. `hidden`: not built in, no account, or the server hasn't said yet. `ask`: the
+ * person has to answer before anything uploads (`existing`: the account already keeps routines from another phone).
+ * `phone`: only on this phone. `joining`: said yes, and the first exchange isn't finished. `on`: kept with the account.
+ */
+export interface RoutineSync { state: 'hidden' | 'ask' | 'phone' | 'joining' | 'on'; existing: boolean }
+/** The account and time this phone joined: rows older than `at` were made before the account's copy was seen. */
+interface RoutineJoin { epoch: number; at: number; done: boolean }
+const ROUTINE_SERVER = 'routines:server', ROUTINE_ANSWER = 'routines:answer', ROUTINE_JOIN = 'routines:join';
 /** Corrupt-marker escape only: erase every namespace in one atomic transaction, and the Health store. */
 export function wipeAllOwners(db: ExpoSQLiteDatabase, health?: ExpoSQLiteDatabase) {
   forgetReads(db);
@@ -202,6 +215,7 @@ export class Repository {
   }
   private write(input: Row) {
     this.writes++;
+    if (routineTables.includes(input.table)) this.reads.routineWrites++;
     let row = input;
     if (row.table === 'purges') this.reads.purges.clear();
     for (const marker of this.purgeMarkers()) {
@@ -295,8 +309,8 @@ export class Repository {
         this.applyPurges();
         const clock = Math.max(Number(this.state('clock') ?? 0), row.updated_at);
         this.setState('clock', String(clock));
-        // Routines stay on this phone while their sync is off, so they are not queued: turning sync on later
-        // could otherwise upload everything ever written here, without the person being asked.
+        // Routines stay on this phone until the person says yes, so they are not queued: anything else could
+        // upload everything ever written here without asking. Saying yes queues what is here (beginRoutineJoin).
         if (this.owner !== 'demo' && this.owner !== 'guest' && !healthLocal && !this.phoneOnlyRoutines(row.table)) {
           this.db.run(sql`INSERT INTO sync_outbox(owner_id,table_name,row_id,revision) VALUES(${this.owner},${row.table},${row.id},${revision(row)}) ON CONFLICT(owner_id,table_name,row_id) DO UPDATE SET revision=excluded.revision`);
         }
@@ -335,8 +349,10 @@ export class Repository {
   unsyncedCount() {
     return this.safe(() => this.db.get<{count:number}>(sql`SELECT count(*) AS count FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges'`)?.count ?? 0);
   }
-  /** A Routines table while Routines are not synced: the same table list the sync gate reads. */
-  private phoneOnlyRoutines(table: Table) { return routineTables.includes(table) && !this.syncTables().includes(table); }
+  /** A Routines table whose rows are only on this phone: routine sync isn't built in, or this phone hasn't joined. */
+  private phoneOnlyRoutines(table: Table) {
+    return routineTables.includes(table) && !(this.syncTables().includes(table) && this.routineJoin());
+  }
   /** How many live Routines rows an account keeps on this phone alone. With their sync off they are never
    * uploaded or queued, so they are counted where they are stored. Sign-out says in plain words that they
    * will be erased. A demo or phone-only owner has no sign-out to warn, and synced Routines are not phone-only. */
@@ -351,8 +367,110 @@ export class Repository {
     return this.safe(() => routineTables.map(table => {
       const row = this.db.get<{n:number;m:number|null}>(sql`SELECT count(*) AS n, max(updated_at) AS m FROM ${this.table(table)} WHERE owner_id=${this.owner}`);
       return `${row?.n ?? 0}:${row?.m ?? 0}`;
-    }).join('|'));
+    // A row from another phone can be older than the newest one here, which neither number shows.
+    }).join('|')) + `#${this.reads.routineWrites}`;
   }
+  private readState<T>(key: string): T | undefined {
+    const value = this.state(key);
+    return value === undefined ? undefined : JSON.parse(value) as T;
+  }
+  private dropState(key: string) { this.db.run(sql`DELETE FROM sync_state WHERE owner_id=${this.owner} AND key=${key}`); }
+  private routineJoin() { return this.readState<RoutineJoin>(ROUTINE_JOIN); }
+  private hasRoutineRows() {
+    return syncedRoutineTables.some(table => !!this.db.get(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE owner_id=${this.owner} AND deleted_at IS NULL LIMIT 1`));
+  }
+  /** Whether routine sync is built in and this owner has an account it could go to. */
+  routineSyncBuiltIn() { return this.syncFlags.dailyRoutines === true && !['demo', 'guest', 'device'].includes(this.owner); }
+  routineSync(): RoutineSync {
+    const at = (state: RoutineSync['state'], existing = false): RoutineSync => ({ state, existing });
+    if (!this.routineSyncBuiltIn()) return at('hidden');
+    return this.safe(() => {
+      const server = this.readState<RoutineChoice | null>(ROUTINE_SERVER), join = this.routineJoin();
+      if (server === undefined) return at('hidden');
+      if (join) return at(join.done ? 'on' : 'joining');
+      if (this.state(ROUTINE_ANSWER) === 'no') return at('phone');
+      // Turned off for the account: that was an answer too, so no phone asks again.
+      if (server && !server.on) return at('phone');
+      if (server) return this.mayJoinRoutines() ? at('joining') : at('ask', true);
+      return at(this.hasRoutineRows() ? 'ask' : 'phone');
+    });
+  }
+  /** What is on this phone alone goes up only after a yes on this phone. A phone with none only receives the account's. */
+  private mayJoinRoutines() {
+    const answer = this.state(ROUTINE_ANSWER);
+    return answer === 'yes' || (answer === undefined && !this.hasRoutineRows());
+  }
+  /** Stops exchanging routines with the account. Every routine on this phone stays. */
+  private leaveRoutines() {
+    this.dropState(ROUTINE_JOIN);
+    for (const table of syncedRoutineTables) {
+      this.dropState(this.cursorKey(table));
+      this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table}`);
+    }
+  }
+  /** Takes in what the server says the account chose (null: never asked). Another phone may have changed it. */
+  noteRoutineChoice(choice: RoutineChoice | null) {
+    this.outsideAtomic();
+    const before = this.state(ROUTINE_SERVER), next = JSON.stringify(choice);
+    const join = this.routineJoin();
+    const left = !!join && (!choice?.on || choice.epoch !== join.epoch);
+    if (before === next && !left) return;
+    this.safe(() => this.db.transaction(() => {
+      this.setState(ROUTINE_SERVER, next);
+      if (left) this.leaveRoutines();
+      // A yes was for the time it was on. Turned off and on again elsewhere, this phone asks before sending its own again.
+      if ((left || !choice?.on) && this.state(ROUTINE_ANSWER) === 'yes') this.dropState(ROUTINE_ANSWER);
+    }));
+    this.notifySync();
+  }
+  /** The person's answer on this phone. `choice` is the account's answer once the server has taken it. */
+  answerRoutines(yes: boolean, choice?: RoutineChoice) {
+    this.outsideAtomic();
+    if (choice) this.noteRoutineChoice(choice);
+    this.safe(() => this.db.transaction(() => {
+      this.setState(ROUTINE_ANSWER, yes ? 'yes' : 'no');
+      if (!yes) this.leaveRoutines();
+    }));
+    this.notifySync();
+  }
+  /**
+   * The first exchange with the account, or going on with one that was cut off. Everything live here is queued, however
+   * old, and the account's copy is fetched from the start before any of it is sent (sync/engine.ts). Removals made before
+   * joining are forgotten: the account never had those rows, and another phone may still be using them.
+   * False when this phone may not join.
+   */
+  beginRoutineJoin(now = Date.now()): boolean {
+    this.outsideAtomic();
+    const server = this.safe(() => this.readState<RoutineChoice | null>(ROUTINE_SERVER));
+    if (!this.routineSyncBuiltIn() || !server?.on) return false;
+    if (this.routineJoin()) return true;
+    if (!this.safe(() => this.mayJoinRoutines())) return false;
+    this.reads.routineWrites++;
+    this.safe(() => this.db.transaction(() => {
+      this.leaveRoutines();
+      // Every row here is at or before this moment, and every later save is after it.
+      const at = Math.max(now, Number(this.state('clock') ?? 0), ...syncedRoutineTables.map(table =>
+        Number(this.db.get<{stamp:number|null}>(sql`SELECT max(updated_at) AS stamp FROM ${sql.identifier(table)} WHERE owner_id=${this.owner}`)?.stamp ?? 0)));
+      this.setState('clock', String(at));
+      this.setState(ROUTINE_JOIN, JSON.stringify({ epoch: server.epoch, at, done: false } satisfies RoutineJoin));
+      for (const table of syncedRoutineTables) {
+        this.db.run(sql`DELETE FROM ${sql.identifier(table)} WHERE owner_id=${this.owner} AND deleted_at IS NOT NULL`);
+        this.db.run(sql`INSERT INTO sync_outbox(owner_id,table_name,row_id,revision) SELECT owner_id,${table},id,updated_at || ':' || device_id FROM ${sql.identifier(table)} WHERE owner_id=${this.owner}`);
+      }
+    }));
+    this.notify();
+    return true;
+  }
+  /** The account's whole copy has been fetched: what is queued may go up now. */
+  finishRoutineJoin() {
+    this.outsideAtomic();
+    const join = this.routineJoin();
+    if (!join || join.done) return;
+    this.safe(() => this.setState(ROUTINE_JOIN, JSON.stringify({ ...join, done: true } satisfies RoutineJoin)));
+    this.notifySync();
+  }
+  /** Whether routine rows may be exchanged at all right now: this phone has joined (or is joining). */
+  routinesExchanged() { return !!this.safe(() => this.routineJoin()); }
   hasUnsynced() {
     return this.safe(() => !!this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges' LIMIT 1`));
   }
@@ -374,8 +492,10 @@ export class Repository {
     if (!tables.length) return 0;
     return this.safe(() => this.db.get<{count:number}>(sql`SELECT count(*) AS count FROM sync_outbox WHERE owner_id=${this.owner} AND table_name IN (${sql.join(tables.map(table => sql`${table}`), sql`, `)}) AND NOT EXISTS (SELECT 1 FROM sync_conflicts c WHERE c.owner_id=sync_outbox.owner_id AND c.table_name=sync_outbox.table_name AND c.row_id=sync_outbox.row_id)`)?.count ?? 0);
   }
-  pending(): Pending[] {
-    return this.safe(() => this.db.all<{table_name:Table;row_id:string;revision:string}>(sql`SELECT table_name,row_id,revision FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges' AND NOT EXISTS (SELECT 1 FROM sync_conflicts c WHERE c.owner_id=sync_outbox.owner_id AND c.table_name=sync_outbox.table_name AND c.row_id=sync_outbox.row_id) ORDER BY table_name,row_id`).filter(item => this.syncTables().includes(item.table_name)).map(item => {
+  /** Rows waiting to go up. Routines have their own list, since they go up on their own and only once joined. */
+  pending(routines = false): Pending[] {
+    if (routines && !this.safe(() => this.routineJoin())?.done) return [];
+    return this.safe(() => this.db.all<{table_name:Table;row_id:string;revision:string}>(sql`SELECT table_name,row_id,revision FROM sync_outbox WHERE owner_id=${this.owner} AND table_name <> 'purges' AND NOT EXISTS (SELECT 1 FROM sync_conflicts c WHERE c.owner_id=sync_outbox.owner_id AND c.table_name=sync_outbox.table_name AND c.row_id=sync_outbox.row_id) ORDER BY table_name,row_id`).filter(item => this.syncTables().includes(item.table_name) && routineTables.includes(item.table_name) === routines).map(item => {
       const row = this.get(item.table_name,item.row_id); if (!row) throw new Error('Invalid outbox.'); validateRow(row); return {row:projectSyncRow(row,this.syncFlags),revision:item.revision};
     }));
   }
@@ -541,6 +661,9 @@ export class Repository {
       if (!this.syncTables().includes(table)) throw new Error('Sync feature disabled.');
       if (!/^\d+$/.test(after) || !/^\d+$/.test(cursor) || BigInt(cursor) < BigInt(after)) throw new Error('Invalid cursor.');
       let clock = Number(this.state('clock') ?? 0);
+      const join = routineTables.includes(table) ? this.routineJoin() : undefined;
+      // Left while this page was on its way (turned off, or a different account answer): nothing of it is taken in.
+      if (routineTables.includes(table) && !join) return;
       for (const remote of page) {
         const row = projectSyncRow(remote.row,this.syncFlags);
         validatePulledRow(row);
@@ -551,7 +674,10 @@ export class Repository {
           this.recordConflict(table,row.id); continue;
         }
         if (this.db.get(sql`SELECT 1 FROM sync_conflicts WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`)) continue;
-        const order = local ? compareRows(row,local) : 1;
+        // Joining: where the account and this phone both have an entry from before, the account's copy stays. Which was
+        // saved last says nothing then: a restored backup carries the time it was restored, not when it was made.
+        const accountWins = !!join && !join.done && !!local && local.updated_at <= join.at && revision(local) !== revision(row);
+        const order = accountWins ? 1 : local ? compareRows(row,local) : 1;
         // Refill only unauthored gated fields, even for a newer pending base edit.
         const dormant = this.syncFlags.syncedV1Columns ? this.dormantFields(table,row.id) : undefined;
         const hydrate = local && this.syncFlags.syncedV1Columns && (dormant ||
@@ -560,6 +686,7 @@ export class Repository {
           // retainLosingVersion requires this exact local revision in the outbox.
           if (local) this.retainLosingVersion(local,row);
           this.write(canonicalPulledRow(mergeSyncRow(row,local,this.syncFlags)));
+          if (accountWins) this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`);
           // An OFF merge retains local gated values even when the server base
           // wins. Mark them regardless of an older ON revision in the outbox.
           if (!this.syncFlags.syncedV1Columns && hasGatedColumns(table) && row.deleted_at === null) {
