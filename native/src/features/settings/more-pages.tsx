@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Image, Linking, Platform, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
+import { usesAppleSignIn } from '@/auth/apple-revoke';
 import { useAuth } from '@/auth/provider';
 import { Button, Icon, KitText, List, ListFooter, SegmentedControl, Sheet, SheetHeader, alpha, useKit, type IconName } from '@/components/kit';
 import { useTheme } from '@/design/theme-provider';
@@ -134,6 +135,8 @@ export function DeleteAccountPage() {
           <Info icon="ring" color="recovery" title={st('settingsDel5')} />
         </Panel>
         <KitText weight={500} size={15} lineHeight={1.5} color="text-muted" style={{ marginTop: 10 }}>{st('settingsDeleteFoot')}</KitText>
+        {/* The server can't always take back Apple's access, and it never blocks the delete, so say where to check. */}
+        {usesAppleSignIn(auth.session?.user) && <KitText testID="delete-apple" weight={500} size={15} lineHeight={1.5} color="text-muted" style={{ marginTop: 10 }}>{st('settingsDeleteApple')}</KitText>}
         <View style={{ gap: 10, marginTop: 22 }}>
           <Button label={st('settingsBackupFirst')} variant="secondary" color="sleep" icon="download" full disabled={!backup} onPress={() => backup?.()} />
           <Button testID="delete-continue" label={st('settingsContinue')} variant="destructive" full onPress={() => setStep(2)} />
