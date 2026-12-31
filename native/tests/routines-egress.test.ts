@@ -64,9 +64,9 @@ test('no telemetry or AI code reads a routine table or imports routine code', ()
   }
   expect(files(functions).filter(file => file !== names && /routineSyncTables/.test(fs.readFileSync(file, 'utf8'))).map(file => path.relative(functions, file)))
     .toEqual([path.join('delete-account', 'index.ts')]);
-  // Counting is all it does with them: `head` asks for no row back.
+  // Counting is all it does with them: it asks for the count and the owner's own id, never for what a row holds.
   const counts = fs.readFileSync(path.join(functions, 'delete-account/index.ts'), 'utf8').split('of routineSyncTables')[1];
-  expect(counts.slice(0, 200)).toContain('.select("owner_id", { count: "exact", head: true })');
+  expect(counts.slice(0, 250)).toContain('.select("owner_id", { count: "exact" }).eq("owner_id", user.id).limit(1)');
 });
 
 test('routine tables are not in the list the sync engine pushes and pulls', () => {
