@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 
 // Routines, reminders and goals on a simulated iPhone, with made-up data only. Not part of the app.
 // SHOTS is the folder for pictures and notes, LOOK the start of each picture's name.
@@ -140,5 +141,44 @@ final class ScreenTests: XCTestCase {
     drag(0.8, 0.25)
     if let s = app.switches.allElementsBoundByIndex.first(where: { $0.label.hasPrefix("Food reminders") }) { if (s.value as? String) == "0" { s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); rest(1.5) } }
     drag(0.8, 0.4); shot("reminders-food"); tap("reminders-breakfastTime", then: 1.5); shot("reminders-breakfast")
+  }
+
+  // Log set on the workout's Live Activity: one press, one set, whatever Insight is doing.
+
+  /// Sets saved in the app's own database (a file on the Mac).
+  var sets: Int {
+    var db: OpaquePointer?, q: OpaquePointer?; defer { sqlite3_finalize(q); sqlite3_close(db) }
+    guard sqlite3_open_v2(env["DB"] ?? "", &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
+      sqlite3_prepare_v2(db, "SELECT count(*) FROM sets WHERE owner_id='guest' AND deleted_at IS NULL", -1, &q, nil) == SQLITE_OK, sqlite3_step(q) == SQLITE_ROW else { return -1 }
+    return Int(sqlite3_column_int(q, 0))
+  }
+  func lock() { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); rest(2) }
+  /// The Lock Screen, awake, with the button on it.
+  func logButton() -> XCUIElement? {
+    lock(); lock(); let end = Date().addingTimeInterval(8)
+    repeat { if let b = board.buttons.matching(NSPredicate(format: "label == 'Log set'")).allElementsBoundByIndex.last(where: { $0.exists && $0.frame.height > 0 }) { return b }; rest(0.5) } while Date() < end
+    return nil
+  }
+  func unlock() { XCUIDevice.shared.press(.home); rest(1.5); if board.state == .runningForeground { XCUIDevice.shared.press(.home); rest(1) } }
+  func pressLog(_ how: String, reopen: Bool) {
+    let before = sets, state = app.state.rawValue
+    note("\(how): \(before) sets saved, app state \(state)")
+    guard let b = logButton() else {
+      shot("log-\(how)-nobutton"); try? board.debugDescription.write(to: out.appendingPathComponent("\(look)-missing-log-\(how).txt"), atomically: true, encoding: .utf8)
+      note("MISSING Log set button, \(how)"); XCTFail("no Log set, \(how)"); return
+    }
+    shot("log-\(how)-1")
+    b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); note("PRESS \(how)"); rest(6); shot("log-\(how)-2")
+    note("\(how): \(sets) sets saved 6 s after the press, app state \(app.state.rawValue)")
+    if reopen { app.activate(); rest(8); shot("log-\(how)-3"); note("\(how): \(sets) sets saved with the app opened again") }
+    note("\(sets == before + 1 ? "ok   " : "WRONG") \(how): \(sets - before) sets logged by one press"); XCTAssertEqual(sets, before + 1, how)
+  }
+  func test8LogSet() {
+    start(nil); allow(); tap("tab-training", wait: 3, then: 1); if find("tab-workouts", wait: 2) != nil { tap("tab-workouts", then: 3) }
+    shot("workout"); dump("workout"); note("sets in the database \(sets)")
+    pressLog("open", reopen: true)
+    board.swipeDown(); XCUIDevice.shared.press(.home); rest(3); pressLog("background", reopen: true)
+    app.terminate(); rest(3); pressLog("closed", reopen: true)
+    XCUIDevice.shared.press(.home); rest(75); pressLog("background-later", reopen: true)
   }
 }

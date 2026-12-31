@@ -16,7 +16,7 @@ for k in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; d
 ruby "$here/project.rb" "$work"
 xcodebuild build-for-testing -project "$work/ScreenTests.xcodeproj" -scheme ScreenTests -destination "id=$device" -derivedDataPath "$work/build" 2>&1 | grep -E "error:|\*\* "
 run() { # run <look> <test>
-  TEST_RUNNER_SHOTS="$out" TEST_RUNNER_LOOK="$1" xcodebuild test-without-building -project "$work/ScreenTests.xcodeproj" -scheme ScreenTests -destination "id=$device" \
+  TEST_RUNNER_SHOTS="$out" TEST_RUNNER_DB="$(db)" TEST_RUNNER_LOOK="$1" xcodebuild test-without-building -project "$work/ScreenTests.xcodeproj" -scheme ScreenTests -destination "id=$device" \
     -derivedDataPath "$work/build" "-only-testing:ScreenTests/ScreenTests/$2" > "$work/log" 2>&1
   grep -E "error:|NOTE|Test Case|\*\* " "$work/log" || tail -n 30 "$work/log"
   xcrun simctl terminate "$device" "$id" 2>/dev/null; sleep 1
@@ -29,7 +29,7 @@ xcrun simctl install "$device" "$old"
 run old test1Sample
 # The sample routines, written by today's version, become the guest's: the sample space itself is emptied when it is left.
 keep "$work/sample.db"
-for t in $(sqlite3 "$(db)" "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'daily_%'"); do
+for t in $(sqlite3 "$(db)" "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c ON c.name='owner_id' WHERE m.type='table'"); do
   sqlite3 "$(db)" "UPDATE OR REPLACE $t SET owner_id='guest' WHERE owner_id='demo';"
 done
 sqlite3 "$(db)" "SELECT 'NOTE seed keys '||owner_id||' '||group_concat(key) FROM workout_local GROUP BY owner_id;"
@@ -51,6 +51,19 @@ look() { # look <name> <theme> <clock>
   xcrun simctl ui "$device" appearance "$2"
   for t in ${4:-test4Types test5Library test6Edit test7Settings}; do run "$1" "$t"; done
 }
+
+if [[ "${ONLY:-all}" == *log* || "${ONLY:-all}" == all ]]; then
+  back "$work/after.db"
+  rm -f ~/Library/Logs/DiagnosticReports/*.ips
+  # Which process Insight is, twice a second: a restart shows as a new number.
+  ( last=x; while :; do now="$(xcrun simctl spawn "$device" launchctl list 2>/dev/null | awk '/UIKitApplication:com.insightwellness.app/ {print $1}')"; [ "$now" = "$last" ] || { echo "NOTE pid $(date +%T) ${now:-none}"; last="$now"; }; sleep 0.5; done ) & watcher=$!
+  run live test8LogSet
+  kill $watcher
+  for f in ~/Library/Logs/DiagnosticReports/*.ips; do [ -f "$f" ] || continue; echo "FILE crash $(basename "$f")"; head -c 6000 "$f"; echo; done
+  xcrun simctl spawn "$device" log show --last 6m --style compact --predicate '(process CONTAINS "Insight" OR process == "LiveActivity") AND messageType >= error OR eventMessage CONTAINS "WorkoutSetIntent"' 2>/dev/null | grep -v Prepared | cut -c1-260 | tail -n 60 | sed 's/^/FILE log /'
+fi
+if [[ "${ONLY:-all}" == *screens* || "${ONLY:-all}" == all ]]; then
 look dark dark 12
 look dark24 dark 24 "test6Edit test7Settings"
 look light light 12
+fi

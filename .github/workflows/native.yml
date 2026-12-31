@@ -2,6 +2,10 @@ name: Native scaffold
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        type: string
+        default: all
   pull_request:
     paths:
       - 'native/**'
@@ -17,7 +21,7 @@ permissions:
 
 # A newer push to a PR cancels that PR's older run. Runs on main all finish.
 concurrency:
-  group: native-${{ github.event.pull_request.number || github.ref }}
+  group: native-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -284,6 +288,8 @@ jobs:
           key: ${{ steps.apps.outputs.cache-primary-key }}
       - name: Run them
         shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
         run: bash "$RUNNER_TEMP/sim-check/run.sh" "$RUNNER_TEMP/apps/old.app" "$RUNNER_TEMP/apps/new.app" "$RUNNER_TEMP/pictures"
       - name: Print the pictures
         if: always()
