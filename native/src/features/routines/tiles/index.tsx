@@ -12,7 +12,7 @@ import { useTileRepository } from '../../tiles/use-tiles';
 import type { TileOpenAt, TileRenderProps } from '../../tiles/types';
 import { fill } from '../../tiles/ui';
 import {
-  WD, addDays, bestRun, byType, count, dateOf, h12, hist, isDone, isPaused, markOf, monthDay, nextItem, nowOf, peptides, currentPause,
+  TICK, WD, addDays, bestRun, byType, count, dateOf, h12, hist, isDone, isPaused, markOf, monthDay, nextItem, nowOf, peptides, currentPause,
   rById, rItems, shortDate, stats, supplies, tileHeadKey, todayItems, until, weekData, weekLetter, weekdayOf, win, win12, shortDate as sd,
   type Now, type Routine, type RoutinesState,
 } from '../model';
@@ -116,7 +116,8 @@ const Next: Body = ({ p, c }) => {
   if (p.size === 'S') return <View style={col}>
     <Kick color={color}>{until(nx.h, n.h)}</Kick>
     <Title lines={2} style={{ marginTop: 6 }}>{nx.name}</Title>
-    <Sub style={{ marginTop: 2 }}>{`${nx.dose} · ${h12(nx.h, c.c24)}`}</Sub>
+    {/* A plain tick says only its time: with "Tick when done" before it, the line is cut at this width. */}
+    <Sub style={{ marginTop: 2 }}>{nx.dose === TICK ? h12(nx.h, c.c24) : `${nx.dose} · ${h12(nx.h, c.c24)}`}</Sub>
     <View style={auto}>{go}</View>
   </View>;
   const later = todayItems(s, n).filter(i => !markOf(s, n.day, i.id) && i !== nx), then = later[0];
@@ -380,26 +381,14 @@ const Supplies: Body = ({ p, c }) => {
 };
 
 /* 8. Peptides */
-const SITES: [string, string, string, number][] = [['L abdomen', 'Abdomen', 'Left', 0], ['R abdomen', 'Abdomen', 'Right', 1], ['L thigh', 'Thigh', 'Left', 4], ['R thigh', 'Thigh', 'Right', 2]];
-function Sites({ h, n }: { h: number; n: Now }) {
-  const k = useKit(), rest = SITES.slice().sort((a, b) => b[3] - a[3])[0];
-  const ago = (d: number) => (d === 0 ? t('routinesToday') : d === 1 ? t('routinesYesterday') : WD[((n.wd - d) % 7 + 7) % 7]);
-  return <View style={{ flexDirection: 'row', gap: 6 }}>{SITES.map(x => {
-    const isRest = x === rest;
-    return <View key={x[0]} accessible accessibilityLabel={`${x[0]}, last used ${ago(x[3])}`} style={{ flex: 1, minWidth: 0, height: h, paddingHorizontal: 9, justifyContent: 'center', gap: 3, borderRadius: 14,
-      backgroundColor: k.dark ? k.c['surface-2'] : k.c.surface, borderWidth: isRest ? 1.5 : k.dark ? 0 : 1, borderColor: isRest ? k.c.sleep : k.c.hair }}>
-      <Kick size={9} color={isRest ? k.c.sleep : x[3] === 0 ? 'text' : undefined}>{isRest ? t('routinesRested') : ago(x[3])}</Kick>
-      <KitText weight={600} size={12.5} lineHeight={1.15} numberOfLines={1}>{x[1]}</KitText>
-      <KitText weight={500} size={11} color="text-muted" numberOfLines={1}>{x[2]}</KitText>
-    </View>;
-  })}</View>;
-}
 const PeptidesTile: Body = ({ p, c }) => {
   const k = useKit(), { s, n } = c, ps = peptides(s, n, c.c24), color = k.c.sleep;
   if (!ps.length) return <View style={[col, { justifyContent: 'flex-end' }]}><Title>{t('routinesNoPeptides')}</Title>
     <View style={{ marginTop: 10 }}><TBtn kind="ghost" color={color} icon="plus" label={t('routinesAdd')} live={c.live} onPress={() => routinesRoutes.add({ type: 'Peptide' })} /></View></View>;
-  const gauge = (x: (typeof ps)[number], sz: number) => <RingG size={sz} sw={sz > 50 ? 6 : 5} frac={(x.i.left ?? 0) / (x.i.vial ?? 1)} color={color} label={fill(t('routinesDosesLeft'), { left: x.i.left ?? 0, vial: x.i.vial ?? 0 })}>
-    <KitText weight={700} size={sz > 50 ? 17 : 14} numeric>{x.i.left ?? 0}</KitText></RingG>;
+  const vialOf = (x: (typeof ps)[number]) => x.i.vial ?? Math.max(x.i.left ?? 0, 1);
+  // The ring is there only for a count the person entered.
+  const gauge = (x: (typeof ps)[number], sz: number) => x.i.left == null ? null : <RingG size={sz} sw={sz > 50 ? 6 : 5} frac={x.i.left / vialOf(x)} color={color} label={fill(t('routinesDosesLeft'), { left: x.i.left, vial: vialOf(x) })}>
+    <KitText weight={700} size={sz > 50 ? 17 : 14} numeric>{x.i.left}</KitText></RingG>;
   const week = (x: (typeof ps)[number]) => <View style={{ flexDirection: 'row', gap: 2 }}>{[1, 2, 3, 4, 5, 6, 0].map(w => {
     const on = !x.i.days || x.i.days.includes(w), today = w === n.wd;
     return <View key={w} style={{ width: 13, height: 18, borderRadius: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? color : alpha(k.c['text-muted'], 0.12), borderWidth: today ? 1.4 : 0, borderColor: k.c.text }}>
@@ -417,21 +406,19 @@ const PeptidesTile: Body = ({ p, c }) => {
   if (p.size === 'S') {
     const x = ps[0];
     return <View style={col}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>{gauge(x, 56)}<View style={{ paddingTop: 4 }}><Sub>{fill(t('routinesOfN'), { n: x.i.vial ?? 0 })}</Sub><Sub>{t('routinesDosesWord')}</Sub></View></View>
+      {x.i.left == null ? <Sub>{x.i.dose}</Sub>
+        : <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>{gauge(x, 56)}<View style={{ paddingTop: 4 }}><Sub>{fill(t('routinesOfN'), { n: vialOf(x) })}</Sub><Sub>{t('routinesDosesWord')}</Sub></View></View>}
       <View style={auto}><Title size={13.5}>{x.i.name}</Title><Sub>{x.when}</Sub></View>
     </View>;
   }
   if (p.size === 'M') {
-    if (p.options.show === 'sites') return <View style={[col, { justifyContent: 'flex-end' }]}><Sites h={70} n={n} /><Sub style={{ marginTop: 8 }}>{fill(t('routinesLastUsed'), { site: SITES[0][0] })}</Sub></View>;
     return <View style={[col, { justifyContent: 'space-between' }]}>{ps.slice(0, 2).map((x, j) => <View key={x.i.id}>{j ? <Hair /> : null}{pepRow(x)}</View>)}</View>;
   }
   return <View style={col}>
-    {ps.slice(0, 2).map((x, j) => <View key={x.i.id}>{j ? <Hair /> : null}{pepRow(x)}</View>)}
-    <View style={[auto, { flexDirection: 'row', alignItems: 'center', marginBottom: 8 }]}>
-      <Kick style={{ flex: 1 }}>{t('routinesInjectionSites')}</Kick>
+    {ps.slice(0, 3).map((x, j) => <View key={x.i.id}>{j ? <Hair /> : null}{pepRow(x)}</View>)}
+    <View style={[auto, { flexDirection: 'row' }]}>
       <TBtn kind="ghost" color={color} icon="rt-conv" label={t('routinesUnitConverter')} h={28} fs={12.5} live={c.live} onPress={() => routinesRoutes.converter()} />
     </View>
-    <Sites h={62} n={n} />
   </View>;
 };
 
@@ -538,7 +525,7 @@ const TILES: Record<string, { render: Body; meta?: (p: TileRenderProps) => strin
   adherence: { render: Adherence, meta: p => { const d = read(); if (!d) return ''; return p.options.which && p.options.which !== 'all' ? whichName(d.s, p.options.which) : range30(d.n); }, open: o => routinesRoutes.history(o.which && o.which !== 'all' ? o.which : 'all') },
   streak: { render: Streak, meta: () => t('routinesDaysInARow'), open: o => routinesRoutes.history(o.which && o.which !== 'all' ? o.which : 'all') },
   supplies: { render: Supplies, meta: p => { const d = read(); if (!d) return ''; const low = supplies(d.s).filter(x => x.days < (+(p.options.flag ?? 10) || 10)).length; return low ? fill(t('routinesNLow'), { n: low }) : t('routinesAllStocked'); }, open: (_o, at) => toSection('supplements', at) },
-  peptides: { render: PeptidesTile, meta: p => { if (p.options.show === 'sites' && p.size === 'M') return t('routinesLastUsedMeta'); const d = read(); const v = d ? byType(d.s, 'Peptide').length : 0; return plural(v, t('routinesVial'), t('routinesVials')); }, open: (_o, at) => toSection('peptides', at) },
+  peptides: { render: PeptidesTile, meta: () => { const d = read(); const v = d ? byType(d.s, 'Peptide').length : 0; return plural(v, t('routinesVial'), t('routinesVials')); }, open: (_o, at) => toSection('peptides', at) },
   meds: { render: Meds, meta: () => { const d = read(); if (!d) return ''; const l = byType(d.s, 'Medication'); return l.length ? fill(t('routinesNOfM'), { n: l.filter(i => isDone(d.s, d.n, i)).length, m: l.length }) : ''; }, open: (_o, at) => toSection('medications', at) },
   week: { render: Week, meta: p => { const d = read(); if (!d) return ''; const w = weekData(d.s, d.n, p.options.span === 'ahead'); const a = w[0].day, b = w[6].day; return `${monthDay(a)} to ${dateOf(a).getMonth() !== dateOf(b).getMonth() ? monthDay(b) : dateOf(b).getDate()}`; }, open: () => routinesRoutes.history() },
   tools: { render: Tools, open: () => routinesRoutes.reorder() },

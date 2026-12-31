@@ -242,7 +242,9 @@ export const daily_items = sqliteTable('daily_items', {
   vial: real('vial'),
   supply_word: text('supply_word'),
   site: text('site'),
-  mixed: text('mixed')
+  mixed: text('mixed'),
+  // Phone only (migration 0008): the day the item was removed; empty while it is in use.
+  end_day: text('end_day')
 }, t => [primaryKey({ columns: [t.owner_id, t.id] })]);
 
 export const daily_placements = sqliteTable('daily_placements', {

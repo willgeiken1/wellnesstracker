@@ -116,10 +116,10 @@ function carryRoutines(source:Repository,destination:Repository) {
   const sample=demoState();
   const fixture=new Set([...sample.routines,...sample.hidden,...sample.items].map(x=>x.id));
   const routines=[...from.routines,...from.hidden.map(({sub:_sub,...r})=>{void _sub;return r;})].filter(r=>!fixture.has(r.id));
-  const items=from.items.filter(i=>!fixture.has(i.id));
+  const items=[...from.items,...(from.past??[])].filter(i=>!fixture.has(i.id));
   if(!routines.length&&!items.length)return;
   const stored=readStoredRoutines(destination),into:RoutinesState=stored??emptyState();
-  const haveR=new Set([...into.routines,...into.hidden].map(r=>r.id)),haveI=new Set(into.items.map(i=>i.id));
+  const haveR=new Set([...into.routines,...into.hidden].map(r=>r.id)),haveI=new Set([...into.items,...(into.past??[])].map(i=>i.id));
   const newR=routines.filter(r=>!haveR.has(r.id)),newI=items.filter(i=>!haveI.has(i.id));
   if(!newR.length&&!newI.length)return;
   const known=new Set([...haveR,...newR.map(r=>r.id)]),ids=new Set(newI.map(i=>i.id));
@@ -131,9 +131,14 @@ function carryRoutines(source:Repository,destination:Repository) {
     }
     return out;
   };
-  const next:RoutinesState={...into,routines:[...into.routines,...newR],items:[...into.items,...newI.map(i=>({...i,routines:i.routines.filter(r=>known.has(r))}))],log:pick(from.log,into.log)};
+  const mine=newI.map(i=>({...i,routines:i.routines.filter(r=>known.has(r))})),past=[...(into.past??[]),...mine.filter(i=>i.ended)];
+  // The types they made come along with the items that have them.
+  const haveT=new Set((into.types??[]).map(x=>x.id)),types=[...(into.types??[]),...(from.types??[]).filter(x=>!haveT.has(x.id)&&mine.some(i=>i.type===x.id))];
+  const next:RoutinesState={...into,routines:[...into.routines,...newR],items:[...into.items,...mine.filter(i=>!i.ended)],log:pick(from.log,into.log)};
   const used=pick(from.used,into.used);
   if(Object.keys(used).length)next.used=used;
+  if(past.length)next.past=past;
+  if(types.length)next.types=types;
   // The routines live in the account's own daily_* tables; a document still under the old key is now in `next`.
   commitRoutinesState(destination,next,null);
   if(destination.localGet(ROUTINES_KEY)!=null)destination.localSave(ROUTINES_KEY,null);

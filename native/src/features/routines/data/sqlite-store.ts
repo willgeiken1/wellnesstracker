@@ -21,9 +21,9 @@ import type { Repository } from '@/data/repository';
 import type { Row, Scalar, Table } from '@/data/rows';
 import {
   ALL_DAYS, dayKey, normalize, nowOf, pretty, ROUTINE_COLORS,
-  type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type Pause, type Routine, type RoutineColor, type RoutinesState,
+  type BuiltInType, type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type OwnType, type Pause, type Routine, type RoutineColor, type RoutinesState,
 } from '../model';
-import { isRoutineRowId, routineLogId, routinePlacementId, routineUuid } from '../model/ids';
+import { customTypeId, customTypeRowId, isRoutineRowId, routineLogId, routinePlacementId, routineUuid } from '../model/ids';
 import type { NewItem, NewRoutine, RoutinesStore } from '../store';
 
 type Data = Row['data'];
@@ -81,8 +81,10 @@ const blockMask = (days: unknown) => { const m = maskOf(listOf(days)); return m 
 /** An item's days: null is every day; a list keeps its exact days, all seven (127) and none (0) included. */
 const itemMask = (days: unknown) => (Array.isArray(days) ? maskOf(days) : null);
 
-const TYPE_ROW: Record<ItemType, string> = { Supplement: 'supplement', Peptide: 'peptide', Medication: 'medication', Enhancer: 'enhancer', Other: 'other' };
-const TYPE_OF: Record<string, ItemType> = Object.fromEntries(Object.entries(TYPE_ROW).map(([k, v]) => [v, k as ItemType]));
+const TYPE_ROW: Record<BuiltInType, string> = { Supplement: 'supplement', Peptide: 'peptide', Medication: 'medication', Enhancer: 'enhancer', Other: 'other' };
+const TYPE_OF: Record<string, BuiltInType> = Object.fromEntries(Object.entries(TYPE_ROW).map(([k, v]) => [v, k as BuiltInType]));
+/** An item's type as its row keeps it: a word for the app's own types, or the id of the person's type (ids.ts). */
+const typeRow = (type: ItemType) => (Object.hasOwn(TYPE_ROW, type) ? TYPE_ROW[type as BuiltInType] : customTypeRowId(type) ? type : 'other');
 const isColor = (v: unknown): v is RoutineColor => typeof v === 'string' && (ROUTINE_COLORS as readonly string[]).includes(v);
 
 /* ---------- reading ---------- */
@@ -94,6 +96,7 @@ const dayOfStamp = (ms: number) => dayKey(new Date(ms));
 export function readRoutinesState(repo: Repository): RoutinesState | null {
   const blocks = repo.list('daily_blocks'), items = repo.list('daily_items');
   if (!blocks.length && !items.length) return null;
+  const types = repo.list('daily_types').sort(byPosition).flatMap((r): OwnType[] => { const name = text(r.data.name); return name ? [{ id: customTypeId(r.id) as OwnType['id'], name }] : []; });
   const pauses = repo.list('daily_pauses'), placements = repo.list('daily_placements'), compounds = repo.list('daily_compounds'), logs = repo.list('daily_logs');
 
   const appId = new Map<string, string>();
@@ -135,7 +138,8 @@ export function readRoutinesState(repo: Repository): RoutinesState | null {
     const item: Item = {
       id, name: text(row.data.name) ?? '', amt, unit,
       dose: text(row.data.dose) ?? (kind === 'dose' && amt !== null ? `${pretty(amt)} ${unit}`.trim() : 'Tick when done'),
-      type: TYPE_OF[String(row.data.type)] ?? 'Other', kind, routines: rids,
+      // A type whose row is gone reads as Other.
+      type: TYPE_OF[String(row.data.type)] ?? types.find(ty => ty.id === row.data.type)?.id ?? 'Other', kind, routines: rids,
       h: time !== undefined ? time / 60 : firstFrom(rids) ?? 9,
       days: mask === undefined ? null : daysOf(mask),
       created: text(row.data.start_day) ?? dayOfStamp(row.updated_at),
@@ -149,6 +153,8 @@ export function readRoutinesState(repo: Repository): RoutinesState | null {
     if (site) item.site = site;
     if (note) item.note = note;
     if (mixed) item.mixed = mixed;
+    const ended = text(row.data.end_day);
+    if (ended) item.ended = ended;
     return item;
   });
 
@@ -161,7 +167,8 @@ export function readRoutinesState(repo: Repository): RoutinesState | null {
     const took = mark === 'd' ? countOf(row.data.on_hand_used) : null;
     if (took !== null) (used[day] ??= {})[id] = took;
   }
-  return normalize({ v: 1, routines, hidden, items: outItems, log, ...(Object.keys(used).length ? { used } : {}) });
+  const past = outItems.filter(i => i.ended);
+  return normalize({ v: 1, routines, hidden, items: outItems.filter(i => !i.ended), log, ...(past.length ? { past } : {}), ...(types.length ? { types } : {}), ...(Object.keys(used).length ? { used } : {}) });
 }
 /** A live check-off: done or skipped, not undone, on an item (a rest day is not a check-off). */
 function markOfRow(row: Row): Mark | null {
@@ -182,9 +189,9 @@ function encodeBlock(r: Routine, id: string, position: number, hiddenSub: string
 }
 function encodeItem(i: Item, id: string, position: number, compoundId: string | null): Data {
   return {
-    app_id: id, name: wordsOf(i.name) ?? '', kind: i.kind === 'dose' ? 'dose' : 'check', type: Object.hasOwn(TYPE_ROW, i.type) ? TYPE_ROW[i.type] : 'other',
+    app_id: id, name: wordsOf(i.name) ?? '', kind: i.kind === 'dose' ? 'dose' : 'check', type: typeRow(i.type),
     compound_id: compoundId, note: wordsOf(i.note), dose: wordsOf(i.dose),
-    time_min: minutesOf(i.h, 0, 1439), start_day: dayOf(i.created), days_mask: itemMask(i.days), position,
+    time_min: minutesOf(i.h, 0, 1439), start_day: dayOf(i.created), end_day: dayOf(i.ended), days_mask: itemMask(i.days), position,
     on_hand: countOf(i.left), per_day: countOf(i.perDay), vial: countOf(i.vial), supply_word: wordsOf(i.sup), site: wordsOf(i.site), mixed: wordsOf(i.mixed),
   };
 }
@@ -192,7 +199,7 @@ const hasAmount = (i: Item) => realOf(i.amt) !== null || !!wordsOf(i.unit);
 
 /** Rows by table and id, as the state wants them. Logs are handled on their own. */
 function desiredRows(s: RoutinesState, itemRows: Map<string, Row>): Map<Table, Map<string, Data>> {
-  const out = new Map<Table, Map<string, Data>>((['daily_blocks', 'daily_pauses', 'daily_items', 'daily_compounds', 'daily_placements'] as Table[]).map(t => [t, new Map()]));
+  const out = new Map<Table, Map<string, Data>>((['daily_blocks', 'daily_pauses', 'daily_items', 'daily_compounds', 'daily_placements', 'daily_types'] as Table[]).map(t => [t, new Map()]));
   const put = (t: Table, id: string, d: Data) => out.get(t)!.set(id, d);
   const block = (r: Routine, k: number, sub: string | null) => {
     const appId = idOf(r.id), id = blockRowId(appId);
@@ -205,7 +212,9 @@ function desiredRows(s: RoutinesState, itemRows: Map<string, Row>): Map<Table, M
   const inBlock = new Map<string, number>();
   // A place in a routine the state does not have would read back as a routine named by its row id: it is not kept.
   const known = new Set([...s.routines, ...s.hidden].map(r => idOf(r.id)));
-  s.items.forEach((i, k) => {
+  (s.types ?? []).forEach((ty, k) => { const id = customTypeRowId(ty.id); if (id) put('daily_types', id, { name: wordsOf(ty.name) ?? '', position: k }); });
+  // Removed items keep their row, marked with the day they were removed, so what was logged for them keeps its name.
+  [...s.items, ...(s.past ?? [])].forEach((i, k) => {
     const appId = idOf(i.id), id = itemRowId(appId), current = itemRows.get(id);
     const compound = hasAmount(i) ? text(current?.data.compound_id) ?? compoundRowId(id) : null;
     put('daily_items', id, encodeItem(i, appId, k, compound));

@@ -12,6 +12,7 @@ import { showToast } from '@/features/shell/toast';
 import { deleteWeighIn, lastWeight, saveWeighIn, unusualWeight } from '@/features/body/model';
 import { today as todayKey } from '@/features/onboarding/model';
 import { addDays } from '../model';
+import { useClockUnit } from '@/features/settings/prefs';
 import { clockAt, fill, fmt, wGoal, wtV } from '../format';
 import { readWeightFromHealth, saveWeightFromHealth } from '../local';
 import { useProgress } from '../use-progress';
@@ -67,7 +68,7 @@ const Round = ({ icon, label, onPress }: { icon: 'minus' | 'plus'; label: string
  * weigh-in syncs, and a Health value must not ride along with it.
  */
 export function LogWeightSheet() {
-  const d = useProgress(), k = useKit(), auth = useAuth(), repo = auth.repository, u = d.unit, haptic = useSelectionHaptic();
+  const d = useProgress(), k = useKit(), auth = useAuth(), repo = auth.repository, u = d.unit, haptic = useSelectionHaptic(), ck = useClockUnit();
   const typedKg = useMemo(() => repo ? lastWeight(repo.list('weigh_ins').filter(r => r.data.source === 'app')) : null, [repo]);
   const startKg = d.demo && d.weight.kg != null ? d.weight.kg : typedKg;
   const [v, setV] = useState(() => round1(startKg != null ? wtV(startKg, u) : u === 'lb' ? 160 : 72));
@@ -118,7 +119,7 @@ export function LogWeightSheet() {
       <ListRow title={t('progressDate')} right={<View style={{ width: 184 }}><SegmentedControl height={32} track={k.dark ? k.c.bg : undefined} label={t('progressDate')} value={day} onChange={x => {
         setDay(x); if (x === 'today' && startKg != null) setV(round1(wtV(startKg, u)));
       }} options={[{ value: 'today', label: t('progressTodayCap') }, { value: 'yesterday', label: t('progressYesterday') }]} /></View>} />
-      {day === 'today' ? <ListRow title={t('progressTime')} value={clockAt(openedAt)} /> : null}
+      {day === 'today' ? <ListRow title={t('progressTime')} value={clockAt(openedAt, ck)} /> : null}
       <ListRow icon="apple" color="recovery" title={t('progressFromHealth')} sub={t('progressFromHealthSub')} toggle={fromHealth}
         onToggle={on => { setFromHealth(on); if (repo) saveWeightFromHealth(repo, on); }} />
     </List>

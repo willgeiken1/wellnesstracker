@@ -17,7 +17,7 @@ describe('tile clock', () => {
     expect(hourMark(6, '24')).toBe('06:00');
   });
   test('Progress sleep times', () => {
-    expect(clock(6 * 60 + 21)).toBe('6:21 AM');
+    expect(clock(6 * 60 + 21, '12')).toBe('6:21 AM');
     expect(clock(22 * 60 + 47, '24')).toBe('22:47');
   });
   test('Routines times take the tile clock', () => {

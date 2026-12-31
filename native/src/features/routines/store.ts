@@ -2,10 +2,11 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { useAwayStore } from '@/features/shell/scene-away';
 import type { Repository } from '@/data/repository';
 import {
-  ALL_DAYS, MAX_ON_HAND, clock, demoState, emptyState, itemById, normalize, nowOf, pretty, rById,
+  ALL_DAYS, MAX_ON_HAND, NO_TIME, TICK, clock, cleanTypeName, demoState, emptyState, itemById, normalize, nowOf, pretty, rById, typeByName,
   type HiddenRoutine, type Item, type ItemKind, type ItemType, type Mark, type Now, type Routine, type RoutineColor, type RoutinesState,
 } from './model';
 import { dropWhenOwnerChanges } from '@/core/session-memory';
+import { customTypeId, routineUuid } from './model/ids';
 import { guardRoutinesStore, peekRoutinesState, routineTablesIo } from './data/sqlite-store';
 
 /*
@@ -21,8 +22,14 @@ export const ROUTINES_KEY = 'routines';
 export interface NewItem {
   name: string; type: ItemType | ''; kind: ItemKind; amt: number | null; unit: string;
   routines: string[]; time: number | null; hand: string; mixed: string; note: string | null;
+  /** A type the person just named; it wins over `type`. A name that is already a type picks that one. */
+  newType?: string;
 }
-export interface NewRoutine { name: string; from: number; to: number; days: number[]; color: RoutineColor; items: string[] }
+/** A name picked from the library (library.ts): a check-off with no amount. */
+export interface LibraryPick { name: string; type: ItemType }
+export interface NewRoutine { name: string; from: number; to: number; days: number[]; color: RoutineColor; items: string[];
+  /** Names picked from the library, each made into an item of this routine. */
+  picks?: LibraryPick[] }
 /** What undoes a change. */
 export type Undo = () => void;
 
@@ -35,6 +42,12 @@ export interface RoutinesStore {
   /** Skips an item for today, or takes the skip back. */
   toggleSkip(itemId: string, day?: string): void;
   addItem(draft: NewItem): { item: Item; undo: Undo };
+  /** Changes an item to what the sheet holds. What was logged for it stays as it was. */
+  updateItem(itemId: string, draft: NewItem): void;
+  /** Takes an item out of every routine and tab. What was logged for it stays in History. */
+  removeItem(itemId: string): Undo;
+  /** Gives one of the person's own types another name. False when another type already has it. */
+  renameType(typeId: ItemType, name: string): boolean;
   addRoutine(draft: NewRoutine): Routine;
   /** Puts the routines in this order (ids not listed keep their place at the end). */
   reorder(ids: string[]): void;
@@ -46,9 +59,28 @@ export interface RoutinesStore {
 }
 
 function onHandStep(i: Item) { return i.vial ? 1 : i.perDay ? (i.unit === 'g' ? (i.amt ?? 1) : 1) : 0; }
+/** The typed count, inside the most it can be. */
+const handOf = (d: Pick<NewItem, 'hand'>) => Math.min(MAX_ON_HAND, Number(d.hand) || 0);
 /** What a day uses of a new supply, the same as a tick takes off: the dose for a powder kept in grams, otherwise one. */
 const dailyUse = (i: Pick<Item, 'unit' | 'amt'>) => i.unit === 'g' && i.amt != null && i.amt > 0 ? i.amt : 1;
 
+/** The time picked, or the first routine's start. */
+const timeOf = (s: RoutinesState, d: Pick<NewItem, 'time' | 'routines'>) => d.time ?? rById(s, d.routines[0])?.from ?? NO_TIME;
+/** Finds or makes the type a draft asks for, in `s`. */
+function typeFor(s: RoutinesState, d: Pick<NewItem, 'type' | 'newType'>, id: () => string): ItemType {
+  const name = cleanTypeName(d.newType ?? '');
+  if (!name) return d.type || 'Other';
+  const same = typeByName(s, name);
+  if (same) return same;
+  const type = customTypeId(routineUuid('type', id())) as ItemType & `type_${string}`;
+  s.types = [...(s.types ?? []), { id: type, name }];
+  return type;
+}
+/** Drops the types no item has any more, removed items included. */
+function dropEmptyTypes(s: RoutinesState) {
+  const left = (s.types ?? []).filter(ty => s.items.some(i => i.type === ty.id) || !!s.past?.some(i => i.type === ty.id));
+  if (left.length) s.types = left; else delete s.types;
+}
 /** The last id handed out, so two made in the same millisecond still differ. */
 let lastId = { base: '', k: 0 };
 /**
@@ -120,23 +152,87 @@ export function createRoutinesStore(io: { get(): unknown; save(s: RoutinesState)
     toggleDone(id, day = nowOf().day) { edit(s => setMark(s, day, id, s.log[day]?.[id] === 'd' ? null : 'd')); },
     toggleSkip(id, day = nowOf().day) { edit(s => setMark(s, day, id, s.log[day]?.[id] === 's' ? null : 's')); },
     addItem(d) {
-      const now = clock.now(), cur = read(), first = rById(cur, d.routines[0]);
+      const now = clock.now(), cur = read();
       const dose = d.kind === 'dose';
+      const id = freshId('n', now, x => !!itemById(cur, x) || !!cur.past?.some(i => i.id === x));
       const item: Item = {
-        id: freshId('n', now, id => cur.items.some(i => i.id === id)), name: d.name.trim(), amt: dose ? d.amt : null, unit: dose ? d.unit : '',
-        dose: dose ? `${pretty(d.amt)} ${d.unit}` : 'Tick when done', type: d.type || 'Other', kind: d.kind,
-        routines: [...d.routines], h: d.time ?? first?.from ?? 9, days: null, created: nowOf(now).day, note: d.note,
+        id, name: d.name.trim(), amt: dose ? d.amt : null, unit: dose ? d.unit : '',
+        dose: dose ? `${pretty(d.amt)} ${d.unit}` : TICK, type: d.type || 'Other', kind: d.kind,
+        routines: [...d.routines], h: timeOf(cur, d), days: null, created: nowOf(now).day, note: d.note,
         ...(d.mixed.trim() && dose ? { mixed: d.mixed.trim() } : {}),
       };
-      if (d.hand) { item.left = Math.min(MAX_ON_HAND, Number(d.hand) || 0); if (d.type === 'Peptide') item.vial = Math.max(item.left, 1); else item.perDay = dailyUse(item); }
-      edit(s => { s.items.push(item); });
-      return { item, undo: () => edit(s => { s.items = s.items.filter(i => i.id !== item.id); }) };
+      edit(s => {
+        item.type = typeFor(s, d, () => id);
+        if (d.hand) { item.left = handOf(d); if (item.type === 'Peptide') item.vial = Math.max(item.left, 1); else item.perDay = dailyUse(item); }
+        s.items.push(item);
+      });
+      return { item, undo: () => edit(s => { s.items = s.items.filter(i => i.id !== item.id); dropEmptyTypes(s); }) };
+    },
+    updateItem(id, d) {
+      edit(s => {
+        const i = itemById(s, id);
+        if (!i) return;
+        const dose = d.kind === 'dose', was = { amt: i.amt, unit: i.unit, type: i.type, kind: i.kind };
+        i.h = timeOf(s, d);
+        i.name = d.name.trim() || i.name;
+        i.type = typeFor(s, d, () => `${id}:${clock.now().getTime()}`);
+        i.kind = d.kind; i.routines = [...d.routines];
+        if (d.note != null || i.note != null) i.note = d.note;
+        i.amt = dose ? d.amt : null; i.unit = dose ? d.unit : '';
+        // A row's own words ("10 min", "1,000 mg") stay unless the amount they stand for changed.
+        if (i.kind !== was.kind || i.amt !== was.amt || i.unit !== was.unit) i.dose = dose ? `${pretty(d.amt)} ${d.unit}` : TICK;
+        if (d.mixed.trim() && dose) i.mixed = d.mixed.trim(); else delete i.mixed;
+        if (!d.hand) { delete i.left; delete i.perDay; delete i.vial; }
+        else {
+          // The sheet shows a whole number: a count it did not change keeps its fraction.
+          if (i.left == null || handOf(d) !== Math.floor(i.left)) i.left = handOf(d);
+          if (i.type === 'Peptide') { i.vial = Math.max(i.vial ?? 1, i.left, 1); delete i.perDay; }
+          else { delete i.vial; if (i.perDay == null || i.unit !== was.unit || (i.unit === 'g' && i.amt !== was.amt)) i.perDay = dailyUse(i); }
+        }
+        dropEmptyTypes(s);
+      });
+    },
+    removeItem(id) {
+      const cur = read(), at = cur.items.findIndex(i => i.id === id), was = cur.items[at], type = cur.types?.find(ty => ty.id === was?.type);
+      if (!was) return () => {};
+      edit(s => {
+        const [gone] = s.items.splice(at, 1);
+        // With nothing logged there is nothing to keep it for.
+        if (Object.values(s.log).some(marks => marks[id])) s.past = [...(s.past ?? []), { ...gone, ended: nowOf().day }];
+        dropEmptyTypes(s);
+      });
+      return () => edit(s => {
+        if (itemById(s, id)) return;
+        s.past = s.past?.filter(i => i.id !== id);
+        if (!s.past?.length) delete s.past;
+        s.items.splice(Math.min(at, s.items.length), 0, was);
+        if (type && !s.types?.some(ty => ty.id === type.id)) s.types = [...(s.types ?? []), type];
+      });
+    },
+    renameType(id, name) {
+      const next = cleanTypeName(name), cur = read(), same = typeByName(cur, next);
+      if (!next || !cur.types?.some(ty => ty.id === id) || (same && same !== id)) return false;
+      edit(s => { s.types = s.types?.map(ty => (ty.id === id ? { ...ty, name: next } : ty)); });
+      return true;
     },
     addRoutine(d) {
       const cur = read(), taken = (id: string) => cur.routines.some(x => x.id === id) || cur.hidden.some(x => x.id === id);
       const r: Routine = { id: freshId('r', clock.now(), taken), name: d.name.trim(), from: d.from, to: d.to, color: d.color,
         days: d.days.length ? [...d.days].sort() : [...ALL_DAYS], remind: false, pauses: [] };
-      edit(s => { s.routines.push(r); s.items.forEach(i => { if (d.items.includes(i.id) && !i.routines.includes(r.id)) i.routines.push(r.id); }); });
+      edit(s => {
+        s.routines.push(r);
+        s.items.forEach(i => {
+          if (!d.items.includes(i.id) || i.routines.includes(r.id)) return;
+          // An item with no routine and no time of its own takes this one's start.
+          if (!i.routines.length && i.h === NO_TIME) i.h = r.from;
+          i.routines.push(r.id);
+        });
+        for (const p of d.picks ?? []) {
+          const now = clock.now();
+          s.items.push({ id: freshId('n', now, x => !!itemById(s, x) || !!s.past?.some(i => i.id === x)), name: p.name, amt: null, unit: '', dose: TICK, type: p.type, kind: 'check',
+            routines: [r.id], h: r.from, days: null, created: nowOf(now).day, note: null });
+        }
+      });
       return r;
     },
     reorder(ids) {

@@ -28,7 +28,7 @@ test('the local migrations add the eight tables, each with exactly its catalog c
       expect(names).toEqual(['owner_id', 'id', 'updated_at', 'deleted_at', 'device_id', ...Object.keys(columns[table])]);
     }
     const applied = sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()?.n;
-    expect(applied).toBe(8);
+    expect(applied).toBe(9);
   } finally { sqlite.close(); }
 });
 

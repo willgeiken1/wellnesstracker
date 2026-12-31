@@ -135,6 +135,7 @@ export const ROOT_ROUTES: Record<string, { mock: string; options: NativeStackNav
   // Routines
   'routines/detail': { mock: 'routine-detail', options: pushedScreen },
   'routines/add': { mock: 'add-item', options: largeSheet },
+  'routines/pick': { mock: 'item-pick', options: largeSheet },
   'routines/converter': { mock: 'converter', options: largeSheet },
   'routines/pause': { mock: 'pause-routine', options: largeSheet },
   'routines/reorder': { mock: 'routines-reorder', options: pushedScreen },

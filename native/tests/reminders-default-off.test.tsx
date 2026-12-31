@@ -3,7 +3,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { View } from 'react-native';
 import { memoryRepository } from './workout-repository';
 import { ThemeProvider } from '../src/design/theme-provider';
 import { AuthContext, type AuthState } from '../src/auth/provider';
@@ -118,7 +117,9 @@ describe('no notification prompt until a reminder is turned on', () => {
     await waitFor(() => expect(n.permission).toHaveBeenCalled());
     expect(n.request).not.toHaveBeenCalled();
     expect(n.replace).not.toHaveBeenCalled();
-    for (const key of ['workout', 'rest', 'weekly', 'food', 'oura']) expect(checked(key)).toBe(false);
+    for (const key of ['workout', 'rest', 'weekly', 'food']) expect(checked(key)).toBe(false);
+    // The Oura alert cannot work yet, so it is not listed.
+    expect(screen.queryByText(/Oura/)).toBeNull();
   });
   test('only turning a reminder on can ask: no launch, onboarding or other code reaches the notifications module', () => {
     const files: string[] = [];
@@ -165,18 +166,22 @@ describe('turning a reminder on in Settings', () => {
     const page = await show(<Section />, repo);
     await fireEvent(switchOf('workout'), 'onToggle', true);
     await waitFor(() => expect(last()).toHaveLength(3));
-    // The row opens its menu where it sits on screen; the test places it (its host views have no layout here).
-    const row = screen.getByTestId('reminders-workoutTime');
-    const place = jest.spyOn(View.prototype as unknown as { measureInWindow(cb: (x: number, y: number, w: number, h: number) => void): void }, 'measureInWindow')
-      .mockImplementation(cb => cb(0, 300, 390, 44));
-    await fireEvent.press(row);
-    await fireEvent.press(await screen.findByRole('menuitem', { name: '7:00 AM' }));
-    place.mockRestore();
-    expect(saved(repo).rem.workoutTime).toBe('7:00 AM');
-    await waitFor(() => expect(last().map(r => [r.weekday, r.hour, r.minute])).toEqual([[0, 7, 0], [2, 7, 0], [4, 7, 0]]));
+    // The pill beside the switch opens the wheels under the row, set to the time it shows.
+    await fireEvent.press(screen.getByTestId('reminders-workoutTime'));
+    const wheel = (part: string) => screen.getByTestId(`reminders-workoutTime-wheel-${part}`);
+    expect(['hour', 'minute', 'half'].map(x => wheel(x).props.accessibilityValue.text)).toEqual(['5', '30', 'PM']);
+    // One line's height is what the wheel snaps to; it grows with the text size.
+    const spin = (part: string, line: number) => {
+      const list = screen.getByTestId(`reminders-workoutTime-wheel-${part}-list`);
+      return fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: list.props.snapToInterval * line } } });
+    };
+    // Hours read 12, 1, 2 … so seven is line 7; the minutes go in fives.
+    await spin('hour', 7); await spin('minute', 1); await spin('half', 0);
+    await waitFor(() => expect(saved(repo).rem.workoutTime).toBe('7:05 AM'));
+    await waitFor(() => expect(last().map(r => [r.weekday, r.hour, r.minute])).toEqual([[0, 7, 5], [2, 7, 5], [4, 7, 5]]));
     await page.unmount();
     await show(<Section />, repo);
-    expect(screen.getByTestId('reminders-workoutTime')).toHaveTextContent(/7:00 AM/);
+    expect(screen.getByTestId('reminders-workoutTime')).toHaveTextContent(/7:05 AM/);
     expect(n.request).not.toHaveBeenCalled();
   });
   test('the food reminders keep which meals are on', async () => {

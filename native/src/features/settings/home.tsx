@@ -16,6 +16,7 @@ import { useTheme } from '@/design/theme-provider';
 import { useAppleHealth } from '@/features/health/use-apple-health';
 import { useOura } from '@/features/health/use-oura';
 import { readProfile } from '@/features/onboarding/model';
+import { clockMs, type ClockUnit } from './clock';
 import { st } from './copy';
 import { workoutRest } from './workout-data';
 import { useSettingsPrefs, type SettingsPrefs } from './prefs';
@@ -33,14 +34,14 @@ type InstalledApp = { nativeApplicationVersion?: string | null; nativeBuildVersi
 function loadInstalled() { try { return require('expo-application') as InstalledApp; } catch { return null; } }
 const installed = loadInstalled();
 export const APP_VERSION = versionLabel(installed?.nativeApplicationVersion ?? Constants.expoConfig?.version, installed?.nativeBuildVersion);
-/** When the running app came from an over-the-air update, the day and time that update was published ("Nov 27, 9:02 PM"),
+/** When the running app came from an over-the-air update, the day and time that update was published ("Nov 27, 9:02 PM" or "Nov 27, 21:02"),
  * so a person can tell which update their phone is on. Empty for the code the build shipped with, or where updates are off. */
-export function updateLabel(u: { isEnabled?: boolean; isEmbeddedLaunch?: boolean; createdAt?: Date | null } | null): string {
+export function updateLabel(u: { isEnabled?: boolean; isEmbeddedLaunch?: boolean; createdAt?: Date | null } | null, c: ClockUnit): string {
   if (!u?.isEnabled || u.isEmbeddedLaunch || !u.createdAt) return '';
-  return u.createdAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `${u.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clockMs(u.createdAt.getTime(), c)}`;
 }
 function loadUpdates() { try { return require('expo-updates') as { isEnabled?: boolean; isEmbeddedLaunch?: boolean; createdAt?: Date | null }; } catch { return null; } }
-export const APP_UPDATE = updateLabel(loadUpdates());
+export const appUpdate = (c: ClockUnit) => updateLabel(loadUpdates(), c);
 const mss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /** Opens a Settings section, optionally flashing one setting in it. */

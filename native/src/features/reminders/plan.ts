@@ -32,8 +32,8 @@ export type ReminderSwitch = (typeof REMINDER_SWITCHES)[number];
 export const isReminderSwitch = (key: string): key is ReminderSwitch => (REMINDER_SWITCHES as readonly string[]).includes(key);
 /**
  * Whether the Reconnect Oura alert can work yet. It needs to notice that Oura stopped sending new days, which only the
- * server can see while the app is closed (the phone keeps no reliable "last Oura day" of its own), so for now the switch
- * is shown as coming later and never counts as on.
+ * server can see while the app is closed (the phone keeps no reliable "last Oura day" of its own), so for now Settings
+ * does not list it and it never counts as on.
  */
 export const OURA_ALERT_AVAILABLE = false;
 /** The reminders the "{n} are on" counts read: one each, the meals counting under Food. */
@@ -41,9 +41,9 @@ export const COUNTED_REMINDERS = (['workout', 'rest', 'weekly', 'food', 'oura'] 
 /** How many reminders are on, as Settings shows it. */
 export const remindersOn = (rem: SettingsPrefs['rem']) => COUNTED_REMINDERS.filter(key => rem[key]).length;
 
-/** The meals Food reminders nudge about, and when (fixed times, as Settings shows them). */
+/** The meals Food reminders nudge about, and where the person's time for each is kept. */
 export const MEAL_REMINDERS = [
-  { key: 'breakfast', hour: 9, minute: 30 }, { key: 'lunch', hour: 13, minute: 30 }, { key: 'dinner', hour: 20, minute: 0 },
+  { key: 'breakfast', time: 'breakfastTime' }, { key: 'lunch', time: 'lunchTime' }, { key: 'dinner', time: 'dinnerTime' },
 ] as const;
 export type MealKey = (typeof MEAL_REMINDERS)[number]['key'];
 /** "At most 2 a day". */
@@ -106,8 +106,8 @@ function routineSlots(s: RoutinesState, nowDate: Date): { starts: Slot[]; lefts:
 /**
  * The reminders that are on, in the order that matters most first: the workout reminder (only on planned training
  * days, `workoutDays`, Monday 0, at the chosen time), each routine whose Remind me is on (at its window's start, then
- * once if something is left), the weekly report (Mondays at 8:00 AM), the photo reminder (Sundays at 8:00 AM), then the food reminders (each meal that is on, at
- * its time, only while that meal is not logged). With "At most 2 a day" on, each day keeps the first two that fall on it.
+ * once if something is left), the weekly report (Mondays at its time), the photo reminder (Sundays at 8:00 AM), then the food reminders (each meal that is on, at
+ * the time chosen for it, only while that meal is not logged). With "At most 2 a day" on, each day keeps the first two that fall on it.
  * The rest timer alert comes once, when the running rest ends, and is never held back by the limit, since it answers a
  * rest just started. The Reconnect Oura alert is not available yet (OURA_ALERT_AVAILABLE).
  *
@@ -124,13 +124,13 @@ export function planReminders(rem: SettingsPrefs['rem'], workoutDays: readonly n
     if (days.length) slots.push({ id: 'workout', days, ...parseTime(rem.workoutTime), title: t('reminderWorkoutTitle'), body: t('reminderWorkoutBody') });
   }
   if (ctx.routines) { const { starts, lefts } = routineSlots(ctx.routines, nowDate); slots.push(...starts, ...lefts); }
-  if (rem.weekly) slots.push({ id: 'weekly', days: [0], hour: 8, minute: 0, title: t('reminderWeeklyTitle'), body: t('reminderWeeklyBody') });
+  if (rem.weekly) slots.push({ id: 'weekly', days: [0], ...parseTime(rem.weeklyTime), title: t('reminderWeeklyTitle'), body: t('reminderWeeklyBody') });
   if (ctx.photo) slots.push({ id: 'photo', days: [6], hour: 8, minute: 0, title: t('reminderPhotoTitle'), body: t('reminderPhotoBody') });
   if (rem.food) {
     for (const m of MEAL_REMINDERS) {
       if (!rem[m.key]) continue;
       const meal = t(m.key === 'breakfast' ? 'reminderMealBreakfast' : m.key === 'lunch' ? 'reminderMealLunch' : 'reminderMealDinner');
-      slots.push({ id: `food-${m.key}`, days: [0, 1, 2, 3, 4, 5, 6], hour: m.hour, minute: m.minute, conditional: true,
+      slots.push({ id: `food-${m.key}`, days: [0, 1, 2, 3, 4, 5, 6], ...parseTime(rem[m.time]), conditional: true,
         neededToday: !(ctx.mealsLogged ?? []).includes(m.key), title: fill(t('reminderMealTitle'), { meal }), body: t('reminderMealBody') });
     }
   }

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import Svg, { G, Line, Rect } from 'react-native-svg';
 import { SvgText } from '@/components/svg-text';
 import { Eyebrow, List, ListRow, SectionHeader, font, mix, useKit, Tappable } from '@/components/kit';
+import { useClockUnit } from '@/features/settings/prefs';
 import { t } from '@/i18n/en';
 import { addDays, avg, finite, weekday, type Night, type Stage } from '../model';
 import { clock, fill, hm } from '../format';
@@ -17,7 +18,7 @@ const ORDER: Stage[] = ['deep', 'rem', 'core', 'awake'];
 
 /** The night as blocks on four lanes; tap a block to read it. */
 function Hypnogram({ night, sel, onSel }: { night: Night; sel: number | null; onSel: (i: number) => void }) {
-  const k = useKit(), segs = night.segments!, W = 329, H = 150, lanes: Stage[] = ['awake', 'rem', 'core', 'deep'], lh = 30, x0 = 46, PW = W - x0, tot = segs.reduce((a, s) => a + s[1], 0), start = night.bed ?? 0;
+  const k = useKit(), ck = useClockUnit(), segs = night.segments!, W = 329, H = 150, lanes: Stage[] = ['awake', 'rem', 'core', 'deep'], lh = 30, x0 = 46, PW = W - x0, tot = segs.reduce((a, s) => a + s[1], 0), start = night.bed ?? 0;
   const [w, setW] = useState(W);
   const laneY = (st: Stage) => lanes.indexOf(st) * lh + 5;
   const starts = segs.reduce<number[]>((a, _s, i) => [...a, i ? a[i - 1] + segs[i - 1][1] : 0], []);
@@ -28,11 +29,11 @@ function Hypnogram({ night, sel, onSel }: { night: Night; sel: number | null; on
   });
   /* inner ticks on whole even hours that sit well inside the night, as on a clock face */
   const inner: [number, string][] = [];
-  for (let m = Math.ceil(start / 120) * 120; m < start + tot && inner.length < 2; m += 120) { const f = (m - start) / tot; if (f >= 0.2 && f <= 0.8) inner.push([m - start, clock(m)]); }
-  const ticks: [number, string][] = [[0, clock(start)], ...inner, [tot, clock(start + tot)]];
+  for (let m = Math.ceil(start / 120) * 120; m < start + tot && inner.length < 2; m += 120) { const f = (m - start) / tot; if (f >= 0.2 && f <= 0.8) inner.push([m - start, clock(m, ck)]); }
+  const ticks: [number, string][] = [[0, clock(start, ck)], ...inner, [tot, clock(start + tot, ck)]];
   const pick = (px: number) => { const tm = ((px * W / w) - x0) / PW * tot; if (tm < 0) return; let a = 0; for (let i = 0; i < segs.length; i++) { a += segs[i][1]; if (a >= tm) return onSel(i); } onSel(segs.length - 1); };
   return <Tappable dim="none" onLayout={e => setW(e.nativeEvent.layout.width)} onPress={e => pick(e.nativeEvent.locationX)} accessibilityRole="image"
-    accessibilityLabel={fill(t('progressHypAria'), { from: clock(start), to: clock(start + tot), deep: night.deep, rem: night.rem, core: night.core, awake: night.awake })} style={{ width: '100%', aspectRatio: W / H }}>
+    accessibilityLabel={fill(t('progressHypAria'), { from: clock(start, ck), to: clock(start + tot, ck), deep: night.deep, rem: night.rem, core: night.core, awake: night.awake })} style={{ width: '100%', aspectRatio: W / H }}>
     <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`}>
       {lanes.map((l, i) => <G key={l}><SvgText x={0} y={i * lh + 19} {...SVG_LABEL} fill={k.c['text-muted']}>{t(STAGES[l][0])}</SvgText><Line x1={x0} x2={W} y1={i * lh + 15} y2={i * lh + 15} stroke={k.c.hair} /></G>)}
       {blocks}
@@ -43,7 +44,7 @@ function Hypnogram({ night, sel, onSel }: { night: Night; sel: number | null; on
 
 /** Sleep and recovery: last night's stages, the last 7 nights on one clock, heart readings and where they come from. */
 export function SleepScreen() {
-  const d = useProgress(), k = useKit(), S = d.night, goal = d.sleepGoalMin;
+  const d = useProgress(), k = useKit(), ck = useClockUnit(), S = d.night, goal = d.sleepGoalMin;
   const [seg, setSeg] = useState<number | null>(null), [night, setNight] = useState(6);
   const sw = d.days.sleep.slice(-7), wake = d.wake.slice(-7), days = Array.from({ length: 7 }, (_, i) => addDays(d.today, i - 6));
   const hrv = d.days.hrv[d.days.hrv.length - 1], rhr = d.days.rhr[d.days.rhr.length - 1], src = S?.source ?? (d.sources.oura || d.demo ? 'Oura' : 'Apple Health'), heartSrc = d.demo || d.sources.heart === 'Oura' ? 'Oura' : 'Apple Health';
@@ -59,7 +60,7 @@ export function SleepScreen() {
     if (!S?.segments || seg == null) return readLine(<Cap>{t('progressTapBlock')}</Cap>);
     let a = 0; for (let i = 0; i < seg; i++) a += S.segments[i][1];
     const [st, min] = S.segments[seg], from = (S.bed ?? 0) + a;
-    return readLine(<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{dot(STAGES[st][1])}<Text style={[font(600, 14), { color: k.c.text }]}>{t(STAGES[st][0])}, {min} {t('progressMinUnit')}</Text></View>, `${clock(from)} ${t('progressTo')} ${clock(from + min)}`);
+    return readLine(<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{dot(STAGES[st][1])}<Text style={[font(600, 14), { color: k.c.text }]}>{t(STAGES[st][0])}, {min} {t('progressMinUnit')}</Text></View>, `${clock(from, ck)} ${t('progressTo')} ${clock(from + min, ck)}`);
   };
   const nx = win[night];
   const hrRow = (key: 'hrv' | 'rhr', v: number | null, band: readonly [number, number] | null, unit: string) => {
@@ -74,7 +75,7 @@ export function SleepScreen() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}><Eyebrow>{t('progressLastNight')}</Eyebrow><Src text={src} /></View>
       {/* Time asleep, as Home and the Recovery tile show it; the night's minutes count the time in bed. */}
       {S ? <Big units={hmUnits(Math.max(0, S.min - S.awake))} /> : <Big v={t('progressNoData')} color={k.c['text-muted']} />}
-      {S ? <Cap style={{ marginTop: 6 }}>{S.bed != null && S.wake != null ? `${clock(S.bed)} ${t('progressTo')} ${clock(S.wake)} · ` : ''}{fill(t('progressAsleepAwake'), { asleep: hm((S.min - S.awake) / 60), awake: S.awake })}</Cap> : <Cap style={{ marginTop: 6 }}>{t('progressRecoveryEmpty')}</Cap>}
+      {S ? <Cap style={{ marginTop: 6 }}>{S.bed != null && S.wake != null ? `${clock(S.bed, ck)} ${t('progressTo')} ${clock(S.wake, ck)} · ` : ''}{fill(t('progressAsleepAwake'), { asleep: hm((S.min - S.awake) / 60), awake: S.awake })}</Cap> : <Cap style={{ marginTop: 6 }}>{t('progressRecoveryEmpty')}</Cap>}
     </View>
     {S ? <Card>
       {S.segments ? <>{segRead()}<Hypnogram night={S} sel={seg} onSel={setSeg} /></> : <Cap>{t('progressNoStages')}</Cap>}
@@ -88,11 +89,11 @@ export function SleepScreen() {
     <SectionHeader title={t('progressLast7')} aside={avg(sw) != null ? `${t('progressAvgLower')} ${hm(avg(sw)!)}` : undefined} />
     <Card style={{ paddingTop: 14, paddingHorizontal: 14, paddingBottom: 12 }}>
       {readLine(<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{dot('sleep')}<Text style={[font(600, 14), { color: k.c.text }]}>{dayName(night)}, {nx ? hm(nx.h) : t('progressNoData')}</Text></View>,
-        nx?.bed != null && nx.wake != null ? `${clock(nx.bed)} ${t('progressTo')} ${clock(nx.wake)}` : undefined)}
+        nx?.bed != null && nx.wake != null ? `${clock(nx.bed, ck)} ${t('progressTo')} ${clock(nx.wake, ck)}` : undefined)}
       {/* .pg-win's 10 pt top margin folds into the read line's 8 pt bottom margin on the web, so 2 pt more here. */}
       <View style={{ gap: 2, marginTop: 2 }}>
         {win.map((x, i) => { const on = i === night; return <Tappable dim="fill" key={i} onPress={() => setNight(i)} accessibilityRole="button" accessibilityState={{ selected: on }}
-          accessibilityLabel={`${dayName(i)}, ${x?.bed != null && x.wake != null ? `${clock(x.bed)} ${t('progressTo')} ${clock(x.wake)}, ` : ''}${x ? hm(x.h) : t('progressNoData')}`}
+          accessibilityLabel={`${dayName(i)}, ${x?.bed != null && x.wake != null ? `${clock(x.bed, ck)} ${t('progressTo')} ${clock(x.wake, ck)}, ` : ''}${x ? hm(x.h) : t('progressNoData')}`}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30, borderRadius: 8 }}>
           <Text style={[font(600, 12), { width: 34, color: on ? k.c.text : k.c['text-muted'] }]}>{weekday(days[i])}</Text>
           <View style={{ flex: 1, height: 12 }}>

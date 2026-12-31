@@ -15,8 +15,9 @@ import { localDay } from '@/core/workout/rules';
 import { CardioStore, MANUAL_KINDS, type Effort, type ManualKind } from '@/features/cardio/store';
 import { useHealthWorkouts } from '@/features/cardio/use-health-workouts';
 import { showToast } from '@/features/shell/toast';
+import { clockMs } from '@/features/settings/clock';
 import { useSettingsPrefs } from '@/features/settings/prefs';
-import { cardioName, clockTime, dayLabel, TrainingData } from '../training-data';
+import { cardioName, dayLabel, TrainingData } from '../training-data';
 import { tr } from '../tr';
 
 const EFFORTS: readonly Effort[] = ['easy', 'light', 'moderate', 'hard', 'max'];
@@ -29,7 +30,7 @@ export function CardioLogSheet({ at }: { at?: number }) {
   const k = useKit(), { repository } = useAuth();
   const [now] = useState(() => at ?? Date.now());
   // Distance is typed in the unit from Settings and kept in metres.
-  const [{ units: { distance: du } }] = useSettingsPrefs(), km = du === 'km';
+  const [{ units: { distance: du, clock: ck } }] = useSettingsPrefs(), km = du === 'km';
   const [kind, setKind] = useState<ManualKind>('run'), [min, setMin] = useState(30), [mi, setMi] = useState(() => km ? 5 : 3);
   const [effort, setEffort] = useState<Effort>('moderate'), [notes, setNotes] = useState(''), [saving, setSaving] = useState(false);
   const health = useHealthWorkouts();
@@ -78,7 +79,7 @@ export function CardioLogSheet({ at }: { at?: number }) {
           lessLabel={tr('trainingLess', { what: tr('trainingDurationLabel') })} moreLabel={tr('trainingMore', { what: tr('trainingDurationLabel') })} />, true)}
         {hasDistance && field(tr('trainingDistance'), tr('trainingOptional'), <Stepper value={mi} onChange={setMi} step={0.1} dec={1} min={0} max={km ? 160 : 100} unit={km ? 'km' : 'mi'} label={tr(km ? 'trainingDistanceLabelKm' : 'trainingDistanceLabel')}
           lessLabel={tr('trainingLess', { what: tr(km ? 'trainingDistanceLabelKm' : 'trainingDistanceLabel') })} moreLabel={tr('trainingMore', { what: tr(km ? 'trainingDistanceLabelKm' : 'trainingDistanceLabel') })} />)}
-        {field(tr('trainingStartedRow'), tr('trainingToday'), <KitText weight={600} size={12.5} lineHeight={1.26} tracking={-0.02} numeric color="text-muted" style={{ paddingRight: 8 }}>{clockTime(now)}</KitText>)}
+        {field(tr('trainingStartedRow'), tr('trainingToday'), <KitText weight={600} size={12.5} lineHeight={1.26} tracking={-0.02} numeric color="text-muted" style={{ paddingRight: 8 }}>{clockMs(now, ck)}</KitText>)}
       </SurfaceContext.Provider>
     </View>
     {eyebrow(tr('trainingEffort'), 22)}

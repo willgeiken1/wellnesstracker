@@ -74,12 +74,9 @@ export const routinesTiles: TilePageConfig = {
       render: pendingTile('routines', 'supplies'),
     },
     {
-      id: 'peptides', title: 'Peptides', sub: 'Doses left in each vial, schedule and sites',
+      id: 'peptides', title: 'Peptides', sub: 'Doses left in each vial and the schedule',
       icon: 'rt-vial', color: 'sleep', group: 'Supplies', sizes: ['S', 'M', 'L'], size: 'M',
       label: 'Open peptides',
-      options: [
-        { id: 'show', label: 'Show', choices: [['vials', 'Vials'], ['sites', 'Injection sites', 'Sites']] },
-      ],
       render: pendingTile('routines', 'peptides'),
     },
     {

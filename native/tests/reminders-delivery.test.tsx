@@ -1,6 +1,6 @@
 // Every reminder switch leads to a reminder on the phone, or says it is not available yet: routines' Remind me, the
 // food meals and the rest timer alert are planned with the workout and weekly reminders, the app's root keeps them in
-// step from launch, and the Reconnect Oura alert shows as coming later.
+// step from launch, and the Reconnect Oura alert is not listed yet.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { memoryRepository } from './workout-repository';
 import { ThemeProvider } from '../src/design/theme-provider';
@@ -192,7 +192,7 @@ describe('at most 2 a day', () => {
 });
 
 describe('the Reconnect Oura alert', () => {
-  test('is not available yet: never planned or counted, and its switch says so and does nothing', async () => {
+  test('is not available yet: never planned or counted, and Settings does not list it', async () => {
     expect(OURA_ALERT_AVAILABLE).toBe(false);
     expect(COUNTED_REMINDERS).not.toContain('oura');
     expect(remindersOn({ ...DEFAULT_PREFS.rem, oura: true, weekly: true })).toBe(1);
@@ -202,11 +202,9 @@ describe('the Reconnect Oura alert', () => {
     const repo = account();
     setRem(repo, { oura: true });
     await show(<Section />, repo);
-    const row = screen.getByTestId('reminders-oura');
-    expect(row).toHaveTextContent(new RegExp(t('settingsOuraAlertLater').slice(0, 30)));
-    const sw = screen.getAllByRole('switch').find(el => { let p = el.parent; while (p) { if (p.props.testID === 'reminders-oura') return true; p = p.parent; } return false; })!;
-    expect(sw.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
-    await fireEvent(row, 'onToggle', true);
+    expect(screen.getByTestId('reminders-weekly')).toBeTruthy();
+    expect(screen.queryByTestId('reminders-oura')).toBeNull();
+    expect(screen.queryByText(/Oura/)).toBeNull();
     expect(n.request).not.toHaveBeenCalled();
   });
 });

@@ -32,12 +32,12 @@ export const fromLen = (v: number, unit: Unit) => unit === 'lb' ? v * IN : v;
 /** Hours as "6h 53m". */
 export function hm(hours: number) { const m = Math.round(hours * 60); return `${Math.floor(m / 60)}h ${m % 60}m`; }
 /** Minutes after midnight as a clock time, "6:21 AM", or "06:21" on a 24-hour clock. */
-export function clock(min: number, c: ClockUnit = '12') {
+export function clock(min: number, c: ClockUnit) {
   const m = ((Math.round(min) % 1440) + 1440) % 1440;
   return clockHM(Math.floor(m / 60), m % 60, c);
 }
 /** A moment as a clock time. */
-export const clockAt = (ms: number, c: ClockUnit = '12') => { const d = new Date(ms); return clock(d.getHours() * 60 + d.getMinutes(), c); };
+export const clockAt = (ms: number, c: ClockUnit) => { const d = new Date(ms); return clock(d.getHours() * 60 + d.getMinutes(), c); };
 export const kcalS = (kcal: number) => `${fmt(kcal)} kcal`;
 const ONE = /^(\s(?:new |CSV |full )?)(sessions|workouts|photos|records|days|weeks|months|exercises|files|hours|nights|weigh-ins)\b/;
 /** Fill `{name}` slots in a string. A count of 1 takes the singular of the noun right after it, so "1 sessions" reads "1 session". */

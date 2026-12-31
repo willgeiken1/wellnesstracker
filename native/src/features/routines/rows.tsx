@@ -6,6 +6,7 @@ import { t } from '@/i18n/en';
 import { fill } from '../tiles/ui';
 import { toggleDone, toggleSkip } from './actions';
 import { daysWord, h12, markOf, type Item, type Now, type RoutinesState } from './model';
+import { routinesRoutes } from './nav';
 import type { RoutinesStore } from './store';
 
 /** The tick inside a check circle (`.rt-mk i::after`). */
@@ -38,31 +39,35 @@ export function SkipPill({ skipped, name, onPress, size = 12.5 }: { skipped: boo
   </Tappable>;
 }
 
-export const checkLabel = (i: Item) => fill(t('routinesCheckLabel'), { name: i.name, dose: i.dose, time: h12(i.h) });
+export const checkLabel = (i: Item, c24: boolean) => fill(t('routinesCheckLabel'), { name: i.name, dose: i.dose, time: h12(i.h, c24) });
 
 /** A routine's row of one item (`.rt-row`): time, name and dose, Skip, and the check-off. */
-export function ItemRow({ i, s, n, store, next, color, first }: { i: Item; s: RoutinesState; n: Now; store: RoutinesStore; next: boolean; color: string; first?: boolean }) {
+export function ItemRow({ i, s, n, store, next, color, first, c24 }: { i: Item; s: RoutinesState; n: Now; store: RoutinesStore; next: boolean; color: string; first?: boolean; c24: boolean }) {
   const m = markOf(s, n.day, i.id), done = m === 'd', skip = m === 's';
   return <RowShell first={first}>
-    <KitText weight={600} size={12} numeric color={next ? color : 'text-muted'} numberOfLines={1} style={{ width: 72, marginRight: -19, flexShrink: 0, opacity: skip ? 0.5 : 1 }}>{h12(i.h)}</KitText>
-    <View style={{ flex: 1, minWidth: 0, gap: 1, opacity: skip ? 0.5 : 1 }}>
-      <KitText weight={600} size={15.5} lineHeight={1.25} style={done ? { textDecorationLine: 'line-through', opacity: 0.55 } : undefined}>{i.name}</KitText>
-      <KitText weight={500} size={13} color="text-muted">{i.dose}</KitText>
-    </View>
+    <KitText weight={600} size={12} numeric color={next ? color : 'text-muted'} numberOfLines={1} style={{ width: 72, marginRight: -19, flexShrink: 0, opacity: skip ? 0.5 : 1 }}>{h12(i.h, c24)}</KitText>
+    <ItemName i={i} done={done} dim={skip} />
     {done ? null : <SkipPill skipped={skip} name={i.name} onPress={() => toggleSkip(store, i.id)} />}
-    <CheckMark done={done} next={next} color={color} label={checkLabel(i)} onPress={() => toggleDone(store, i.id)} />
+    <CheckMark done={done} next={next} color={color} label={checkLabel(i, c24)} onPress={() => toggleDone(store, i.id)} />
   </RowShell>;
 }
 /** An item not due today: its days instead of a check-off. */
-export function OffRow({ i, first }: { i: Item; first?: boolean }) {
+export function OffRow({ i, first, c24 }: { i: Item; first?: boolean; c24: boolean }) {
   return <RowShell first={first}>
-    <KitText weight={600} size={12} numeric color="text-muted" numberOfLines={1} style={{ width: 72, marginRight: -19, flexShrink: 0 }}>{h12(i.h)}</KitText>
-    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-      <KitText weight={600} size={15.5} lineHeight={1.25}>{i.name}</KitText>
-      <KitText weight={500} size={13} color="text-muted">{i.dose}</KitText>
-    </View>
+    <KitText weight={600} size={12} numeric color="text-muted" numberOfLines={1} style={{ width: 72, marginRight: -19, flexShrink: 0 }}>{h12(i.h, c24)}</KitText>
+    <ItemName i={i} />
     <KitText weight={600} size={12} color="text-muted">{fill(t('routinesNotToday'), { days: daysWord(i.days) })}</KitText>
   </RowShell>;
+}
+/** An item's name and dose in its row. A tap opens the item, to change it or remove it. */
+function ItemName({ i, done, dim }: { i: Item; done?: boolean; dim?: boolean }) {
+  return <Tappable dim="row" accessibilityRole="button" accessibilityLabel={fill(t('routinesEditName'), { name: i.name })} onPress={() => routinesRoutes.edit(i.id)}
+    style={{ flex: 1, minWidth: 0, minHeight: 56, justifyContent: 'center' }}>
+    <View style={{ gap: 1, opacity: dim ? 0.5 : 1 }}>
+      <KitText weight={600} size={15.5} lineHeight={1.25} style={done ? { textDecorationLine: 'line-through', opacity: 0.55 } : undefined}>{i.name}</KitText>
+      <KitText weight={500} size={13} color="text-muted">{i.dose}</KitText>
+    </View>
+  </Tappable>;
 }
 function RowShell({ children, first }: { children: ReactNode; first?: boolean }) {
   const k = useKit();

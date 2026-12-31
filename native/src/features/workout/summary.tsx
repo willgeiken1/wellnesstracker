@@ -23,6 +23,8 @@ import type { WorkoutStore } from "@/data/workout/store";
 import { atlasGeometry, type Side } from "@/features/atlas/geometry";
 import { muscleByKey } from "@/features/atlas/muscles";
 import { atlasSessions } from "@/features/atlas/read-logs";
+import { clockMs, type ClockUnit } from "@/features/settings/clock";
+import { useClockUnit } from "@/features/settings/prefs";
 import { muscleLabel, pluralize, t } from "@/i18n/en";
 import { useWorkout, useWorkoutStore } from "./use-workout";
 import { Eyebrow, Pill, Line, Panel, clock, layout } from "./primitives";
@@ -171,7 +173,7 @@ export function SummitToken({
     </View>
   );
 }
-export function summaryDate(start: number, end: number) {
+export function summaryDate(start: number, end: number, c: ClockUnit) {
   const first = new Date(start),
     last = new Date(end);
   const date = first.toLocaleDateString("en-US", {
@@ -179,8 +181,7 @@ export function summaryDate(start: number, end: number) {
     month: "short",
     day: "numeric",
   });
-  const time = (d: Date) =>
-    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const time = (d: Date) => clockMs(d.getTime(), c);
   const samePeriod = first.getHours() < 12 === last.getHours() < 12;
   return `${date} · ${samePeriod ? time(first).replace(/ [AP]M$/, "") : time(first)} ${t("to")} ${time(last)}`;
 }
@@ -251,6 +252,7 @@ export function WorkoutSummary({
 }) {
   const store = useWorkoutStore(source.repo);
   const { colors } = useTheme();
+  const ck = useClockUnit();
   const repo = store.repo;
   const data = store.summary(id),
     s = data.session;
@@ -302,7 +304,7 @@ export function WorkoutSummary({
           {String(s.data.name ?? t("workoutName"))}
         </ThemedText>
         <ThemedText muted style={{ fontSize: 15, textAlign: "center" }}>
-          {summaryDate(Number(s.data.started_at), Number(s.data.finished_at))}
+          {summaryDate(Number(s.data.started_at), Number(s.data.finished_at), ck)}
         </ThemedText>
         {store.edited(id) && (
           <View

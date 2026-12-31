@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/provider';
 import { t } from '@/i18n/en';
 import { showToast } from '@/features/shell/toast';
 import { askForReminders, notificationsInBuild } from '@/features/reminders/notifier';
+import { useClockUnit } from '@/features/settings/prefs';
 import { daysBetween, dShort, type ProgressPhoto } from '../model';
 import { clock, fill, wD, wtS } from '../format';
 import { readReminder, saveReminder } from '../local';
@@ -34,7 +35,7 @@ function Pick({ p, n, unit, onPress }: { p: ProgressPhoto; n: number; unit: 'kg'
 const remindLater = () => Constants.expoConfig?.extra?.phoneOnly === true || !notificationsInBuild();
 
 export function PhotosScreen() {
-  const d = useProgress(), k = useKit(), auth = useAuth(), u = d.unit, ph = d.photos;
+  const d = useProgress(), k = useKit(), auth = useAuth(), u = d.unit, ph = d.photos, ck = useClockUnit();
   // The two photos in the comparison (oldest and newest to start); the next tap replaces `next`.
   const [cmp, setCmp] = useState<[number, number]>([0, Math.max(0, ph.length - 1)]), [next, setNext] = useState(0);
   const [remind, setRemind] = useState(() => auth.repository ? readReminder(auth.repository) : false);
@@ -49,7 +50,7 @@ export function PhotosScreen() {
   const toggle = (on: boolean) => {
     const repo = auth.repository;
     setRemind(on); if (repo) saveReminder(repo, on);
-    showToast(on ? fill(t('progressReminderOn'), { time: clock(480) }) : t('progressReminderOff'), { color: 'sleep' });
+    showToast(on ? fill(t('progressReminderOn'), { time: clock(480, ck) }) : t('progressReminderOff'), { color: 'sleep' });
     if (!on) return;
     void askForReminders().then(s => {
       if (s !== 'denied') return;
@@ -94,7 +95,7 @@ export function PhotosScreen() {
       <Text style={[font(500, 14, 1.45), { flex: 1, color: k.c['text-muted'] }]}><Text style={[font(700, 14), { color: k.c.text }]}>{t('progressPhotosStay')}</Text> {t('progressPhotosStayMore')}</Text></View></Card>
     <List>
       {remindLater() ? <ListRow icon="bell" color="sleep" title={t('progressPhotoReminder')} sub={t('settingsLaterVersion')} toggle={false} disabled />
-        : <ListRow icon="bell" color="sleep" title={t('progressPhotoReminder')} sub={fill(t('progressSundaysAt'), { time: clock(480) })} toggle={remind} onToggle={toggle} />}
+        : <ListRow icon="bell" color="sleep" title={t('progressPhotoReminder')} sub={fill(t('progressSundaysAt'), { time: clock(480, ck) })} toggle={remind} onToggle={toggle} />}
     </List>
   </Page>;
 }

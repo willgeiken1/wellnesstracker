@@ -8,6 +8,8 @@ import { MIN_TEXT, useKit } from './kit-style';
    given, as `.chart { width: 100% }` does. Axis labels are 600 11 pt muted (10.5 in the mockup; 11 is the floor). */
 
 const LABEL = { fontFamily: tokens.font.bodyStrong, fontSize: MIN_TEXT } as const;
+/** Room beside the columns for labels wider than their column, in chart units. */
+const SIDE = 24;
 
 /** Columns for `values`, the highlighted one (`hi`, the last unless given) solid and the rest at 42 percent, with an
  * optional dashed goal line and labels under the columns. */
@@ -18,7 +20,8 @@ export function BarChart({ values, labels, color, goal, w = 358, h = 120, hi, la
   const n = values.length, pad = labels ? 18 : 0, max = Math.max(...values, goal ?? 0) * 1.08 || 1;
   const bw = Math.min(28, (w / n) * 0.56), gap = w / n, sel = hi ?? n - 1, col = k.tok(color);
   return <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={label} style={{ width: '100%', aspectRatio: w / (h + pad) }}>
-    <Svg width="100%" height="100%" viewBox={`0 0 ${w} ${h + pad}`} style={{ overflow: 'visible' }}>
+    {/* iOS cuts drawing at the edge of the Svg, so it reaches SIDE past each side for the first and last labels. */}
+    <Svg width={`${((w + SIDE * 2) / w) * 100}%`} height="100%" viewBox={`${-SIDE} 0 ${w + SIDE * 2} ${h + pad}`} style={{ position: 'absolute', left: `${(-SIDE / w) * 100}%` }}>
       {goal ? <Line x1={0} x2={w} y1={h - (goal / max) * h} y2={h - (goal / max) * h} stroke={k.c['hair-2']} strokeDasharray="3 4" /> : null}
       {values.map((x, i) => {
         const bh = Math.max(x > 0 ? 3 : 0, (x / max) * h), cx = gap * i + gap / 2;
