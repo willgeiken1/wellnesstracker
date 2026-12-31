@@ -2,6 +2,10 @@ name: Native scaffold
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        type: string
+        default: all
   pull_request:
     paths:
       - 'native/**'
@@ -17,7 +21,7 @@ permissions:
 
 # A newer push to a PR cancels that PR's older run. Runs on main all finish.
 concurrency:
-  group: native-${{ github.event.pull_request.number || github.ref }}
+  group: native-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -25,6 +29,7 @@ jobs:
   # when something they build or test changed (scripts/ci-scope.sh). Unsure means run.
   scope:
     name: Which native checks run
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -46,6 +51,7 @@ jobs:
 
   check:
     name: Native typecheck and lint
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -205,3 +211,109 @@ jobs:
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
           test -d "$(find ~/Library/Developer/Xcode/DerivedData -maxdepth 8 -path '*Debug-iphonesimulator/*.app/PlugIns/LiveActivity.appex' | head -1)"
+
+  screens:
+    name: Screens on a simulated iPhone
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Today's version, and this branch with PR 362
+        id: code
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R native/sim-check "$RUNNER_TEMP/sim-check"
+          git fetch -q origin main pull/362/head:refs/heads/pr362
+          git config user.name check; git config user.email check@example.invalid
+          git merge -q --no-edit pr362
+          echo "new=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "old=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
+          echo "key=$(git rev-parse HEAD:native/src HEAD:native/package-lock.json HEAD:native/app.json origin/main:native/src | shasum | cut -c1-20)" >> "$GITHUB_OUTPUT"
+          git diff --stat origin/main HEAD -- native ':!native/src' ':!native/tests' ':!native/sim-check'
+      - name: Restore the built apps
+        id: apps
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/apps
+          key: screens-apps-${{ steps.code.outputs.key }}
+          restore-keys: screens-apps-
+      - name: Install Node
+        if: steps.apps.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: native/package-lock.json
+      # The apps of an earlier run: only the new version's code differs, so only that is made again.
+      - name: New code in the kept app
+        if: steps.apps.outputs.cache-hit != 'true' && steps.apps.outputs.cache-matched-key != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/apps/new.app"; shasum "$app/main.jsbundle"
+          git checkout -q ${{ steps.code.outputs.new }}
+          cd native
+          npm ci
+          NODE_ENV=production npx expo export:embed --platform ios --dev false --minify false --bytecode true --reset-cache \
+            --entry-file "$(node -p "require.resolve('expo-router/entry')")" --bundle-output "$RUNNER_TEMP/new.jsbundle" --assets-dest "$app"
+          head -c 8 "$RUNNER_TEMP/new.jsbundle" | xxd; head -c 8 "$app/main.jsbundle" | xxd
+          mv "$RUNNER_TEMP/new.jsbundle" "$app/main.jsbundle"; shasum "$app/main.jsbundle"
+          codesign -f -s - --preserve-metadata=entitlements,identifier,flags "$app"
+      - name: Build both for the simulator
+        if: steps.apps.outputs.cache-hit != 'true' && steps.apps.outputs.cache-matched-key == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          git checkout -q ${{ steps.code.outputs.old }}
+          cd native
+          npm ci
+          npx expo prebuild --platform ios --no-install --clean
+          (cd ios && pod install)
+          # No update server here: the app runs the code it was built with.
+          plutil -replace EXUpdatesEnabled -bool NO "$(ls -d ios/*/Supporting/Expo.plist | head -1)"
+          workspace="$(ls -d ios/*.xcworkspace | head -1)"
+          build() {
+            xcodebuild -workspace "$workspace" -scheme "$(basename "$workspace" .xcworkspace)" -configuration Release -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 \
+              CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual COMPILER_INDEX_STORE_ENABLE=NO build | grep -vE '^\s|^$' | tail -n "$2"
+            mkdir -p "$RUNNER_TEMP/apps"
+            ditto "$(ls -d "$RUNNER_TEMP"/derived/Build/Products/Release-iphonesimulator/*.app | head -1)" "$RUNNER_TEMP/apps/$1.app"
+          }
+          build old 60
+          # An update changes the app's code and nothing native, so the new version is the same build with the new code.
+          git checkout -q ${{ steps.code.outputs.new }}
+          build new 30
+          shasum "$RUNNER_TEMP"/apps/*.app/main.jsbundle
+          ! cmp -s "$RUNNER_TEMP/apps/old.app/main.jsbundle" "$RUNNER_TEMP/apps/new.app/main.jsbundle"
+      - name: Keep the built apps
+        if: steps.apps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/apps
+          key: ${{ steps.apps.outputs.cache-primary-key }}
+      - name: Run them
+        shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
+        run: bash "$RUNNER_TEMP/sim-check/run.sh" "$RUNNER_TEMP/apps/old.app" "$RUNNER_TEMP/apps/new.app" "$RUNNER_TEMP/pictures"
+      - name: Print the pictures
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/pictures"
+          for f in *missing*.txt; do [ -f "$f" ] || continue; echo "FILE $f"; grep -E "identifier|label" "$f" | cut -c1-200 | head -150; done
+          for f in *.png; do
+            sips -s format jpeg -s formatOptions 70 -Z 1748 "$f" --out p.jpg >/dev/null
+            base64 -i p.jpg | tr -d '\n' | fold -w 8000 | awk -v n="${f%.png}" '{print "PICTURE " n " " $0}'; echo
+          done
