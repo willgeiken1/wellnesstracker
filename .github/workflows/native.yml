@@ -205,3 +205,68 @@ jobs:
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
           test -d "$(find ~/Library/Developer/Xcode/DerivedData -maxdepth 8 -path '*Debug-iphonesimulator/*.app/PlugIns/LiveActivity.appex' | head -1)"
+
+  widgets:
+    name: Home Screen widgets in the simulator
+    # Started by hand only: builds the release app for the simulator, adds the widgets to a real Home Screen, presses
+    # them with the app open and closed, and keeps the pictures (the "widget-pictures" artifact). Sample data only.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: native
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The built app is kept until something it is built from changes, so a change to the test alone runs in minutes.
+      - name: Restore the built app
+        id: app
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/simulator-app
+          key: simulator-app-${{ hashFiles('native/package-lock.json', 'native/app.json', 'native/*.config.js', 'native/src/**', 'native/assets/**', 'native/fixtures/**', 'native/plugins/**', 'native/modules/*/ios/**', 'native/modules/insight-live-activity/widget/**', 'supabase/functions/_shared/**') }}
+      - name: Install Node
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: native/package-lock.json
+      - name: Build the app for the simulator
+        if: steps.app.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npx expo prebuild --platform ios --no-install --clean
+          cd ios
+          pod install
+          # No update server here: the app runs the code it was built with.
+          plutil -replace EXUpdatesEnabled -bool NO "$(ls -d */Supporting/Expo.plist | head -1)"
+          workspace="$(ls -d *.xcworkspace | head -1)"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          # Signed to run locally, so the App Group the widgets share with the app works.
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual COMPILER_INDEX_STORE_ENABLE=NO build | grep -vE '^\s|^$' | tail -n 150
+          mkdir -p "$RUNNER_TEMP/simulator-app"
+          ditto "$(ls -d "$RUNNER_TEMP"/derived/Build/Products/Release-iphonesimulator/*.app | head -1)" "$RUNNER_TEMP/simulator-app/Insight.app"
+      - name: Add the widgets, press them and take pictures
+        shell: bash
+        run: bash modules/insight-live-activity/sim/run.sh "$RUNNER_TEMP/simulator-app/Insight.app" "$RUNNER_TEMP/widget-pictures"
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: widget-pictures
+          path: ${{ runner.temp }}/widget-pictures
+          if-no-files-found: warn
+          retention-days: 14
