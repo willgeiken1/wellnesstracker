@@ -74,6 +74,25 @@ describe('24-hour time', () => {
     expect(shown()).not.toMatch(AMPM);
   });
 
+  test('a scroll that starts on the arc leaves the time alone; a tap and a sideways drag set it', async () => {
+    await render(<AddItem store={demoStore()} routine="night" />, { wrapper });
+    const arc = () => screen.getByLabelText(t('routinesArcLabel'));
+    const at = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y, pageX: x, pageY: y } });
+    await fireEvent(arc(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 122 } } });
+    await fireEvent(arc(), 'responderGrant', at(150, 60));
+    await fireEvent(arc(), 'responderMove', at(152, 40));
+    await fireEvent(arc(), 'responderTerminate', at(152, 40));
+    expect(shown()).toContain('21:30');
+    expect(shown()).not.toContain('14:00');
+    await fireEvent(arc(), 'responderGrant', at(150, 60));
+    await fireEvent(arc(), 'responderRelease', at(150, 60));
+    expect(shown()).toContain('14:00');
+    await fireEvent(arc(), 'responderGrant', at(150, 60));
+    await fireEvent(arc(), 'responderMove', at(20, 62));
+    await fireEvent(arc(), 'responderRelease', at(20, 62));
+    expect(shown()).toContain('05:00');
+  });
+
   test('an open routine changes over when the setting does', async () => {
     pickClock('12');
     await render(<RoutineDetail store={demoStore()} rid="night" />, { wrapper });

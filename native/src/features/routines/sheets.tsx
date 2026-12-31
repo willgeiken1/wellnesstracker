@@ -36,16 +36,34 @@ function useWidth() {
   return [w, (e: { nativeEvent: { layout: { width: number } } }) => setW(e.nativeEvent.layout.width)] as const;
 }
 
+/** How far a finger moves sideways, in points, before it drags rather than taps or scrolls. */
+const SLOP = 6;
+
 /**
- * Touch handlers that report the x of a press and a drag, in the view's own points. A hook, so the handlers it is given
- * (which may read refs) are known to run on touches only, never while rendering.
+ * Touch handlers that report the x of a tap or a sideways drag, in the view's own points. Nothing is reported until the
+ * finger lifts where it landed or moves sideways: a finger that lands here to scroll the sheet leaves the time alone, as
+ * the scroll view then takes the touch away. A hook, so the handlers it is given (which may read refs) are known to run
+ * on touches only, never while rendering.
  */
 function usePressX(onX: (x: number, start: boolean) => void, onEnd?: () => void) {
+  const touch = useRef<{ x: number; pageX: number; pageY: number; mode: 'wait' | 'drag' | 'scroll' } | null>(null);
+  const end = () => { touch.current = null; onEnd?.(); };
   return {
     onStartShouldSetResponder: () => true, onMoveShouldSetResponder: () => true, onResponderTerminationRequest: () => false,
-    onResponderGrant: (e: GestureResponderEvent) => onX(e.nativeEvent.locationX, true),
-    onResponderMove: (e: GestureResponderEvent) => onX(e.nativeEvent.locationX, false),
-    onResponderRelease: () => onEnd?.(), onResponderTerminate: () => onEnd?.(),
+    onResponderGrant: (e: GestureResponderEvent) => { const n = e.nativeEvent; touch.current = { x: n.locationX, pageX: n.pageX, pageY: n.pageY, mode: 'wait' }; },
+    onResponderMove: (e: GestureResponderEvent) => {
+      const at = touch.current, n = e.nativeEvent;
+      if (!at) return;
+      if (at.mode === 'wait') {
+        const dx = Math.abs(n.pageX - at.pageX), dy = Math.abs(n.pageY - at.pageY);
+        if (Math.max(dx, dy) < SLOP) return;
+        at.mode = dx >= dy ? 'drag' : 'scroll';
+        if (at.mode === 'drag') onX(at.x, true);
+      }
+      if (at.mode === 'drag') onX(n.locationX, false);
+    },
+    onResponderRelease: () => { if (touch.current?.mode === 'wait') onX(touch.current.x, true); end(); },
+    onResponderTerminate: end,
   };
 }
 
