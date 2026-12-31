@@ -56,14 +56,14 @@ var fin = all
 fin.phase = .fin; fin.finishedAt = now
 let moments: [(String, WorkoutState, Bool)] = [("lift", lift, false), ("rest", rest, false), ("restdone", done, true), ("all", all, false), ("more", more, false), ("fin", fin, false)]
 
-@MainActor func save<V: View>(_ view: V, _ name: String, maxHeight: CGFloat? = nil) {
+@MainActor func save<V: View>(_ view: V, _ name: String, maxHeight: CGFloat? = nil, scale: CGFloat = 3) {
   let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
-  renderer.scale = 3
+  renderer.scale = scale
   guard let image = renderer.cgImage else { fatalError("Could not draw \(name)") }
   let rep = NSBitmapImageRep(cgImage: image)
   try! rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("\(name).png"))
-  let height = CGFloat(image.height) / 3
-  print("\(name): \(CGFloat(image.width) / 3) x \(height) pt")
+  let height = CGFloat(image.height) / scale
+  print("\(name): \(CGFloat(image.width) / scale) x \(height) pt")
   if let maxHeight, height > maxHeight { fatalError("\(name) is \(height) pt tall; the limit is \(maxHeight)") }
 }
 
@@ -188,4 +188,5 @@ func checkButtons() {
 }
 
 checkButtons()
-MainActor.assumeIsolated { render() }
+checkWidgetTaps()
+MainActor.assumeIsolated { renderWidgets(); render() }

@@ -3,7 +3,9 @@ import { linkForToday } from '@/features/food/selection';
 import { OURA_RETURN } from '@/features/health/oura';
 import { holdOuraReturn } from '@/features/health/oura-pending';
 let fixtureRequest = 0;
-const allowedRoutes = new Set(['/food/log', '/workout/start']);
+const allowedRoutes = new Set(['/food/log', '/food/water', '/food/barcode', '/workout/start']);
+/** Opened from outside the app these are for today, not a day picked earlier in Food's strip. */
+const foodRoutes = new Set(['/food/log', '/food/water', '/food/barcode']);
 
 /** Only explicit Insight entry points may reach the router, on cold or warm opens. */
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
@@ -32,8 +34,7 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
       return '/settings/health';
     }
     if (!allowedRoutes.has(route)) return '/';
-    // Logging from outside the app is for today, not a day picked earlier in Food's strip.
-    if (route === '/food/log') linkForToday();
+    if (foodRoutes.has(route)) linkForToday();
     const routine=url.searchParams.get('routine');
     return route==='/workout/start' && routine && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(routine) ? `${route}?routine=${routine}` : route;
   } catch {

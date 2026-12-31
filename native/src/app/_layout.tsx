@@ -36,6 +36,7 @@ import { LocalDataRecovery } from '../auth/screens';
 import { setAndroidCopy, t } from '@/i18n/en';
 import { OnboardingDraftProvider } from '../features/onboarding/screen';
 import { PrivacyCover } from '@/features/privacy-lock/cover';
+import { usePhoneWidgets } from '@/features/phone-widgets/sync';
 import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
 import { LeftOpenPrompt } from '@/features/workout/left-open-prompt';
 import { ReminderSync } from '@/features/reminders/sync';
@@ -85,6 +86,8 @@ export function NavigationShell({ access = false, signedIn = false }: {access?: 
 }
 /** Keeps the workout on the Lock Screen and in the Dynamic Island in step from launch, and saves what its buttons did. */
 function WorkoutLiveActivity() { useWorkoutLiveActivity(); return null; }
+/** Keeps the Home Screen and Lock Screen widgets in step, and saves what their Water buttons did. */
+function PhoneWidgets() { usePhoneWidgets(); return null; }
 /** Resumes an interrupted first setup (including email confirmation on restart) once a pull has come down. Its own small
  * part: every finished sync counts here, and Application above it would otherwise redraw the whole app each time. */
 function ResumeSetup() {
@@ -117,6 +120,7 @@ function Application() {
     {auth.demoTransferError&&<><ThemedText accessibilityRole="alert">{t('demoTransferFailed')}</ThemedText><Button label={t('tryAgain')} onPress={()=>auth.retryDemoTransfer?.()}/></>}
     {auth.ready && <NavigationShell access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} signedIn={!!auth.session} />}
     {auth.ready && <WorkoutLiveActivity />}
+    {auth.ready && <PhoneWidgets />}
     {auth.ready && <SyncedPicks />}
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}
     {auth.ready && <ReminderSync repository={auth.repository} />}

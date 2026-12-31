@@ -1864,6 +1864,16 @@ export const en = {
   liveLifted: '{unit} lifted', liveReps: 'reps', liveDone: 'Done', liveLog: 'Log set', liveLessWeight: 'Less weight',
   liveMoreWeight: 'More weight', liveFewerReps: 'Fewer reps', liveMoreReps: 'More reps',
   // LA live activity end
+  // Home Screen and Lock Screen widgets (features/phone-widgets, modules/insight-live-activity)
+  pwToday: 'Today', pwFood: 'Food', pwWater: 'Water', pwStart: 'Start', pwExercises: '{n} exercises', pwExercise: '1 exercise',
+  pwAboutMin: '{what}, about {m} min', pwMin: '{what}, {m} min', pwOfWeek: '{n} of {of} this week', pwOfSets: '{n} of {of} sets', pwOf: '{n} of {of}',
+  pwSetsMin: '{n} sets, {m} min', pwLifted: '{v} {unit} lifted', pwRestDay: 'Rest day', pwNextUp: 'Next: {name}', pwNextUpOn: 'Next: {name}, {day}',
+  pwNoPlan: 'Pick a workout', pwNoPlanHint: 'Tap to open Training', pwNextSet: 'Next: set {n} of {of}', pwFinishHint: 'Tap to finish in Insight',
+  pwLeft: '{unit} left', pwOver: '{unit} over', pwForToday: '{unit} for today', pwOfGoal: 'of {goal} {unit}', pwGoalReached: 'Goal reached', pwNothing: 'Nothing logged yet',
+  pwProteinLeft: '{n} g protein left', pwProteinHad: '{n} g protein', pwProtein: 'Protein', pwCarbs: 'Carbs', pwFat: 'Fat',
+  pwLogFood: 'Log food', pwLogShort: 'Log', pwBarcode: 'Scan a barcode', pwGoal: 'Goal {goal} {unit}', pwTapToAdd: 'Tap to add a drink', pwAdded: '{size} added', pwUndo: 'Undo',
+  pwSignInWorkout: 'Sign in to see your workouts', pwSignInFood: 'Sign in to see your food', pwSignInWater: 'Sign in to log your water', pwOpenInsight: 'Tap to open Insight',
+  pwHidden: 'Numbers are hidden',
   // The fifteen Live Activity looks (features/workout/live-looks.ts), five for each Home map setting
   laRidgeline: 'Ridgeline', laAurora: 'Aurora', laBasic: 'Basic',
   laHorizon: 'Horizon', laHorizonLine: 'A thin ridge in your pillar colours along the bottom, with a lit summit. It drains as you rest.',

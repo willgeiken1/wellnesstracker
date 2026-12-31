@@ -1,13 +1,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { withInfoPlist, withXcodeProject } = require('expo/config-plugins');
+const { withEntitlementsPlist, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
 
 /*
- * The workout Live Activity and Dynamic Island (modules/insight-live-activity). Adds the widget extension target
+ * The workout Live Activity and Dynamic Island, and the Home Screen and Lock Screen widgets
+ * (modules/insight-live-activity). Adds the widget extension target
  * "LiveActivity" (bundle <app>.LiveActivity, the same target and bundle the earlier expo-live-activity plugin made, so
  * EAS credentials carry over), copies its Swift files and Plus Jakarta Sans into ios/LiveActivity, and compiles the
- * button intents into the app too: a LiveActivityIntent runs in the app's process. The phone-only variant leaves
- * this plugin out (app.config.js).
+ * button intents into the app too: a LiveActivityIntent runs in the app's process. The app and the extension share the
+ * App Group group.<bundle id>, where the app leaves what the widgets draw and the Water widget leaves its taps. The
+ * phone-only variant leaves this plugin out (app.config.js).
  *
  * The Xcode project steps follow expo-live-activity 0.4.2's plugin (MIT, Software Mansion).
  */
@@ -18,6 +20,12 @@ const GROUP = 'Embed Foundation Extensions';
 const MODULE = path.join(__dirname, '..', 'modules', 'insight-live-activity');
 const SWIFT = [
   path.join(MODULE, 'ios', 'WorkoutActivityAttributes.swift'),
+  path.join(MODULE, 'ios', 'InsightWidgetShared.swift'),
+  // Inside the pod's folder, under its non-recursive *.swift: Expo's fingerprint covers them there, so a change to a widget
+  // is a new native version and never reaches an older build as an update.
+  path.join(MODULE, 'ios', 'widget', 'InsightWidgetArt.swift'),
+  path.join(MODULE, 'ios', 'widget', 'InsightWidgetViews.swift'),
+  path.join(MODULE, 'ios', 'widget', 'InsightWidgets.swift'),
   path.join(MODULE, 'widget', 'WorkoutActivityViews.swift'),
   path.join(MODULE, 'widget', 'WorkoutLooks.swift'),
   path.join(MODULE, 'widget', 'WorkoutLiveActivity.swift'),
@@ -40,8 +48,12 @@ ${body}</dict>
 </plist>
 `;
 
+const APP_GROUPS = 'com.apple.security.application-groups';
+/** The App Group the app shares with its widgets: InsightWidgetStore.group in Swift works out the same name. */
+const appGroup = bundleIdentifier => `group.${bundleIdentifier}`;
+
 /** Writes ios/LiveActivity and returns the files the target builds. */
-function writeFiles(dir) {
+function writeFiles(dir, group) {
   fs.mkdirSync(dir, { recursive: true });
   for (const file of SWIFT) fs.copyFileSync(file, path.join(dir, path.basename(file)));
   for (const font of FONTS) fs.copyFileSync(fontPath(font), path.join(dir, font.file));
@@ -54,7 +66,7 @@ function writeFiles(dir) {
 \t<array>
 ${FONTS.map(f => `\t\t<string>${f.file}</string>\n`).join('')}\t</array>
 `));
-  fs.writeFileSync(path.join(dir, `${TARGET}.entitlements`), plist(''));
+  fs.writeFileSync(path.join(dir, `${TARGET}.entitlements`), plist(`\t<key>${APP_GROUPS}</key>\n\t<array>\n\t\t<string>${group}</string>\n\t</array>\n`));
   return { swift: SWIFT.map(f => path.basename(f)), fonts: FONTS.map(f => f.file), other: ['Info.plist'] };
 }
 
@@ -139,7 +151,7 @@ function addTarget(project, { bundleIdentifier, version, buildNumber, files }) {
 }
 
 /** EAS signs every extension it is told about. */
-function withExtensionConfig(config, bundleIdentifier) {
+function withExtensionConfig(config, bundleIdentifier, group) {
   const ios = config.extra?.eas?.build?.experimental?.ios ?? {};
   const others = (ios.appExtensions ?? []).filter(e => e.targetName !== TARGET);
   config.extra = {
@@ -150,7 +162,7 @@ function withExtensionConfig(config, bundleIdentifier) {
         ...config.extra?.eas?.build,
         experimental: {
           ...config.extra?.eas?.build?.experimental,
-          ios: { ...ios, appExtensions: [...others, { targetName: TARGET, bundleIdentifier, entitlements: {} }] },
+          ios: { ...ios, appExtensions: [...others, { targetName: TARGET, bundleIdentifier, entitlements: { [APP_GROUPS]: [group] } }] },
         },
       },
     },
@@ -159,8 +171,13 @@ function withExtensionConfig(config, bundleIdentifier) {
 }
 
 module.exports = function withWorkoutLiveActivity(config) {
-  const bundleIdentifier = `${config.ios?.bundleIdentifier}.${TARGET}`;
-  config = withExtensionConfig(config, bundleIdentifier);
+  const bundleIdentifier = `${config.ios?.bundleIdentifier}.${TARGET}`, group = appGroup(config.ios?.bundleIdentifier);
+  config = withExtensionConfig(config, bundleIdentifier, group);
+  // The share menu's extension (expo-sharing) uses the same group: it is listed once.
+  config = withEntitlementsPlist(config, config => {
+    config.modResults[APP_GROUPS] = [...new Set([...(config.modResults[APP_GROUPS] ?? []), group])];
+    return config;
+  });
   config = withInfoPlist(config, config => {
     config.modResults.NSSupportsLiveActivities = true;
     config.modResults.NSSupportsLiveActivitiesFrequentUpdates = false;
@@ -168,7 +185,7 @@ module.exports = function withWorkoutLiveActivity(config) {
   });
   return withXcodeProject(config, config => {
     const project = config.modResults;
-    const files = writeFiles(path.join(config.modRequest.platformProjectRoot, TARGET));
+    const files = writeFiles(path.join(config.modRequest.platformProjectRoot, TARGET), group);
     if (!targetExists(project)) {
       addTarget(project, { bundleIdentifier, version: config.version, buildNumber: config.ios?.buildNumber || '1', files });
     }
@@ -176,5 +193,6 @@ module.exports = function withWorkoutLiveActivity(config) {
   });
 };
 module.exports.TARGET = TARGET;
+module.exports.appGroup = appGroup;
 module.exports.SWIFT = SWIFT;
 module.exports.FONTS = FONTS;

@@ -24,6 +24,7 @@ import { trainingNav } from '../nav';
 import { SheetHost } from '../primitives';
 import { clock, dayLabel } from '../training-data';
 import { tr, trCount, trNames } from '../tr';
+import { beginWorkout } from '../start-workout';
 import { useWorkout } from '../use-workout';
 import { warmCount } from '../warmups';
 import { batchOf, dropNote, splitDayOf, splitNotes } from '../../splits/notes';
@@ -63,7 +64,8 @@ export function TrainingLogger() {
       try {
         if (id) store.beginEditing(id);
         else if (day) setPastId(store.startPast(day).id);
-        else setLiveId(store.start(routine).id);
+        // A link names a routine to start (the Workout widget's Start): it counts for the plan as Training's own Start does.
+        else setLiveId((routine && !store.active() ? beginWorkout(store.repo, routine) : store.start(routine)).id);
       } catch { setError(true); }
     });
     return () => { active = false; };

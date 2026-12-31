@@ -2,11 +2,18 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-// The widget extension: one Live Activity, the workout under way. Tapping anywhere but a button opens the logger.
+// The widget extension: the Home Screen and Lock Screen widgets (ios/widget/InsightWidgets.swift) and one Live Activity,
+// the workout under way. Tapping the activity anywhere but on a button opens the logger.
 
 @main
 struct InsightLiveActivityBundle: WidgetBundle {
   var body: some Widget {
+    InsightWorkoutHome()
+    InsightFoodHome()
+    InsightWaterHome()
+    InsightWorkoutLock()
+    InsightFoodLock()
+    InsightWaterLock()
     WorkoutLiveActivity()
   }
 }

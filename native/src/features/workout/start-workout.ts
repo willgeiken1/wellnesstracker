@@ -21,14 +21,22 @@ export function startTraining(repo: Repository, routineId?: string, go: (session
       actions: [{ label: tr('trainingResumeName', { name }), run: () => go(live.id) }] });
     return null;
   }
-  const plans = new PlanStore(repo), split = new SplitStore(repo);
-  // A plan day counts toward the rotation. So does a training day of the chosen split that the plan doesn't list (in Set
-  // weekdays, a day with no weekday that today was switched to): the split records it, so finishing it marks today done.
+  const session = beginWorkout(repo, routineId);
+  go(session.id);
+  return session;
+}
+
+/**
+ * Starts a workout with none going, from a template or empty. A plan day counts toward the rotation. So does a training
+ * day of the chosen split that the plan doesn't list (in Set weekdays, a day with no weekday that today was switched to):
+ * the split records it, so finishing it marks today done. The Workout widget's Start comes through here too.
+ */
+export function beginWorkout(repo: Repository, routineId?: string) {
+  const workout = new WorkoutStore(repo), plans = new PlanStore(repo), split = new SplitStore(repo);
   const session = routineId && plans.read().days.some(d => d.routineId === routineId) ? plans.startDay(routineId)
     : routineId && split.def()?.days.some(d => d.routineId === routineId && !d.rest) ? split.startDay(routineId)
     : workout.start(routineId);
   if (session.data.origin === 'template') suggestWarmups(repo, workout, session.id);
-  go(session.id);
   return session;
 }
 

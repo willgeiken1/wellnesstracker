@@ -225,6 +225,23 @@ test('writes the Swift files, the fonts and an Info.plist that registers them', 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('the app and the widgets share one App Group, listed once beside what the app already has', async () => {
+  const { root, config } = await prebuild();
+  try {
+    const group = 'group.com.example.insight';
+    assert.match(readFileSync(path.join(root, TARGET, `${TARGET}.entitlements`), 'utf8'), new RegExp(`application-groups</key>\\s*<array>\\s*<string>${group}</string>\\s*</array>`));
+    for (const before of [undefined, [group], ['group.other']]) {
+      const modResults = { 'com.apple.developer.healthkit': true, ...(before ? { 'com.apple.security.application-groups': before } : {}) };
+      const out = await config.mods.ios.entitlements({ ...config, modResults, modRequest: { projectName: 'InsightDaily' } });
+      assert.deepEqual(out.modResults['com.apple.security.application-groups'], [...new Set([...(before ?? []), group])]);
+      assert.equal(out.modResults['com.apple.developer.healthkit'], true);
+    }
+    const app = JSON.parse(readFileSync(path.join(__dirname, '..', 'app.json'), 'utf8')).expo;
+    const sharing = app.plugins.find(p => Array.isArray(p) && p[0] === 'expo-sharing')[1];
+    assert.equal(sharing.ios.appGroupId, plugin.appGroup(app.ios.bundleIdentifier), 'the share menu and the widgets use the same group');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a second prebuild changes nothing', async () => {
   const once = await prebuild(1), twice = await prebuild(2);
   try {
@@ -239,7 +256,7 @@ test('a second prebuild changes nothing', async () => {
 test('tells EAS to sign the extension, and turns Live Activities on', async () => {
   const config = plugin(structuredClone({ ...BASE, extra: { eas: { projectId: 'p', build: { experimental: { ios: { appExtensions: [{ targetName: TARGET, bundleIdentifier: 'old' }] } } } } } }));
   assert.equal(config.extra.eas.projectId, 'p');
-  assert.deepEqual(config.extra.eas.build.experimental.ios.appExtensions, [{ targetName: TARGET, bundleIdentifier: 'com.example.insight.LiveActivity', entitlements: {} }]);
+  assert.deepEqual(config.extra.eas.build.experimental.ios.appExtensions, [{ targetName: TARGET, bundleIdentifier: 'com.example.insight.LiveActivity', entitlements: { 'com.apple.security.application-groups': ['group.com.example.insight'] } }]);
   const plist = await config.mods.ios.infoPlist({ ...config, modResults: {}, modRequest: { projectName: 'InsightDaily' } });
   assert.equal(plist.modResults.NSSupportsLiveActivities, true);
   assert.equal(plist.modResults.NSSupportsLiveActivitiesFrequentUpdates, false);

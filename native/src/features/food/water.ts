@@ -64,6 +64,19 @@ export function addDrink(repo: Repository, day: string, what: { c: Container } |
   write(repo, { ...s, log: { ...s.log, [day]: [...drinksOn(s, day), drink] } }, day);
   return { drink, undo: () => { removeDrink(repo, day, drink.id); } };
 }
+/** Puts in a drink that already has its id, in its place by time. One that is there already, on any day, is left as it is, so the
+ * same drink can never be counted twice. Returns whether it went in. */
+export function putDrink(repo: Repository, day: string, drink: Drink): boolean {
+  const s = readWater(repo);
+  if (Object.values(s.log).some(list => list.some(d => d.id === drink.id))) return false;
+  const cur = drinksOn(s, day), after = cur.findIndex(d => d.at > drink.at), at = after < 0 ? cur.length : after;
+  write(repo, { ...s, log: { ...s.log, [day]: [...cur.slice(0, at), drink, ...cur.slice(at)] } });
+  return true;
+}
+/** The day a drink is on, or null when it is on none. */
+export function dayOfDrink(repo: Repository, id: string): string | null {
+  return Object.entries(readWater(repo).log).find(([, list]) => list.some(d => d.id === id))?.[0] ?? null;
+}
 /** Takes a drink off a day and returns what puts it back where it was. */
 export function removeDrink(repo: Repository, day: string, id: string) {
   const s = readWater(repo), list = drinksOn(s, day), at = list.findIndex(d => d.id === id);

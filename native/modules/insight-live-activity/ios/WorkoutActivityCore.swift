@@ -1,6 +1,7 @@
 import ActivityKit
 import Foundation
 import UserNotifications
+import WidgetKit
 
 /// The changes widget buttons made that the app has not saved yet. Kept in the app's own defaults: the buttons run
 /// in the app's process (LiveActivityIntent), even when the app is in the background.
@@ -57,20 +58,39 @@ public actor WorkoutActivityStore {
     ActivityContent(state: state, staleDate: state.staleAt.map { Date(timeIntervalSince1970: $0 / 1000) }, relevanceScore: 100)
   }
 
-  /// A widget button: change the activity now, and leave the change for the app.
-  public func handle(_ command: WorkoutActivityCommand) async {
-    guard let activity else { return }
-    var state = activity.content.state
-    let now = Self.now()
-    let events = state.apply(command, now: now).map { event in
-      var event = event
-      event.sessionId = activity.attributes.sessionId
-      return event
+  /// The workout as the buttons last left it. The kept copy is read first: it is written before the activity is asked to
+  /// change, so two presses in a row never both start from the set before.
+  private func current() -> InsightWidgetWorkout? {
+    let kept = InsightWidgetStore.workout() ?? inMemory
+    guard let activity else {
+      // No activity (Live Activities are off, or it was swiped away): the Home Screen widget still has its workout.
+      guard let kept, kept.state.phase != .fin, Self.now() < kept.until else { return nil }
+      return kept
     }
-    guard !events.isEmpty else { return }
+    if let kept, kept.sessionId == activity.attributes.sessionId { return kept }
+    return InsightWidgetWorkout(sessionId: activity.attributes.sessionId, labels: activity.attributes.labels, state: activity.content.state, logged: [], at: Self.now())
+  }
+  /// For a build without the shared storage.
+  private var inMemory: InsightWidgetWorkout?
+
+  /// Keeps the workout for the widgets and has them draw it. Nil: none is going.
+  private func keep(_ workout: InsightWidgetWorkout?) {
+    inMemory = workout
+    InsightWidgetStore.write(workout: workout)
+    WidgetCenter.shared.reloadTimelines(ofKind: InsightWidgetKind.workout)
+  }
+
+  /// A widget button: change the workout now, and leave the change for the app. `seen` is the set a Home Screen widget
+  /// drew the button for.
+  public func handle(_ command: WorkoutActivityCommand, seen: InsightWidgetSeen? = nil) async {
+    guard var workout = current() else { WidgetCenter.shared.reloadTimelines(ofKind: InsightWidgetKind.workout); return }
+    let now = Self.now()
+    let events = workout.apply(command, seen: seen, now: now)
+    guard !events.isEmpty else { WidgetCenter.shared.reloadTimelines(ofKind: InsightWidgetKind.workout); return }
     WorkoutActivityQueue.add(events)
-    await activity.update(Self.content(state))
-    Self.alert(state, now: now)
+    keep(workout)
+    if let activity, activity.attributes.sessionId == workout.sessionId { await activity.update(Self.content(workout.state)) }
+    Self.alert(workout.state, now: now)
     await MainActor.run { NotificationCenter.default.post(name: Self.changed, object: nil) }
   }
 
@@ -80,11 +100,13 @@ public actor WorkoutActivityStore {
   /// button changes wait to be saved (the app saves them first, then syncs again).
   public func sync(attributes: WorkoutActivityAttributes, state: WorkoutActivityAttributes.ContentState?) async -> SyncResult {
     // No workout: end one a previous run left, but keep a finished workout's summary for its time on screen.
-    guard let state else { await endAll(keepSummary: true); return .ended }
+    guard let state else { keep(nil); await endAll(keepSummary: true); return .ended }
     if !WorkoutActivityQueue.isEmpty {
       await MainActor.run { NotificationCenter.default.post(name: Self.changed, object: nil) }
       return .pending
     }
+    let workout = InsightWidgetWorkout(sessionId: attributes.sessionId, labels: attributes.labels, state: state, logged: [], at: Self.now())
+    if current().map({ $0.sessionId != workout.sessionId || $0.state != state || !$0.logged.isEmpty }) ?? true { keep(workout) }
     if let activity, activity.attributes == attributes {
       if activity.content.state != state { await activity.update(Self.content(state)) }
       return .updated
@@ -101,10 +123,23 @@ public actor WorkoutActivityStore {
 
   /// Ends the workout's activity with its summary, which stays on the Lock Screen for `seconds`.
   public func finish(state: WorkoutActivityAttributes.ContentState, after seconds: Double) async {
+    keep(nil)
     let until = Date().addingTimeInterval(max(0, seconds))
     for activity in Activity<WorkoutActivityAttributes>.activities {
       await activity.end(Self.content(state), dismissalPolicy: seconds > 0 ? .after(until) : .immediate)
     }
+  }
+
+  /// No workout is going. A finished one's summary stays on the Lock Screen for its time.
+  public func none() async {
+    keep(nil)
+    await endAll(keepSummary: true)
+  }
+
+  /// Nothing of the workout stays on a widget or the Lock Screen (signing out).
+  public func forget() async {
+    keep(nil)
+    await endAll()
   }
 
   public func endAll(keepSummary: Bool = false) async {
