@@ -155,13 +155,14 @@ export function Readout({ value, onChange, unit, small, label, testID }: {
 }) {
   const rt = useRt(), [focus, setFocus] = useState(false), [text, setText] = useState('');
   const shown = focus ? text : pretty(value);
-  return <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, backgroundColor: rt.glass, borderRadius: 16,
+  // iOS draws a field's text high when its line height is under the font's own, so the height is set and the text centers in it.
+  return <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, backgroundColor: rt.glass, borderRadius: 16,
     paddingVertical: small ? 8 : 10, paddingHorizontal: small ? 12 : 14 }}>
     <TextInput testID={testID} accessibilityLabel={label} value={shown} placeholder="0" keyboardType="decimal-pad" inputMode="decimal" autoComplete="off"
       onFocus={() => { setText(value == null ? '' : String(+value.toFixed(6))); setFocus(true); }} onBlur={() => setFocus(false)}
       onChangeText={v => { setText(v); onChange(parseAmt(v)); }}
       placeholderTextColor={alpha(rt.inkm, 0.45)} selectionColor={rt.ink} cursorColor={rt.ink}
-      style={[font(700, small ? 30 : 40, 1, -0.04), { flex: 1, minWidth: 0, color: rt.ink, padding: 0, fontVariant: ['tabular-nums'] }]} />
+      style={[font(700, small ? 30 : 40, undefined, -0.04), { flex: 1, minWidth: 0, height: small ? 30 : 40, color: rt.ink, padding: 0, fontVariant: ['tabular-nums'] }]} />
     <KitText weight={700} size={small ? 16 : 18} color={rt.ink} style={{ opacity: unit ? 1 : 0.4 }}>{unit || t('routinesUnitWord')}</KitText>
   </View>;
 }
