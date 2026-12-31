@@ -89,7 +89,7 @@ export class SyncEngine {
    */
   private async runRoutines() {
     const { repository, transport } = this;
-    if (!repository.routineSyncBuiltIn() || !transport.routineChoice) return;
+    if (!transport.routineChoice || !repository.routineSyncBuiltIn()) return;
     const choice = await transport.routineChoice();
     if (!this.active || choice === 'unavailable') return;
     repository.noteRoutineChoice(choice);
