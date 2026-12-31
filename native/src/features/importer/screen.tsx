@@ -616,7 +616,8 @@ function ImportBody() {
   );
 }
 const semibold = { fontWeight: "600" } as const;
-const card = { borderRadius: 18, padding: tokens.spacing[3] } as const;
+// The account screen's card: text and buttons sit 12 pt apart, never against each other.
+const card = { borderRadius: 18, padding: tokens.spacing[3], gap: tokens.spacing[2] } as const;
 const BUSY_LABEL = {
   file: "importBusyFile",
   account: "importBusyAccount",
@@ -664,7 +665,6 @@ function HoldCard({ hold, onPress }: { hold: ImportHold; onPress: () => void }) 
           testID="import-hold-action"
           label={t(copy.action)}
           onPress={onPress}
-          style={{ marginTop: tokens.spacing[2] }}
         />
       )}
     </Card>

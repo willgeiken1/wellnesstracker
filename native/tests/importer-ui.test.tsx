@@ -10,6 +10,7 @@ import { router } from "expo-router";
 import { legacyV1, legacyV2 } from "../fixtures/pwa-import";
 import { pickBackup } from "../src/features/importer/files";
 import { t } from "../src/i18n/en";
+import { tokens } from "../src/design/tokens";
 import { normalizePwa } from "../src/features/importer/local";
 import { WorkoutStore } from "../src/data/workout/store";
 import { createPhoneBackup } from "../src/phone-only/backup";
@@ -167,6 +168,18 @@ test("opens with plain steps and no technical wording", async () => {
   expect(screen.queryByTestId("import-result")).toBeNull();
   expect(screen.queryByTestId("import-error")).toBeNull();
   expect(screen.queryByTestId("import-progress")).toBeNull();
+});
+
+test("text and buttons never touch in any of the screen's cards", async () => {
+  (pickBackup as jest.Mock).mockReset().mockResolvedValue(legacyV1);
+  await wrap({ session: { user: { id: "demo" } } as AuthState["session"], initialPullComplete: true, legacyImport: jest.fn() });
+  // Two buttons, one above the other.
+  const source = within(screen.getByTestId("import-step-source"));
+  expect(source.getByRole("button", { name: t("importChoose") })).toBeTruthy();
+  expect(source.getByRole("button", { name: t("importAccount") })).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+  for (const id of ["import-step-source", "import-step-review", "import-match", "import-step-confirm"])
+    expect(screen.getByTestId(id)).toHaveStyle({ gap: tokens.spacing[2] });
 });
 
 test("a file that cannot be read shows a quiet inline row, and Retry picks a file again", async () => {
