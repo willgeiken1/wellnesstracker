@@ -129,6 +129,8 @@ private func poured(_ path: Path, _ stops: [Gradient.Stop]) -> some View {
     .frame(width: r.width, height: r.height)
     .mask(path.offsetBy(dx: -r.minX, dy: -r.minY))
     .offset(x: r.minX, y: r.minY)
+    // It takes no room of its own, so a shape that runs past the widget's edge never makes the widget bigger.
+    .frame(width: 0, height: 0, alignment: .topLeading)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 }
 
