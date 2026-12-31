@@ -65,7 +65,7 @@ export class SupabaseTransport implements Transport {
    * place for them yet (an app update can arrive before the server's). */
   async routineChoice(): Promise<RoutineChoice | null | 'unavailable'> {
     await this.checkOwner();
-    const { data, error, status } = await this.request(() => this.client.from('routine_sync').select('is_on,epoch').eq('owner_id', this.owner).limit(1));
+    const { data, error, status } = await this.request(() => this.client.from('save_choice').select('is_on,epoch').eq('owner_id', this.owner).limit(1));
     if (error && ['42P01', 'PGRST205'].includes(error.code)) return 'unavailable';
     if (error) throw this.refused(status, error.code);
     if (!Array.isArray(data)) throw new Error('Sync unavailable.');
@@ -74,7 +74,7 @@ export class SupabaseTransport implements Transport {
   /** Tells the server the person's answer. No erases the account's copy; every phone keeps its own. */
   async chooseRoutines(on: boolean): Promise<RoutineChoice> {
     await this.checkOwner();
-    const { data, error, status } = await this.request(() => this.client.rpc('routine_sync_choose', { p_on: on, p_notice: ROUTINE_NOTICE }));
+    const { data, error, status } = await this.request(() => this.client.rpc('save_choose', { p_on: on, p_notice: ROUTINE_NOTICE }));
     if (error) throw this.refused(status, error.code);
     return this.choice(data);
   }

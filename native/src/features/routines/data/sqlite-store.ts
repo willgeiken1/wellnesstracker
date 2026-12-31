@@ -269,6 +269,24 @@ function sameValues(want: Data, have: Data): boolean {
   return Object.keys(want).every(k => (want[k] ?? (FLAGS.has(k) ? 0 : null)) === (have[k] ?? (FLAGS.has(k) ? 0 : null)));
 }
 
+/** Keeps the places rows already have while the order did not change, so adding or deleting one item never writes the
+ *  others. A row written for nothing but its place would beat a deletion of it made earlier on another phone, and bring
+ *  it back. New rows go after the last one. A changed order is numbered again. */
+function keepPlaces(want: Map<Table, Map<string, Data>>, known: Map<Table, Map<string, Data>>, have: (t: Table) => Map<string, Row>) {
+  const groupOf: Partial<Record<Table, (d: Data) => string>> = { daily_blocks: d => String(d.hidden), daily_items: () => '', daily_placements: d => String(d.block_id) };
+  for (const [table, group] of Object.entries(groupOf) as [Table, (d: Data) => string][]) {
+    const rows = have(table), before = known.get(table)!, groups = new Map<string, [string, Data][]>();
+    for (const [id, d] of want.get(table)!) groups.set(group(d), [...(groups.get(group(d)) ?? []), [id, d]]);
+    for (const [key, list] of groups) {
+      const inBoth = new Set(list.filter(([id]) => { const was = before.get(id); return !!was && group(was) === key; }).map(([id]) => id));
+      const was = [...before].filter(([id, d]) => inBoth.has(id) && group(d) === key).map(([id]) => id);
+      const firstNew = list.findIndex(([id]) => !inBoth.has(id)), old = firstNew < 0 ? list : list.slice(0, firstNew);
+      if (old.length !== was.length || old.some(([id], k) => id !== was[k])) continue;
+      let last = Math.max(-1, ...[...rows.values()].filter(r => group(r.data) === key || (table === 'daily_blocks' && r.data.hidden == null && key === '0')).map(r => num(r.data.position) ?? 0));
+      for (const [id, d] of list) d.position = inBoth.has(id) ? rows.get(id)?.data.position ?? d.position : ++last;
+    }
+  }
+}
 
 /** Makes the rows match the state, writing only what differs, in one transaction. `prev` is the state the rows held
  *  before, when known: then only the check-offs that changed are looked at. Returns how many rows were written.
@@ -286,6 +304,7 @@ export function commitRoutinesState(repo: Repository, next: RoutinesState, prev:
     const itemRows = new Map(repo.list('daily_items').map(r => [r.id, r]));
     const totals = syncs(repo), want = desiredRows(next, itemRows, totals);
     const known = totals && prev ? desiredRows(prev, itemRows, totals) : null;
+    if (known) keepPlaces(want, known, t => new Map(repo.list(t).map(r => [r.id, r])));
     // A compound this store made, or one an item pointed at, goes when no item points at it any more.
     const ownCompounds = new Set<string>([...itemRows.values()].flatMap(r => [compoundRowId(r.id), text(r.data.compound_id) ?? '']).filter(Boolean));
     for (const [table, rows] of want) {
@@ -294,7 +313,7 @@ export function commitRoutinesState(repo: Repository, next: RoutinesState, prev:
       for (const [id, data] of rows) {
         const row = have.get(id) ?? repo.get(table, id), old = row && before?.get(id);
         if (!old) { save(table, id, data, row); continue; }
-        const changed = Object.fromEntries(Object.entries(data).filter(([k, v]) => v !== old[k]));
+        const changed = Object.fromEntries(Object.entries(data).filter(([k, v]) => v !== (k === 'position' ? row.data.position ?? null : old[k])));
         if (row.deleted_at === null && Object.keys(changed).length) save(table, id, changed, row);
       }
       for (const row of have.values()) {

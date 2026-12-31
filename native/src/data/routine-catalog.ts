@@ -111,5 +111,7 @@ export const routineWireColumns = {
     'on_hand_total', 'per_day', 'vial', 'supply_word', 'site', 'mixed'],
   daily_compounds: ['name', 'amount', 'unit', 'start_day'],
   daily_placements: ['block_id', 'item_id', 'position', 'item_rank'],
+  // A person's own item types; daily_items.type points at one as "type_" plus its row id (routines/model/ids.ts).
+  daily_types: ['name', 'position'],
   daily_logs: ['item_id', 'day', 'status', 'at', 'undone', 'on_hand_used'],
 } as const satisfies { [T in keyof typeof routineColumns]?: readonly (keyof (typeof routineColumns)[T])[] };

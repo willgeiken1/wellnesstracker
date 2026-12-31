@@ -1,8 +1,10 @@
 -- DRAFT - NOT APPLIED. Applying needs a second review and Will's go (HIGH: health-related data, live database).
 -- Daily routines (what a person takes and ticks off), kept with the account only after the person says yes in the app.
--- Runs after 0001 and 0002 and only ADDS objects: seven tables, their functions, and one trigger on public.purges.
+-- Runs after 0001 and 0002 and only ADDS objects: eight tables, their functions, and one trigger on public.purges.
 -- sync_push, row_sync_guard, sync_purge_range and every existing table stay exactly as they are.
--- Only the columns the iPhone app writes are here. daily_types and daily_prefs have no writer in the app, so no table.
+-- Only the columns the iPhone app writes are here, plus two things it is about to: a person's own item types
+-- (daily_types; an item points at one as type_<its id>) and the time a routine's reminder goes off (remind_min).
+-- daily_prefs has no writer in the app, so no table.
 
 BEGIN;
 
@@ -10,27 +12,29 @@ DO $$ BEGIN
   IF pg_catalog.to_regclass('public.purges') IS NULL OR pg_catalog.to_regclass('public.row_sync_seq') IS NULL THEN
     RAISE EXCEPTION 'Apply 0001 and 0002 first';
   END IF;
-  IF pg_catalog.to_regclass('public.routine_sync') IS NOT NULL THEN
-    RAISE EXCEPTION '0003 already applied: public.routine_sync exists';
+  IF pg_catalog.to_regclass('public.save_choice') IS NOT NULL THEN
+    RAISE EXCEPTION '0003 already applied: public.save_choice exists';
   END IF;
 END $$;
 -- The one change to an existing table is a new trigger on purges. Give up rather than queue behind a long transaction.
 SET LOCAL lock_timeout = '5s';
 
 -- The person's answer, one row per account. No row: never asked. Clients read it and change it only through
--- routine_sync_choose. epoch counts how often it was turned on: a phone that joined an earlier one starts over.
+-- save_choose. epoch is new each time it is turned on (from the sync sequence, so it never repeats, even after a
+-- rollback): a phone that joined an earlier one starts over.
+-- Named for more than routines on purpose: later kinds of data can come under the same answer (a new notice version).
 -- notice is the version of the question they said yes to.
-CREATE TABLE public.routine_sync (
+CREATE TABLE public.save_choice (
   owner_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   is_on boolean NOT NULL,
   epoch bigint NOT NULL CHECK (epoch > 0),
   notice smallint NOT NULL CHECK (notice > 0),
   decided_at timestamptz NOT NULL DEFAULT pg_catalog.now());
-ALTER TABLE public.routine_sync ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.routine_sync FORCE ROW LEVEL SECURITY;
-CREATE POLICY owner_access ON public.routine_sync FOR SELECT TO authenticated USING (owner_id = (SELECT auth.uid()));
-REVOKE ALL ON TABLE public.routine_sync FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.routine_sync TO authenticated;
+ALTER TABLE public.save_choice ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.save_choice FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_access ON public.save_choice FOR SELECT TO authenticated USING (owner_id = (SELECT auth.uid()));
+REVOKE ALL ON TABLE public.save_choice FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.save_choice TO authenticated;
 
 CREATE TABLE public.daily_blocks (owner_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
   id uuid NOT NULL,
@@ -48,11 +52,13 @@ CREATE TABLE public.daily_blocks (owner_id uuid NOT NULL DEFAULT auth.uid() REFE
   hidden bigint,
   hidden_sub text,
   remind bigint,
+  remind_min bigint,
   CONSTRAINT daily_blocks_start_min_range CHECK (start_min BETWEEN 0 AND 1439),
   CONSTRAINT daily_blocks_end_min_range CHECK (end_min BETWEEN 1 AND 2879),
   CONSTRAINT daily_blocks_days_mask_range CHECK (days_mask BETWEEN 1 AND 126),
   CONSTRAINT daily_blocks_hidden_range CHECK (hidden BETWEEN 0 AND 1),
   CONSTRAINT daily_blocks_remind_range CHECK (remind BETWEEN 0 AND 1),
+  CONSTRAINT daily_blocks_remind_min_range CHECK (remind_min BETWEEN 0 AND 1439),
   PRIMARY KEY(owner_id,id));
 CREATE INDEX daily_blocks_owner_sequence ON public.daily_blocks(owner_id,server_seq);
 ALTER TABLE public.daily_blocks ENABLE ROW LEVEL SECURITY;
@@ -154,6 +160,22 @@ CREATE POLICY owner_access ON public.daily_placements FOR ALL TO authenticated U
 REVOKE ALL ON TABLE public.daily_placements FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.daily_placements TO authenticated;
 
+CREATE TABLE public.daily_types (owner_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  id uuid NOT NULL,
+  updated_at bigint NOT NULL CHECK(updated_at >= 0 AND updated_at <= 9007199254740991),
+  deleted_at bigint CHECK(deleted_at >= 0 AND deleted_at <= 9007199254740991),
+  device_id text COLLATE "C" NOT NULL CHECK(device_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  server_seq bigint NOT NULL,
+  name text,
+  position bigint,
+  PRIMARY KEY(owner_id,id));
+CREATE INDEX daily_types_owner_sequence ON public.daily_types(owner_id,server_seq);
+ALTER TABLE public.daily_types ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_types FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_access ON public.daily_types FOR ALL TO authenticated USING (owner_id = (SELECT auth.uid())) WITH CHECK (owner_id = (SELECT auth.uid()));
+REVOKE ALL ON TABLE public.daily_types FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.daily_types TO authenticated;
+
 CREATE TABLE public.daily_logs (owner_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
   id uuid NOT NULL,
   updated_at bigint NOT NULL CHECK(updated_at >= 0 AND updated_at <= 9007199254740991),
@@ -199,16 +221,16 @@ DECLARE
   write_now bigint := floor(extract(epoch FROM pg_catalog.now()) * 1000)::bigint;
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    -- The account's own deletion, or the copy going after routine_sync_choose(false) turned saving off.
+    -- The account's own deletion, or the copy going after save_choose(false) turned saving off.
     -- Clients have no DELETE grant, so nobody else gets here.
     IF pg_catalog.pg_trigger_depth() > 1 AND NOT EXISTS (SELECT 1 FROM auth.users WHERE id=OLD.owner_id) THEN RETURN OLD; END IF;
-    IF NOT EXISTS (SELECT 1 FROM public.routine_sync c WHERE c.owner_id=OLD.owner_id AND c.is_on) THEN RETURN OLD; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.save_choice c WHERE c.owner_id=OLD.owner_id AND c.is_on) THEN RETURN OLD; END IF;
     RAISE EXCEPTION 'Use a row tombstone';
   END IF;
   IF NEW.owner_id IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'Row owner mismatch'; END IF;
   -- The same lock as every other synced table, so cursors stay in commit order and a choice can't change half way.
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.owner_id::text, 0));
-  IF NOT EXISTS (SELECT 1 FROM public.routine_sync c WHERE c.owner_id=NEW.owner_id AND c.is_on) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.save_choice c WHERE c.owner_id=NEW.owner_id AND c.is_on) THEN
     RAISE EXCEPTION USING ERRCODE = 'P2002', MESSAGE = 'Routines are not saved to this account';
   END IF;
   IF NEW.updated_at > write_now + 300000 THEN
@@ -256,6 +278,7 @@ CREATE TRIGGER daily_pauses_guard BEFORE INSERT OR UPDATE OR DELETE ON public.da
 CREATE TRIGGER daily_items_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_items FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
 CREATE TRIGGER daily_compounds_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_compounds FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
 CREATE TRIGGER daily_placements_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_placements FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
+CREATE TRIGGER daily_types_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_types FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
 CREATE TRIGGER daily_logs_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_logs FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
 
 -- Sends up to 100 routine rows, all or none, and returns each as stored. Safe to repeat: an equal or older version changes
@@ -273,9 +296,9 @@ BEGIN
     CASE item->>'table'
 
     WHEN 'daily_blocks' THEN
-      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
-      INSERT INTO public.daily_blocks (owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind) SELECT owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind FROM jsonb_populate_record(NULL::public.daily_blocks, payload)
-      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, app_id = CASE WHEN payload ? 'app_id' THEN EXCLUDED.app_id ELSE daily_blocks.app_id END, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_blocks.name END, color = CASE WHEN payload ? 'color' THEN EXCLUDED.color ELSE daily_blocks.color END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_blocks.position END, start_min = CASE WHEN payload ? 'start_min' THEN EXCLUDED.start_min ELSE daily_blocks.start_min END, end_min = CASE WHEN payload ? 'end_min' THEN EXCLUDED.end_min ELSE daily_blocks.end_min END, days_mask = CASE WHEN payload ? 'days_mask' THEN EXCLUDED.days_mask ELSE daily_blocks.days_mask END, hidden = CASE WHEN payload ? 'hidden' THEN EXCLUDED.hidden ELSE daily_blocks.hidden END, hidden_sub = CASE WHEN payload ? 'hidden_sub' THEN EXCLUDED.hidden_sub ELSE daily_blocks.hidden_sub END, remind = CASE WHEN payload ? 'remind' THEN EXCLUDED.remind ELSE daily_blocks.remind END;
+      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind','remind_min'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['app_id','name','color','position','start_min','end_min','days_mask','hidden','hidden_sub','remind','remind_min'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
+      INSERT INTO public.daily_blocks (owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind, remind_min) SELECT owner_id, id, updated_at, deleted_at, device_id, app_id, name, color, position, start_min, end_min, days_mask, hidden, hidden_sub, remind, remind_min FROM jsonb_populate_record(NULL::public.daily_blocks, payload)
+      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, app_id = CASE WHEN payload ? 'app_id' THEN EXCLUDED.app_id ELSE daily_blocks.app_id END, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_blocks.name END, color = CASE WHEN payload ? 'color' THEN EXCLUDED.color ELSE daily_blocks.color END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_blocks.position END, start_min = CASE WHEN payload ? 'start_min' THEN EXCLUDED.start_min ELSE daily_blocks.start_min END, end_min = CASE WHEN payload ? 'end_min' THEN EXCLUDED.end_min ELSE daily_blocks.end_min END, days_mask = CASE WHEN payload ? 'days_mask' THEN EXCLUDED.days_mask ELSE daily_blocks.days_mask END, hidden = CASE WHEN payload ? 'hidden' THEN EXCLUDED.hidden ELSE daily_blocks.hidden END, hidden_sub = CASE WHEN payload ? 'hidden_sub' THEN EXCLUDED.hidden_sub ELSE daily_blocks.hidden_sub END, remind = CASE WHEN payload ? 'remind' THEN EXCLUDED.remind ELSE daily_blocks.remind END, remind_min = CASE WHEN payload ? 'remind_min' THEN EXCLUDED.remind_min ELSE daily_blocks.remind_min END;
       SELECT pg_catalog.jsonb_build_object('table','daily_blocks',
         'owner_id',t.owner_id,'id',t.id,'updated_at',t.updated_at,
         'deleted_at',t.deleted_at,'device_id',t.device_id,
@@ -322,6 +345,16 @@ BEGIN
         'data',pg_catalog.to_jsonb(t)-ARRAY['owner_id','id','updated_at','deleted_at','device_id','server_seq'])
       INTO stored FROM public.daily_placements t WHERE t.owner_id=auth.uid() AND t.id=(item->>'id')::uuid;
 
+    WHEN 'daily_types' THEN
+      IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','name','position'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['name','position'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
+      INSERT INTO public.daily_types (owner_id, id, updated_at, deleted_at, device_id, name, position) SELECT owner_id, id, updated_at, deleted_at, device_id, name, position FROM jsonb_populate_record(NULL::public.daily_types, payload)
+      ON CONFLICT (owner_id,id) DO UPDATE SET updated_at = EXCLUDED.updated_at, deleted_at = EXCLUDED.deleted_at, device_id = EXCLUDED.device_id, name = CASE WHEN payload ? 'name' THEN EXCLUDED.name ELSE daily_types.name END, position = CASE WHEN payload ? 'position' THEN EXCLUDED.position ELSE daily_types.position END;
+      SELECT pg_catalog.jsonb_build_object('table','daily_types',
+        'owner_id',t.owner_id,'id',t.id,'updated_at',t.updated_at,
+        'deleted_at',t.deleted_at,'device_id',t.device_id,
+        'data',pg_catalog.to_jsonb(t)-ARRAY['owner_id','id','updated_at','deleted_at','device_id','server_seq'])
+      INTO stored FROM public.daily_types t WHERE t.owner_id=auth.uid() AND t.id=(item->>'id')::uuid;
+
     WHEN 'daily_logs' THEN
       IF EXISTS (SELECT 1 FROM jsonb_object_keys(payload) k WHERE NOT k = ANY(ARRAY['owner_id','id','updated_at','deleted_at','device_id','item_id','day','status','at','undone','on_hand_used'])) OR EXISTS (SELECT 1 FROM jsonb_object_keys(item->'data') k WHERE NOT k = ANY(ARRAY['item_id','day','status','at','undone','on_hand_used'])) THEN RAISE EXCEPTION 'Invalid row fields'; END IF;
       INSERT INTO public.daily_logs (owner_id, id, updated_at, deleted_at, device_id, item_id, day, status, at, undone, on_hand_used) SELECT owner_id, id, updated_at, deleted_at, device_id, item_id, day, status, at, undone, on_hand_used FROM jsonb_populate_record(NULL::public.daily_logs, payload)
@@ -348,31 +381,32 @@ GRANT EXECUTE ON FUNCTION public.sync_push_routines(jsonb) TO authenticated;
 
 -- The answer to the app's question. Yes starts keeping routines with the account. No stops, and erases the account's copy
 -- outright: no tombstones, so every phone keeps what it holds. Repeating either answer changes nothing.
-CREATE FUNCTION public.routine_sync_choose(p_on boolean, p_notice integer) RETURNS jsonb
+CREATE FUNCTION public.save_choose(p_on boolean, p_notice integer) RETURNS jsonb
 -- Definer rights: clients may not write the answer or delete rows themselves. Every statement names auth.uid().
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE me uuid := auth.uid(); answer public.routine_sync%ROWTYPE;
+DECLARE me uuid := auth.uid(); answer public.save_choice%ROWTYPE;
 BEGIN
   IF me IS NULL OR p_on IS NULL OR p_notice IS NULL OR p_notice NOT BETWEEN 1 AND 32767 THEN RAISE EXCEPTION 'bad choice'; END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(me::text, 0));
   IF p_on THEN
-    INSERT INTO public.routine_sync AS c (owner_id, is_on, epoch, notice) VALUES (me, true, 1, p_notice)
-    ON CONFLICT (owner_id) DO UPDATE SET is_on = true, epoch = c.epoch + 1, notice = EXCLUDED.notice, decided_at = pg_catalog.now()
+    INSERT INTO public.save_choice AS c (owner_id, is_on, epoch, notice) VALUES (me, true, pg_catalog.nextval('public.row_sync_seq'), p_notice)
+    ON CONFLICT (owner_id) DO UPDATE SET is_on = true, epoch = pg_catalog.nextval('public.row_sync_seq'), notice = EXCLUDED.notice, decided_at = pg_catalog.now()
       WHERE NOT c.is_on;
   ELSE
-    UPDATE public.routine_sync SET is_on = false, decided_at = pg_catalog.now() WHERE owner_id = me AND is_on;
+    UPDATE public.save_choice SET is_on = false, decided_at = pg_catalog.now() WHERE owner_id = me AND is_on;
     DELETE FROM public.daily_blocks WHERE owner_id = me;
     DELETE FROM public.daily_pauses WHERE owner_id = me;
     DELETE FROM public.daily_items WHERE owner_id = me;
     DELETE FROM public.daily_compounds WHERE owner_id = me;
     DELETE FROM public.daily_placements WHERE owner_id = me;
+    DELETE FROM public.daily_types WHERE owner_id = me;
     DELETE FROM public.daily_logs WHERE owner_id = me;
   END IF;
-  SELECT * INTO answer FROM public.routine_sync WHERE owner_id = me;
+  SELECT * INTO answer FROM public.save_choice WHERE owner_id = me;
   RETURN pg_catalog.jsonb_build_object('is_on', COALESCE(answer.is_on, false), 'epoch', COALESCE(answer.epoch, 0));
 END $$;
-REVOKE ALL ON FUNCTION public.routine_sync_choose(boolean,integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.routine_sync_choose(boolean,integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.save_choose(boolean,integer) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.save_choose(boolean,integer) TO authenticated;
 
 -- Delete a date range: the marker that sync_purge_range writes also clears the account's check-offs in that range.
 -- Late copies from another phone are caught by the guard above.
@@ -389,12 +423,13 @@ REVOKE ALL ON FUNCTION public.routine_sync_purge() FROM PUBLIC, anon, authentica
 CREATE TRIGGER routine_sync_purge AFTER INSERT ON public.purges FOR EACH ROW EXECUTE FUNCTION public.routine_sync_purge();
 
 -- As in 0002 (F5): the service key must not get round the guards.
-REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.routine_sync FROM service_role;
+REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.save_choice FROM service_role;
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_blocks FROM service_role;
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_pauses FROM service_role;
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_items FROM service_role;
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_compounds FROM service_role;
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_placements FROM service_role;
+REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_types FROM service_role;
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON TABLE public.daily_logs FROM service_role;
 
 COMMIT;
