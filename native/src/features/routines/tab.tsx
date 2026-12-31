@@ -140,15 +140,15 @@ function MiniBar({ frac, color }: { frac: number; color: string }) {
 }
 
 /** An item in no routine: saved in the library, or added without one. It sits last in its list and opens like the rest. */
-function FreeRow({ i }: { i: Item }) {
-  return <ListRow icon={rowIcon(i.type)} color="sleep" title={i.name} sub={i.kind === 'dose' ? `${i.dose} · ${t('routinesNotInRoutine')}` : t('routinesNotInRoutine')} onPress={() => routinesRoutes.edit(i.id)} />;
+function freeRow(i: Item) {
+  return <ListRow key={i.id} icon={rowIcon(i.type)} color="sleep" title={i.name} sub={i.kind === 'dose' ? `${i.dose} · ${t('routinesNotInRoutine')}` : t('routinesNotInRoutine')} onPress={() => routinesRoutes.edit(i.id)} />;
 }
 
 function Supplements({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
   const k = useKit(), list = byType(s, 'Supplement'), low = supplies(s).find(x => x.i.type === 'Supplement');
   return <View>
     {list.length ? <List>{list.map(i => {
-      if (!i.routines.length) return <FreeRow key={i.id} i={i} />;
+      if (!i.routines.length) return freeRow(i);
       const r = routineOf(s, i), days = daysLeft(i), lw = days != null && days <= 10;
       const spoken = [i.name, i.dose, i.left != null ? `${fmt(i.left)} ${i.sup ?? ''} on hand` : '', days != null ? `about ${days} days left` : ''].filter(Boolean).join(', ');
       return <ListRow key={i.id} icon="rt-pill" color="sleep" title={i.name} sub={`${i.dose} · ${r ? `${r.name} ${h12(i.h, c24)}` : t('routinesNoRoutine')}`} chevron={false}
@@ -179,7 +179,7 @@ function Peptides({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
       <Tool icon="plus" label={t('routinesAddPeptide')} onPress={() => routinesRoutes.add({ type: 'Peptide' })} />
     </View>
     <View style={{ gap: 12 }}>{ps.map(p => <VialCard key={p.i.id} p={p} s={s} n={n} c24={c24} />)}</View>
-    {free.length ? <View style={{ marginTop: ps.length ? 12 : 0 }}><List>{free.map(i => <FreeRow key={i.id} i={i} />)}</List></View> : null}
+    {free.length ? <View style={{ marginTop: ps.length ? 12 : 0 }}><List>{free.map(freeRow)}</List></View> : null}
     <Note>{t('routinesPepNote')}</Note>
   </View>;
 }
@@ -220,7 +220,7 @@ function VialCard({ p, s, n, c24 }: { p: ReturnType<typeof peptides>[number]; s:
 function Medications({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) {
   const list = byType(s, 'Medication');
   if (list.length) return <List>{list.map(i => {
-    if (!i.routines.length) return <FreeRow key={i.id} i={i} />;
+    if (!i.routines.length) return freeRow(i);
     const r = routineOf(s, i), days = daysLeft(i);
     return <ListRow key={i.id} icon="rt-med" color="sleep" title={i.name} sub={`${i.dose} · ${r ? `${r.name} ${h12(i.h, c24)}` : t('routinesNoRoutine')}`} chevron={false}
       value={days != null ? fill(t('routinesNDays'), { n: days }) : markOf(s, n.day, i.id) === 'd' ? t('routinesDone') : undefined}
@@ -235,7 +235,7 @@ function Medications({ s, n, c24 }: { s: RoutinesState; n: Now; c24: boolean }) 
 /** Things ticked once a day, by time, the ones in no routine last. A row whose item has no amount says just its routine. */
 function TickList({ list, s, n, c24 }: { list: Item[]; s: RoutinesState; n: Now; c24: boolean }) {
   return <List>{list.map(i => {
-    if (!i.routines.length) return <FreeRow key={i.id} i={i} />;
+    if (!i.routines.length) return freeRow(i);
     const r = routineOf(s, i), m = markOf(s, n.day, i.id);
     return <ListRow key={i.id} icon={rowIcon(i.type)} color={r ? r.color : 'sleep'} title={i.name} sub={i.dose === TICK && r ? r.name : `${i.dose} · ${r ? `${r.name}, ${h12(i.h, c24)}` : t('routinesNoRoutine')}`}
       value={m === 'd' ? t('routinesDone') : m === 's' ? t('routinesSkipped') : h12(i.h, c24)} chevron onPress={() => routinesRoutes.edit(i.id)} />;

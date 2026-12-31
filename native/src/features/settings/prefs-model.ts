@@ -33,7 +33,8 @@ export const DEFAULT_PREFS = {
   // for notifications (owner's decision). "At most 2 a day" is a limit, not a reminder, so it stays on. Breakfast, lunch
   // and dinner only apply once Food reminders is on, so turning Food on still starts with all three meals. `v` marks a
   // save made with these defaults (see readSettingsPrefs).
-  rem: { v: 2, cap: true, workout: false, workoutTime: '5:30 PM', rest: false, weekly: false, food: false, breakfast: true, lunch: true, dinner: true, oura: false },
+  rem: { v: 2, cap: true, workout: false, workoutTime: '5:30 PM', rest: false, weekly: false, food: false, breakfast: true, lunch: true, dinner: true, oura: false,
+    weeklyTime: '8:00 AM', breakfastTime: '9:30 AM', lunchTime: '1:30 PM', dinnerTime: '8:00 PM' },
   work: { rest: 120, auto: true, warm: true, warmN: 2, awake: true, haptics: true, bar: '45', barKg: '20',
     plates: { '55': false, '45': true, '35': true, '25': true, '10': true, '5': true, '2_5': true } as Record<string, boolean>,
     platesKg: { '25': true, '20': true, '15': true, '10': true, '5': true, '2_5': true, '1_25': true } as Record<string, boolean> },
@@ -43,6 +44,10 @@ export const DEFAULT_PREFS = {
 };
 export type SettingsPrefs = typeof DEFAULT_PREFS;
 
+/** The reminders with a time of their own, kept as "5:30 PM" whatever clock is shown. */
+export const REM_TIMES = ['workoutTime', 'weeklyTime', 'breakfastTime', 'lunchTime', 'dinnerTime'] as const;
+export type RemTime = (typeof REM_TIMES)[number];
+const TIME = /^(1[0-2]|[1-9]):[0-5]\d [AP]M$/;
 const REM_VERSION = 2;
 /** The reminders a new person started with before every reminder started off (2026-11-27). */
 const OLD_REM_DEFAULTS: Record<string, unknown> = { cap: true, workout: true, workoutTime: '5:30 PM', rest: true, weekly: true, food: false, breakfast: true, lunch: true, dinner: true, oura: true };
@@ -79,6 +84,8 @@ export function readSettingsPrefs(saved: unknown): SettingsPrefs {
     out.rem = { ...DEFAULT_PREFS.rem };
   }
   out.rem.v = REM_VERSION;
+  // A time that does not read keeps its usual one.
+  for (const key of REM_TIMES) if (!TIME.test(out.rem[key])) out.rem[key] = DEFAULT_PREFS.rem[key];
   // A look pick is one of five.
   for (const k of ['ridge', 'aurora', 'basic'] as const) {
     const pick = out.look.la[k];

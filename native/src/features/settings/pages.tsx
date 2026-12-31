@@ -3,7 +3,8 @@ import { signOutError } from './auth-errors';
 import { restoreVersionLabel, t } from '@/i18n/en';
 import { Image, Linking, Platform, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, type IconName } from '@/components/kit';
+import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, useLayoutMotion, type IconName } from '@/components/kit';
+import { InlineTray, useInlineTray } from '@/components/inline-actions';
 import { formatNumber } from '@/components/stepper';
 import { useAuth, type AuthState } from '@/auth/provider';
 import { useSyncState, type LiveSync } from '@/core/sync-state';
@@ -35,6 +36,8 @@ import { st } from './copy';
 import { appUpdate, APP_VERSION, Avatar, useWho } from './home';
 import { AvatarCameraButton } from './avatar-photo';
 import { useClockUnit, useSettingsPrefs, type SettingsPrefs } from './prefs';
+import { DEFAULT_PREFS, type RemTime } from './prefs-model';
+import { TimeWheel } from './time-wheel';
 import { actionSheet } from './sheet-actions';
 import { Cl, Gap, H, Hero, ListRow, Panel, PickRow, RowStepper, SetPage, TimeStepper, useOptionalAuth } from './ui';
 import { backupWhen } from './data-actions';
@@ -42,7 +45,7 @@ import { rateInsight } from './rate';
 import { onVersionTap } from './test-report';
 import { switchLock } from '@/features/privacy-lock/turn-on';
 import { useLockAvailable } from '@/features/privacy-lock/cover';
-import { OURA_ALERT_AVAILABLE, isReminderSwitch, remindersOn } from '@/features/reminders/plan';
+import { isReminderSwitch, remindersOn, type ReminderSwitch } from '@/features/reminders/plan';
 import { askForReminders, notificationsInBuild, notifier, type NotifyPermission } from '@/features/reminders/notifier';
 import { useReminderSync } from '@/features/reminders/sync';
 import { warmRamp } from '@/features/workout/warmups';
@@ -194,12 +197,11 @@ function Conn({ icon, color, name, meta, badge, body, children }: { icon: IconNa
 }
 const READS: [string, string][] = [['Weight and body fat', 'accent-2'], ['Steps', 'recovery'], ['Active energy', 'food'], ['Sleep', 'sleep'], ['Heart rate and HRV', 'danger'], ['Workouts', 'training'], ['Water', 'water']];
 /** `limited`: the phone-only build, which has no Apple Health, Oura or notifications. The page keeps its layout but offers
- * nothing it cannot do: Apple Health says it comes later, Oura stays off, and Coming later has no "Tell me". */
+ * nothing it cannot do: Apple Health says it comes later, and Oura stays off. */
 export function ConnectionsPage({ limited = false }: { limited?: boolean }) {
   const k = useKit();
   // Settings also opens with no account provider around it; Apple Health and Oura are then simply not offered.
   const repository = useOptionalAuth()?.repository ?? null;
-  const [p, set] = useSettingsPrefs();
   const apple = useAppleHealth(repository), ring = useOura(repository);
   const appleOn = apple.access === 'asked', ou = ring.state === 'on' || ring.state === 'expired', ouraOffered = ring.state !== 'unavailable';
   return <SetPage back={st('settings')} title={st('settingsConnectionsTitle')} testID="settings-connections">
@@ -240,16 +242,7 @@ export function ConnectionsPage({ limited = false }: { limited?: boolean }) {
     </Panel>
     <H>{st('settingsComingLater')}</H>
     <List footer={st('settingsLaterFoot')}>
-      {['Fitbit', 'WHOOP', 'Garmin'].map(n => {
-        const on = !!p.later[n];
-        // Nothing can tell the person later without notifications, so the phone-only build only names what is coming.
-        if (limited) return <ListRow key={n} title={n} sub={st('settingsComingLater')} chevron={false} />;
-        return <ListRow key={n} title={n} sub={on ? st('settingsLaterOn') : st('settingsComingLater')} chevron={false}
-          accessibilityLabel={`${n}, ${st('settingsComingLaterLower')}. ${on ? st('settingsLaterOnA11y') : st('settingsLaterOffA11y')}`}
-          right={on ? <Badge label={st('settingsOnTheList')} color="success" /> : <View style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center', backgroundColor: alpha(k.c.accent, 0.16) }}>
-            <KitText weight={700} size={13.5} tracking={-0.01} color="accent">{st('settingsTellMe')}</KitText></View>}
-          onPress={() => set(`later.${n}`, !on)} />;
-      })}
+      {['Fitbit', 'WHOOP', 'Garmin'].map(n => <ListRow key={n} title={n} sub={st('settingsComingLater')} chevron={false} />)}
     </List>
   </SetPage>;
 }
@@ -358,14 +351,15 @@ export function AccountPage() {
 }
 
 /* ---------- Reminders ---------- */
-const REM_OFF: SettingsPrefs['rem'] = { v: 2, cap: false, workout: false, workoutTime: '5:30 PM', rest: false, weekly: false, food: false, breakfast: false, lunch: false, dinner: false, oura: false };
+const REM_OFF: SettingsPrefs['rem'] = { ...DEFAULT_PREFS.rem, cap: false, breakfast: false, lunch: false, dinner: false };
 /** `limited`: the phone-only build, which cannot send notifications. Every reminder is shown as it will be, switched off
  * and greyed out, and the hero says they come later, so no switch claims to do something it cannot.
  *
  * Every reminder starts off. iOS is first asked for notifications when the person turns one on here: if they say no
  * (or said no before), the switch goes back off and a note says where to allow them. Whenever iOS allows them, the
  * reminders that are on are put on the phone's schedule again after each change (the app's root does the same from
- * launch). The Reconnect Oura alert needs the server to notice Oura going quiet, so it shows as coming later. */
+ * launch). A reminder with a time of its own shows it in a pill beside its switch, and a tap opens the wheels in the same
+ * card, one at a time. The Reconnect Oura alert needs the server to notice Oura going quiet, so it is not listed yet. */
 export function RemindersPage({ limited: phoneOnly = false }: { limited?: boolean }) {
   // A build without notifications reads as the phone-only one: nothing here could arrive.
   const limited = phoneOnly || !notificationsInBuild();
@@ -373,7 +367,7 @@ export function RemindersPage({ limited: phoneOnly = false }: { limited?: boolea
   const repository = useOptionalAuth()?.repository ?? null;
   const [perm, setPerm] = useState<NotifyPermission | null>(null);
   const r = limited ? REM_OFF : p.rem, n = remindersOn(r);
-  const times = ['6:00 AM', '7:00 AM', '12:00 PM', '5:30 PM', '7:00 PM'].map(v => ({ v, l: clock(v, p) }));
+  const wheel = useInlineTray<RemTime>(), glide = useLayoutMotion();
   // Reads what iOS allows (never asks), then keeps the schedule in step with the switches while it is allowed.
   useEffect(() => {
     if (limited) return;
@@ -392,29 +386,38 @@ export function RemindersPage({ limited: phoneOnly = false }: { limited?: boolea
       if (s === 'denied') { set(`rem.${key}`, false); showToast(st('settingsRemNeedsIos'), { color: 'warning' }); }
     })();
   };
-  const tog = (title: string, key: keyof SettingsPrefs['rem'], sub?: string, value?: string, later = false) =>
-    <ListRow key={key} testID={`reminders-${key}`} title={title} sub={sub} value={value} toggle={!later && !!r[key]} disabled={limited || later} onToggle={v => { if (!later) turn(key, v); }} />;
+  const tog = (title: string, key: keyof SettingsPrefs['rem'], sub?: string) =>
+    <ListRow key={key} testID={`reminders-${key}`} title={title} sub={sub} toggle={!!r[key]} disabled={limited} onToggle={v => turn(key, v)} />;
+  // A reminder and its time: the pill is there while the switch is on, and opens the wheels under the row.
+  const timed = (title: string, key: ReminderSwitch, time: RemTime, sub?: string) => {
+    const on = !!r[key], open = on && wheel.isOpen(time);
+    return <View key={key}>
+      <ListRow testID={`reminders-${key}`} title={title} sub={sub} toggle={on} disabled={limited}
+        onToggle={v => { if (!v && wheel.isOpen(time)) { glide(); wheel.close(); } turn(key, v); }}
+        right={on ? <TimePill testID={`reminders-${time}`} title={title} time={clock(r[time], p)} open={open} onPress={() => { glide(); wheel.toggle(time); }} /> : undefined} />
+      {on ? <InlineTray open={open} testID={`reminders-${time}-tray`}>
+        <TimeWheel testID={`reminders-${time}-wheel`} value={r[time]} clock={p.units.clock} onChange={v => set(`rem.${time}`, v)} />
+      </InlineTray> : null}
+    </View>;
+  };
   return <SetPage back={st('settings')} title={st('settingsRemindersTitle')} testID="settings-reminders">
     <Hero icon="bell" color="danger" title={st('settingsOnlyWhatHelps')} body={limited ? st('settingsRemHeroLater') : st(r.cap ? 'settingsRemHeroCap' : 'settingsRemHero', { n })} />
     <Gap />
     <List>{tog(st('settingsAtMost2'), 'cap', st('settingsAtMost2Sub'))}</List>
     <H>{st('settingsTraining')}</H>
     <List>
-      {tog(st('settingsWorkoutReminder'), 'workout', st('settingsWorkoutReminderSub'))}
-      {r.workout ? <PickRow key="time" testID="reminders-workoutTime" title={st('settingsTime')} value={r.workoutTime} options={times} onPick={v => set('rem.workoutTime', v)} /> : null}
+      {timed(st('settingsWorkoutReminder'), 'workout', 'workoutTime', st('settingsWorkoutReminderSub'))}
       {tog(st('settingsRestAlert'), 'rest', st('settingsRestAlertSub'))}
     </List>
     <H>{st('settingsWeeklyReport')}</H>
-    <List>{tog(st('settingsWeeklyReport'), 'weekly', st('settingsWeeklyReportSub', { t: clock('8:00 AM', p) }))}</List>
+    <List>{timed(st('settingsWeeklyReport'), 'weekly', 'weeklyTime', st('settingsWeeklyReportSub'))}</List>
     <H>{st('settingsFood')}</H>
     <List>
       {tog(st('settingsFoodReminders'), 'food', st('settingsFoodRemindersSub'))}
-      {r.food ? tog(st('settingsBreakfast'), 'breakfast', undefined, clock('9:30 AM', p)) : null}
-      {r.food ? tog(st('settingsLunch'), 'lunch', undefined, clock('1:30 PM', p)) : null}
-      {r.food ? tog(st('settingsDinner'), 'dinner', undefined, clock('8:00 PM', p)) : null}
+      {r.food ? timed(st('settingsBreakfast'), 'breakfast', 'breakfastTime') : null}
+      {r.food ? timed(st('settingsLunch'), 'lunch', 'lunchTime') : null}
+      {r.food ? timed(st('settingsDinner'), 'dinner', 'dinnerTime') : null}
     </List>
-    <H>{st('settingsConnectionsTitle')}</H>
-    <List>{tog(st('settingsOuraAlert'), 'oura', st(OURA_ALERT_AVAILABLE || limited ? 'settingsOuraAlertSub' : 'settingsOuraAlertLater'), undefined, !OURA_ALERT_AVAILABLE)}</List>
     {limited ? null : <>
       <Gap />
       <List footer={st('settingsIosNotifFoot')}>
@@ -424,6 +427,16 @@ export function RemindersPage({ limited: phoneOnly = false }: { limited?: boolea
       </List>
     </>}
   </SetPage>;
+}
+
+/** A reminder's time beside its switch (`.st-rmp`). In the accent while its wheels are open. */
+function TimePill({ title, time, open, onPress, testID }: { title: string; time: string; open: boolean; onPress: () => void; testID: string }) {
+  const k = useKit();
+  return <Tappable dim="fill" testID={testID} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={st('settingsRemTimeOf', { title, time })} onPress={onPress}
+    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+    style={{ flexShrink: 0, minHeight: 34, paddingHorizontal: 12, borderRadius: 10, justifyContent: 'center', backgroundColor: open ? alpha(k.c.accent, 0.16) : k.fill }}>
+    <KitText weight={600} size={15.5} numeric color={open ? 'accent' : 'text'}>{time}</KitText>
+  </Tappable>;
 }
 
 /* ---------- Privacy and security ---------- */
