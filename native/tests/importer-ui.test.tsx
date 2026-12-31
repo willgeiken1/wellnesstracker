@@ -1,7 +1,7 @@
 import { ImportPreviewConflict } from '../src/features/importer/errors';
 import { Alert } from "react-native";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
-import { ImportScreen } from "../src/features/importer/screen";
+import { ImportScreen, LegacyImportPrompt } from "../src/features/importer/screen";
 import { AuthContext, type AuthState } from "../src/auth/provider";
 import { ThemeProvider } from "../src/design/theme-provider";
 import { memoryRepository } from "./workout-repository";
@@ -30,6 +30,9 @@ jest.mock("../src/features/importer/files", () => ({
 }));
 jest.mock("../src/auth/client", () => ({ getAuthClient: () => null }));
 jest.mock("../src/data/database", () => ({ openLocalDatabase: jest.fn() }));
+/** What the account answers when it has web app data to bring in, and when it has none. */
+const webPlan = { version: 1 as const, rows: [], issues: [{ path: "sessions[0]", reason: "date", raw: null }], unmapped: [], legacy: {}, previewId: "fixture" };
+const emptyPlan = { ...webPlan, issues: [] };
 async function wrap(overrides: Partial<AuthState> = {}) {
   const repository = memoryRepository();
   Object.defineProperty(repository, "device", {
@@ -131,11 +134,11 @@ test("exercise mapping remains editable while typing and updates the preview whe
 
 test("account confirmation sends the UUID from the reviewed preview", async () => {
   const previewId = "10000000-0000-4000-8000-000000000019";
-  const legacyImport = jest.fn(async () => ({version: 1 as const, rows: [], issues: [], unmapped: [], legacy: {}, previewId}));
+  const legacyImport = jest.fn(async () => ({ ...webPlan, previewId }));
   const alert = jest.spyOn(Alert,"alert").mockImplementation(() => {});
   try {
     await wrap({session: {user:{id:"demo"}} as AuthState["session"], initialPullComplete: true, legacyImport});
-    await fireEvent.press(screen.getByRole("button", {name:t("importAccount")}));
+    await fireEvent.press(await screen.findByRole("button", {name:t("importAccount")}));
     await fireEvent.press(screen.getByRole("button", {name:t("importMerge")}));
     await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
     expect(legacyImport).toHaveBeenLastCalledWith("commit", {}, previewId);
@@ -145,12 +148,12 @@ test("account confirmation sends the UUID from the reviewed preview", async () =
 test("expired account preview shows an accessible Preview again message", async () => {
   const legacyImport = jest.fn(async (action: string) => {
     if (action === "commit") throw new ImportPreviewConflict();
-    return {version: 1 as const, rows: [], issues: [], unmapped: [], legacy: {}, previewId: "fixture"};
+    return webPlan;
   });
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
     await wrap({session: {user:{id:"demo"}} as AuthState["session"], initialPullComplete: true, legacyImport});
-    await fireEvent.press(screen.getByRole("button", {name:t("importAccount")}));
+    await fireEvent.press(await screen.findByRole("button", {name:t("importAccount")}));
     await fireEvent.press(screen.getByRole("button", {name:t("importMerge")}));
     await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
     expect(screen.getByRole("alert")).toHaveTextContent(t("importPreviewAgain"));
@@ -161,7 +164,9 @@ test("expired account preview shows an accessible Preview again message", async 
 test("opens with plain steps and no technical wording", async () => {
   await wrap();
   expect(screen.getByLabelText("Step 1: Choose your data")).toBeTruthy();
-  expect(screen.getByText(/Bring in your data from the Insight web app/)).toBeTruthy();
+  expect(screen.getByText(/Bring in your data from a backup file/)).toBeTruthy();
+  expect(screen.getByText("Use a backup file saved in this app or in the old Insight web app.")).toBeTruthy();
+  expect(screen.queryByText(/Oura/)).toBeNull();
   expect(screen.queryByText(/PWA|JSON|native|legacy|\brows?\b/i)).toBeNull();
   // Nothing has been read yet, so no counts, result or error are shown.
   expect(screen.queryByTestId("import-summary")).toBeNull();
@@ -172,11 +177,11 @@ test("opens with plain steps and no technical wording", async () => {
 
 test("text and buttons never touch in any of the screen's cards", async () => {
   (pickBackup as jest.Mock).mockReset().mockResolvedValue(legacyV1);
-  await wrap({ session: { user: { id: "demo" } } as AuthState["session"], initialPullComplete: true, legacyImport: jest.fn() });
+  await wrap({ session: { user: { id: "demo" } } as AuthState["session"], initialPullComplete: true, legacyImport: jest.fn(async () => webPlan) });
   // Two buttons, one above the other.
   const source = within(screen.getByTestId("import-step-source"));
   expect(source.getByRole("button", { name: t("importChoose") })).toBeTruthy();
-  expect(source.getByRole("button", { name: t("importAccount") })).toBeTruthy();
+  expect(await source.findByRole("button", { name: t("importAccount") })).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
   for (const id of ["import-step-source", "import-step-review", "import-match", "import-step-confirm"])
     expect(screen.getByTestId(id)).toHaveStyle({ gap: tokens.spacing[2] });
@@ -200,13 +205,13 @@ test("a file that cannot be read shows a quiet inline row, and Retry picks a fil
 test("an out-of-date account preview retries by previewing the account again", async () => {
   const legacyImport = jest.fn(async (action: string) => {
     if (action === "commit") throw new ImportPreviewConflict();
-    return {version: 1 as const, rows: [], issues: [], unmapped: [], legacy: {}, previewId: "fixture"};
+    return webPlan;
   });
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
     await wrap({session: {user:{id:"demo"}} as AuthState["session"], initialPullComplete: true, legacyImport});
-    await fireEvent.press(screen.getByRole("button", {name:t("importAccount")}));
-    expect(screen.getByText(t("importNothing"))).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("button", {name:t("importAccount")}));
+    expect(screen.getByTestId("import-step-review")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", {name:t("importMerge")}));
     await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
     const previews = () => legacyImport.mock.calls.filter(call => call[0] === "preview").length;
@@ -352,3 +357,115 @@ test("signed out, a backup is checked straight away", async () => {
   expect(screen.queryByTestId("import-hold")).toBeNull();
   expect(screen.getByTestId("import-step-review")).toBeTruthy();
 });
+
+const webButton = () => screen.queryByRole("button", { name: t("importAccount") });
+
+test("an account with no web app data never hears about a web app account", async () => {
+  const legacyImport = jest.fn(async () => emptyPlan);
+  await signedIn({ initialPullComplete: true, syncStatus: "idle", legacyImport });
+  expect(legacyImport).toHaveBeenCalledTimes(1);
+  expect(legacyImport).toHaveBeenCalledWith("preview");
+  expect(webButton()).toBeNull();
+  expect(screen.queryByText(t("importAccountHint"))).toBeNull();
+  expect(screen.queryByTestId("import-error")).toBeNull();
+});
+
+test("the web app account button waits for the first sync and the account's answer", async () => {
+  let answer: (plan: typeof webPlan) => void = () => {};
+  const legacyImport = jest.fn(() => new Promise<typeof webPlan>((resolve) => { answer = resolve; }));
+  const phone = await signedIn({ legacyImport });
+  expect(legacyImport).not.toHaveBeenCalled();
+  await phone.change({ initialPullComplete: true, syncStatus: "idle" });
+  expect(legacyImport).toHaveBeenCalledTimes(1);
+  expect(webButton()).toBeNull();
+  await act(async () => { answer(webPlan); });
+  expect(webButton()).toBeTruthy();
+  expect(screen.getByText(t("importAccountHint"))).toBeTruthy();
+  // Out of reach again, it can't be used, so it isn't offered.
+  await phone.change({ syncStatus: "offline" });
+  expect(webButton()).toBeNull();
+});
+
+test("an account that can't be reached says nothing, and is asked again after a later sync", async () => {
+  const legacyImport = jest.fn().mockRejectedValueOnce(new Error("unreachable")).mockResolvedValue(webPlan);
+  const phone = await signedIn({ initialPullComplete: true, syncStatus: "idle", legacyImport });
+  expect(webButton()).toBeNull();
+  expect(screen.queryByTestId("import-error")).toBeNull();
+  await phone.change({ syncStatus: "syncing" });
+  await phone.change({ syncStatus: "idle" });
+  expect(legacyImport).toHaveBeenCalledTimes(2);
+  expect(webButton()).toBeTruthy();
+});
+
+test("once the web app data is in, its button goes", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    await signedIn({ initialPullComplete: true, syncStatus: "idle", legacyImport: jest.fn(async () => webPlan) });
+    await fireEvent.press(await screen.findByRole("button", { name: t("importAccount") }));
+    await fireEvent.press(screen.getByRole("button", { name: t("importMerge") }));
+    await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
+    expect(screen.getByText(t("importDone"))).toBeTruthy();
+    expect(webButton()).toBeNull();
+  } finally { alert.mockRestore(); }
+});
+
+test("a file with nothing in it says so and offers nothing to bring in or replace", async () => {
+  (pickBackup as jest.Mock).mockReset().mockResolvedValue({ version: 2, sessions: [] });
+  await wrap();
+  await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+  expect(screen.getByText(t("importNothing"))).toBeTruthy();
+  expect(screen.queryByTestId("import-summary")).toBeNull();
+  expect(screen.queryByTestId("import-step-confirm")).toBeNull();
+  expect(screen.queryByRole("button", { name: t("importMerge") })).toBeNull();
+});
+
+test("a backup that only holds phone-side details can still be brought in", async () => {
+  const from = memoryRepository();
+  Object.defineProperty(from, "owner", { value: "guest" });
+  from.localSave("foodWater", { log: { "2026-12-01": [{ id: "a", ml: 250 }] } });
+  (pickBackup as jest.Mock).mockReset().mockResolvedValue(JSON.parse(createPhoneBackup(from)));
+  const repo = await wrap();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+    expect(screen.getByText(t("importOnlyDetails"))).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: t("importMerge") }));
+    await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
+    expect(repo.localGet("foodWater")).toEqual({ log: { "2026-12-01": [{ id: "a", ml: 250 }] } });
+  } finally { alert.mockRestore(); }
+});
+
+test("the web app is only mentioned in the check for a file that came from it", async () => {
+  await wrap();
+  await choose();
+  expect(screen.getByText(new RegExp(t("importWebDetails")))).toBeTruthy();
+  const from = memoryRepository();
+  Object.defineProperty(from, "owner", { value: "guest" });
+  from.save("sessions", { name: "Fixture" }, "30000000-0000-4000-8000-000000000001");
+  (pickBackup as jest.Mock).mockResolvedValue(JSON.parse(createPhoneBackup(from)));
+  await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+  expect(screen.getByText(t("importFlags"))).toBeTruthy();
+  expect(screen.queryByText(new RegExp(t("importWebDetails")))).toBeNull();
+});
+
+test("Settings says a restore adds or replaces, as the screen after it does", () => {
+  expect(t("settingsRestoreMsg")).toMatch(/add it to what is here, or replace what is here/);
+  expect(t("settingsRestoreMsg")).not.toMatch(/^This replaces/);
+});
+
+test.each([["found", webPlan, 1], ["none", emptyPlan, 0], ["unreachable", null, 0]] as const)(
+  "after signing in, web app data is only announced when there is some: %s", async (_name, plan, alerts) => {
+    const repository = memoryRepository();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    try {
+      const value = { repository, session: { user: { id: "demo" } }, ready: true, initialPullComplete: true,
+        legacyImport: jest.fn(async () => { if (!plan) throw new Error("unreachable"); return plan; }) } as unknown as AuthState;
+      await render(<AuthContext.Provider value={value}><LegacyImportPrompt /></AuthContext.Provider>);
+      await act(async () => {});
+      expect(value.legacyImport).toHaveBeenCalledTimes(1);
+      expect(alert).toHaveBeenCalledTimes(alerts);
+      if (alerts) expect(alert).toHaveBeenCalledWith(t("importAccountFound"), t("importAccountFoundBody"), expect.any(Array));
+      // An account that couldn't be asked is asked again next time, so it isn't marked as done.
+      expect(repository.localGet("pwaImportComplete") ?? null).toBe(plan === emptyPlan ? true : null);
+    } finally { alert.mockRestore(); }
+  });

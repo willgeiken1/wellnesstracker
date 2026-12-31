@@ -37,6 +37,8 @@ import {
   previewImport,
   restoreNativeLocal,
   commitImport,
+  hasImport,
+  hasNativeLocal,
   type ImportPlan,
 } from "./local";
 import { pickBackup, readBackup } from "./files";
@@ -63,7 +65,8 @@ function ImportBody() {
     [plan, setPlan] = useState<ImportPlan | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({}),
     [mode, setMode] = useState<"merge" | "replace">("merge"),
-    [server, setServer] = useState(false);
+    [server, setServer] = useState(false),
+    [webData, setWebData] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(false),
     [previewConflict, setPreviewConflict] = useState(false),
@@ -131,7 +134,7 @@ function ImportBody() {
   const derived = useMemo(() => {
     void revision;
     if (!repo || done)
-      return { preview: null, error: false, names: [] as string[] };
+      return { preview: null, error: false, names: [] as string[], own: false, details: false };
     try {
       // A file this app saved restores as it is; an older web app backup goes through the importer's mapping.
       const own = server || input === undefined ? null : nativeBackup(input);
@@ -153,12 +156,16 @@ function ImportBody() {
         preview: converted ? previewImport(repo, converted, mode, !!own) : null,
         error: false,
         names: base?.unmapped ?? [],
+        own: !!own,
+        details: !!own && hasNativeLocal(own),
       };
     } catch {
-      return { preview: null, error: true, names: [] as string[] };
+      return { preview: null, error: true, names: [] as string[], own: false, details: false };
     }
   }, [repo, input, mapping, mode, server, plan, done, revision]);
   const preview = derived.preview;
+  // Nothing to bring in means no step 3: a Replace with an empty file would only delete.
+  const nothing = !!preview && !hasImport(preview.plan) && !derived.details;
   const { syncStatus } = useSyncState();
   const hold = importHold({
     signedIn: !!auth.session,
@@ -184,6 +191,7 @@ function ImportBody() {
     run(async () => {
       if (!auth.legacyImport) return;
       const p = await auth.legacyImport("preview", mapping);
+      setWebData(hasImport(p));
       setPlan(p);
       setServerMapping(JSON.stringify(mapping));
       setServer(true);
@@ -191,6 +199,22 @@ function ImportBody() {
       setDone(false);
     });
   const requestImport = auth.legacyImport;
+  // Asks the account whether it has web app data, once its first sync is in. Until it says so, nothing about the web app
+  // account shows. An account that couldn't be reached is asked again after a later sync.
+  const webAsked = useRef(false);
+  const canAskWeb = !!auth.session && !!auth.initialPullComplete && syncStatus !== "offline";
+  useEffect(() => {
+    if (!canAskWeb || !requestImport || webAsked.current) return;
+    webAsked.current = true;
+    const owner = repo?.owner;
+    void requestImport("preview")
+      .then((p) => {
+        if (currentOwner.current === owner) setWebData(hasImport(p));
+      })
+      .catch(() => {
+        webAsked.current = false;
+      });
+  }, [canAskWeb, requestImport, syncStatus, repo?.owner]);
   useEffect(() => {
     if (source !== "account" || accountLoaded.current || !requestImport) return;
     accountLoaded.current = true;
@@ -221,7 +245,10 @@ function ImportBody() {
       const newEntries = new Set(p.plan.rows.filter((r) => r.table === "entries" && !repo.get("entries", r.id)).map((r) => r.id));
       commitImport(repo, p, true, mode === "replace");
       if (own) restoreNativeLocal(repo, own, newEntries, mode, { names: photoAddresses, settle: settleReplacedPhotos });
-      if (server) repo.localSave("pwaImportComplete", true);
+      if (server) {
+        repo.localSave("pwaImportComplete", true);
+        setWebData(false);
+      }
       setDone(true);
       void auth.syncNow();
     });
@@ -301,13 +328,18 @@ function ImportBody() {
             disabled={busy}
             onPress={chooseFile}
           />
-          {canUseAccount && (
-            <Button
-              label={t("importAccount")}
-              variant="secondary"
-              disabled={busy}
-              onPress={fromAccount}
-            />
+          {canUseAccount && webData && canAskWeb && (
+            <>
+              <ThemedText muted variant="caption">
+                {t("importAccountHint")}
+              </ThemedText>
+              <Button
+                label={t("importAccount")}
+                variant="secondary"
+                disabled={busy}
+                onPress={fromAccount}
+              />
+            </>
           )}
           {!auth.session && (
             <ThemedText muted variant="caption">
@@ -402,10 +434,12 @@ function ImportBody() {
           <>
             <Card testID="import-step-review" style={card}>
               <StepTitle step={2} label={t("importStepReview")} />
-              {preview.plan.rows.length === 0 && (
-                <ThemedText muted>{t("importNothing")}</ThemedText>
+              {(nothing || (preview.plan.rows.length === 0 && derived.details)) && (
+                <ThemedText muted>
+                  {t(nothing ? "importNothing" : "importOnlyDetails")}
+                </ThemedText>
               )}
-              <View testID="import-summary">
+              {!nothing && <View testID="import-summary">
                 <Stat
                   label={t("importFound")}
                   value={preview.plan.rows.length}
@@ -419,7 +453,7 @@ function ImportBody() {
                 {(mode === "replace" || preview.removed > 0) && (
                   <Stat label={t("importRemoved")} value={preview.removed} />
                 )}
-              </View>
+              </View>}
               {Object.keys(preview.counts).length > 0 && (
                 <>
                   <ThemedText
@@ -443,9 +477,17 @@ function ImportBody() {
                   </View>
                 </>
               )}
-              <ThemedText muted variant="caption">
-                {t("importFlags")}
-              </ThemedText>
+              {!nothing && (
+                <ThemedText muted variant="caption">
+                  {[
+                    t("importFlags"),
+                    !derived.own && t("importWebDetails"),
+                    !derived.own && !!preview.counts.photos && t("importWebPhotos"),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </ThemedText>
+              )}
               {preview.plan.issues.map((issue, i) => (
                 <ThemedText
                   key={i}
@@ -513,7 +555,7 @@ function ImportBody() {
                 )}
               </Card>
             )}
-            <Card testID="import-step-confirm" style={card}>
+            {!nothing && <Card testID="import-step-confirm" style={card}>
               <StepTitle step={3} label={t("importStepConfirm")} />
               {!server && (
                 <View
@@ -598,7 +640,7 @@ function ImportBody() {
                   {t("importMappingChanged")}
                 </ThemedText>
               )}
-            </Card>
+            </Card>}
           </>
         )}
         <Pressable
@@ -783,7 +825,7 @@ export function LegacyImportPrompt() {
     void request("preview")
       .then((plan) => {
         if (!active) return;
-        if (plan.rows.length || plan.issues.length)
+        if (hasImport(plan))
           Alert.alert(t("importAccountFound"), t("importAccountFoundBody"), [
             { text: t("importLater"), style: "cancel" },
             {
@@ -798,7 +840,7 @@ export function LegacyImportPrompt() {
         else repo.localSave("pwaImportComplete", true);
       })
       .catch(() => {
-        if (active) Alert.alert(t("importTitle"), t("importRetryAccount"));
+        // Nothing is known about this account yet, so nothing is said. It is asked again the next time the app opens.
       });
     return () => {
       active = false;

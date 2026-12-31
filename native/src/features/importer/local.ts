@@ -287,6 +287,10 @@ export function nativeBackup(input: unknown): NativeBackup | null {
   if (!v.rows || typeof v.rows !== "object" || Array.isArray(v.rows)) throw new Error("Invalid backup.");
   return { format: v.format, version: 1, rows: v.rows, local: v.local && typeof v.local === "object" && !Array.isArray(v.local) ? v.local : {} };
 }
+/** Whether a file this app saved has phone-side details (settings, routines, water) a restore would bring back. */
+export const hasNativeLocal = (backup: NativeBackup) => Object.entries(backup.local).some(([key, value]) => value != null && !skipped(key));
+/** Whether a web app plan holds anything to bring in: entries, or details kept for review. */
+export const hasImport = (plan: Pick<ImportPlan, "rows" | "issues">) => plan.rows.length > 0 || plan.issues.length > 0;
 /** The import plan for one of this app's backup files: every row still kept in it, removed ones left out. */
 export function nativeBackupPlan(backup: NativeBackup): ImportPlan {
   const rows: ImportPlan["rows"] = [];
