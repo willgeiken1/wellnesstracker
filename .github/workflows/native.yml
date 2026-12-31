@@ -247,6 +247,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/apps
           key: screens-apps-${{ steps.code.outputs.key }}
+          restore-keys: screens-apps-
       - name: Install Node
         if: steps.apps.outputs.cache-hit != 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -254,8 +255,23 @@ jobs:
           node-version: '24.21.0'
           cache: npm
           cache-dependency-path: native/package-lock.json
+      # The apps of an earlier run: only the new version's code differs, so only that is made again.
+      - name: New code in the kept app
+        if: steps.apps.outputs.cache-hit != 'true' && steps.apps.outputs.cache-matched-key != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/apps/new.app"; shasum "$app/main.jsbundle"
+          git checkout -q ${{ steps.code.outputs.new }}
+          cd native
+          npm ci
+          NODE_ENV=production npx expo export:embed --platform ios --dev false --minify false --bytecode true --reset-cache \
+            --entry-file "$(node -p "require.resolve('expo-router/entry')")" --bundle-output "$RUNNER_TEMP/new.jsbundle" --assets-dest "$app"
+          head -c 8 "$RUNNER_TEMP/new.jsbundle" | xxd; head -c 8 "$app/main.jsbundle" | xxd
+          mv "$RUNNER_TEMP/new.jsbundle" "$app/main.jsbundle"; shasum "$app/main.jsbundle"
+          codesign -f -s - --preserve-metadata=entitlements,identifier,flags "$app"
       - name: Build both for the simulator
-        if: steps.apps.outputs.cache-hit != 'true'
+        if: steps.apps.outputs.cache-hit != 'true' && steps.apps.outputs.cache-matched-key == ''
         shell: bash
         run: |
           set -euo pipefail
