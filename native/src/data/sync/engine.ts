@@ -113,8 +113,8 @@ export class SyncEngine {
       if (!(error instanceof RoutinesOff)) throw error;
     }
   }
-  /** The person's answer. Yes sends what is on this phone and fetches what the account has; no erases the account's copy.
-   * Throws, with nothing changed, when the server can't be reached. */
+  /** The person's answer, once the server has it. After a yes the next sync sends what is on this phone and fetches what the
+   * account has; a no erases the account's copy. Throws, with nothing changed, when the server can't be reached. */
   async chooseRoutines(on: boolean): Promise<void> {
     if (!this.active || !this.transport.chooseRoutines) throw new Error('Sync unavailable.');
     // Nothing of a run already under way may land after a no.
@@ -122,7 +122,6 @@ export class SyncEngine {
     const choice = await this.transport.chooseRoutines(on);
     if (!this.active) return;
     this.repository.answerRoutines(on, choice);
-    if (on) await this.sync();
   }
   private async run() {
     this.setStatus('syncing');

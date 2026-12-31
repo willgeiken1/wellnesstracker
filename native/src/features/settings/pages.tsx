@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import { Badge, Eyebrow, Tappable, Icon, KitText, List, ListFooter, ProgressBar, SegmentedControl, alpha, useKit, type IconName } from '@/components/kit';
 import { formatNumber } from '@/components/stepper';
 import { useAuth, type AuthState } from '@/auth/provider';
-import { useSyncState, type LiveSync } from '@/core/sync-state';
+import { useSaveChoice, useSyncState, type LiveSync } from '@/core/sync-state';
 import { useLosingVersions } from '@/core/losing-versions';
 import { syncedClean, syncLineKey } from '@/data/sync-line';
 import { FLOZ, litresOn, readWater, setWaterUnit, waterAmt } from '@/features/food/water';
@@ -290,6 +290,14 @@ export function AccountPage() {
   const relay = /privaterelay\.appleid\.com$/i.test(who.email);
   const [error, setError] = useState<'signOutFailed' | 'signOutNotStarted' | null>(null);
   const busy = useRef(false);
+  /* On opens the same question Insight asks, so nothing goes up without its words. Off erases only the account's copy. */
+  const save = useSaveChoice();
+  const changeSave = (on: boolean) => {
+    if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; }
+    if (on) { router.push('/save-choice' as never); return; }
+    actionSheet({ title: st('settingsSaveStopQ'), message: st('settingsSaveStopMsg'), acts: [{ label: st('settingsSaveStop'), destructive: true,
+      onPress: () => { save.choose(false).then(() => showToast(st('settingsSaveStopped')), () => showToast(t('saveChoiceFailed'), { color: 'warning' })); } }] });
+  };
   /* Sync first, then sign out. Nothing is erased: what has not synced stays queued on this iPhone under this account
      and goes up the next time it signs in, so there is no second question about losing changes. */
   const signOut = async () => {
@@ -336,6 +344,8 @@ export function AccountPage() {
         <ListRow title={st('settingsSyncAcross')} sub={p.sync.on ? st('settingsSyncAcrossOn') : st('settingsSyncAcrossOff')} toggle={p.sync.on}
           onToggle={v => set('sync.on', v)} />
         <ListRow title={st('settingsSyncNow')} chevron={false} onPress={() => { if (!p.sync.on) { showToast(st('settingsSyncFirst'), { color: 'warning' }); return; } void syncAndSay({ syncNow: auth.syncNow, ...sync }); }} />
+        {save.state === 'hidden' ? null : <ListRow testID="settings-save-choice" title={st('settingsSaveRoutines')} toggle={save.state === 'on' || save.state === 'joining'}
+          sub={st(save.state === 'on' ? 'settingsSaveOn' : save.state === 'joining' ? 'settingsSaveJoining' : 'settingsSaveOff')} onToggle={changeSave} />}
       </List>
       <SyncRestore repo={auth.repository} />
     </> : null}

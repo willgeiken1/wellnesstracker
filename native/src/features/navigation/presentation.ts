@@ -29,6 +29,8 @@ export const MEDIUM_SHARE = {
   // The reset from Settings > Account and sync > Password, the same height.
   'pw-reset': 0.587,
   'ob-skip': 0.485,
+  // Save these to your account? Its rows scroll at large text sizes while its two buttons stay in reach.
+  'save-choice': 0.82,
 } as const;
 export type MediumSheet = keyof typeof MEDIUM_SHARE;
 
@@ -140,6 +142,8 @@ export const ROOT_ROUTES: Record<string, { mock: string; options: NativeStackNav
   'routines/reorder': { mock: 'routines-reorder', options: pushedScreen },
   'routines/history': { mock: 'routine-history', options: pushedScreen },
   'routines/new': { mock: 'new-routine', options: largeSheet },
+  // Asks before Routines leave the phone, and Settings › Account and sync opens it again.
+  'save-choice': { mock: 'save-choice', options: mediumSheet('save-choice') },
   // Settings is its own stack, pushed; its sheets are in SETTINGS_ROUTES.
   settings: { mock: 'settings', options: pushedScreen },
 };
