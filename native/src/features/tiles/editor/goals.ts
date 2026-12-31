@@ -1,7 +1,7 @@
 import { formatNumber } from '@/components/stepper';
 import type { Repository } from '@/data/repository';
 import { readWater } from '@/features/food/water';
-import { readGoalsData, saveFoodTarget, saveGoalWeight, saveWaterGoal } from '@/features/settings/goals-data';
+import { goalWeightStart, readGoalsData, saveFoodTarget, saveGoalWeight, saveWaterGoal } from '@/features/settings/goals-data';
 import type { SettingsPrefs } from '@/features/settings/prefs-model';
 import { t } from '@/i18n/en';
 import type { GoalKey } from '../look';
@@ -20,6 +20,8 @@ export interface GoalSpec {
   min: (c: GoalCtx) => number;
   max: (c: GoalCtx) => number;
   show: (c: GoalCtx, v: number) => string;
+  /** True while the person has never set it: the editor says Not set, and `get` is only where the first press starts. */
+  unset?: (c: GoalCtx) => boolean;
   /** Where it is stored on the app's data, for goals Revert puts back exactly (a goal never set stays unset). */
   stored?: 'weight' | 'food';
 }
@@ -55,7 +57,9 @@ export const GOALS: Record<GoalKey, GoalSpec> = {
   weight: {
     label: t('teGWeight'), where: t('teWWeight'),
     get: c => {
-      const g = goals(c.repo)?.goalKg, lb = g != null ? g * LB : c.prefs.goals.weight;
+      const d = goals(c.repo), g = d?.goalKg;
+      if (g == null) return goalWeightStart(d?.currentKg ?? null, kg(c) ? 'kg' : 'lb', kg(c) ? 0.5 : 1, c.prefs.goals.weight);
+      const lb = g * LB;
       return kg(c) ? Math.round(lb / LB * 2) / 2 : Math.round(lb);
     },
     set: (c, v) => {
@@ -63,6 +67,7 @@ export const GOALS: Record<GoalKey, GoalSpec> = {
       if (c.repo) saveGoalWeight(c.repo, v, kg(c) ? 'kg' : 'lb');
     },
     step: c => kg(c) ? 0.5 : 1, min: c => kg(c) ? 36 : 80, max: c => kg(c) ? 180 : 400, stored: 'weight',
+    unset: c => !!c.repo && goals(c.repo)?.goalKg == null,
     show: (c, v) => kg(c) ? `${v.toFixed(1)} kg` : `${Math.round(v)} lb`,
   },
   water: {

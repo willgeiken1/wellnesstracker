@@ -4,6 +4,7 @@ import { lastWeight, dailyWeights } from '@/features/body/model';
 import { KJ, dayView, goalsFor } from '@/features/food/day';
 import { setTargets } from '@/features/food/model';
 import { readWater, setWaterGoal } from '@/features/food/water';
+import { SAMPLE_GOAL_LB } from '@/features/home/demo-tiles';
 import { today } from '@/features/onboarding/model';
 import { lastWeighIn } from '@/features/progress/local';
 
@@ -26,7 +27,8 @@ export function weightGoalKg(repo: Pick<Repository, 'list'>): number | null {
 export function readGoalsData(repo: Repository, day = today()): GoalsData {
   const g = goalsFor(repo, day), v = dayView(repo, day, { today: day }), water = readWater(repo);
   const weighs = repo.list('weigh_ins'), daily = dailyWeights(weighs);
-  const goalKg = weightGoalKg(repo), last = lastWeighIn(repo);
+  // Look around has no saved goal: it shows the sample's, the one Home and Progress draw. Anyone else's stays null until they set it.
+  const goalKg = weightGoalKg(repo) ?? (repo.owner === 'demo' ? SAMPLE_GOAL_LB / LB : null), last = lastWeighIn(repo);
   const drank = (water.log[day] ?? []).reduce((a, d) => a + (Number(d.oz) || 0), 0) / 33.814;
   return { kcal: Math.round(g.kcal), protein: Math.round(g.p), set: g.set, waterL: water.goal, drankL: drank, eaten: v.eaten == null ? null : Math.round(v.eaten), proteinSoFar: v.p == null ? null : Math.round(v.p),
     goalKg, currentKg: lastWeight(weighs), currentDay: daily.at(-1)?.day ?? null, startKg: daily[0]?.kg ?? null, currentAt: last?.at ?? null, currentFrom: last?.from ?? null };
@@ -45,6 +47,13 @@ export function saveGoalWeight(repo: Repository, value: number, unit: 'lb' | 'kg
   if (!Number.isFinite(value) || value <= 0) throw new Error('Invalid goal weight.');
   const row = repo.list('goals').find(r => r.deleted_at === null && r.data.kind === 'weight');
   repo.save('goals', { kind: 'weight', target_value: value, target_unit: unit, target_day: null }, row?.id);
+}
+
+/** Where the first press of the goal weight starts while none is set, in the unit it steps in: the weight now, on the
+ * step's grid. It is never shown as a goal. `fallbackLb` is for someone with no weigh-in yet. */
+export function goalWeightStart(currentKg: number | null, unit: 'lb' | 'kg', step: number, fallbackLb: number): number {
+  const lb = currentKg != null ? currentKg * LB : fallbackLb;
+  return Math.round((unit === 'kg' ? lb / LB : lb) / step) * step;
 }
 
 /** How the weight goal and today's food targets are stored, so a change made to try something can be undone exactly,

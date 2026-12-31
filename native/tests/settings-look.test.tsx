@@ -192,6 +192,31 @@ describe('Settings pages', () => {
     const goal = repo.list('goals').find(r => r.data.kind === 'weight');
     expect(goal?.data).toMatchObject({ kind: 'weight', target_value: 178.5, target_unit: 'lb' });
   });
+  test('Goals says Not set, with no date and no progress, until a goal weight is set', async () => {
+    const repo = Object.assign(memoryRepository(), { owner: 'test-user' });
+    repo.save('weigh_ins', { day: '2026-11-01', weight_kg: 70, entered_value: 70, entered_unit: 'kg', source: 'app' });
+    repo.save('weigh_ins', { day: '2026-11-08', weight_kg: 69.4, entered_value: 69.4, entered_unit: 'kg', source: 'app' });
+    mockSection = 'goals';
+    await show(<Section />, { ...base(), repository: repo });
+    expect(screen.getByText('Not set')).toBeTruthy();
+    expect(screen.getByText('Set a goal weight to see when you could reach it.')).toBeTruthy();
+    expect(screen.queryByText(/178|you would reach|You are at your goal/)).toBeNull();
+    expect(screen.queryByLabelText('Progress')).toBeNull();
+    // The first press starts from the weight now, 153 lb, one step down.
+    await fireEvent.press(screen.getByTestId('settings-goal-weight-less'));
+    expect(repo.list('goals').map(r => r.data)).toEqual([{ kind: 'weight', target_value: 152.5, target_unit: 'lb', target_day: null }]);
+    expect(screen.queryByText('Not set')).toBeNull();
+    expect(screen.getByText('152.5 lb')).toBeTruthy();
+    expect(screen.getByText(/you would reach 152\.5 lb/)).toBeTruthy();
+  });
+  test('Goals keeps a goal weight of 178 lb that someone set', async () => {
+    const repo = Object.assign(memoryRepository(), { owner: 'test-user' });
+    repo.save('goals', { kind: 'weight', target_value: 178, target_unit: 'lb', target_day: null });
+    mockSection = 'goals';
+    await show(<Section />, { ...base(), repository: repo });
+    expect(screen.getByText('178.0 lb')).toBeTruthy();
+    expect(screen.queryByText('Not set')).toBeNull();
+  });
   test('Reminders counts what is on in its intro', async () => {
     mockSection = 'reminders';
     // A build with notifications (without them the page says they come later).

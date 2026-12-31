@@ -281,10 +281,10 @@ export function Editor({ page, id, storage, close, add }: { page: TilePageId; id
         {goalKeys.length ? <>
           {head(t('teGoal'))}
           <View style={[s.card, card]}>{goalKeys.map((g, i) => {
-            const spec = GOALS[g], v = safeGet(g, ctx), lo = v <= spec.min(ctx), hi = v >= spec.max(ctx), name = spec.label.toLowerCase();
+            const spec = GOALS[g], v = safeGet(g, ctx), none = spec.unset?.(ctx) === true, lo = v <= spec.min(ctx), hi = v >= spec.max(ctx), name = spec.label.toLowerCase();
             return row(g, spec.label, spec.where, <View style={[s.gs, { backgroundColor: segBg }]}>
               <GoalButton glyph="minus" off={lo} label={fill(t('teLower'), { goal: name })} onPress={() => setGoal(g, -1)} colors={colors} />
-              <Text accessibilityLiveRegion="polite" style={[s.gsV, { color: colors.text }]}>{spec.show(ctx, v)}</Text>
+              <Text accessibilityLiveRegion="polite" style={[s.gsV, { color: none ? colors['text-muted'] : colors.text }]}>{none ? t('teGoalNotSet') : spec.show(ctx, v)}</Text>
               <GoalButton glyph="plus" off={hi} label={fill(t('teRaise'), { goal: name })} onPress={() => setGoal(g, 1)} colors={colors} />
             </View>, i);
           })}</View>

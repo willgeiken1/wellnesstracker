@@ -16,8 +16,8 @@ function fakeStorage(): TileStorage {
   const data: Record<string, unknown> = {};
   return { owner: 'goals-owner', localGet: <T,>(k: string) => data[k] as T | undefined, localSave: (k: string, v: unknown) => { data[k] = v; } } as TileStorage;
 }
-async function open(id: string, page: 'home' | 'food' | 'progress' = 'home', options?: Record<string, string>) {
-  const repo = memoryRepository();
+async function open(id: string, page: 'home' | 'food' | 'progress' = 'home', options?: Record<string, string>, owner = 'demo') {
+  const repo = Object.assign(memoryRepository(), { owner });
   jest.mocked(useAuth).mockReturnValue({ repository: repo, pending: 0, syncStatus: 'idle', demo: false } as ReturnType<typeof useAuth>);
   const storage = fakeStorage();
   tileStoreFor(storage, page).add(id, 'M', 'A', options);
@@ -40,6 +40,18 @@ describe('Revert on a tile goal', () => {
     await fireEvent.press(screen.getByTestId('te-revert'));
     expect(weightGoalKg(repo)).toBeNull();
     expect(repo.list('goals')).toHaveLength(0);
+  });
+
+  it('says Not set until a goal weight is set, and again after Revert', async () => {
+    const repo = await open('weight', 'home', undefined, 'test-user');
+    expect(screen.getByText('Not set')).toBeTruthy();
+    expect(screen.queryByText('178 lb')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Raise goal weight'));
+    expect(screen.queryByText('Not set')).toBeNull();
+    expect(repo.list('goals')).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId('te-revert'));
+    expect(repo.list('goals')).toHaveLength(0);
+    expect(screen.getByText('Not set')).toBeTruthy();
   });
 
   it('keeps Revert available when a new goal weight is stepped back to the number it showed', async () => {

@@ -205,12 +205,13 @@ export const settingsIcons = { updown: 'updown', ext: 'ext' } as const;
  * with 36 pt buttons, a 70 pt wide value in 15.5 pt figures and the plain surface-2 pill a page list carries.
  * `format` shows the value another way (a clock for Default rest).
  */
-export function RowStepper({ value, onChange, label, unit, format, testID, ...opts }: StepOptions & {
+export function RowStepper({ value, onChange, label, unit, format, empty, testID, ...opts }: StepOptions & {
   value: number; onChange: (v: number) => void; label: string; unit?: string; format?: (v: number) => string; testID?: string;
+  /** Said in place of the value while nothing is set; `value` is then only where the first press starts. */ empty?: string;
 }) {
   const k = useKit();
   const haptic = useSelectionHaptic();
-  const text = format ? format(value) : formatNumber(value, opts.dec ?? 0) + (unit ? ' ' + unit : '');
+  const text = empty ?? (format ? format(value) : formatNumber(value, opts.dec ?? 0) + (unit ? ' ' + unit : ''));
   const lo = opts.min ?? 0, hi = opts.max ?? 1e9;
   const go = (d: -1 | 1) => { const v = stepValue(value, d, opts); if (v !== value) haptic(); onChange(v); };
   const button = (d: -1 | 1) => <Tappable dim="none" accessibilityRole="button" accessibilityLabel={d < 0 ? t('kitLess') : t('kitMore')}
@@ -220,9 +221,9 @@ export function RowStepper({ value, onChange, label, unit, format, testID, ...op
   </Tappable>;
   return <View testID={testID} style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 4, padding: 3, borderRadius: 999, backgroundColor: k.c['surface-2'] }}>
     {button(-1)}
-    <View accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text, min: lo, max: hi, now: value }}
+    <View accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={empty != null ? { text } : { text, min: lo, max: hi, now: value }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={e => go(e.nativeEvent.actionName === 'increment' ? 1 : -1)} style={{ minWidth: 70 }}>
-      <KitText weight={700} size={15.5} tracking={-0.015} numeric numberOfLines={1} style={{ textAlign: 'center' }}>{text}</KitText>
+      <KitText weight={700} size={15.5} tracking={-0.015} numeric numberOfLines={1} color={empty != null ? 'text-muted' : undefined} style={{ textAlign: 'center' }}>{text}</KitText>
     </View>
     {button(1)}
   </View>;
