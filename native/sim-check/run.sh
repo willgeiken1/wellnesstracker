@@ -60,7 +60,7 @@ if [[ "${ONLY:-all}" == *log* || "${ONLY:-all}" == all ]]; then
   run live test8LogSet
   kill $watcher
   for f in ~/Library/Logs/DiagnosticReports/*.ips; do [ -f "$f" ] || continue; echo "FILE crash $(basename "$f")"; head -c 6000 "$f"; echo; done
-  xcrun simctl spawn "$device" log show --last 6m --style compact --predicate '(process CONTAINS "Insight" OR process == "LiveActivity") AND messageType >= error OR eventMessage CONTAINS "WorkoutSetIntent"' 2>/dev/null | grep -v Prepared | cut -c1-260 | tail -n 60 | sed 's/^/FILE log /'
+  xcrun simctl spawn "$device" log show --last 6m --style compact --predicate '(process CONTAINS "Insight" OR process == "LiveActivity") AND messageType >= error OR eventMessage CONTAINS "WorkoutSetIntent" OR eventMessage CONTAINS "WorkoutRestIntent"' 2>/dev/null | grep -vE "Prepared|fetch metadata|RemoteExecution|CGBitmap|CGDisplay" | cut -c1-260 | tail -n 90 | sed 's/^/FILE log /'
 fi
 if [[ "${ONLY:-all}" == *screens* || "${ONLY:-all}" == all ]]; then
 look dark dark 12

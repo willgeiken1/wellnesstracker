@@ -155,10 +155,11 @@ final class ScreenTests: XCTestCase {
   func lock() { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")); rest(2) }
   /// The Lock Screen, awake, with the button on it.
   func logButton() -> XCUIElement? {
-    lock(); lock(); let end = Date().addingTimeInterval(8)
+    var skipped: Date?
+    lock(); lock(); var end = Date().addingTimeInterval(8)
     if let skip = board.buttons.matching(NSPredicate(format: "label == 'Skip'")).allElementsBoundByIndex.last(where: { $0.exists && $0.frame.height > 0 }) {
-      note("a rest is running: Skip first"); skip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); rest(3) }
-    repeat { if let b = board.buttons.matching(NSPredicate(format: "label == 'Log set'")).allElementsBoundByIndex.last(where: { $0.exists && $0.frame.height > 0 }) { return b }; rest(0.5) } while Date() < end
+      note("a rest is running: Skip first"); skip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); skipped = Date(); end = Date().addingTimeInterval(45); rest(2) }
+    repeat { if let b = board.buttons.matching(NSPredicate(format: "label == 'Log set'")).allElementsBoundByIndex.last(where: { $0.exists && $0.frame.height > 0 }) { if let k = skipped { note("Log set back \(Int(Date().timeIntervalSince(k))) s after Skip") }; return b }; rest(0.5) } while Date() < end
     return nil
   }
   func unlock() { XCUIDevice.shared.press(.home); rest(1.5); if board.state == .runningForeground { XCUIDevice.shared.press(.home); rest(1) } }
