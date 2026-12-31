@@ -354,8 +354,8 @@ export class Repository {
     return routineTables.includes(table) && !(this.syncTables().includes(table) && this.routineJoin());
   }
   /** How many live Routines rows an account keeps on this phone alone. With their sync off they are never
-   * uploaded or queued, so they are counted where they are stored. Sign-out says in plain words that they
-   * will be erased. A demo or phone-only owner has no sign-out to warn, and synced Routines are not phone-only. */
+   * uploaded or queued, so they are counted where they are stored. Signing out keeps them on this phone for this
+   * account (auth/provider.tsx). A demo or phone-only owner has no account, and synced Routines are not phone-only. */
   phoneOnlyRoutineCount() {
     if (this.owner === 'demo' || this.owner === 'guest') return 0;
     return this.safe(() => routineTables.filter(table => this.phoneOnlyRoutines(table)).reduce((count, table) =>

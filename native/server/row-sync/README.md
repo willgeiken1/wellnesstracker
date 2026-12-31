@@ -70,6 +70,9 @@ hash check against `SHA256SUMS-0003`, `live/precheck-0003.sql`, encrypted backup
 `BYPASSRLS`, which the pre-check requires. After a change to one of the four files, rebuild the ledger from this folder:
 `sha256sum 0003_daily_routines.sql rollback-0003.sql live/precheck-0003.sql live/verify-0003.sql > SHA256SUMS-0003`.
 
+Undo: before anybody has said yes, `rollback-0003.sql`. After that it stops by itself, because the account may hold somebody's only
+copy (a lost phone). The way back then is `dailyRoutines` off in an app update, which loses nothing on either side, and a fix forward.
+
 Order: this SQL, then a merge that deploys `delete-account`, then `dailyRoutines` in `src/data/sync/flags.ts`. The app update may
 also arrive first: without the tables it asks nobody and syncs everything else.
 

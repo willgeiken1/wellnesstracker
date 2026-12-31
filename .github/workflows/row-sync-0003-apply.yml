@@ -8,7 +8,7 @@ name: Apply routine sync to Supabase (one time)
 #   3. Back up the public schema, its data and the cluster roles, encrypted with DB_BACKUP_PASSPHRASE, as an artifact.
 #   4. Apply. It is one transaction, so an error leaves nothing applied.
 #   5. Read-only verify of the new tables, then of the 23 earlier ones.
-# Undo is native/server/row-sync/rollback-0003.sql. It erases the routines saved on the server, never those on phones.
+# Undo is native/server/row-sync/rollback-0003.sql, and only before anybody has said yes in the app: after that it stops by itself.
 
 on:
   workflow_dispatch:

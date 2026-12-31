@@ -156,6 +156,18 @@ test('deleting the account removes every routine row and the answer, and nobody 
   expect(await total()).toBe(0); expect(await stored('save_choice')).toEqual([]); expect(await total(OWNER_B)).toBe(kept);
 });
 
+test('a sign-in that outlives its account can neither save nor say yes again', async () => {
+  await pair(); await server.exec(`DELETE FROM auth.users WHERE id='${OWNER_A}'`);
+  await expect(asUser(server, OWNER_A, tx => tx.query('SELECT public.save_choose(true,1)'))).rejects.toMatchObject({ code: '23503' });
+  expect(await total()).toBe(0); expect(await stored('save_choice')).toEqual([]);
+});
+
+test('rolling back stops by itself once somebody keeps routines', async () => {
+  await pair(); const kept = await total();
+  await expect(server.exec(sql('rollback-0003.sql'))).rejects.toThrow('would erase them');
+  await server.exec('ROLLBACK'); expect(await total()).toBe(kept);
+});
+
 test('before the server has its tables nobody is asked, and everything else syncs', async () => {
   await server.exec(sql('rollback-0003.sql'));
   const a = await phone(1); addItem(a); a.repo.save('meals', { name: 'Lunch' });
