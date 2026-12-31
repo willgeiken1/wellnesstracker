@@ -69,7 +69,7 @@ final class ScreenTests: XCTestCase {
   func clear() { for _ in 0..<7 { guard let b = ["Next", "Start exploring", "Got it"].lazy.compactMap({ self.find($0, wait: 0.3) }).first else { return }; b.tap(); rest(0.8) } }
   func start(_ choice: String?) {
     app.launch(); rest(5)
-    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { for _ in 0..<8 { guard let b = find("onboarding-skip", wait: 3) else { break }; b.tap(); rest(1.5) }; shot("setup-end"); rest(4); clear() } }
+    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { for _ in 0..<10 { guard let b = find("onboarding-skip", wait: 2) ?? find("Continue", wait: 2) ?? find("Start", wait: 1) else { break }; b.tap(); rest(1.5) }; shot("setup-end"); rest(4); clear() } }
   }
   func tab(_ name: String) { press(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { $0.frame.minY > 90 && $0.frame.minY < 260 && $0.frame.width > 0 }, "tab \(name)", then: 1.5) }
   func routines() { tap("tab-routines", then: 2.5) }
@@ -78,7 +78,7 @@ final class ScreenTests: XCTestCase {
   func test1Sample() { start("demo"); shot("start"); dump("start"); clear(); routines(); rest(3); shot("sample"); dump("sample") }
   func test2Guest() {
     start("guest"); shot("start"); clear(); routines(); shot("before-add"); dump("before-add")
-    tap("Add item"); type("routines-add-name", "Made-up zinc", enter: true); away()
+    tap("Add item"); type("routines-add-name", "Made-up zinc without a count"); typed("routines-add-name", "Made-up zinc without a count"); app.typeText("\n"); away()
     if let m = reach("Morning") { m.tap(); rest(0.5) }
     press(reach("routines-add-save"), "Save the item", then: 3)
     tour("old")
@@ -131,14 +131,14 @@ final class ScreenTests: XCTestCase {
     tap("Undo", wait: 4, then: 1.5); shot("undone")
     note(starting("Magnesium glycinate") != nil ? "ok Undo brought the item back" : "WRONG the item did not come back")
     tab("Peptides"); shot("peptides"); dump("peptides")
-    tap("Add a peptide", then: 2); type("routines-add-name", "Peptide without a count", enter: true); away()
+    tap("Add a peptide", then: 2); type("routines-add-name", "Peptide without a count"); typed("routines-add-name", "Peptide without a count"); app.typeText("\n"); away()
     if let a = reach("routines-add-amount") { a.tap(); rest(0.5); app.typeText("2"); away() }
     if let u = reach("mg") { u.tap(); rest(0.4) }
     if let m = reach("Night") { m.tap(); rest(0.4) }
     press(reach("routines-add-save"), "Save the peptide", then: 4); drag(0.4, 0.7); shot("peptide-no-count")
   }
   func test7Settings() {
-    start(nil); rest(1); tap("profile-button", then: 2.5); shot("settings"); dump("settings")
+    start(nil); rest(1); app.coordinate(withNormalizedOffset: CGVector(dx: 0.905, dy: 0.118)).tap(); rest(3); shot("settings"); dump("settings")
     let open: (String) -> Void = { name in self.press(self.reach(name) ?? self.starting(name), name, then: 2) }
     open("Goals and targets"); shot("goals"); dump("goals"); drag(0.8, 0.3); shot("goals-lower")
     tap("Back to Settings", then: 2); open("Connections"); shot("connections"); drag(0.85, 0.15); drag(0.85, 0.15); shot("connections-lower"); dump("connections")
