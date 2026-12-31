@@ -366,7 +366,18 @@ test('a restore that stops part way leaves every row and phone-side detail as it
     const before = everything();
     for (const mode of ['merge', 'replace'] as const) {
       const preview = previewImport(repo, nativeBackupPlan(backup), mode, true);
-      expect(() => restoreConfirmed(repo, preview, backup, { names: () => null, settle: () => { throw new Error('stopped'); } })).toThrow();
+      // Stops at the restore's last step, once its rows and details are written but not yet kept.
+      const partWay: { sessions: string[]; exercises: string[]; neck: unknown }[] = [];
+      const stop = () => {
+        partWay.push({ sessions: repo.list('sessions').map(r => r.id), exercises: repo.list('custom_exercises').map(r => r.id), neck: repo.localGet('progressNeck') });
+        throw new Error('stopped');
+      };
+      expect(() => restoreConfirmed(repo, preview, backup, { names: () => null, settle: stop })).toThrow('Local data is unavailable.');
+      expect(partWay).toEqual([{
+        sessions: [ids.session],
+        exercises: mode === 'merge' ? [ids.custom] : [],
+        neck: mode === 'merge' ? expect.arrayContaining([{ day: '2026-01-08', cm: 38 }, { day: '2026-01-10', cm: 39 }]) : [{ day: '2026-01-08', cm: 38 }],
+      }]);
       expect(everything()).toBe(before);
     }
     restoreConfirmed(repo, previewImport(repo, nativeBackupPlan(backup), 'replace', true), backup, noPhotos);
