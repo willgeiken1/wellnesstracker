@@ -1777,7 +1777,7 @@ export const en = {
   settingsExport: 'Export', settingsExportCsv: 'Export as CSV', settingsExportCsvSub: 'Workouts, food, body and routines',
   settingsBackup: 'Backup', settingsSaveBackup: 'Save a backup file', settingsLastBackup: 'Last backup {v}', settingsNoBackup: 'No backup yet',
   settingsRestore: 'Restore from a backup', settingsRestoreSub: 'From Files or iCloud Drive',
-  settingsBackupFoot: 'A backup is one file you keep. It holds everything except Apple Health, which keeps its own.',
+  settingsBackupFoot: 'A backup is one file you keep. It leaves out your photos, which stay on this iPhone, and Apple Health, which keeps its own.',
   settingsRemove: 'Remove', settingsRemoveFoot: 'Deleting your account removes everything stored with it. You can save a backup first.', settingsDeleteAccount: 'Delete account',
   settingsRestoreQ: 'Restore from a backup?', settingsRestoreMsg: 'This replaces the data on this iPhone and in your account with the backup you pick. Save a backup first if you are not sure.',
   settingsChooseBackup: 'Choose a backup file', settingsBackupSaved: 'Backup saved to Files', settingsBackupFailed: 'The backup was not saved. Try again.',
