@@ -4,7 +4,7 @@
    against, and routines are not on the wire.
    Migration 0006 added columns and daily_pauses on the phone only, for the Routines screens' store
    (features/routines/data/sqlite-store.ts), and migration 0007 added daily_logs.on_hand_used, what a done check-off
-   took off the item's on-hand count. The server schema has to gain them before routine sync is turned on. */
+   took off the item's on-hand count, and migration 0008 daily_items.end_day, the day an item was removed. The server schema has to gain them before routine sync is turned on. */
 export const routineColumns = {
   "daily_blocks": {
     "name": "text",
@@ -41,7 +41,8 @@ export const routineColumns = {
     "vial": "real",
     "supply_word": "text",
     "site": "text",
-    "mixed": "text"
+    "mixed": "text",
+    "end_day": "text"
   },
   "daily_placements": {
     "block_id": "text",

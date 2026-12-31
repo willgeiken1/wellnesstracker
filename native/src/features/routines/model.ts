@@ -8,8 +8,15 @@
 
 export type RoutineColor = 'warning' | 'recovery' | 'sleep' | 'food' | 'training';
 export const ROUTINE_COLORS: readonly RoutineColor[] = ['warning', 'sleep', 'recovery', 'food', 'training'];
-export type ItemType = 'Supplement' | 'Peptide' | 'Medication' | 'Enhancer' | 'Other';
-export const ITEM_TYPES: readonly ItemType[] = ['Supplement', 'Peptide', 'Medication', 'Enhancer', 'Other'];
+export type BuiltInType = 'Supplement' | 'Peptide' | 'Medication' | 'Enhancer' | 'Other';
+export const ITEM_TYPES: readonly BuiltInType[] = ['Supplement', 'Peptide', 'Medication', 'Enhancer', 'Other'];
+/** One of the app's types, or one the person made: "type_" and the id of its row (model/ids.ts customTypeId). */
+export type OwnTypeId = `type_${string}`;
+export type ItemType = BuiltInType | OwnTypeId;
+/** A type the person made. It exists while an item has it, removed items included. */
+export interface OwnType { id: OwnTypeId; name: string }
+/** The most letters a type's name takes. */
+export const MAX_TYPE_NAME = 20;
 export type ItemKind = 'dose' | 'check';
 /** A check-off on one day: done or skipped. No mark is not done yet (or missed, once the day is over). */
 export type Mark = 'd' | 's';
@@ -56,12 +63,18 @@ export interface Item {
   /** The day it was added; days before it count as not scheduled. */
   created: string;
   mixed?: string;
+  /** On a removed item (RoutinesState.past): the day it was removed. That day and after count only what was logged. */
+  ended?: string;
 }
 export interface RoutinesState {
   v: 1;
   routines: Routine[];
   hidden: HiddenRoutine[];
   items: Item[];
+  /** Removed items that something was logged for, kept so History can still name what was logged. They show nowhere else. */
+  past?: Item[];
+  /** The types the person made. */
+  types?: OwnType[];
   /** Check-offs by day, then item id. */
   log: Record<string, Record<string, Mark>>;
   /**
@@ -178,7 +191,21 @@ export function count(s: RoutinesState, rid: string, n: Now) {
   const t = rItems(s, rid, n);
   return { done: t.filter(i => isDone(s, n, i)).length, n: t.length };
 }
-export const byType = (s: RoutinesState, type: ItemType) => s.items.filter(i => i.type === type).sort(byTime);
+/** The items of one type by time, the ones in no routine last. */
+export const byType = (s: RoutinesState, type: ItemType) => s.items.filter(i => i.type === type).sort((a, b) => Number(!a.routines.length) - Number(!b.routines.length) || byTime(a, b));
+/** The person's own types that have an item now: the ones with a tab. */
+export const ownTypes = (s: RoutinesState) => (s.types ?? []).filter(ty => s.items.some(i => i.type === ty.id));
+/** A type's name for a list, a file or a tab: the app's own names are given by the caller. */
+export const ownTypeName = (s: RoutinesState, type: ItemType) => s.types?.find(ty => ty.id === type)?.name ?? null;
+/** A name as a type keeps it: one line, single spaces, at most MAX_TYPE_NAME letters. */
+export const cleanTypeName = (name: string) => name.trim().replace(/\s+/g, ' ').slice(0, MAX_TYPE_NAME).trim();
+const sameWord = (a: string, b: string) => a.toLowerCase().replace(/s$/, '') === b.toLowerCase().replace(/s$/, '');
+/** The type that already goes by a name, whatever its capitals or a last s, so a person never gets two of one. */
+export function typeByName(s: RoutinesState, name: string): ItemType | null {
+  const want = cleanTypeName(name);
+  if (!want) return null;
+  return ITEM_TYPES.find(ty => sameWord(ty, want)) ?? (sameWord('Booster', want) ? 'Enhancer' : null) ?? s.types?.find(ty => sameWord(ty.name, want))?.id ?? null;
+}
 /** What the Routines tiles' headers read (the day, each routine's name and items done, the next item, Medications' and
  * Peptides' counts, supplies running low), with the clock to ten minutes, as one string: it changes when a header may have.
  * The Routines tab hands it to its grid, and a page holding a Routines tile hears it from the tab's feed. */
@@ -200,12 +227,22 @@ export function hist(s: RoutinesState, i: Item, n: Now): DayState[] {
   const out: DayState[] = [];
   for (let k = 0; k < HISTORY_DAYS; k++) {
     const day = addDays(n.day, k - (HISTORY_DAYS - 1));
-    if (day < i.created || !dueOn(s, i, day)) { out.push('o'); continue; }
+    // What was logged always shows, even on a day the item is no longer due after a change to it or its routine.
     const m = markOf(s, day, i.id);
     if (m) { out.push(m); continue; }
+    if (day < i.created || (i.ended != null && day >= i.ended) || !dueOn(s, i, day)) { out.push('o'); continue; }
     out.push(day === n.day && i.h > n.h ? 'u' : 'm');
   }
   return out;
+}
+/**
+ * The items History lists: those in the routine asked for (or in any), then removed ones with something logged in the
+ * window. An item taken out of every routine still shows under All while something is logged for it there.
+ */
+export function historyItems(s: RoutinesState, which: string, n: Now): Item[] {
+  const from = addDays(n.day, 1 - HISTORY_DAYS), logged = new Set(Object.entries(s.log).filter(([day]) => day >= from && day <= n.day).flatMap(([, marks]) => Object.keys(marks)));
+  const here = (i: Item) => (which === 'all' ? i.routines.length > 0 || logged.has(i.id) : i.routines.includes(which));
+  return [...s.items.filter(here).sort(byTime), ...(s.past ?? []).filter(i => logged.has(i.id) && here(i)).sort(byTime)];
 }
 export interface Stats { pct: number; done: number; sched: number; streak: number; days: { s: number; d: number }[];
   /** The first day of `days` any of the items existed on; days before it never count toward a streak or a run. */
@@ -216,6 +253,8 @@ export function stats(s: RoutinesState, items: Item[], n: Now): Stats {
   const days = Array.from({ length: HISTORY_DAYS }, () => ({ s: 0, d: 0 }));
   items.forEach(i => hist(s, i, n).forEach((x, d) => {
     if (x === 'o' || x === 'u') return;
+    // A skip on a day the item is not due (a pause made after it) is shown, and never breaks a streak.
+    if (x === 's' && !dueOn(s, i, addDays(n.day, d - (HISTORY_DAYS - 1)))) return;
     days[d].s++; sched++;
     if (x === 'd') { days[d].d++; done++; }
   }));
@@ -401,6 +440,8 @@ export function demoState(n: Now = nowOf()): RoutinesState {
   return s;
 }
 
+const isItem = (i: Item | null | undefined): i is Item => !!i && !!i.id && !!i.name && Array.isArray(i.routines);
+const isType = (ty: OwnType | null | undefined): ty is OwnType => !!ty && typeof ty.id === 'string' && ty.id.startsWith('type_') && typeof ty.name === 'string' && !!ty.name;
 /** Reads a stored state, mending anything missing so a bad write never breaks the tab. */
 export function normalize(raw: unknown): RoutinesState | null {
   const s = raw as Partial<RoutinesState> | null | undefined;
@@ -409,7 +450,9 @@ export function normalize(raw: unknown): RoutinesState | null {
   return {
     v: 1, routines: s.routines.filter(r => r && r.id && r.name).map(fixR),
     hidden: Array.isArray(s.hidden) ? s.hidden.filter(r => r && r.id).map(r => ({ ...fixR(r), sub: r.sub ?? '' })) : [],
-    items: s.items.filter(i => i && i.id && i.name && Array.isArray(i.routines)),
+    items: s.items.filter(isItem),
+    ...(Array.isArray(s.past) && s.past.some(isItem) ? { past: s.past.filter(isItem) } : {}),
+    ...(Array.isArray(s.types) && s.types.some(isType) ? { types: s.types.filter(isType) } : {}),
     log: s.log && typeof s.log === 'object' ? s.log : {},
     ...(s.used && typeof s.used === 'object' ? { used: s.used } : {}),
   };
