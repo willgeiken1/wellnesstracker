@@ -174,6 +174,9 @@ jobs:
           if-no-files-found: warn
           # About 15 MB a run. The default 90 days would fill a private repo's 500 MB of storage.
           retention-days: 14
+      - name: Print the widget sheets
+        if: github.event_name == 'workflow_dispatch'
+        run: bash modules/insight-live-activity/sim/print-pictures.sh 80 "$RUNNER_TEMP"/live-activity-views/widgets-*.png
       - name: Did the widget change?
         id: changed
         shell: bash
@@ -229,7 +232,7 @@ jobs:
       # The built app is kept until something it is built from changes, so a change to the test alone runs in minutes.
       - name: Restore the built app
         id: app
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/simulator-app
           key: simulator-app-${{ hashFiles('native/package-lock.json', 'native/app.json', 'native/*.config.js', 'native/src/**', 'native/assets/**', 'native/fixtures/**', 'native/plugins/**', 'native/modules/*/ios/**', 'native/modules/insight-live-activity/widget/**', 'supabase/functions/_shared/**') }}
@@ -259,9 +262,22 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual COMPILER_INDEX_STORE_ENABLE=NO build | grep -vE '^\s|^$' | tail -n 150
           mkdir -p "$RUNNER_TEMP/simulator-app"
           ditto "$(ls -d "$RUNNER_TEMP"/derived/Build/Products/Release-iphonesimulator/*.app | head -1)" "$RUNNER_TEMP/simulator-app/Insight.app"
+      - name: Keep the built app
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/simulator-app
+          key: ${{ steps.app.outputs.cache-primary-key }}
       - name: Add the widgets, press them and take pictures
         shell: bash
         run: bash modules/insight-live-activity/sim/run.sh "$RUNNER_TEMP/simulator-app/Insight.app" "$RUNNER_TEMP/widget-pictures"
+      - name: Print the pictures
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/widget-pictures"
+          for f in *.txt; do echo "FILE $f"; cat "$f"; done
+          bash "$GITHUB_WORKSPACE/native/modules/insight-live-activity/sim/print-pictures.sh" 80 *.png
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
