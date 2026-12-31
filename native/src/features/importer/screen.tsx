@@ -20,6 +20,7 @@ import { Tappable as Pressable } from "@/components/tappable";
 import { getSharedPayloads, clearSharedPayloads } from "expo-sharing";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useAuth } from "../../auth/provider";
+import { useSyncState } from "../../core/sync-state";
 import { useTheme } from "../../design/theme-provider";
 import { tokens } from "../../design/tokens";
 import { Screen } from "../../components/screen";
@@ -34,12 +35,16 @@ import {
   nativeBackupPlan,
   normalizePwa,
   previewImport,
-  restoreNativeLocal,
-  commitImport,
+  replaceMark,
+  restoreConfirmed,
+  hasImport,
+  hasNativeLocal,
   type ImportPlan,
 } from "./local";
 import { pickBackup, readBackup } from "./files";
 import { ImportPreviewConflict } from "./errors";
+import { importHold, type ImportHold } from "./hold";
+import { loadSettingsPrefs } from "../settings/prefs";
 const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
   message(key).replace(/\{(\w+)\}/g, (token, key) =>
     String(values[key] ?? token),
@@ -60,7 +65,8 @@ function ImportBody() {
     [plan, setPlan] = useState<ImportPlan | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({}),
     [mode, setMode] = useState<"merge" | "replace">("merge"),
-    [server, setServer] = useState(false);
+    [server, setServer] = useState(false),
+    [webData, setWebData] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(false),
     [previewConflict, setPreviewConflict] = useState(false),
@@ -128,7 +134,7 @@ function ImportBody() {
   const derived = useMemo(() => {
     void revision;
     if (!repo || done)
-      return { preview: null, error: false, names: [] as string[] };
+      return { preview: null, error: false, names: [] as string[], own: false, details: false };
     try {
       // A file this app saved restores as it is; an older web app backup goes through the importer's mapping.
       const own = server || input === undefined ? null : nativeBackup(input);
@@ -150,12 +156,33 @@ function ImportBody() {
         preview: converted ? previewImport(repo, converted, mode, !!own) : null,
         error: false,
         names: base?.unmapped ?? [],
+        own: !!own,
+        details: !!own && hasNativeLocal(own),
       };
     } catch {
-      return { preview: null, error: true, names: [] as string[] };
+      return { preview: null, error: true, names: [] as string[], own: false, details: false };
     }
   }, [repo, input, mapping, mode, server, plan, done, revision]);
   const preview = derived.preview;
+  // Nothing to bring in means no step 3: a Replace with an empty file would only delete.
+  const nothing = !!preview && !hasImport(preview.plan) && !derived.details;
+  const { syncStatus } = useSyncState();
+  const hold = importHold({
+    signedIn: !!auth.session,
+    synced: !!auth.initialPullComplete,
+    syncOn: !repo || loadSettingsPrefs(repo).sync.on,
+    status: syncStatus,
+  });
+  // A Replace only goes ahead on what was here when the file was first checked. Anything logged, changed or synced in
+  // after that is said first, so it is never removed unseen.
+  const reviewing = !!preview && !server && !hold;
+  const mark = useMemo(() => {
+    void revision;
+    return repo && reviewing ? replaceMark(repo) : null;
+  }, [repo, reviewing, revision]);
+  const [checked, setChecked] = useState<{ input: unknown; mark: string } | null>(null);
+  if (mark !== null && checked?.input !== input) setChecked({ input, mark });
+  const moved = mode === "replace" && mark !== null && checked?.input === input && checked?.mark !== mark;
   const run = async (task: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -174,6 +201,7 @@ function ImportBody() {
     run(async () => {
       if (!auth.legacyImport) return;
       const p = await auth.legacyImport("preview", mapping);
+      setWebData(hasImport(p));
       setPlan(p);
       setServerMapping(JSON.stringify(mapping));
       setServer(true);
@@ -181,6 +209,22 @@ function ImportBody() {
       setDone(false);
     });
   const requestImport = auth.legacyImport;
+  // Asks the account whether it has web app data, once its first sync is in. Until it says so, nothing about the web app
+  // account shows. An account that couldn't be reached is asked again after a later sync.
+  const webAsked = useRef(false);
+  const canAskWeb = !!auth.session && !!auth.initialPullComplete && syncStatus !== "offline";
+  useEffect(() => {
+    if (!canAskWeb || !requestImport || webAsked.current) return;
+    webAsked.current = true;
+    const owner = repo?.owner;
+    void requestImport("preview")
+      .then((p) => {
+        if (currentOwner.current === owner) setWebData(hasImport(p));
+      })
+      .catch(() => {
+        webAsked.current = false;
+      });
+  }, [canAskWeb, requestImport, syncStatus, repo?.owner]);
   useEffect(() => {
     if (source !== "account" || accountLoaded.current || !requestImport) return;
     accountLoaded.current = true;
@@ -198,7 +242,9 @@ function ImportBody() {
   }, [source, requestImport, repo?.owner]);
   const save = () =>
     run(async () => {
-      if (!repo || !preview) return;
+      if (!repo || !preview || hold) return;
+      // Logged or synced in while the question was up: the card says so, and nothing is written.
+      if (mode === "replace" && mark !== replaceMark(repo)) return;
       if (preview.revision !== repo.getRevision()) throw Error();
       let p = preview;
       if (server) {
@@ -207,11 +253,11 @@ function ImportBody() {
         if (currentOwner.current !== repo.owner) throw Error();
         p = previewImport(repo, imported);
       }
-      const own = server ? null : nativeBackup(input);
-      const newEntries = new Set(p.plan.rows.filter((r) => r.table === "entries" && !repo.get("entries", r.id)).map((r) => r.id));
-      commitImport(repo, p, true, mode === "replace");
-      if (own) restoreNativeLocal(repo, own, newEntries, mode, { names: photoAddresses, settle: settleReplacedPhotos });
-      if (server) repo.localSave("pwaImportComplete", true);
+      restoreConfirmed(repo, p, server ? null : nativeBackup(input), { names: photoAddresses, settle: settleReplacedPhotos });
+      if (server) {
+        repo.localSave("pwaImportComplete", true);
+        setWebData(false);
+      }
       setDone(true);
       void auth.syncNow();
     });
@@ -244,7 +290,7 @@ function ImportBody() {
     void loadServer();
   };
   const startImport = () => {
-    if (!preview) return;
+    if (!preview || moved) return;
     setLastAction("save");
     setSummary({
       found: preview.plan.rows.length,
@@ -256,7 +302,8 @@ function ImportBody() {
     confirm();
   };
   const canUseAccount = !!auth.session && !!auth.legacyImport;
-  const failed = error || derived.error;
+  // The card's own note covers a Replace that stopped because something changed.
+  const failed = derived.error || (error && !(moved && lastAction === "save"));
   const retry =
     (previewConflict || lastAction === "account") && canUseAccount
       ? fromAccount
@@ -291,13 +338,18 @@ function ImportBody() {
             disabled={busy}
             onPress={chooseFile}
           />
-          {canUseAccount && (
-            <Button
-              label={t("importAccount")}
-              variant="secondary"
-              disabled={busy}
-              onPress={fromAccount}
-            />
+          {canUseAccount && webData && canAskWeb && (
+            <>
+              <ThemedText muted variant="caption">
+                {t("importAccountHint")}
+              </ThemedText>
+              <Button
+                label={t("importAccount")}
+                variant="secondary"
+                disabled={busy}
+                onPress={fromAccount}
+              />
+            </>
           )}
           {!auth.session && (
             <ThemedText muted variant="caption">
@@ -375,14 +427,29 @@ function ImportBody() {
             )}
           </Card>
         )}
-        {preview && !done && (
+        {preview && !done && hold && (
+          <HoldCard
+            hold={hold}
+            onPress={() => {
+              if (hold === "off")
+                router.push({
+                  pathname: "/settings/[section]",
+                  params: { section: "account" },
+                });
+              else void auth.syncNow();
+            }}
+          />
+        )}
+        {preview && !done && !hold && (
           <>
             <Card testID="import-step-review" style={card}>
               <StepTitle step={2} label={t("importStepReview")} />
-              {preview.plan.rows.length === 0 && (
-                <ThemedText muted>{t("importNothing")}</ThemedText>
+              {(nothing || (preview.plan.rows.length === 0 && derived.details)) && (
+                <ThemedText muted>
+                  {t(nothing ? "importNothing" : "importOnlyDetails")}
+                </ThemedText>
               )}
-              <View testID="import-summary">
+              {!nothing && <View testID="import-summary">
                 <Stat
                   label={t("importFound")}
                   value={preview.plan.rows.length}
@@ -396,7 +463,7 @@ function ImportBody() {
                 {(mode === "replace" || preview.removed > 0) && (
                   <Stat label={t("importRemoved")} value={preview.removed} />
                 )}
-              </View>
+              </View>}
               {Object.keys(preview.counts).length > 0 && (
                 <>
                   <ThemedText
@@ -420,9 +487,17 @@ function ImportBody() {
                   </View>
                 </>
               )}
-              <ThemedText muted variant="caption">
-                {t("importFlags")}
-              </ThemedText>
+              {!nothing && (
+                <ThemedText muted variant="caption">
+                  {[
+                    t("importFlags"),
+                    !derived.own && t("importWebDetails"),
+                    !derived.own && !!preview.counts.photos && t("importWebPhotos"),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </ThemedText>
+              )}
               {preview.plan.issues.map((issue, i) => (
                 <ThemedText
                   key={i}
@@ -490,7 +565,7 @@ function ImportBody() {
                 )}
               </Card>
             )}
-            <Card testID="import-step-confirm" style={card}>
+            {!nothing && <Card testID="import-step-confirm" style={card}>
               <StepTitle step={3} label={t("importStepConfirm")} />
               {!server && (
                 <View
@@ -564,18 +639,39 @@ function ImportBody() {
                   {t("importMergeBody")}
                 </ThemedText>
               )}
-              <Button
-                label={t(mode === "replace" ? "importReplace" : "importMerge")}
-                variant={mode === "replace" ? "destructive" : "primary"}
-                disabled={busy || !repo || invalidMapping || mappingChanged}
-                onPress={startImport}
-              />
+              {moved ? (
+                <>
+                  <View
+                    testID="import-moved"
+                    style={[styles.note, { backgroundColor: colors["surface-2"] }]}
+                  >
+                    <ThemedText accessibilityRole="alert" style={{ flex: 1 }}>
+                      {t("importMoved")}
+                    </ThemedText>
+                  </View>
+                  <Button
+                    label={t("importCheckAgain")}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() => {
+                      if (mark !== null) setChecked({ input, mark });
+                    }}
+                  />
+                </>
+              ) : (
+                <Button
+                  label={t(mode === "replace" ? "importReplace" : "importMerge")}
+                  variant={mode === "replace" ? "destructive" : "primary"}
+                  disabled={busy || !repo || invalidMapping || mappingChanged}
+                  onPress={startImport}
+                />
+              )}
               {mappingChanged && (
                 <ThemedText muted variant="caption">
                   {t("importMappingChanged")}
                 </ThemedText>
               )}
-            </Card>
+            </Card>}
           </>
         )}
         <Pressable
@@ -593,12 +689,60 @@ function ImportBody() {
   );
 }
 const semibold = { fontWeight: "600" } as const;
-const card = { borderRadius: 18, padding: tokens.spacing[3] } as const;
+// The account screen's card: text and buttons sit 12 pt apart, never against each other.
+const card = { borderRadius: 18, padding: tokens.spacing[3], gap: tokens.spacing[2] } as const;
 const BUSY_LABEL = {
   file: "importBusyFile",
   account: "importBusyAccount",
   save: "importBusySave",
 } as const;
+const HOLD_COPY = {
+  syncing: { title: "importHoldSyncing", body: "importHoldSyncingBody" },
+  failed: {
+    title: "importHoldFailed",
+    body: "importHoldFailedBody",
+    action: "tryAgain",
+  },
+  off: {
+    title: "importHoldOff",
+    body: "importHoldOffBody",
+    action: "importHoldOpenSync",
+  },
+} as const satisfies Record<
+  ImportHold,
+  { title: MessageKey; body: MessageKey; action?: MessageKey }
+>;
+/** Stands where the review will be until this phone has what the account holds. Close stays below it throughout. */
+function HoldCard({ hold, onPress }: { hold: ImportHold; onPress: () => void }) {
+  const { colors } = useTheme();
+  const copy = HOLD_COPY[hold];
+  return (
+    <Card testID="import-hold" style={card}>
+      <View
+        accessible
+        accessibilityRole={hold === "syncing" ? "progressbar" : "alert"}
+        accessibilityLabel={`${t(copy.title)}. ${t(copy.body)}`}
+        accessibilityLiveRegion="polite"
+        style={{ gap: tokens.spacing[1] }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: tokens.spacing[1] }}>
+          {hold === "syncing" && <ActivityIndicator color={colors["text-muted"]} />}
+          <ThemedText variant="headline" style={[semibold, { flex: 1 }]}>
+            {t(copy.title)}
+          </ThemedText>
+        </View>
+        <ThemedText muted>{t(copy.body)}</ThemedText>
+      </View>
+      {"action" in copy && (
+        <Button
+          testID="import-hold-action"
+          label={t(copy.action)}
+          onPress={onPress}
+        />
+      )}
+    </Card>
+  );
+}
 /** "Workouts: {count}" in the shared copy becomes the row label "Workouts". */
 const tableLabel = (table: string) =>
   (message(("importCount_" + table) as MessageKey) ?? table).replace(
@@ -712,7 +856,7 @@ export function LegacyImportPrompt() {
     void request("preview")
       .then((plan) => {
         if (!active) return;
-        if (plan.rows.length || plan.issues.length)
+        if (hasImport(plan))
           Alert.alert(t("importAccountFound"), t("importAccountFoundBody"), [
             { text: t("importLater"), style: "cancel" },
             {
@@ -727,7 +871,7 @@ export function LegacyImportPrompt() {
         else repo.localSave("pwaImportComplete", true);
       })
       .catch(() => {
-        if (active) Alert.alert(t("importTitle"), t("importRetryAccount"));
+        // Nothing is known about this account yet, so nothing is said. It is asked again the next time the app opens.
       });
     return () => {
       active = false;
