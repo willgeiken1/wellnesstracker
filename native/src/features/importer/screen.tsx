@@ -35,8 +35,8 @@ import {
   nativeBackupPlan,
   normalizePwa,
   previewImport,
-  restoreNativeLocal,
-  commitImport,
+  replaceMark,
+  restoreConfirmed,
   hasImport,
   hasNativeLocal,
   type ImportPlan,
@@ -173,6 +173,16 @@ function ImportBody() {
     syncOn: !repo || loadSettingsPrefs(repo).sync.on,
     status: syncStatus,
   });
+  // A Replace only goes ahead on what was here when the file was first checked. Anything logged, changed or synced in
+  // after that is said first, so it is never removed unseen.
+  const reviewing = !!preview && !server && !hold;
+  const mark = useMemo(() => {
+    void revision;
+    return repo && reviewing ? replaceMark(repo) : null;
+  }, [repo, reviewing, revision]);
+  const [checked, setChecked] = useState<{ input: unknown; mark: string } | null>(null);
+  if (mark !== null && checked?.input !== input) setChecked({ input, mark });
+  const moved = mode === "replace" && mark !== null && checked?.input === input && checked?.mark !== mark;
   const run = async (task: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -233,6 +243,8 @@ function ImportBody() {
   const save = () =>
     run(async () => {
       if (!repo || !preview || hold) return;
+      // Logged or synced in while the question was up: the card says so, and nothing is written.
+      if (mode === "replace" && mark !== replaceMark(repo)) return;
       if (preview.revision !== repo.getRevision()) throw Error();
       let p = preview;
       if (server) {
@@ -241,10 +253,7 @@ function ImportBody() {
         if (currentOwner.current !== repo.owner) throw Error();
         p = previewImport(repo, imported);
       }
-      const own = server ? null : nativeBackup(input);
-      const newEntries = new Set(p.plan.rows.filter((r) => r.table === "entries" && !repo.get("entries", r.id)).map((r) => r.id));
-      commitImport(repo, p, true, mode === "replace");
-      if (own) restoreNativeLocal(repo, own, newEntries, mode, { names: photoAddresses, settle: settleReplacedPhotos });
+      restoreConfirmed(repo, p, server ? null : nativeBackup(input), { names: photoAddresses, settle: settleReplacedPhotos });
       if (server) {
         repo.localSave("pwaImportComplete", true);
         setWebData(false);
@@ -281,7 +290,7 @@ function ImportBody() {
     void loadServer();
   };
   const startImport = () => {
-    if (!preview) return;
+    if (!preview || moved) return;
     setLastAction("save");
     setSummary({
       found: preview.plan.rows.length,
@@ -293,7 +302,8 @@ function ImportBody() {
     confirm();
   };
   const canUseAccount = !!auth.session && !!auth.legacyImport;
-  const failed = error || derived.error;
+  // The card's own note covers a Replace that stopped because something changed.
+  const failed = derived.error || (error && !(moved && lastAction === "save"));
   const retry =
     (previewConflict || lastAction === "account") && canUseAccount
       ? fromAccount
@@ -629,12 +639,33 @@ function ImportBody() {
                   {t("importMergeBody")}
                 </ThemedText>
               )}
-              <Button
-                label={t(mode === "replace" ? "importReplace" : "importMerge")}
-                variant={mode === "replace" ? "destructive" : "primary"}
-                disabled={busy || !repo || invalidMapping || mappingChanged}
-                onPress={startImport}
-              />
+              {moved ? (
+                <>
+                  <View
+                    testID="import-moved"
+                    style={[styles.note, { backgroundColor: colors["surface-2"] }]}
+                  >
+                    <ThemedText accessibilityRole="alert" style={{ flex: 1 }}>
+                      {t("importMoved")}
+                    </ThemedText>
+                  </View>
+                  <Button
+                    label={t("importCheckAgain")}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() => {
+                      if (mark !== null) setChecked({ input, mark });
+                    }}
+                  />
+                </>
+              ) : (
+                <Button
+                  label={t(mode === "replace" ? "importReplace" : "importMerge")}
+                  variant={mode === "replace" ? "destructive" : "primary"}
+                  disabled={busy || !repo || invalidMapping || mappingChanged}
+                  onPress={startImport}
+                />
+              )}
               {mappingChanged && (
                 <ThemedText muted variant="caption">
                   {t("importMappingChanged")}

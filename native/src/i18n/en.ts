@@ -68,6 +68,8 @@ export const en = {
   importHow: 'How to bring it in',
   importMergeBody: 'Adds what is missing and keeps your existing edits.',
   importReplaceHint: 'Deletes anything here that is not in the backup.',
+  importMoved: 'Something was logged or changed after you chose this backup, and replacing would undo it. To keep it, choose Add to what is here. Or check again to see the new numbers.',
+  importCheckAgain: 'Check again',
   importMappingChanged: 'Your matches changed. Check again before bringing in the data.',
   importBusyFile: 'Reading the file…',
   importBusyAccount: 'Checking your account…',

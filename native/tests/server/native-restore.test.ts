@@ -5,7 +5,7 @@ import { sqliteClient } from './sqlite';
 import migrations from '../../src/data/migrations';
 import { Repository } from '../../src/data/repository';
 import { createPhoneBackup } from '../../src/phone-only/backup';
-import { commitImport, commitPendingAccountImport, nativeBackup, nativeBackupPlan, previewImport, restoreNativeLocal } from '../../src/features/importer/local';
+import { commitImport, commitPendingAccountImport, nativeBackup, nativeBackupPlan, previewImport, restoreConfirmed, restoreNativeLocal } from '../../src/features/importer/local';
 import { DEVICE_A } from '../../fixtures/sync';
 import { createLocalRoutinesStore, readStoredRoutines } from '../../src/features/routines/store';
 
@@ -353,5 +353,25 @@ test('the unsaved sets of a workout the guest no longer has stay behind when the
     commitPendingAccountImport(guest, account);
     expect(account.localGet(gone)).toBeUndefined();
     expect(account.localGet('progressNeck')).toEqual([{ day: '2026-01-09', cm: 38 }]);
+  } finally { sqlite.close(); }
+});
+
+test('a restore that stops part way leaves every row and phone-side detail as it was', async () => {
+  const { sqlite, repo } = await setup();
+  try {
+    const backup = await backupOf(r => r.save('sessions', { name: 'Kept' }, ids.session), { progressNeck: [{ day: '2026-01-08', cm: 38 }] });
+    repo.save('custom_exercises', { name: 'Fixture press' }, ids.custom);
+    repo.localSave('progressNeck', [{ day: '2026-01-10', cm: 39 }]);
+    const everything = () => JSON.stringify([repo.list('sessions', true), repo.list('custom_exercises', true), repo.localSnapshot()]);
+    const before = everything();
+    for (const mode of ['merge', 'replace'] as const) {
+      const preview = previewImport(repo, nativeBackupPlan(backup), mode, true);
+      expect(() => restoreConfirmed(repo, preview, backup, { names: () => null, settle: () => { throw new Error('stopped'); } })).toThrow('stopped');
+      expect(everything()).toBe(before);
+    }
+    restoreConfirmed(repo, previewImport(repo, nativeBackupPlan(backup), 'replace', true), backup, noPhotos);
+    expect(repo.list('sessions').map(r => r.id)).toEqual([ids.session]);
+    expect(repo.list('custom_exercises')).toEqual([]);
+    expect(repo.localGet('progressNeck')).toEqual([{ day: '2026-01-08', cm: 38 }]);
   } finally { sqlite.close(); }
 });

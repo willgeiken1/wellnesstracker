@@ -469,3 +469,76 @@ test.each([["found", webPlan, 1], ["none", emptyPlan, 0], ["unreachable", null, 
       expect(repository.localGet("pwaImportComplete") ?? null).toBe(plan === emptyPlan ? true : null);
     } finally { alert.mockRestore(); }
   });
+const madeUp = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/** A phone with one kept workout and one made after its backup, with that backup picked and Replace chosen. */
+async function replacing() {
+  const from = memoryRepository();
+  Object.defineProperty(from, "owner", { value: "guest" });
+  const kept = from.save("sessions", { name: "Kept" }, madeUp(1)).id;
+  (pickBackup as jest.Mock).mockResolvedValue(JSON.parse(createPhoneBackup(from)));
+  const repo = await wrap();
+  Object.defineProperty(repo, "syncFlags", { value: { syncedV1Columns: false } });
+  const later = madeUp(2);
+  await act(async () => { repo.save("sessions", { name: "Kept" }, kept); repo.save("sessions", { name: "Later" }, later); });
+  await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+  await fireEvent.press(screen.getByTestId("import-mode-replace"));
+  return { repo, kept, later };
+}
+/** Everything the repository holds, exactly. */
+const held = (repo: ReturnType<typeof memoryRepository>) => JSON.stringify(repo.list("sessions").map((r) => [r.id, r.data]));
+const button = (key: Parameters<typeof t>[0]) => screen.queryByRole("button", { name: t(key) });
+test("something logged after a backup was picked stops a Replace until the numbers are checked again", async () => {
+  const { repo, kept } = await replacing();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  expect(button("importReplace")).toBeTruthy();
+  // A setting is not something logged.
+  await act(async () => repo.localSave("settings-prefs-note", 1));
+  expect(button("importReplace")).toBeTruthy();
+  await act(async () => { repo.save("sessions", { name: "While open" }); });
+  expect(screen.getByText(t("importMoved"))).toBeTruthy();
+  expect(button("importReplace")).toBeNull();
+  await fireEvent.press(button("importCheckAgain")!);
+  expect(screen.queryByText(t("importMoved"))).toBeNull();
+  await fireEvent.press(button("importReplace")!);
+  await act(async () => { alert.mock.calls.at(-1)![2]![1].onPress!(); });
+  expect(repo.list("sessions").map((r) => r.id)).toEqual([kept]);
+  alert.mockRestore();
+});
+test("something logged while the Replace question is up is kept, and the screen says why it stopped", async () => {
+  const { repo } = await replacing();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await fireEvent.press(button("importReplace")!);
+  await act(async () => { repo.save("sessions", { name: "While asked" }); });
+  const before = held(repo);
+  await act(async () => { alert.mock.calls.at(-1)![2]![1].onPress!(); });
+  expect(held(repo)).toBe(before);
+  expect(screen.getByText(t("importMoved"))).toBeTruthy();
+  expect(screen.queryByText(t("importError"))).toBeNull();
+  alert.mockRestore();
+});
+test("something logged while a backup waits to be added never stops it, and stays", async () => {
+  const { repo, kept, later } = await replacing();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await fireEvent.press(screen.getByTestId("import-mode-merge"));
+  const open = madeUp(3);
+  await act(async () => { repo.save("sessions", { name: "While open" }, open); });
+  expect(screen.queryByText(t("importMoved"))).toBeNull();
+  await fireEvent.press(button("importMerge")!);
+  await act(async () => { alert.mock.calls.at(-1)![2]![1].onPress!(); });
+  expect(repo.list("sessions").map((r) => r.id).sort()).toEqual([kept, later, open].sort());
+  alert.mockRestore();
+});
+test("a backup from a version this app does not know shows the error and changes nothing", async () => {
+  const from = memoryRepository();
+  Object.defineProperty(from, "owner", { value: "guest" });
+  from.save("sessions", { name: "Kept" }, madeUp(1));
+  const repo = await wrap();
+  await act(async () => { repo.save("sessions", { name: "Later" }, madeUp(2)); });
+  const before = held(repo);
+  (pickBackup as jest.Mock).mockResolvedValue({ ...JSON.parse(createPhoneBackup(from)), version: 2 });
+  await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+  expect(screen.getByText(t("importError"))).toBeTruthy();
+  expect(button("importMerge")).toBeNull();
+  expect(button("importReplace")).toBeNull();
+  expect(held(repo)).toBe(before);
+});

@@ -333,6 +333,18 @@ const routinesNow = (repo: Repository): unknown => {
   const raw = repo.localGet<unknown>(ROUTINES_KEY);
   return (raw != null && normalize(raw) ? raw : readStoredRoutines(repo)) ?? undefined;
 };
+/**
+ * Marks what a Replace removes or writes over, as it is now: every entry with when it last changed, and the histories,
+ * photo lists and unsaved sets kept in local storage. A different mark later means something was logged, changed or
+ * synced in since. Screen layouts are left out, since a Replace never removes them.
+ */
+export function replaceMark(repo: Repository): string {
+  const rows = syncedTables.filter((t) => t !== "purges" && t !== "home_layout")
+    .flatMap((t) => repo.list(t).map((r) => `${t}:${r.id}:${r.updated_at}`)).sort();
+  const local = repo.localSnapshot();
+  const kept = [...REPLACE_CLEARS, ...Object.keys(local).filter((key) => key.startsWith("draft:")).sort()].map((key) => [key, local[key] ?? null]);
+  return JSON.stringify([rows, kept, readStoredRoutines(repo) ?? null]);
+}
 /** Details a restore never takes from the file: the importer's own bookkeeping, AI photos and barcode caches. */
 const skipped = (key: string) => key.startsWith("pwa") || key === "foodAi" || key.startsWith("barcode:");
 
@@ -437,5 +449,15 @@ export function restoreNativeLocal<T>(
       }
       repo.localSave("pwaPendingAccountLocal", waiting);
     }
+  });
+}
+/** Brings a confirmed preview in, with the phone-side details its file holds: all of it or none of it, so an app closed
+ * part way leaves the phone as it was. */
+export function restoreConfirmed<T>(repo: Repository, preview: ImportPreview, own: NativeBackup | null, photos: RestorePhotos<T>) {
+  const mode = preview.mode;
+  const newEntries = new Set(preview.plan.rows.filter((r) => r.table === "entries" && !repo.get("entries", r.id)).map((r) => r.id));
+  repo.atomic(() => {
+    commitImport(repo, preview, true, mode === "replace");
+    if (own) restoreNativeLocal(repo, own, newEntries, mode, photos);
   });
 }
