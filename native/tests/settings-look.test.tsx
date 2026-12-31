@@ -189,6 +189,17 @@ describe('Settings pages', () => {
     await show(<Section />, { ...base(), demo: true, repository: memoryRepository() });
     expect(screen.getByRole('button', { name: 'Save a backup first' })).toBeDisabled();
   });
+  test('Delete account says where to remove Apple access, only to someone who signs in with Apple', async () => {
+    mockSection = 'delete-account';
+    const signedIn = (provider: string) => ({ ...base(), repository: memoryRepository(), session: { user: { id: 'fixture', app_metadata: { providers: [provider] } } } as unknown as AuthState['session'] }) as AuthState;
+    const apple = await show(<Section />, signedIn('apple'));
+    expect(screen.getByText(/In iPhone Settings, tap your name, then Sign in with Apple\./)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('delete-continue'));
+    expect(screen.queryByText(/Sign in with Apple stops working/)).toBeNull();
+    await apple.unmount();
+    await show(<Section />, signedIn('email'));
+    expect(screen.queryByTestId('delete-apple')).toBeNull();
+  });
   test('Delete account asks twice and only unlocks once DELETE is typed', async () => {
     const deleteAccount = jest.fn(async () => {});
     mockSection = 'delete-account';

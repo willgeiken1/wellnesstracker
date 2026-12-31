@@ -8,6 +8,7 @@ import { showToast } from '@/features/shell/toast';
 import { iconArt, iconId } from './app-icon';
 import { photoCount } from '@/features/progress/local';
 import { combos } from '@/features/food/model';
+import { signsInWithEmail } from '@/features/onboarding/password';
 import { st } from './copy';
 import { deletionCancelled, deletionError } from './auth-errors';
 import { t } from '@/i18n/en';
@@ -134,6 +135,8 @@ export function DeleteAccountPage() {
           <Info icon="ring" color="recovery" title={st('settingsDel5')} />
         </Panel>
         <KitText weight={500} size={15} lineHeight={1.5} color="text-muted" style={{ marginTop: 10 }}>{st('settingsDeleteFoot')}</KitText>
+        {/* The server can't always take back Apple's access, and it never blocks the delete, so say where to check. */}
+        {!!auth.session && !signsInWithEmail(auth.session.user) && <KitText testID="delete-apple" weight={500} size={15} lineHeight={1.5} color="text-muted" style={{ marginTop: 10 }}>{st('settingsDeleteApple')}</KitText>}
         <View style={{ gap: 10, marginTop: 22 }}>
           <Button label={st('settingsBackupFirst')} variant="secondary" color="sleep" icon="download" full disabled={!backup} onPress={() => backup?.()} />
           <Button testID="delete-continue" label={st('settingsContinue')} variant="destructive" full onPress={() => setStep(2)} />
