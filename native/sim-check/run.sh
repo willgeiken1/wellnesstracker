@@ -11,6 +11,8 @@ trap 'xcrun simctl shutdown "$device" || true' EXIT
 xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl ui "$device" appearance dark
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+# No first-use notes from Apple's keyboard.
+for k in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences $k -bool true; done
 ruby "$here/project.rb" "$work"
 xcodebuild build-for-testing -project "$work/ScreenTests.xcodeproj" -scheme ScreenTests -destination "id=$device" -derivedDataPath "$work/build" 2>&1 | grep -E "error:|\*\* "
 run() { # run <look> <test>
@@ -50,5 +52,5 @@ look() { # look <name> <theme> <clock>
   for t in ${4:-test4Types test5Library test6Edit test7Settings}; do run "$1" "$t"; done
 }
 look dark dark 12
+look dark24 dark 24 "test6Edit test7Settings"
 look light light 12
-look dark24 dark 24

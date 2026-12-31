@@ -18,9 +18,11 @@ final class ScreenTests: XCTestCase {
 
   /// By test ID or label, the last one that can be pressed.
   func find(_ key: String, wait: Double = 8) -> XCUIElement? {
+    let one = app.descendants(matching: .any).matching(identifier: key).firstMatch
     let q = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", key, key))
     let end = Date().addingTimeInterval(wait)
     repeat {
+      if one.exists, one.identifier == key, one.isHittable { return one }
       let all = q.allElementsBoundByIndex
       if let e = all.last(where: { $0.identifier == key && $0.isHittable }) ?? all.last(where: { $0.isHittable }) { return e }
       rest(0.4)
@@ -43,19 +45,22 @@ final class ScreenTests: XCTestCase {
   /// Scrolls until it is between the header and the dock.
   func reach(_ key: String, tries: Int = 9) -> XCUIElement? {
     for _ in 0..<tries {
+      let quick = app.descendants(matching: .any).matching(identifier: key).firstMatch
+      if quick.exists, quick.frame.midY < 760, quick.frame.midY > 130, quick.isHittable { return quick }
       let e = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", key, key)).allElementsBoundByIndex.last { $0.frame.height > 0 }
       if let e, e.frame.midY < 760, e.frame.midY > 130, e.isHittable { return e }
       drag(0.7, (e?.frame.midY ?? 9999) < 130 ? 0.95 : 0.38, 0.8)
     }
     return nil
   }
-  func type(_ key: String, _ text: String) { if tap(key, then: 0.6) { app.typeText(text); rest(0.6) } }
+  func type(_ key: String, _ text: String, enter: Bool = false) { if tap(key, then: 0.8) { app.typeText(text + (enter ? "\n" : "")); rest(0.8) } }
+  func away() { if app.keyboards.count > 0 { drag(0.42, 0.14, 0.8) }; if app.keyboards.count > 0 { drag(0.3, 0.8, 0.8) } }
   func allow() { for b in ["Allow", "OK"] where board.buttons[b].waitForExistence(timeout: 2) { board.buttons[b].tap(); rest(1) } }
   /// Anything a first visit puts over the page.
-  func clear() { for _ in 0..<6 { guard let b = ["Skip", "Got it", "Next", "Skip tour", "Done"].lazy.compactMap({ self.find($0, wait: 0.3) }).first else { return }; b.tap(); rest(0.8) } }
+  func clear() { for _ in 0..<7 { guard let b = ["Next", "Start exploring", "Got it"].lazy.compactMap({ self.find($0, wait: 0.3) }).first else { return }; b.tap(); rest(0.8) } }
   func start(_ choice: String?) {
     app.launch(); rest(5)
-    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5) }
+    if let choice, find("Skip for now", wait: 20) != nil { tap("Skip for now", then: 1.5); tap("skip-\(choice)", then: 5); if choice == "guest" { tap("onboarding-skip", then: 6) } }
   }
   func tab(_ name: String) { press(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { $0.frame.minY > 90 && $0.frame.minY < 260 && $0.frame.width > 0 }, "tab \(name)", then: 1.5) }
   func routines() { tap("tab-routines", then: 2.5) }
@@ -64,7 +69,7 @@ final class ScreenTests: XCTestCase {
   func test1Sample() { start("demo"); shot("start"); dump("start"); clear(); routines(); rest(3); shot("sample"); dump("sample") }
   func test2Guest() {
     start("guest"); shot("start"); clear(); routines(); shot("before-add"); dump("before-add")
-    tap("Add item"); type("routines-add-name", "Made-up zinc"); drag(0.45, 0.35)
+    tap("Add item"); type("routines-add-name", "Made-up zinc", enter: true); away()
     if let m = reach("Morning") { m.tap(); rest(0.5) }
     press(reach("routines-add-save"), "Save the item", then: 3)
     tour("old")
@@ -83,7 +88,7 @@ final class ScreenTests: XCTestCase {
     tap("Add item"); shot("add")
     tap("routines-new-type-button"); type("routines-type-name", "Focus"); shot("new-type"); dump("new-type")
     tap("Add", then: 1.2); shot("new-type-added")
-    type("routines-add-name", "Deep work block"); drag(0.45, 0.35)
+    type("routines-add-name", "Deep work block", enter: true); away()
     if let m = reach("Morning") { m.tap(); rest(0.5) }
     shot("add-lower"); press(reach("routines-add-save"), "Save", then: 1.2); shot("added"); rest(3)
     drag(0.5, 0.5); app.swipeRight(); rest(0.5)
@@ -117,8 +122,8 @@ final class ScreenTests: XCTestCase {
     tap("Undo", wait: 4, then: 1.5); shot("undone")
     note(starting("Magnesium glycinate") != nil ? "ok Undo brought the item back" : "WRONG the item did not come back")
     tab("Peptides"); shot("peptides"); dump("peptides")
-    tap("Add a peptide", then: 2); type("routines-add-name", "Peptide without a count"); drag(0.45, 0.2)
-    if let a = reach("routines-add-amount") { a.tap(); rest(0.5); app.typeText("2") }
+    tap("Add a peptide", then: 2); type("routines-add-name", "Peptide without a count", enter: true); away()
+    if let a = reach("routines-add-amount") { a.tap(); rest(0.5); app.typeText("2"); away() }
     if let u = reach("mg") { u.tap(); rest(0.4) }
     if let m = reach("Night") { m.tap(); rest(0.4) }
     press(reach("routines-add-save"), "Save the peptide", then: 4); drag(0.4, 0.7); shot("peptide-no-count")
