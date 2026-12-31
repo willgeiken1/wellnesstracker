@@ -62,8 +62,7 @@ if [[ "${ONLY:-all}" == *log* || "${ONLY:-all}" == all ]]; then
   for f in ~/Library/Logs/DiagnosticReports/*.ips; do [ -f "$f" ] || continue; echo "FILE crash $(basename "$f")"; head -c 6000 "$f"; echo; done
   xcrun simctl spawn "$device" log show --last 6m --style compact --predicate '(process CONTAINS "Insight" OR process == "LiveActivity") AND messageType >= error OR eventMessage CONTAINS "WorkoutSetIntent" OR eventMessage CONTAINS "WorkoutRestIntent"' 2>/dev/null | grep -vE "Prepared|fetch metadata|RemoteExecution|CGBitmap|CGDisplay" | cut -c1-260 | tail -n 90 | sed 's/^/FILE log /'
 fi
-if [[ "${ONLY:-all}" == *screens* || "${ONLY:-all}" == all ]]; then
-look dark dark 12
-look dark24 dark 24 "test6Edit test7Settings"
-look light light 12
-fi
+o="${ONLY:-all}"
+case "$o" in all|*screens*|darkonly) look dark dark 12 ;; esac
+case "$o" in all|*screens*|h24) look dark24 dark 24 "test6Edit test7Settings" ;; esac
+case "$o" in all|*screens*|light) look light light 12 ;; esac
