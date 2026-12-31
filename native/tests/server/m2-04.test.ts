@@ -616,6 +616,23 @@ test.each(examples.filter(([table])=>hasGatedColumns(table)))('%s: turning the s
  }finally{local.sqlite.close();}
 });
 
+test('a value cleared on another phone while this one had the switch off stays cleared; one written meanwhile goes up',async()=>{
+ const local=await localDatabase();
+ try {
+  const both={name:'Fixture oats',fiber_g:7,sugar_g:3,sodium_mg:120};
+  const enabled=new Repository(local.db,OWNER_A,DEVICE_A,()=>syntheticRow().id,on);
+  const row={...syntheticRow('food_entries'),device_id:DEVICE_B,updated_at:100,data:both};
+  enabled.applyPage('food_entries',[{row,server_seq:'1'}],'1',true);
+  // Off here: the name and the sodium change. On the other phone the fiber is cleared.
+  local.repo.save('food_entries',{...both,name:'Fixture porridge',sodium_mg:200},row.id,200);
+  local.repo.ack(local.repo.pending());
+  const again=new Repository(local.db,OWNER_A,DEVICE_A,()=>row.id,on);
+  again.applyPage('food_entries',[{row:{...row,updated_at:300,data:{name:'Fixture porridge',fiber_g:null,sugar_g:3,sodium_mg:null}},server_seq:'2'}],'2',true);
+  expect(again.get('food_entries',row.id)?.data).toMatchObject({name:'Fixture porridge',fiber_g:null,sugar_g:3,sodium_mg:200});
+  expect(again.pending()[0].row).toMatchObject({updated_at:301,data:{fiber_g:null,sodium_mg:200}});
+ }finally{local.sqlite.close();}
+});
+
 test('a newer edit from a phone with the switch off keeps this phone\'s values, and they go up',async()=>{
  const local=await localDatabase();
  try {

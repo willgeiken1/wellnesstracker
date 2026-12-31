@@ -142,12 +142,14 @@ test('a deleted date range clears check-offs on the server and both phones, a la
   const [day] = Object.keys(a.shows().log); wait(MIN);
   expect(deleteRoutineCheckIns(b.repo, ROUTINES_KEY, day, day)).toBe(1); await settle(a, b);
   for (const p of [a, b]) { expect(p.shows().log).toEqual({}); expect(p.shows().items).toEqual({ [NAME]: 29 }); }
-  const old = a.repo.save('daily_logs', { item_id: a.repo.list('daily_items')[0].id, day: '2026-03-02', status: 'done', at: Date.UTC(2026, 2, 2, 15), undone: 0 }); await a.sync();
-  b.repo.save('daily_logs', { item_id: a.repo.list('daily_items')[0].id, day: '2026-03-03', status: 'done', at: Date.UTC(2026, 2, 3, 15), undone: 0 }); wait(MIN);
+  const old = a.repo.save('daily_logs', { item_id: a.repo.list('daily_items')[0].id, day: '2026-03-02', status: 'done', at: Date.UTC(2026, 2, 2, 15), undone: 0, on_hand_used: 1 }); await a.sync();
+  b.repo.save('daily_logs', { item_id: a.repo.list('daily_items')[0].id, day: '2026-03-03', status: 'done', at: Date.UTC(2026, 2, 3, 15), undone: 0, on_hand_used: 1 }); wait(MIN);
   await asUser(server, OWNER_A, tx => tx.query("SELECT public.sync_purge_range('60000000-0000-4000-8000-000000000001','2026-03-01','2026-03-05',$1,'America/Chicago')", [clock]));
   await settle(b, a, b);
   expect(a.repo.get('daily_logs', old.id)?.deleted_at).not.toBeNull(); expect(a.repo.list('daily_logs')).toEqual([]); expect(b.repo.list('daily_logs')).toEqual([]);
   expect((await stored('daily_logs')).every(r => r.deleted_at !== null && r.day === null && r.item_id === null)).toBe(true);
+  // Each had used one: the account's own and the late one both stay used, and only once.
+  for (const p of [a, b]) expect(p.shows().items).toEqual({ [NAME]: 27 });
 });
 
 test('deleting the account removes every routine row and the answer, and nobody else\'s', async () => {

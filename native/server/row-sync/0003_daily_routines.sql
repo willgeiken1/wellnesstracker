@@ -211,6 +211,12 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
     ELSE false END, false)
 $$;
 
+-- An item's total less what a removed check-off had used, never below nothing, rounded as the app does.
+CREATE FUNCTION public.routine_left(p_total double precision, p_used double precision) RETURNS double precision
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT greatest(0, pg_catalog.round((p_total - p_used)::numeric, 6))::double precision
+$$;
+
 -- The row rules of row_sync_guard (0002), for these tables: owner, one writer per account at a time, clock clamp, deleted
 -- date ranges, empty tombstones, newest change wins. Plus one of its own: nothing is stored unless the person said yes.
 CREATE FUNCTION public.routine_sync_guard() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
@@ -246,6 +252,13 @@ BEGIN
        AND public.routine_log_in_range(payload->>'day', (payload->>'at')::bigint, p.from_day, p.to_day, p.tz)
      ORDER BY p.updated_at DESC, p.device_id COLLATE "C" DESC LIMIT 1;
     IF marker.id IS NOT NULL THEN
+      -- What it took stays taken, once: the count on hand must not grow back when the check-off goes.
+      IF TG_OP = 'INSERT' AND NOT EXISTS (SELECT 1 FROM public.daily_logs l WHERE l.owner_id=NEW.owner_id AND l.id=NEW.id) THEN
+        UPDATE public.daily_items i SET on_hand_total = public.routine_left(i.on_hand_total, (payload->>'on_hand_used')::double precision),
+            updated_at = greatest(i.updated_at + 1, marker.updated_at), device_id = marker.device_id
+         WHERE i.owner_id = NEW.owner_id AND i.id::text = payload->>'item_id' AND i.deleted_at IS NULL AND i.on_hand_total IS NOT NULL
+           AND payload->>'status' = 'done' AND COALESCE(payload->>'undone', '0') <> '1' AND (payload->>'on_hand_used')::double precision > 0;
+      END IF;
       NEW.deleted_at := marker.updated_at;
       NEW.updated_at := marker.updated_at;
       NEW.device_id := marker.device_id;
@@ -272,6 +285,8 @@ REVOKE ALL ON FUNCTION public.routine_sync_guard() FROM PUBLIC, anon, authentica
 -- The guard runs as the caller, so the caller needs this one. It only compares the values it is given.
 REVOKE ALL ON FUNCTION public.routine_log_in_range(text,bigint,text,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.routine_log_in_range(text,bigint,text,text,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.routine_left(double precision,double precision) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.routine_left(double precision,double precision) TO authenticated;
 
 CREATE TRIGGER daily_blocks_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_blocks FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
 CREATE TRIGGER daily_pauses_guard BEFORE INSERT OR UPDATE OR DELETE ON public.daily_pauses FOR EACH ROW EXECUTE FUNCTION public.routine_sync_guard();
@@ -413,6 +428,12 @@ GRANT EXECUTE ON FUNCTION public.save_choose(boolean,integer) TO authenticated;
 CREATE FUNCTION public.routine_sync_purge() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF NEW.deleted_at IS NULL AND NEW.cutoff_ms IS NOT NULL THEN
+    -- First what they used, while they still say so: it stays used (the app does the same, deleteRoutineCheckIns).
+    UPDATE public.daily_items i SET on_hand_total = public.routine_left(i.on_hand_total, gone.used), updated_at = greatest(i.updated_at + 1, NEW.updated_at), device_id = NEW.device_id
+      FROM (SELECT l.item_id, sum(l.on_hand_used) AS used FROM public.daily_logs l
+             WHERE l.owner_id = NEW.owner_id AND l.deleted_at IS NULL AND l.updated_at <= NEW.cutoff_ms AND l.status = 'done' AND COALESCE(l.undone, 0) <> 1 AND l.on_hand_used > 0
+               AND public.routine_log_in_range(l.day, l.at, NEW.from_day, NEW.to_day, NEW.tz) GROUP BY l.item_id) gone
+     WHERE i.owner_id = NEW.owner_id AND i.id::text = gone.item_id AND i.deleted_at IS NULL AND i.on_hand_total IS NOT NULL;
     UPDATE public.daily_logs l SET deleted_at = NEW.updated_at, updated_at = NEW.updated_at, device_id = NEW.device_id
      WHERE l.owner_id = NEW.owner_id AND l.deleted_at IS NULL AND l.updated_at <= NEW.cutoff_ms
        AND public.routine_log_in_range(l.day, l.at, NEW.from_day, NEW.to_day, NEW.tz);

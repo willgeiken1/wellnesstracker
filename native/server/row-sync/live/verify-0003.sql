@@ -41,6 +41,7 @@ BEGIN
   FOR fn IN SELECT * FROM (VALUES
       ('public.save_choose(boolean,integer)', true, true), ('public.sync_push_routines(jsonb)', true, false),
       ('public.routine_log_in_range(text,bigint,text,text,text)', true, false),
+      ('public.routine_left(double precision,double precision)', true, false),
       ('public.routine_sync_guard()', false, false), ('public.routine_sync_purge()', false, true)) AS f(name, callable, definer) LOOP
     IF pg_catalog.to_regprocedure(fn.name) IS NULL THEN RAISE EXCEPTION 'Missing function %', fn.name; END IF;
     IF pg_catalog.has_function_privilege('anon', fn.name, 'EXECUTE') THEN RAISE EXCEPTION 'anon can run %', fn.name; END IF;

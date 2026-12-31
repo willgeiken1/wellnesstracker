@@ -277,6 +277,9 @@ export class Repository {
       this.atomic(() => {
         row = this.write(row);
         if (hasGatedColumns(row.table)) {
+          const now = (key: string) => row.data[key] ?? null, before = (key: string) => previous?.data[key] ?? null;
+          const changed = gatedColumns(row.table).filter(key => now(key) !== before(key));
+          this.noteUnsent(row.table,row.id,changed.filter(key => now(key) !== null),changed.filter(key => now(key) === null));
           if (!this.syncFlags.syncedV1Columns) {
             // An OFF edit authors no gated column for sync, so replacing a JSON marker with '1' is correct.
             this.setState(this.dormantKey(row.table,row.id),'1');
@@ -536,6 +539,10 @@ export class Repository {
           this.setState('clock',String(Math.max(Number(this.state('clock') ?? 0),remote.updated_at)));
         }
         this.db.run(sql`DELETE FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${item.row.table} AND row_id=${item.row.id} AND revision=${item.revision}`);
+        // It went up with its held-back values, and nothing newer waits: the account has been told.
+        if (this.syncFlags.syncedV1Columns && hasGatedColumns(item.row.table) && !this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${item.row.table} AND row_id=${item.row.id}`)) {
+          this.dropState(this.unsentKey(item.row.table,item.row.id));
+        }
       }
       this.applyPurges();
       if (correctedClock) {
@@ -630,6 +637,20 @@ export class Repository {
   private clearDormant(table: Table, id: string) {
     this.db.run(sql`DELETE FROM sync_state WHERE owner_id=${this.owner} AND key=${this.dormantKey(table,id)}`);
   }
+  private toldKey(table: Table) { return `told-v1:${table}`; }
+  private unsentKey(table: Table, id: string) { return `unsent-v1:${table}:${id}`; }
+  /** Held-back values written here that the account hasn't been told, once it has been told the rest. Before that none were. */
+  private noteUnsent(table: Table, id: string, added: readonly string[], cleared: readonly string[]) {
+    if (this.state(this.toldKey(table)) === undefined || (!added.length && !cleared.length)) return;
+    const next = [...new Set([...this.readState<string[]>(this.unsentKey(table,id)) ?? [],...added])].filter(key => !cleared.includes(key));
+    if (next.length) this.setState(this.unsentKey(table,id),JSON.stringify(next)); else this.dropState(this.unsentKey(table,id));
+  }
+  /** Which of a row's held-back columns the account was never told, so that nothing there doesn't mean cleared. */
+  private neverSent(table: Table, id: string, fields: readonly string[]): readonly string[] {
+    if (this.state(this.toldKey(table)) === undefined) return fields;
+    const unsent = this.readState<string[]>(this.unsentKey(table,id)) ?? [];
+    return fields.filter(key => unsent.includes(key));
+  }
   private replayKey(table: Table) { return `replay:v1:${table}`; }
   private needsV1Replay(table: Table) {
     // Missing records conservatively require one full replay after upgrade, even
@@ -683,7 +704,7 @@ export class Repository {
         const hydrate = local && this.syncFlags.syncedV1Columns && (dormant ||
           (order === 0 && !this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`)));
         // Values from while the switch was off that the account never got. They stay, and go up below.
-        const unsent = local && (hydrate || (order > 0 && dormant)) ? unsentFields(row,local,dormant ?? gatedColumns(table)) : [];
+        const unsent = local && (hydrate || (order > 0 && dormant)) ? unsentFields(row,local,this.neverSent(table,row.id,dormant ?? gatedColumns(table))) : [];
         if (order > 0) {
           // retainLosingVersion requires this exact local revision in the outbox.
           if (local) this.retainLosingVersion(local,row);
@@ -697,7 +718,7 @@ export class Repository {
           }
         }
         else if (hydrate) {
-          const hydrated = hydrateSyncRow(row,local!,dormant);
+          const hydrated = hydrateSyncRow(row,local!,dormant,unsent);
           if (hydrated) this.write(canonicalPulledRow(hydrated));
         }
         if (dormant) this.clearDormant(table,row.id);
@@ -708,6 +729,7 @@ export class Repository {
           if (kept.deleted_at !== null) continue;
           const sent = this.write({...kept,updated_at:Math.max(kept.updated_at,row.updated_at)+1,device_id:this.device});
           clock = Math.max(clock,sent.updated_at);
+          this.noteUnsent(table,row.id,unsent,[]);
           this.db.run(sql`INSERT INTO sync_outbox(owner_id,table_name,row_id,revision) VALUES(${this.owner},${table},${row.id},${revision(sent)}) ON CONFLICT(owner_id,table_name,row_id) DO UPDATE SET revision=excluded.revision`);
         }
       }
@@ -723,9 +745,29 @@ export class Repository {
         if (!this.syncFlags.syncedV1Columns) {
           this.setState(this.replayKey(table),'needed');
           this.setState(`cursor:v1:${table}`,'0');
-        } else if (complete) this.setState(this.replayKey(table),'complete');
+        } else if (complete) {
+          this.setState(this.replayKey(table),'complete');
+          // From here on the account knows every held-back value here but the ones noted since (noteUnsent).
+          if (this.state(this.toldKey(table)) === undefined) {
+            this.setState(this.toldKey(table),'1');
+            for (const { row_id } of this.db.all<{row_id:string}>(sql`SELECT row_id FROM sync_outbox WHERE owner_id=${this.owner} AND table_name=${table}`)) {
+              const waiting = this.get(table,row_id);
+              if (waiting?.deleted_at === null) this.noteUnsent(table,row_id,gatedColumns(table).filter(key => waiting.data[key] != null),[]);
+            }
+          }
+        }
       }
     }));
+  }
+  /** What a check-off took off the on-hand count stays taken when a deleted date range takes the check-off. The account sees to
+   * that for the ones it holds; one still waiting to go up goes up first, so it can. False: leave that one for now. */
+  private releaseUsed(log: Row): boolean {
+    if (!this.syncTables().includes('daily_logs')) return true;
+    if (this.routineJoin()) return !this.db.get(sql`SELECT 1 FROM sync_outbox WHERE owner_id=${this.owner} AND table_name='daily_logs' AND row_id=${log.id}`);
+    const used = Number(log.data.on_hand_used ?? 0), item = this.get('daily_items',String(log.data.item_id));
+    if (log.data.status !== 'done' || log.data.undone === 1 || !(used > 0) || item?.deleted_at !== null || item.data.on_hand_total == null) return true;
+    this.write({...item,updated_at:item.updated_at+1,device_id:this.device,data:{...item.data,on_hand_total:Math.max(0,Math.round((Number(item.data.on_hand_total)-used)*1e6)/1e6)}});
+    return true;
   }
   /** Within the caller's transaction. Children must be wiped before references. */
   private applyPurges() {
@@ -742,6 +784,7 @@ export class Repository {
         for (const row of this.list(table)) {
           // Health-origin rows remain local and never enter a sync outbox.
           if (!matchesPurge(row,marker,(parent,id)=>this.get(parent,id))) continue;
+          if (table === 'daily_logs' && !this.releaseUsed(row)) continue;
           const dead=this.write(purgeTombstone(row,marker));
           this.db.run(sql`UPDATE sync_outbox SET revision=${revision(dead)} WHERE owner_id=${this.owner} AND table_name=${table} AND row_id=${row.id}`);
         }

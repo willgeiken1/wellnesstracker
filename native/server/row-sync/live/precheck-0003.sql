@@ -13,7 +13,7 @@ BEGIN
   IF taken IS NOT NULL THEN RAISE EXCEPTION 'Routine sync names already exist in public: %', taken; END IF;
   SELECT pg_catalog.string_agg(p.proname, ', ' ORDER BY p.proname) INTO taken
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname IN ('save_choose','sync_push_routines','routine_sync_guard','routine_sync_purge','routine_log_in_range');
+   WHERE n.nspname = 'public' AND p.proname IN ('save_choose','sync_push_routines','routine_sync_guard','routine_sync_purge','routine_log_in_range','routine_left');
   IF taken IS NOT NULL THEN RAISE EXCEPTION 'Routine sync functions already exist in public: %', taken; END IF;
   IF pg_catalog.to_regclass('public.purges') IS NULL OR pg_catalog.to_regclass('public.row_sync_seq') IS NULL
      OR pg_catalog.to_regprocedure('public.sync_purge_range(uuid,date,date,bigint,text)') IS NULL THEN
