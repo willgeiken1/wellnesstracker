@@ -5,9 +5,12 @@ import { ImportScreen } from "../src/features/importer/screen";
 import { AuthContext, type AuthState } from "../src/auth/provider";
 import { ThemeProvider } from "../src/design/theme-provider";
 import { memoryRepository } from "./workout-repository";
+import { useState } from "react";
+import { router } from "expo-router";
 import { legacyV1, legacyV2 } from "../fixtures/pwa-import";
 import { pickBackup } from "../src/features/importer/files";
 import { t } from "../src/i18n/en";
+import { normalizePwa } from "../src/features/importer/local";
 import { WorkoutStore } from "../src/data/workout/store";
 import { createPhoneBackup } from "../src/phone-only/backup";
 import { rpeKey } from "../src/features/workout/logger/model";
@@ -130,7 +133,7 @@ test("account confirmation sends the UUID from the reviewed preview", async () =
   const legacyImport = jest.fn(async () => ({version: 1 as const, rows: [], issues: [], unmapped: [], legacy: {}, previewId}));
   const alert = jest.spyOn(Alert,"alert").mockImplementation(() => {});
   try {
-    await wrap({session: {user:{id:"demo"}} as AuthState["session"], legacyImport});
+    await wrap({session: {user:{id:"demo"}} as AuthState["session"], initialPullComplete: true, legacyImport});
     await fireEvent.press(screen.getByRole("button", {name:t("importAccount")}));
     await fireEvent.press(screen.getByRole("button", {name:t("importMerge")}));
     await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
@@ -145,7 +148,7 @@ test("expired account preview shows an accessible Preview again message", async 
   });
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
-    await wrap({session: {user:{id:"demo"}} as AuthState["session"], legacyImport});
+    await wrap({session: {user:{id:"demo"}} as AuthState["session"], initialPullComplete: true, legacyImport});
     await fireEvent.press(screen.getByRole("button", {name:t("importAccount")}));
     await fireEvent.press(screen.getByRole("button", {name:t("importMerge")}));
     await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
@@ -188,7 +191,7 @@ test("an out-of-date account preview retries by previewing the account again", a
   });
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
-    await wrap({session: {user:{id:"demo"}} as AuthState["session"], legacyImport});
+    await wrap({session: {user:{id:"demo"}} as AuthState["session"], initialPullComplete: true, legacyImport});
     await fireEvent.press(screen.getByRole("button", {name:t("importAccount")}));
     expect(screen.getByText(t("importNothing"))).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", {name:t("importMerge")}));
@@ -251,4 +254,88 @@ test("a backup file this app saved restores its workouts and the phone-side deta
     expect(restored.drafts(entry.id)[1].weight).toBe("145");
     expect(repo.localGet(rpeKey(entry.id, 0))).toBe(8);
   } finally { alert.mockRestore(); }
+});
+
+/** A signed-in phone whose sync moves while the screen is open, as the app's provider reports it. */
+async function signedIn(start: Partial<AuthState>) {
+  const repository = memoryRepository();
+  Object.defineProperty(repository, "device", { value: "20000000-0000-4000-8000-000000000001" });
+  Object.defineProperty(repository, "syncFlags", { value: { syncedV1Columns: true } });
+  const syncNow = jest.fn(async () => {});
+  const now: { change: (patch: Partial<AuthState>) => void } = { change: () => {} };
+  function Phone() {
+    const [auth, setAuth] = useState<AuthState>({
+      repository, session: { user: { id: "demo" } } as AuthState["session"], demo: false, ready: true, configured: true, configError: null,
+      pending: 0, conflicts: 0, syncStatus: "syncing", initialPullComplete: false,
+      lookAround: jest.fn(), signIn: jest.fn(), createAccount: jest.fn(), signOut: jest.fn(), syncNow, ...start,
+    });
+    now.change = patch => setAuth(a => ({ ...a, ...patch }));
+    return <AuthContext.Provider value={auth}><ThemeProvider><ImportScreen /></ThemeProvider></AuthContext.Provider>;
+  }
+  await render(<Phone />);
+  return { repository, syncNow, change: (patch: Partial<AuthState>) => act(async () => { now.change(patch); }) };
+}
+const choose = async () => {
+  (pickBackup as jest.Mock).mockReset().mockResolvedValue(legacyV2);
+  await fireEvent.press(screen.getByRole("button", { name: t("importChoose") }));
+};
+
+test("a signed-in phone checks a backup only after its first sync, and then keeps the entries that came with it", async () => {
+  const phone = await signedIn({});
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    await choose();
+    const hold = within(screen.getByTestId("import-hold"));
+    expect(hold.getByText(t("importHoldSyncing"))).toBeTruthy();
+    expect(hold.getByText(/nothing has changed or been lost/)).toBeTruthy();
+    expect(screen.queryByTestId("import-step-review")).toBeNull();
+    expect(screen.queryByRole("button", { name: t("importMerge") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("importReplace") })).toBeNull();
+    // There is always a way out while it waits.
+    expect(screen.getByRole("button", { name: t("importClose") })).toBeTruthy();
+    // The sync brings down a newer copy of a workout the file also holds.
+    const row = normalizePwa(legacyV2, []).rows.find(r => r.table === "sessions")!;
+    await act(async () => { phone.repository.save("sessions", { ...row.data, notes: "Changed on another phone" }, row.id); });
+    await phone.change({ initialPullComplete: true, syncStatus: "idle" });
+    expect(screen.queryByTestId("import-hold")).toBeNull();
+    expect(screen.getByLabelText("Already here: 1")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: t("importMerge") }));
+    await act(async () => { alert.mock.calls.at(-1)?.[2]?.[1].onPress?.(); });
+    expect(screen.getByText(t("importDone"))).toBeTruthy();
+    expect(phone.repository.get("sessions", row.id)?.data.notes).toBe("Changed on another phone");
+  } finally { alert.mockRestore(); }
+});
+
+test.each(["offline", "attention"] as const)("a first sync that ends %s says so and can be tried again", async (syncStatus) => {
+  const phone = await signedIn({ syncStatus });
+  await choose();
+  const hold = within(screen.getByTestId("import-hold"));
+  expect(hold.getByText(t("importHoldFailed"))).toBeTruthy();
+  expect(hold.getByText(/nothing has changed or been lost/)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("import-hold-action"));
+  expect(phone.syncNow).toHaveBeenCalledTimes(1);
+  await phone.change({ syncStatus: "syncing" });
+  expect(screen.getByText(t("importHoldSyncing"))).toBeTruthy();
+  await phone.change({ syncStatus: "idle", initialPullComplete: true });
+  expect(screen.getByTestId("import-step-review")).toBeTruthy();
+  expect(pickBackup).toHaveBeenCalledTimes(1);
+});
+
+test("with sync turned off, the way on is the sync setting, and turning it on carries on from there", async () => {
+  const phone = await signedIn({ syncStatus: "idle" });
+  await act(async () => { phone.repository.localSave("settings-prefs", { sync: { on: false } }); });
+  await choose();
+  expect(within(screen.getByTestId("import-hold")).getByText(t("importHoldOff"))).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("import-hold-action"));
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: "/settings/[section]", params: { section: "account" } });
+  expect(phone.syncNow).not.toHaveBeenCalled();
+  await act(async () => { phone.repository.localSave("settings-prefs", { sync: { on: true } }); });
+  expect(screen.getByText(t("importHoldSyncing"))).toBeTruthy();
+});
+
+test("signed out, a backup is checked straight away", async () => {
+  await wrap();
+  await choose();
+  expect(screen.queryByTestId("import-hold")).toBeNull();
+  expect(screen.getByTestId("import-step-review")).toBeTruthy();
 });

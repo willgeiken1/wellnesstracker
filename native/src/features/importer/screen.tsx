@@ -20,6 +20,7 @@ import { Tappable as Pressable } from "@/components/tappable";
 import { getSharedPayloads, clearSharedPayloads } from "expo-sharing";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useAuth } from "../../auth/provider";
+import { useSyncState } from "../../core/sync-state";
 import { useTheme } from "../../design/theme-provider";
 import { tokens } from "../../design/tokens";
 import { Screen } from "../../components/screen";
@@ -40,6 +41,8 @@ import {
 } from "./local";
 import { pickBackup, readBackup } from "./files";
 import { ImportPreviewConflict } from "./errors";
+import { importHold, type ImportHold } from "./hold";
+import { loadSettingsPrefs } from "../settings/prefs";
 const t = (key: MessageKey, values: Record<string, string | number> = {}) =>
   message(key).replace(/\{(\w+)\}/g, (token, key) =>
     String(values[key] ?? token),
@@ -156,6 +159,13 @@ function ImportBody() {
     }
   }, [repo, input, mapping, mode, server, plan, done, revision]);
   const preview = derived.preview;
+  const { syncStatus } = useSyncState();
+  const hold = importHold({
+    signedIn: !!auth.session,
+    synced: !!auth.initialPullComplete,
+    syncOn: !repo || loadSettingsPrefs(repo).sync.on,
+    status: syncStatus,
+  });
   const run = async (task: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -198,7 +208,7 @@ function ImportBody() {
   }, [source, requestImport, repo?.owner]);
   const save = () =>
     run(async () => {
-      if (!repo || !preview) return;
+      if (!repo || !preview || hold) return;
       if (preview.revision !== repo.getRevision()) throw Error();
       let p = preview;
       if (server) {
@@ -375,7 +385,20 @@ function ImportBody() {
             )}
           </Card>
         )}
-        {preview && !done && (
+        {preview && !done && hold && (
+          <HoldCard
+            hold={hold}
+            onPress={() => {
+              if (hold === "off")
+                router.push({
+                  pathname: "/settings/[section]",
+                  params: { section: "account" },
+                });
+              else void auth.syncNow();
+            }}
+          />
+        )}
+        {preview && !done && !hold && (
           <>
             <Card testID="import-step-review" style={card}>
               <StepTitle step={2} label={t("importStepReview")} />
@@ -599,6 +622,54 @@ const BUSY_LABEL = {
   account: "importBusyAccount",
   save: "importBusySave",
 } as const;
+const HOLD_COPY = {
+  syncing: { title: "importHoldSyncing", body: "importHoldSyncingBody" },
+  failed: {
+    title: "importHoldFailed",
+    body: "importHoldFailedBody",
+    action: "tryAgain",
+  },
+  off: {
+    title: "importHoldOff",
+    body: "importHoldOffBody",
+    action: "importHoldOpenSync",
+  },
+} as const satisfies Record<
+  ImportHold,
+  { title: MessageKey; body: MessageKey; action?: MessageKey }
+>;
+/** Stands where the review will be until this phone has what the account holds. Close stays below it throughout. */
+function HoldCard({ hold, onPress }: { hold: ImportHold; onPress: () => void }) {
+  const { colors } = useTheme();
+  const copy = HOLD_COPY[hold];
+  return (
+    <Card testID="import-hold" style={card}>
+      <View
+        accessible
+        accessibilityRole={hold === "syncing" ? "progressbar" : "alert"}
+        accessibilityLabel={`${t(copy.title)}. ${t(copy.body)}`}
+        accessibilityLiveRegion="polite"
+        style={{ gap: tokens.spacing[1] }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: tokens.spacing[1] }}>
+          {hold === "syncing" && <ActivityIndicator color={colors["text-muted"]} />}
+          <ThemedText variant="headline" style={[semibold, { flex: 1 }]}>
+            {t(copy.title)}
+          </ThemedText>
+        </View>
+        <ThemedText muted>{t(copy.body)}</ThemedText>
+      </View>
+      {"action" in copy && (
+        <Button
+          testID="import-hold-action"
+          label={t(copy.action)}
+          onPress={onPress}
+          style={{ marginTop: tokens.spacing[2] }}
+        />
+      )}
+    </Card>
+  );
+}
 /** "Workouts: {count}" in the shared copy becomes the row label "Workouts". */
 const tableLabel = (table: string) =>
   (message(("importCount_" + table) as MessageKey) ?? table).replace(
