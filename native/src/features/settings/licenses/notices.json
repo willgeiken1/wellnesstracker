@@ -26,7 +26,7 @@
   },
   {
    "name": "@expo/cli",
-   "version": "58.1.23",
+   "version": "58.1.27",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/@expo/cli"
@@ -47,21 +47,21 @@
   },
   {
    "name": "@expo/log-box",
-   "version": "58.0.15",
+   "version": "58.0.16",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/@expo/log-box"
   },
   {
    "name": "@expo/metro-runtime",
-   "version": "58.0.18",
+   "version": "58.0.19",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/@expo/metro-runtime"
   },
   {
    "name": "@expo/ui",
-   "version": "58.1.0",
+   "version": "58.2.1",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/ui/"
@@ -117,28 +117,28 @@
   },
   {
    "name": "@react-native/asset-utils",
-   "version": "0.88.1",
+   "version": "0.88.2",
    "license": "MIT",
    "text": 1,
    "url": "https://github.com/react/react-native/tree/HEAD/packages/asset-utils#readme"
   },
   {
    "name": "@react-native/js-polyfills",
-   "version": "0.88.1",
+   "version": "0.88.2",
    "license": "MIT",
    "text": 1,
    "url": "https://github.com/react/react-native/tree/HEAD/packages/polyfills#readme"
   },
   {
    "name": "@react-native/normalize-colors",
-   "version": "0.88.1",
+   "version": "0.88.2",
    "license": "MIT",
    "text": 1,
    "url": "https://github.com/react/react-native/tree/HEAD/packages/normalize-color#readme"
   },
   {
    "name": "@react-native/virtualized-lists",
-   "version": "0.88.1",
+   "version": "0.88.2",
    "license": "MIT",
    "text": 1,
    "url": "https://github.com/react/react-native/tree/HEAD/packages/virtualized-lists#readme"
@@ -301,8 +301,8 @@
    "name": "escape-string-regexp",
    "version": "4.0.0",
    "license": "MIT",
-   "text": 52,
-   "url": "https://github.com/sindresorhus/escape-string-regexp#readme"
+   "text": 51,
+   "url": "sindresorhus/escape-string-regexp"
   },
   {
    "name": "event-target-shim",
@@ -313,7 +313,7 @@
   },
   {
    "name": "expo",
-   "version": "58.1.1",
+   "version": "58.1.5",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/expo"
@@ -348,14 +348,14 @@
   },
   {
    "name": "expo-blur",
-   "version": "58.0.6",
+   "version": "58.0.7",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/blur-view/"
   },
   {
    "name": "expo-camera",
-   "version": "58.0.14",
+   "version": "58.0.15",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/camera/"
@@ -376,14 +376,14 @@
   },
   {
    "name": "expo-dev-client",
-   "version": "58.0.22",
+   "version": "58.0.23",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/dev-client/"
   },
   {
    "name": "expo-dev-launcher",
-   "version": "58.1.0",
+   "version": "58.1.1",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev"
@@ -425,7 +425,7 @@
   },
   {
    "name": "expo-file-system",
-   "version": "58.0.16",
+   "version": "58.0.18",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/filesystem/"
@@ -488,7 +488,7 @@
   },
   {
    "name": "expo-linking",
-   "version": "58.0.17",
+   "version": "58.0.18",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/linking"
@@ -516,7 +516,7 @@
   },
   {
    "name": "expo-modules-core",
-   "version": "58.2.1",
+   "version": "58.2.4",
    "license": "MIT",
    "text": 0,
    "url": "https://github.com/expo/expo/tree/main/packages/expo-modules-core"
@@ -537,49 +537,49 @@
   },
   {
    "name": "expo-notifications",
-   "version": "58.1.11",
+   "version": "58.1.12",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/notifications/"
   },
   {
    "name": "expo-router",
-   "version": "58.0.34",
+   "version": "58.1.2",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/routing/introduction/"
   },
   {
    "name": "expo-secure-store",
-   "version": "58.0.3",
+   "version": "58.0.4",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/securestore/"
   },
   {
    "name": "expo-sharing",
-   "version": "58.0.24",
+   "version": "58.0.25",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/sharing/"
   },
   {
    "name": "expo-splash-screen",
-   "version": "58.0.15",
+   "version": "58.0.16",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/splash-screen/"
   },
   {
    "name": "expo-sqlite",
-   "version": "58.0.18",
+   "version": "58.0.20",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/sqlite/"
   },
   {
    "name": "expo-status-bar",
-   "version": "58.0.5",
+   "version": "58.0.6",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/status-bar/"
@@ -614,7 +614,7 @@
   },
   {
    "name": "expo-updates",
-   "version": "58.0.23",
+   "version": "58.0.25",
    "license": "MIT",
    "text": 0,
    "url": "https://docs.expo.dev/versions/latest/sdk/updates/"
@@ -663,7 +663,7 @@
   },
   {
    "name": "metro-runtime",
-   "version": "0.88.1",
+   "version": "0.88.2",
    "license": "MIT",
    "text": 41,
    "url": "https://github.com/react/metro"
@@ -726,7 +726,7 @@
   },
   {
    "name": "react-native",
-   "version": "0.88.1",
+   "version": "0.88.2",
    "license": "MIT",
    "text": 1,
    "url": "https://reactnative.dev/"
@@ -768,7 +768,7 @@
   },
   {
    "name": "react-native-screens",
-   "version": "4.30.1",
+   "version": "4.31.0",
    "license": "MIT",
    "text": 17,
    "url": "https://github.com/software-mansion/react-native-screens#readme"
@@ -791,12 +791,12 @@
    "name": "react-native-webview",
    "version": "14.0.1",
    "license": "MIT",
-   "text": 51,
+   "text": 20,
    "url": "https://github.com/react-native-webview/react-native-webview#readme"
   },
   {
    "name": "react-native-worklets",
-   "version": "0.13.0",
+   "version": "0.13.3",
    "license": "MIT",
    "text": 32,
    "url": "https://docs.swmansion.com/react-native-worklets"
@@ -924,7 +924,6 @@
   "MIT License\n\nCopyright (c) 2023 Petr Chalupa\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
   "MIT License\n\nCopyright (c) 2017 Toru Nagashima\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
   "The MIT License (MIT)\n\nCopyright (c) 2015 Toru Nagashima\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
-  "MIT License\n\nCopyright (c) 2015-present, Facebook, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
-  "MIT License\n\nCopyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n"
+  "MIT License\n\nCopyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
  ]
 }
