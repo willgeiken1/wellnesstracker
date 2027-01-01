@@ -136,6 +136,26 @@ describe('in the app', () => {
     expect(screen.getByText(t('ages13Title'))).toBeTruthy();
     expect(repository.list('profile')).toEqual([]); expect(router.replace).not.toHaveBeenCalled();
   });
+  test.each([['signed out', {}], ['signed in', { session: signedIn }]] as const)('under 13, %s: the page says setup stops and claims nothing about an account', async (_who, over) => {
+    mockApple.requestAgeRangeAsync.mockResolvedValue(range(null, 12));
+    await open(state({ repository: memoryRepository(), ...over }), true);
+    expect(screen.getByText(t('ages13Title'))).toBeTruthy(); expect(screen.getByText(t('ages13Body'))).toBeTruthy();
+    expect(screen.queryByText(/account|saved/i)).toBeNull();
+  });
+  test('back on Welcome after signing out, nobody is asked or sent to the page again in the same open', async () => {
+    mockApple.requestAgeRangeAsync.mockResolvedValue(range(null, 12));
+    // The app redraws everything under the theme for a new owner, so the part that asks starts over.
+    const App = ({ auth, owner }: { auth: AuthState; owner: string }) => <AuthContext.Provider value={auth}><OnboardingDraftProvider><ThemeProvider key={owner}><AgeSignalRuntime /></ThemeProvider></OnboardingDraftProvider></AuthContext.Provider>;
+    jest.useFakeTimers();
+    try {
+      const view = await render(<App auth={state({ session: signedIn })} owner="synthetic" />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+      expect(mockApple.requestAgeRangeAsync).toHaveBeenCalledTimes(1);
+      await view.rerender(<App auth={state()} owner="guest" />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+      expect(mockApple.requestAgeRangeAsync).toHaveBeenCalledTimes(1); expect(router.replace).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+  });
   test.each([['signed in', { session: signedIn }], ['a guest', { guest: true }], ['in the example', { demo: true }]] as const)('under 13 while %s: nobody is sent away from what is open', async (_who, over) => {
     mockApple.requestAgeRangeAsync.mockResolvedValue(range(null, 12));
     await open(state(over));

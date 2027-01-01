@@ -5,9 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, KitText, useKit } from '@/components/kit';
 import { useAuth } from '../../auth/provider';
 import { t } from '../../i18n/en';
+import { signOutError } from '../settings/auth-errors';
 import { loadSettingsPrefs } from '../settings/prefs';
 import { Flow, startState, type FlowState } from './flow/flow';
 import { isSetUp, readSkipped } from './flow/save';
+import { Notice } from './parts';
 
 interface Draft {
   blocked: boolean; block: () => void;
@@ -25,10 +27,10 @@ export function OnboardingDraftProvider({ children }: PropsWithChildren) {
 }
 
 /** Stops setup for someone under 13: what was typed goes, the page below takes over, and no account can be made. */
-export function useBlockSetup(): () => void {
+export function useBlockSetup(): { blocked: boolean; block: () => void } {
   const draft = useContext(DraftContext); if (!draft) throw new Error('OnboardingDraftProvider required.');
   const auth = useAuth();
-  return () => { draft.reset(); draft.block(); auth.blockOnboarding?.(); };
+  return { blocked: draft.blocked, block: () => { draft.reset(); draft.block(); auth.blockOnboarding?.(); } };
 }
 
 /**
@@ -37,7 +39,7 @@ export function useBlockSetup(): () => void {
  */
 export function Onboarding() {
   const draft = useContext(DraftContext); if (!draft) throw new Error('OnboardingDraftProvider required.');
-  const auth = useAuth(), repo = auth.repository, blockSetup = useBlockSetup();
+  const auth = useAuth(), repo = auth.repository, { block } = useBlockSetup();
   const params = useLocalSearchParams<{ resume?: string }>();
   const resume = params.resume === '1';
   // Before the first pull an account's profile may not be on this phone yet, so "set up" can't be told, unless this
@@ -57,22 +59,34 @@ export function Onboarding() {
   const wantsStart = !flow || flow.resume !== resume;
   useEffect(() => { if (wantsStart && known) setFlow(startState(repo, unit, resume)); }, [wantsStart, known, repo, unit, resume, setFlow]);
 
-  if (draft.blocked) return <Blocked onBack={() => { draft.reset(); router.replace('/auth'); }} />;
+  if (draft.blocked) return <Blocked />;
   const state = flow && !wantsStart ? flow : startState(repo, unit, resume);
   if (leave) return null;
   return <Flow state={state} resume={resume}
     setState={update => setFlow(f => typeof update === 'function' ? update(f ?? state) : update)}
-    onBlocked={blockSetup} onDone={draft.reset} />;
+    onBlocked={block} onDone={draft.reset} />;
 }
 
-/** Under 13: nothing was saved, and setup stops. */
-function Blocked({ onBack }: { onBack: () => void }) {
-  const k = useKit(), insets = useSafeAreaInsets();
+/** Under 13: setup stops. It says nothing about an account, because signing in comes before setup, so there may be one.
+ * Back to Welcome leaves that account (or guest use) first: Welcome is closed to anyone signed in, and going there
+ * without leaving opened the app itself. Nothing is deleted; what the account holds stays, as with any sign-out. */
+function Blocked() {
+  const k = useKit(), insets = useSafeAreaInsets(), auth = useAuth();
+  const [leaving, setLeaving] = useState(false), [error, setError] = useState<'signOutFailed' | 'signOutNotStarted' | null>(null);
+  const back = async () => {
+    setLeaving(true); setError(null);
+    try {
+      if (auth.session) await auth.signOut(); else if (auth.guest) auth.exitGuest?.();
+      router.replace('/auth');
+    } catch (cause) { setError(signOutError(cause)); }
+    finally { setLeaving(false); }
+  };
   return <View style={{ flex: 1, backgroundColor: k.c.bg, paddingTop: insets.top + 84, paddingHorizontal: 20, paddingBottom: 34 }}>
     <View style={{ flex: 1 }}>
       <KitText accessibilityRole="header" weight={700} size={30} lineHeight={1.1} tracking={-0.035}>{t('ages13Title')}</KitText>
       <KitText weight={500} size={15.5} lineHeight={1.5} color="text-muted" style={{ marginTop: 10 }}>{t('ages13Body')}</KitText>
+      {error && <View style={{ marginTop: 16 }}><Notice testID="onboarding-blocked-error" text={t(error)} /></View>}
     </View>
-    <Button full testID="onboarding-blocked-back" label={t('backWelcome')} onPress={onBack} />
+    <Button full testID="onboarding-blocked-back" label={t('backWelcome')} disabled={leaving} onPress={() => { void back(); }} />
   </View>;
 }

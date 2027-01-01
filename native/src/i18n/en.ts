@@ -334,7 +334,7 @@ export const en = {
   continueOnboarding: "Continue",
   invalidProfile: "Enter a valid date of birth and positive numbers for any body stats you add.",
   ages13Title: "Ages 13+",
-  ages13Body: "Insight Wellness is for ages 13 and up. Nothing from this form was saved, and no account was created.",
+  ages13Body: "Insight Wellness is for ages 13 and up, so setup stops here.",
   startOnboarding: "Choose how to start",
   starterChoice: "Starting routine",
   starterFullBody: "Full body starter",
