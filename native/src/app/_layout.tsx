@@ -40,6 +40,7 @@ import { useWorkoutLiveActivity } from '@/features/workout/live-activity';
 import { LeftOpenPrompt } from '@/features/workout/left-open-prompt';
 import { ReminderSync } from '@/features/reminders/sync';
 import { LaunchOverlay } from '@/features/onboarding/launch';
+import { AgeSignalRuntime } from '@/features/age-range/runtime';
 import { CrashScreen } from '@/features/shell/crash-screen';
 
 import { LegacyImportPrompt, SharedImportEntry } from '../features/importer/screen';
@@ -116,6 +117,7 @@ function Application() {
     <TelemetryRuntime userId={auth.session?.user.id} />
     {auth.demoTransferError&&<><ThemedText accessibilityRole="alert">{t('demoTransferFailed')}</ThemedText><Button label={t('tryAgain')} onPress={()=>auth.retryDemoTransfer?.()}/></>}
     {auth.ready && <NavigationShell access={!!auth.session || auth.demo || auth.guest === true || auth.phoneOnly === true} signedIn={!!auth.session} />}
+    {auth.ready && <AgeSignalRuntime />}
     {auth.ready && <WorkoutLiveActivity />}
     {auth.ready && <SyncedPicks />}
     {/* Keeps the reminders on the phone in step with what they depend on. Reads what iOS allows; never asks. */}

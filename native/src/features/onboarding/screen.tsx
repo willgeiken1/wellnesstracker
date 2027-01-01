@@ -24,13 +24,20 @@ export function OnboardingDraftProvider({ children }: PropsWithChildren) {
   return <DraftContext.Provider value={{ blocked, block: () => setBlocked(true), flow, setFlow, reset: () => setFlow(null) }}>{children}</DraftContext.Provider>;
 }
 
+/** Stops setup for someone under 13: what was typed goes, the page below takes over, and no account can be made. */
+export function useBlockSetup(): () => void {
+  const draft = useContext(DraftContext); if (!draft) throw new Error('OnboardingDraftProvider required.');
+  const auth = useAuth();
+  return () => { draft.reset(); draft.block(); auth.blockOnboarding?.(); };
+}
+
 /**
  * The /onboarding route. An account that has been set up is never sent through again: it goes Home. `?resume=1`
  * (Home's nudge) reopens only the sections that were skipped.
  */
 export function Onboarding() {
   const draft = useContext(DraftContext); if (!draft) throw new Error('OnboardingDraftProvider required.');
-  const auth = useAuth(), repo = auth.repository;
+  const auth = useAuth(), repo = auth.repository, blockSetup = useBlockSetup();
   const params = useLocalSearchParams<{ resume?: string }>();
   const resume = params.resume === '1';
   // Before the first pull an account's profile may not be on this phone yet, so "set up" can't be told, unless this
@@ -55,7 +62,7 @@ export function Onboarding() {
   if (leave) return null;
   return <Flow state={state} resume={resume}
     setState={update => setFlow(f => typeof update === 'function' ? update(f ?? state) : update)}
-    onBlocked={() => { draft.reset(); draft.block(); auth.blockOnboarding?.(); }} onDone={draft.reset} />;
+    onBlocked={blockSetup} onDone={draft.reset} />;
 }
 
 /** Under 13: nothing was saved, and setup stops. */
