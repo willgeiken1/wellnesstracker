@@ -319,6 +319,13 @@
    "url": "https://github.com/expo/expo/tree/main/packages/expo"
   },
   {
+   "name": "expo-age-range",
+   "version": "58.0.3",
+   "license": "MIT",
+   "text": 0,
+   "url": "https://docs.expo.dev/versions/latest/sdk/age-range/"
+  },
+  {
    "name": "expo-alternate-app-icons",
    "version": "11.0.0",
    "license": "MIT",

@@ -67,3 +67,44 @@ test('under-13 block survives Back and route remount in the same onboarding sess
  expect(screen.getByText(t('ages13Title'))).toBeTruthy();expect(screen.queryByLabelText(t('obbFirstName'))).toBeNull();
  expect(auth.repository!.list('profile')).toEqual([]);
 });
+
+describe('the Ages 13+ page', () => {
+  const Route = ({ auth }: { auth: AuthState }) => <AuthContext.Provider value={auth}><OnboardingDraftProvider><ThemeProvider><Onboarding /></ThemeProvider></OnboardingDraftProvider></AuthContext.Provider>;
+  async function stopped(auth: AuthState) {
+    const view = await render(<Route auth={auth} />);
+    await fireEvent.changeText(screen.getByLabelText(t('obbFirstName')), 'Sam'); await fireEvent.press(screen.getByTestId('onboarding-continue'));
+    await fireEvent.changeText(screen.getByLabelText(t('obbAgeYears')), '12'); await fireEvent.press(screen.getByTestId('onboarding-continue'));
+    return view;
+  }
+  const back = () => fireEvent.press(screen.getByTestId('onboarding-blocked-back'));
+  const guest = (): AuthState => ({ ...state(), guest: true, exitGuest: jest.fn(), repository: memoryRepository() });
+  // Signing in comes before setup, so there may be an account: the page can't say that there is none.
+  test.each([['signed in', signedIn], ['signed out, as a guest', guest]] as const)('%s, it says only that setup stops, and nothing about an account', async (_who, make) => {
+    await stopped(make());
+    expect(screen.getByText(t('ages13Title'))).toBeTruthy();
+    expect(screen.getByText('Insight Wellness is for ages 13 and up, so setup stops here.')).toBeTruthy();
+    expect(screen.queryByText(/account|saved/i)).toBeNull();
+  });
+  // Regression: Welcome is closed to anyone signed in, so going there without signing out opened the app.
+  test('signed in, Back to Welcome signs out first and deletes nothing', async () => {
+    const auth = signedIn(), order: string[] = [];
+    auth.deleteAccount = jest.fn();
+    jest.mocked(auth.signOut).mockImplementation(async () => { order.push('signed out'); });
+    jest.mocked(router.replace).mockImplementation(href => { order.push(String(href)); });
+    await stopped(auth); await back();
+    expect(order).toEqual(['signed out', '/auth']); expect(auth.deleteAccount).not.toHaveBeenCalled();
+    jest.mocked(router.replace).mockReset();
+  });
+  test('a sign-out that does not finish stays on the page and says so; the next press tries again', async () => {
+    const auth = signedIn();
+    jest.mocked(auth.signOut).mockRejectedValueOnce(new Error('made-up failure'));
+    await stopped(auth); await back();
+    expect(router.replace).not.toHaveBeenCalled(); expect(screen.getByText(t('signOutNotStarted'))).toBeTruthy();
+    await back();
+    expect(router.replace).toHaveBeenCalledWith('/auth'); expect(screen.queryByTestId('onboarding-blocked-error')).toBeNull();
+  });
+  test('a guest leaves guest use, with no sign-out', async () => {
+    const auth = guest(); await stopped(auth); await back();
+    expect(auth.exitGuest).toHaveBeenCalledTimes(1); expect(auth.signOut).not.toHaveBeenCalled(); expect(router.replace).toHaveBeenCalledWith('/auth');
+  });
+});
